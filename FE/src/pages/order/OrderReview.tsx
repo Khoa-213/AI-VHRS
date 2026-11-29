@@ -19,10 +19,14 @@ import { WORKSHOP_TZ } from '../../utils/pickupSlots'
 import { openChat } from '../../store/chatDock'
 import { useOnNotification } from '../../store/notifications'
 import PaidOrderPanel from './PaidOrderPanel'
+import StrayMoney from './StrayMoney'
 import PrivacyDialog from './PrivacyDialog'
 import FulfillmentStatus from './FulfillmentStatus'
 import ReviewPanel from './ReviewPanel'
 import './order.css'
+
+/** Statuses from the first payment step on: an order in one of them can have payments, so it can have money to send back. */
+const HAS_PAYMENTS = ['AWAITING_DEPOSIT', 'CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING', 'COMPLETED', 'CANCELLED']
 
 const HAS_QUOTE = ['QUOTED', 'AWAITING_DEPOSIT', 'CONFIRMED']
 // The acceptance step is closed on the server (auto-accepted, rewrite already asked), so the page must catch up.
@@ -435,6 +439,10 @@ export default function OrderReview({ id }: { id: string | null }) {
                   )}
                 </>
               )}
+
+              {/* Money that is not on the order (it comes back), from the first payment step on. The refund rows are listed by
+                  the paid-order panel below where there is one, and here where there is none. */}
+              {HAS_PAYMENTS.includes(status) && <StrayMoney order={order} withRefunds={status === 'AWAITING_DEPOSIT' || status === 'COMPLETED'} />}
 
               {['CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING'].includes(status) && <PaidOrderPanel order={order} onChanged={q.reload} />}
 

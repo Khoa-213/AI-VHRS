@@ -111,7 +111,7 @@ export default function Deposit({ id, final = false }: { id: string | null; fina
   // A real payment that is still usable, on the gateway the customer has selected.
   const realOpen = open && open.mode !== 'MOCK' && open.payUrl && open.gateway === gateway && !expired(open, now) ? open : null
   const realExpired = !!open && open.mode !== 'MOCK' && open.gateway === gateway && expired(open, now)
-  const refund = pays.data?.some((p) => p.needsRefund)
+  const refund = pays.data?.some((p) => p.needsRefund && p.refundState !== 'DONE')
   const time = (iso: string) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
   const left = realOpen?.payUrlExpiresAt ? Math.max(0, Math.ceil((new Date(realOpen.payUrlExpiresAt).getTime() - now) / 60000)) : null
 
@@ -325,7 +325,7 @@ export default function Deposit({ id, final = false }: { id: string | null; fina
                       <span style={{ fontFamily: 'inherit' }}>
                         {GATEWAY_META[p.gateway]?.name ?? p.gateway} · {t(`pst.${p.status}`)}
                         {p.mode === 'MOCK' ? ` · ${t('dp.mockTag')}` : p.mode === 'SANDBOX' ? ` · ${t('dp.sandboxTag')}` : ''}
-                        {p.needsRefund ? ` · ${t('dp.refundTag')}` : ''}
+                        {p.refundState ? ` · ${t(`pay.refund.${p.refundState}`)}` : ''}
                       </span>
                       <span>{fmt(p.amount)}</span>
                     </div>
