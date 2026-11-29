@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useLocale, useT } from '../../i18n'
+import { useT } from '../../i18n'
 import type { PrivacyPolicy } from '../../services/orders'
 import BrandLogo from '../../components/ui/BrandLogo'
 import './privacy-dialog.css'
@@ -66,7 +66,6 @@ interface Props {
 /** The agree button stays disabled until the customer has scrolled the whole policy. */
 export default function PrivacyDialog({ policy, busy, onAgree, onDecline, onClose, agreeLabel, declineLabel }: Props) {
   const t = useT()
-  const locale = useLocale()
   const dialog = useRef<HTMLDialogElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [progress, setProgress] = useState(0)
@@ -103,7 +102,6 @@ export default function PrivacyDialog({ policy, busy, onAgree, onDecline, onClos
   }, [policy.body])
 
   const title = policy.title ?? t('ov.privacyTitle')
-  const today = new Date().toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' })
   const workshop = t('ov.pvWorkshop')
 
   return (
@@ -125,13 +123,8 @@ export default function PrivacyDialog({ policy, busy, onAgree, onDecline, onClos
               </div>
             </header>
             <div className="pv-rule" aria-hidden />
-            <p className="pv-eyebrow">{t('ov.pvEyebrow', { v: policy.version })}</p>
             <h2 id="pv-title" className="pv-title">{title}</h2>
             <p className="pv-dear">{t('ov.pvDear')}</p>
-            <dl className="pv-meta">
-              <div><dt>{t('ov.pvVersion')}</dt><dd>{policy.version}</dd></div>
-              <div><dt>{t('ov.pvViewed')}</dt><dd>{today}</dd></div>
-            </dl>
             <div className="pv-body">
               <PolicyBody body={policy.body} />
             </div>
