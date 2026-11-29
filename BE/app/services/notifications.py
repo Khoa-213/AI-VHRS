@@ -10,6 +10,10 @@ leaves it NULL (a retry job belongs to Phase 5).
 A notification may carry a file for its e-mail (`attachment`, 2026-11-29: the quotation PDF). It is kept with the pending
 ids until the commit and sent with that e-mail only; the in-app row never has one. The retry job reads the file again from
 the storage (`background_jobs.email_retry`), because nothing of it is kept here after the request.
+
+A notification may also come with an SMS (`sms_to`, `sms_text`, 2026-11-30: the last day to collect an order). It waits for
+the COMMIT like the e-mail and is best effort: a failed SMS is logged and never undoes the action, and it is not retried
+(a second paid SMS for one event is worse than none; the e-mail and the in-app row carry the same message).
 """
 from __future__ import annotations
 
@@ -32,6 +36,7 @@ log = logging.getLogger("app.notify")
 
 _PENDING = "notify_pending"
 _FILES = "notify_files"                     # e-mail notification id -> the file that goes with it
+_SMS = "notify_sms"                         # (phone, text) to send once the transaction is committed
 _HOOKED = "notify_hooked"
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024      # a larger file is left out and the e-mail goes without it
 ATTACHED_NOTE = "\n\nBản báo giá (PDF) được đính kèm theo email này."
@@ -44,7 +49,8 @@ def _now() -> datetime:
 
 # ---------------------------------------------------------------------------------------------------------- writing
 def notify(session: Session, *, account_id: int | None, order_id: int | None, msg_code: str,
-           attachment: Attachment | None = None, **params: Any) -> None:
+           attachment: Attachment | None = None, sms_to: str | None = None, sms_text: str | None = None,
+           **params: Any) -> None:
     if account_id is None:
         return
     try:
@@ -64,6 +70,8 @@ def notify(session: Session, *, account_id: int | None, order_id: int | None, ms
             session.add_all(rows)
             session.flush()
         _pending(session).extend(r.id for r in rows)
+        if sms_to and sms_text:
+            session.info.setdefault(_SMS, []).append((sms_to, sms_text))
         if attachment is not None and msg.email:
             if len(attachment.data) <= MAX_ATTACHMENT_BYTES:
                 session.info.setdefault(_FILES, {})[rows[1].id] = attachment
@@ -71,6 +79,25 @@ def notify(session: Session, *, account_id: int | None, order_id: int | None, ms
                 log.warning("attachment %s left out of the e-mail: %s bytes", attachment.filename, len(attachment.data))
     except Exception:                                    # noqa: BLE001
         log.exception("notification not stored: account=%s code=%s", account_id, msg_code)
+
+
+ANNOUNCE_CODE = "ANNOUNCE"
+
+
+def broadcast(session: Session, account_ids: list[int], *, title: str, body: str, email: bool) -> int:
+    """An announcement written by the Admin (2026-11-30): one in-app row per account, and an e-mail row when asked. The text
+    is the Admin's own, not a template. Like `notify`, what leaves the process waits for the COMMIT; unlike it, a failure
+    here is the caller's failure (the Admin must know that nothing was sent). Returns how many accounts were written to."""
+    ids = list(dict.fromkeys(account_ids))
+    if not ids:
+        return 0
+    channels = [NotificationChannel.IN_APP] + ([NotificationChannel.EMAIL] if email else [])
+    rows = [Notification(account_id=a, order_id=None, type=NotificationType.SYSTEM, msg_code=ANNOUNCE_CODE, title=title,
+                         body=body, channel=c, is_read=False) for a in ids for c in channels]
+    session.add_all(rows)
+    session.flush()
+    _pending(session).extend(r.id for r in rows)
+    return len(ids)
 
 
 def _row(account_id: int, order_id: int | None, msg: nm.Message, channel: NotificationChannel) -> Notification:
@@ -97,6 +124,7 @@ def _after_soft_rollback(session: Session, previous_transaction) -> None:
     if previous_transaction.parent is None:              # the whole transaction, not a SAVEPOINT
         session.info.pop(_PENDING, None)
         session.info.pop(_FILES, None)
+        session.info.pop(_SMS, None)
 
 
 def _after_commit(session: Session) -> None:
@@ -109,6 +137,9 @@ def _after_commit(session: Session) -> None:
     # connection while holding the order's lock: a deadlock that only the 30 s pool timeout ended.
     ids = session.info.pop(_PENDING, None)
     files = session.info.pop(_FILES, None)
+    texts = session.info.pop(_SMS, None)
+    if texts:
+        send_sms(texts)
     if ids and files:
         dispatch(ids, files)
     elif ids:
@@ -145,6 +176,27 @@ def dispatch(ids: list[int], files: dict[int, Attachment] | None = None) -> None
         _send(mailer, mails)
     else:                                                # real SMTP may take seconds: never hold the response for it
         threading.Thread(target=_send, args=(mailer, mails), name="notify-mail", daemon=True).start()
+
+
+def send_sms(items: list[tuple[str, str]]) -> None:
+    """After the commit: the SMS that go with notifications. Never raises; the number is masked in the log, the text never logged."""
+    from app.integrations import sms
+    try:
+        sender = sms.get_sms_sender()
+    except Exception as exc:                             # noqa: BLE001 - not configured: the e-mail and the app carry the message
+        log.warning("notification SMS not sent (%s items): %s", len(items), type(exc).__name__)
+        return
+
+    def work() -> None:
+        for phone, text_ in items:
+            try:
+                sender.send(phone, text_)
+            except Exception as exc:                     # noqa: BLE001
+                log.warning("notification SMS to %s not sent: %s", sms.mask(phone), getattr(exc, "code", type(exc).__name__))
+    if isinstance(sender, sms.MockSms):                  # dev / tests: instant, so tests can read the outbox
+        work()
+    else:                                                # a provider call may take seconds: never hold the response for it
+        threading.Thread(target=work, name="notify-sms", daemon=True).start()
 
 
 def _send(mailer, mails: list[tuple]) -> None:

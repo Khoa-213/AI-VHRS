@@ -57,6 +57,8 @@ export default function AdminDashboard() {
   // What the Admin should look at, most serious first. Each line says what it is and where to fix it.
   const attention: { tone: 'warn' | 'bad'; title: string; body?: string; to?: string; cta?: string }[] = []
   if (d) {
+    // Maintenance keeps people out: it is the first thing the Admin must see, and be able to end.
+    if (d.maintenance.mode !== 'off') attention.push({ tone: 'bad', title: t(`adm.at.maintenance.${d.maintenance.mode === 'all' ? 'all' : 'customers'}`), body: t('adm.at.maintenanceBody'), to: '/admin/settings#switches', cta: t('adm.view') })
     if (slowDb) attention.push({ tone: 'bad', title: t('adm.at.db'), body: t('adm.at.dbBody', { ms: d.databaseMs }) })
     if (failedJobs.length) attention.push({ tone: 'bad', title: t('adm.at.jobs'), body: t('adm.at.jobsBody', { names: failedJobs.map((n) => t(`ad.jobs.${n}`)).join(', ') }) })
     if (d.emailsFailedLast24h > 0) attention.push({ tone: 'warn', title: t('adm.at.mail', { n: d.emailsFailedLast24h }), body: t('adm.at.mailBody'), to: '/admin/settings#integrations', cta: t('adm.view') })

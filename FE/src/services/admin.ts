@@ -20,10 +20,23 @@ export interface AdminAccount {
   status: AccountStatus
   createdAt: string
   lastLoginAt: string | null
+  /**
+   * Signing in is refused until then because of wrong passwords (2026-11-30). Not the LOCKED status: it ends by itself, or
+   * with `unlockLogin`. null = not locked.
+   */
+  loginLockedUntil: string | null
+  /** Wrong passwords in a row since the last good sign-in. */
+  failedLoginCount: number
+  /** Devices signed in now. */
+  activeSessions: number
 }
 
-const toAccount = (a: Account): AdminAccount => ({
+/** `GET /admin/accounts` adds the state of the sign-in to the account. */
+type RawAccount = Account & { login_locked_until?: string | null; failed_login_count?: number; active_sessions?: number }
+
+const toAccount = (a: RawAccount): AdminAccount => ({
   id: a.id, email: a.email, name: a.full_name, phone: a.phone, role: a.role, status: a.status as AccountStatus, createdAt: a.created_at, lastLoginAt: a.last_login_at,
+  loginLockedUntil: a.login_locked_until ?? null, failedLoginCount: a.failed_login_count ?? 0, activeSessions: a.active_sessions ?? 0,
 })
 
 export interface Paged<T> {
@@ -42,13 +55,13 @@ const query = (params: Record<string, string | number | undefined>) => {
   return s ? `?${s}` : ''
 }
 
-export async function listAccounts(f: { role?: string; status?: string; q?: string; page?: number; pageSize?: number } = {}): Promise<Paged<AdminAccount>> {
-  const r = await api<RawPage<Account>>(`/admin/accounts${query({ role: f.role, status: f.status, q: f.q?.trim(), page: f.page, page_size: f.pageSize })}`)
+export async function listAccounts(f: { role?: string; status?: string; q?: string; loginLocked?: boolean; page?: number; pageSize?: number } = {}): Promise<Paged<AdminAccount>> {
+  const r = await api<RawPage<RawAccount>>(`/admin/accounts${query({ role: f.role, status: f.status, q: f.q?.trim(), login_locked: f.loginLocked ? 'true' : undefined, page: f.page, page_size: f.pageSize })}`)
   return { items: r.items.map(toAccount), total: r.total, page: r.page, pageSize: r.page_size }
 }
 
 /** Every matching account, newest first (the backend pages them oldest first). */
-export const allAccounts = async (f: { role?: string; status?: string; q?: string } = {}): Promise<AdminAccount[]> =>
+export const allAccounts = async (f: { role?: string; status?: string; q?: string; loginLocked?: boolean } = {}): Promise<AdminAccount[]> =>
   newestFirst(await allPages((page) => listAccounts({ ...f, page, pageSize: 100 }), 100), (a) => a.createdAt)
 
 export const createAccount = async (b: { email: string; password: string; full_name: string; phone?: string; role: string }) =>
@@ -59,8 +72,83 @@ export const createAccount = async (b: { email: string; password: string; full_n
  * orders, production jobs or robots is refused with `409 ACCOUNT_HAS_OPEN_WORK` (`details: {orders?, jobs?, robots?}`, ids);
  * `force: true` with a reason applies the change anyway and records what was left behind.
  */
-export const updateAccount = async (id: number, b: { status?: AccountStatus; role?: string; reason?: string; force?: boolean }) =>
+export const updateAccount = async (id: number, b: { status?: AccountStatus; role?: string; reason?: string; force?: boolean; full_name?: string; phone?: string | null }) =>
   toAccount(await api<Account>(`/admin/accounts/${id}`, { method: 'PATCH', body: b }))
+
+// ---------- tools on one account (2026-11-30): the lock by wrong passwords, the signed-in devices, the password ----------
+
+const why = (reason?: string) => (reason?.trim() ? { reason: reason.trim() } : {})
+
+/** One tool of the account panel: does its call and gives the sentence to show when it worked ('' = nothing to say). */
+export type AccountTool = () => Promise<string>
+
+/** Whether `n` is a whole number inside a number switch's range (a missing bound does not limit). */
+export const inSwitchRange = (n: number, min: number | null, max: number | null) =>
+  Number.isInteger(n) && Math.min(n, min ?? n) === (min ?? n) && Math.max(n, max ?? n) === (max ?? n)
+
+/** `POST /admin/accounts/{id}/unlock-login`: lifts the lock wrong passwords put on signing in. `409 LOGIN_NOT_LOCKED` when there is none. */
+export const unlockLogin = async (id: number, reason?: string) =>
+  toAccount(await api<RawAccount>(`/admin/accounts/${id}/unlock-login`, { method: 'POST', body: why(reason) }))
+
+export interface AccountSession { createdAt: string; expiresAt: string; ip: string | null; userAgent: string | null }
+
+/** `GET /admin/accounts/{id}/sessions`: the devices signed in now, newest first. */
+export const accountSessions = async (id: number): Promise<AccountSession[]> =>
+  (await api<{ created_at: string; expires_at: string; ip_address: string | null; user_agent: string | null }[]>(`/admin/accounts/${id}/sessions`))
+    .map((s) => ({ createdAt: s.created_at, expiresAt: s.expires_at, ip: s.ip_address, userAgent: s.user_agent }))
+
+/** `POST /admin/accounts/{id}/sessions/revoke`: signs the account out everywhere; the account itself is untouched. */
+export const revokeSessions = async (id: number, reason?: string) =>
+  (await api<{ revoked: number }>(`/admin/accounts/${id}/sessions/revoke`, { method: 'POST', body: why(reason) })).revoked
+
+/** `POST /admin/accounts/{id}/password-reset-email`: the same e-mail "forgot password" sends. The Admin never sees the code. */
+export const sendPasswordReset = async (id: number) =>
+  toAccount(await api<RawAccount>(`/admin/accounts/${id}/password-reset-email`, { method: 'POST' }))
+
+/**
+ * `POST /admin/accounts/{id}/password`: a new password for an internal account. Needs the Admin's own password again and a
+ * reason of 10 characters or more; the account is signed out everywhere and told by e-mail.
+ */
+export const setAccountPassword = async (id: number, newPassword: string, password: string, reason: string) =>
+  toAccount(await api<RawAccount>(`/admin/accounts/${id}/password`, { method: 'POST', body: { new_password: newPassword, password, reason: reason.trim() } }))
+
+// ---------- announcements (2026-11-30, third batch) ----------
+
+export const ANNOUNCE_ROLES = ['CUSTOMER', 'STAFF', 'TECHNICAL_STAFF', 'MANAGER', 'ADMIN'] as const
+export type AnnounceRole = (typeof ANNOUNCE_ROLES)[number]
+
+export interface Announcement {
+  id: number; sentAt: string; byName: string | null; title: string; body: string; roles: string[]; email: boolean; recipients: number
+}
+
+interface RawAnnouncement { id: number; sent_at: string; by_name: string | null; title: string | null; body: string | null; roles: string[] | null; email: boolean | null; recipients: number | null }
+
+/** `GET /admin/announcements`: what was announced (newest first) and how many active accounts each role has. */
+export const listAnnouncements = async (): Promise<{ sent: Announcement[]; audience: Record<string, number> }> => {
+  const r = await api<{ sent: RawAnnouncement[]; audience: Record<string, number> }>('/admin/announcements')
+  return {
+    audience: r.audience ?? {},
+    sent: (r.sent ?? []).map((a) => ({ id: a.id, sentAt: a.sent_at, byName: a.by_name, title: a.title ?? '', body: a.body ?? '', roles: a.roles ?? [], email: !!a.email, recipients: a.recipients ?? 0 })),
+  }
+}
+
+/**
+ * `POST /admin/announcements`: one message to every active account of the chosen roles, in the app and (when `email`) by
+ * e-mail. The Admin's own password is typed again. Returns how many accounts it was written to.
+ */
+export const sendAnnouncement = async (b: { title: string; body: string; roles: string[]; email: boolean; password: string }) =>
+  (await api<{ recipients: number }>('/admin/announcements', { method: 'POST', body: { ...b, title: b.title.trim(), body: b.body.trim() } })).recipients
+
+// ---------- small system tools (2026-11-30) ----------
+
+/** `POST /admin/rate-limits/reset`: forgets the per-address call counters (someone blocked by 429 by mistake). */
+export const resetRateLimits = async (reason?: string) =>
+  (await api<{ cleared: number }>('/admin/rate-limits/reset', { method: 'POST', body: why(reason) })).cleared
+
+export interface MailTest { sent: boolean; mode: string; to: string; error: string | null }
+
+/** `POST /admin/mail/test`: one test e-mail to the Admin's own address; `sent: false` with the mail server's words. */
+export const sendTestMail = () => api<MailTest>('/admin/mail/test', { method: 'POST' })
 
 export interface AuditEntry {
   id: number
@@ -94,7 +182,7 @@ export async function listAudit(f: { actorId?: number; action?: string; entityTy
 
 // ---------- background jobs (Phase 5a) ----------
 
-export const BACKGROUND_JOBS = ['quotation_expiry', 'deposit_deadline', 'acceptance', 'email_retry', 'photo_purge'] as const
+export const BACKGROUND_JOBS = ['quotation_expiry', 'deposit_deadline', 'acceptance', 'stuck_orders', 'robot_watch', 'email_retry', 'photo_purge', 'ai_chat_purge'] as const
 export type BackgroundJob = (typeof BACKGROUND_JOBS)[number]
 
 export interface JobsRun {
@@ -122,7 +210,7 @@ export const lastBackgroundRun = async () => {
 
 // ---------- system settings, integrations, system dashboard (Phase 5b: UC-49, UC-50, UC-52) ----------
 
-export type SettingValue = number | boolean | string[] | Record<string, number>
+export type SettingValue = number | boolean | string | string[] | Record<string, number>
 
 export interface SystemSetting {
   key: string
@@ -131,14 +219,23 @@ export interface SystemSetting {
   value: SettingValue
   /** True while no row exists yet and the code default applies. */
   isDefault: boolean
+  /** What kind of value it is, from the backend, so that every setting gets an editor (2026-11-30). */
+  type: 'int' | 'bool' | 'choice' | 'order_types' | 'fees' | null
+  min: number | null
+  max: number | null
+  options: string[]
   updatedBy: number | null
   updatedAt: string | null
 }
 
-interface RawSetting { key: string; label: string; value: SettingValue; is_default: boolean; updated_by: number | null; updated_at: string | null }
+interface RawSetting {
+  key: string; label: string; value: SettingValue; is_default: boolean; updated_by: number | null; updated_at: string | null
+  type?: SystemSetting['type']; min?: number; max?: number; options?: string[]
+}
 
 const toSetting = (s: RawSetting): SystemSetting => ({
   key: s.key, label: s.label, value: s.value, isDefault: s.is_default, updatedBy: s.updated_by, updatedAt: s.updated_at,
+  type: s.type ?? null, min: s.min ?? null, max: s.max ?? null, options: s.options ?? [],
 })
 
 export const listSettings = async () => (await api<RawSetting[]>('/admin/settings')).map(toSetting)
@@ -146,6 +243,68 @@ export const listSettings = async () => (await api<RawSetting[]>('/admin/setting
 /** `PUT /admin/settings/{key}`. A wrong type or range comes back as `422 INVALID_SETTING` with the reason in the message. */
 export const saveSetting = async (key: string, value: SettingValue, reason?: string) =>
   toSetting(await api<RawSetting>(`/admin/settings/${encodeURIComponent(key)}`, { method: 'PUT', body: { value, ...(reason?.trim() ? { reason: reason.trim() } : {}) } }))
+
+// ---------- run-time switches (owner request 2026-11-30) ----------
+
+/**
+ * A mode or an on/off flag that used to be set only in the server's environment and that the Admin now changes here: the
+ * payment and carrier modes, the SMS provider, the background jobs... Keys and endpoints stay on the server, so an option
+ * the server has no keys for is `available: false` with the backend's reason.
+ */
+export type SwitchValue = boolean | string | number | null
+
+export interface RuntimeSwitch {
+  key: string
+  /** Vietnamese label from the backend; the screen shows its own translation and keeps this as a fallback. */
+  label: string
+  kind: 'bool' | 'choice' | 'int' | 'text'
+  /** Where the screen shows it: ops, security, otp, sms, carrier, payment, ai. */
+  group: string
+  options: { value: string; available: boolean; why: string | null }[]
+  /** Of a number switch: the range the backend accepts, and its unit (seconds, minutes, days, times). */
+  min: number | null
+  max: number | null
+  unit: string | null
+  /** Of a text switch: its longest length, and a line from the backend about what the server has for it (never a key). */
+  maxLength: number | null
+  note: string | null
+  /** The value in force (null: a text nobody set, e.g. a model name the server has none for). */
+  value: SwitchValue
+  /** What the server's own configuration says; it applies again when the Admin's value is dropped. */
+  serverValue: SwitchValue
+  overridden: boolean
+  /** Real money or paid messages: changing it needs the Admin's password again and a reason of 10 characters or more. */
+  sensitive: boolean
+  updatedByName: string | null
+  updatedAt: string | null
+}
+
+interface RawSwitch {
+  key: string; label: string; kind: RuntimeSwitch['kind']; group?: string; options: { value: string; available: boolean; why: string | null }[]
+  min?: number; max?: number; unit?: string | null; max_length?: number; note?: string | null
+  value: SwitchValue; server_value: SwitchValue; overridden: boolean; sensitive: boolean
+  updated_by_name: string | null; updated_at: string | null
+}
+
+const toSwitch = (s: RawSwitch): RuntimeSwitch => ({
+  key: s.key, label: s.label, kind: s.kind, group: s.group ?? 'other', options: s.options ?? [], min: s.min ?? null, max: s.max ?? null, unit: s.unit ?? null,
+  maxLength: s.max_length ?? null, note: s.note ?? null, value: s.value, serverValue: s.server_value,
+  overridden: s.overridden, sensitive: s.sensitive, updatedByName: s.updated_by_name, updatedAt: s.updated_at,
+})
+
+const confirmation = (reason?: string, password?: string) => ({
+  ...(reason?.trim() ? { reason: reason.trim() } : {}), ...(password ? { password } : {}),
+})
+
+export const listSwitches = async () => (await api<RawSwitch[]>('/admin/runtime-switches')).map(toSwitch)
+
+/** `PUT /admin/runtime-switches/{key}`: in force at once. A sensitive switch needs `password` and `reason`. */
+export const saveSwitch = async (key: string, value: Exclude<SwitchValue, null>, reason?: string, password?: string) =>
+  toSwitch(await api<RawSwitch>(`/admin/runtime-switches/${encodeURIComponent(key)}`, { method: 'PUT', body: { value, ...confirmation(reason, password) } }))
+
+/** `POST /admin/runtime-switches/{key}/reset`: the server's own configuration decides again. */
+export const resetSwitch = async (key: string, reason?: string, password?: string) =>
+  toSwitch(await api<RawSwitch>(`/admin/runtime-switches/${encodeURIComponent(key)}/reset`, { method: 'POST', body: confirmation(reason, password) }))
 
 export interface Integration {
   name: string
@@ -170,6 +329,8 @@ export interface SystemDashboard {
   integrations: Integration[]
   backgroundJobs: { enabled: boolean; intervalSeconds: number; lastRun: JobsRun | null }
   emailsFailedLast24h: number
+  /** The Admin's maintenance switch: `off`, `customers` (customers are kept out) or `all` (everyone but the Admins). */
+  maintenance: { mode: string; message: string | null }
 }
 
 interface RawDashboard {
@@ -180,6 +341,7 @@ interface RawDashboard {
   integrations: Integration[]
   background_jobs: { enabled: boolean; interval_seconds: number; last_run: RawJobsRun | null }
   notifications: { emails_failed_last_24h: number }
+  maintenance?: { mode: string; message: string | null }
 }
 
 export async function systemDashboard(): Promise<SystemDashboard> {
@@ -196,6 +358,7 @@ export async function systemDashboard(): Promise<SystemDashboard> {
       lastRun: d.background_jobs.last_run ? toJobsRun(d.background_jobs.last_run) : null,
     },
     emailsFailedLast24h: d.notifications.emails_failed_last_24h,
+    maintenance: d.maintenance ?? { mode: 'off', message: null },
   }
 }
 

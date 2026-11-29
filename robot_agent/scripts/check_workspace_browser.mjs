@@ -54,6 +54,7 @@ let loaded = null
 let robotAnswers = false                                  // the first 'Bật REAL' finds the robot switched off
 const photos = []
 const calls = []
+let fitChecks = 0
 
 function answer(method, path, body) {
   calls.push(method + ' ' + path)
@@ -70,7 +71,14 @@ function answer(method, path, body) {
   if (path === '/api/technician/jobs/12/prepare') { assert.ok(job.downloaded_at && job.robot_id); job.status = 'PREPARING'; return [200, job] }
   if (path === '/api/robot/identify') { const p = probes.shift(); return [200, { info: {}, healthy: true, tcp_mm: p, joints_deg: [] }] }
   if (path === '/api/technician/robots/46/paper-positions' && method === 'GET') return [200, { robot_id: 46, robot_code: 'FR3-01', positions, sizes, papers, size_tolerance_mm: 10 }]
+  if (path === '/api/technician/robots/46/paper-positions/check' && method === 'POST') {   // first save: P3 set down wrong
+    assert.equal(body.paper_size, 'A5'); assert.equal(body.probe_points.length, 4); fitChecks += 1
+    const off = fitChecks === 1, dev = off ? [1.2, 1.4, 1.1, 4.6] : [0.4, 0.3, 0.5, 0.2]
+    return [200, { paper_size: 'A5', width_mm: 148, height_mm: 210, probe_points: body.probe_points, measured_points: body.probe_points,
+      corners: dev.map((d, i) => ({ corner: 'P' + i, deviation_mm: d, ok: d <= 3 })), max_deviation_mm: Math.max(...dev), plane_max_mm: 0.1, limit_mm: 3, ok: !off, suspect: off ? 'P3' : null }]
+  }
   if (path === '/api/technician/robots/46/paper-positions' && method === 'POST') {
+    assert.equal(fitChecks, 2, 'saved only after the corners fit the sheet')
     assert.equal(body.paper_size, 'A5', 'the size of the job is preselected'); assert.equal(body.paper_type_id, undefined); assert.equal(body.probe_points.length, 4)
     assert.deepEqual(body.probe_points[1], { x: 148, y: 210, z: 19 }); assert.deepEqual(body.frame_transform, motionBlock, 'the motion block of the file, notes dropped')
     assert.equal(body.note, 'Cữ trái')
@@ -222,6 +230,12 @@ try {
   await wait(text('Thông số chuyển động: lấy từ file calibration.json.'), 'motion block read from the file')
   await setField('pp_note', 'Cữ trái')
   await shot('1a-paper-position-form-1440')
+  await act('ppSave')
+  await wait(text('P3 lệch 4.6 mm (góc nghi đo sai nhất, đọc lại góc này)'), 'the corner set down wrong is named, nothing saved')
+  assert.ok(!calls.includes('POST /api/technician/robots/46/paper-positions'))
+  await shot('1a2-paper-position-corner-off-1440')
+  await setField('pp3x', '148')                                  // P3 read again
+  await wait(`document.getElementById('ppfit').textContent === ''`, 'a changed corner clears the old fit')
   await act('ppSave')
   await wait(`${text('Đã đo')} && !document.querySelector('[data-f="pp_size"]')`, 'position saved, form closed')
   assert.ok(calls.includes('POST /api/technician/robots/46/paper-positions'))

@@ -232,13 +232,18 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
                 if word.gap_style.strike:
                     extend(struck, cursor, cursor + gap, word.gap_k, True)
                 cursor += gap
-            bases, marks = [], []
+            word_group = len(page.strokes)                # U7: the word's strokes stay together, in this order
+            tones: list = []
             for item in word.items:
+                # 2026-11-29 (owner: "viết thứ tự chữ cái sai"): each letter is finished before the next one starts: its
+                # body, then its own marks (t bar, i dot, circumflex / breve); the word's TONE marks after the word (S4).
+                # Before, every mark of a word waited for the end of the word, so a t bar or a circumflex came back late.
+                bases, marks = [], []
                 s = 1.0 + rng.uniform(-variation, variation)
                 dy = rng.uniform(-variation, variation) * 6.0
                 cx = item.glyph.advance / 2
                 x0 = cursor
-                for target, polys in ((bases, item.glyph.base), (marks, item.glyph.marks)):
+                for target, polys in ((bases, item.glyph.base), (marks, item.glyph.marks), (tones, item.glyph.tones)):
                     for poly in polys:
                         pts = []
                         for ux, uy in poly:
@@ -247,15 +252,16 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
                             pts.append((m.left + x0 + (cx + (ux - cx) * s) * item.k,
                                         baseline + (s * (uy - BASELINE_U) + dy) * item.k))
                         target.append(pts)
+                for kind, polys in (("base", bases), ("mark", marks)):
+                    for pts in polys:
+                        page.strokes.append(Stroke(pts, kind, word_group))
                 cursor += item.advance_mm
                 if item.style.underline:
                     extend(under[item.style.underline], x0, cursor, item.k, True)
                 if item.style.strike:
                     extend(struck, x0, cursor, item.k, True)
-            word_group = len(page.strokes)                # U7: the word's strokes stay together, in this order
-            for kind, polys in (("base", bases), ("mark", marks)):
-                for pts in polys:
-                    page.strokes.append(Stroke(pts, kind, word_group))
+            for pts in tones:
+                page.strokes.append(Stroke(pts, "mark", word_group))
 
         # decorations last: the letters of the line are written first
         for kind, runs in under.items():

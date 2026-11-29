@@ -255,7 +255,8 @@ class PaperPosition(Base):
     robot_id: Mapped[int] = mapped_column(ForeignKey("robots.id"))
     paper_size: Mapped[PaperSize] = mapped_column(Enum(PaperSize, name="paper_size", create_type=False))
     paper_type_id: Mapped[int | None] = mapped_column(ForeignKey("paper_types.id"))
-    probe_points: Mapped[Any] = mapped_column(JSONB)
+    probe_points: Mapped[Any] = mapped_column(JSONB)                    # 0038: the fitted rectangle (fit_sheet)
+    measured_points: Mapped[Any | None] = mapped_column(JSONB)          # 0038: the corners as measured; NULL before 0038
     frame_transform: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     note: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

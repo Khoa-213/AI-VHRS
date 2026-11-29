@@ -255,3 +255,74 @@ def test_the_real_robot_does_not_write_on_corners_measured_for_another_sheet(cli
     sim, _ = open_run(client, tech, jid)
     assert sim.status_code == 201
     assert _sql("select count(*) from robot_runs where job_id=:j and mode='REAL'", j=jid) == 0
+
+
+# ---------------------------------------------------------------------------------------------- 0038: fitted rectangle
+def _turned(width: float, height: float, deg: float, at=(40.0, 300.0), z: float = 8.0) -> list[dict[str, float]]:
+    """An imaginary sheet turned by `deg` on the table, corners in the P0..P3 order (not mirrored, see corners())."""
+    import math
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    def p(x, y):                                              # paper x right, paper y down -> table y decreasing
+        return {"x": at[0] + c * x + s * y, "y": at[1] + s * x - c * y, "z": z}
+    return [p(0, 0), p(width, 0), p(0, height), p(width, height)]
+
+
+def _nudge(points, moves):
+    return [{**p, "x": p["x"] + dx, "y": p["y"] + dy} for p, (dx, dy) in zip(points, moves)]
+
+
+def test_hand_measured_corners_become_the_sheet_rectangle_that_fits_them_best():
+    import math
+    from app.services.motion.frame import fit_sheet
+    exact = _turned(210, 297, 1.5)
+    hand = _nudge(exact, [(1.2, -0.8), (-0.9, 1.1), (0.7, 1.4), (-1.3, -0.6)])      # each corner set down a little off
+    fit = fit_sheet(hand, 210, 297)
+    q = fit.points
+    d = lambda a, b: math.dist([q[a]["x"], q[a]["y"], q[a]["z"]], [q[b]["x"], q[b]["y"], q[b]["z"]])
+    assert [round(d(0, 1), 2), round(d(2, 3), 2), round(d(0, 2), 2), round(d(1, 3), 2)] == [210.0, 210.0, 297.0, 297.0]
+    assert round(d(0, 3), 2) == round(d(1, 2), 2) == round(math.hypot(210, 297), 2)  # a rectangle: equal diagonals
+    assert max(math.dist([a["x"], a["y"]], [b["x"], b["y"]]) for a, b in zip(q, exact)) < 1.0   # closer than the worst corner
+    assert fit.max_mm < 2.0 and not fit.off and fit.to_dict()["ok"]
+    assert fit_sheet(exact, 210, 297).max_mm < 0.01                                  # nothing to correct
+    # one corner set down 10 mm off. The fit shares that error out (about a third shows on each corner), so the deviations
+    # alone do not name it; the leave-one-out search does, whichever corner it is
+    for corner, k in (("P0", 0), ("P1", 1), ("P2", 2), ("P3", 3)):
+        moves = [(0.0, 0.0)] * 4
+        moves[k] = (8.0, -6.0)
+        off = fit_sheet(_nudge(exact, moves), 210, 297)
+        assert off.off and not off.to_dict()["ok"] and off.suspect == corner, (corner, off)
+    assert fit.suspect is None
+
+
+def test_the_measure_dialog_checks_corners_without_saving(client, wcat, robot, tech):
+    _give(robot, tech[1])
+    hand = _nudge(_turned(148, 210, -0.8), [(1.0, 0.5), (-0.6, 0.9), (0.4, -1.1), (-0.8, -0.3)])
+    r = client.post(f"{T}/robots/{robot}/paper-positions/check", headers=tech[0], json={"paper_size": "A5", "probe_points": hand})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] and body["limit_mm"] == 3.0 and [c["corner"] for c in body["corners"]] == ["P0", "P1", "P2", "P3"]
+    assert body["measured_points"] == hand and len(body["probe_points"]) == 4 and body["max_deviation_mm"] < 2
+    assert _sql("select count(*) from paper_positions where robot_id=:r", r=robot) == 0
+    bad = _nudge(hand, [(0, 0), (0, 0), (0, 0), (7.0, 5.0)])
+    r = client.post(f"{T}/robots/{robot}/paper-positions/check", headers=tech[0], json={"paper_size": "A5", "probe_points": bad})
+    assert r.status_code == 200 and not r.json()["ok"] and r.json()["suspect"] == "P3"
+    r = client.post(f"{T}/robots/{robot}/paper-positions/check", headers=tech[0],
+                    json={"paper_size": "A5", "probe_points": [hand[0], hand[2], hand[1], hand[3]]})
+    assert r.status_code == 422 and _err(r) == "PROBE_ORDER_MIRRORED"
+
+
+def test_saving_stores_the_fitted_rectangle_and_the_measured_corners(client, wcat, robot, tech):
+    _give(robot, tech[1])
+    hand = _nudge(_turned(148, 210, 0.6), [(0.9, -0.7), (-1.0, 0.4), (0.5, 1.0), (-0.4, -0.9)])
+    r = _save_size(client, tech, robot, "A5", hand)
+    assert r.status_code == 201, r.text
+    row = r.json()
+    assert row["measured_points"] == hand and row["probe_points"] != hand
+    assert row["fit"]["ok"] and row["fit"]["max_deviation_mm"] < 2
+    listed = client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0]).json()["positions"][0]
+    assert listed["probe_points"] == row["probe_points"] and listed["fit"] == row["fit"]
+    one_off = _nudge(hand, [(0, 0), (0, 0), (6.5, -5.0), (0, 0)])
+    r = _save_size(client, tech, robot, "A5", one_off)
+    assert r.status_code == 422 and _err(r) == "CORNER_OFF_RECTANGLE", r.text
+    assert r.json()["error"]["details"]["suspect"] == "P2" and "nghi đo sai nhất: P2" in r.json()["error"]["message"]
+    assert [p["id"] for p in client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0]).json()["positions"]] == [row["id"]]

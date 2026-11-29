@@ -33,7 +33,7 @@ def _drawn(ch: str) -> list[list[tuple[float, float]]]:
     """The Hershey glyph of a box in Hershey units; marks lifted clear of the letter (a writer's gap)."""
     g = HersheySource("futural").char(ch)
     lift = lambda s: [(x, y - (2.5 if min(v for _, v in s) < 0 else -1.0)) for x, y in s]   # noqa: E731
-    return g.base + [lift(m) for m in g.marks]
+    return g.base + [lift(m) for m in g.marks + g.tones]
 
 
 def _x_offset(cell, polys, shift=0.0) -> float:

@@ -518,6 +518,39 @@ class ToPickupIn(BaseModel):
     reason: str = Field(min_length=5, max_length=1000, description="What happened with the delivery (the carrier's reason, what was agreed).")
 
 
+class PickupContactIn(BaseModel):
+    result: Literal["CONTACTED", "UNREACHABLE"] = Field(description="CONTACTED: the customer was reached. UNREACHABLE: nobody "
+                                                                    "answered. The countdown to the cancellation starts now.")
+    note: str = Field(min_length=5, max_length=1000, description="What came of the call (when, what was agreed).")
+
+
+class PickupMarkOut(BaseModel):
+    result: str
+    note: str | None
+    marked_at: datetime
+    marked_by_name: str = ""
+    cancel_after_days: int
+    cancel_at: datetime = Field(description="When the order is cancelled if it is still not collected (marked_at + the days).")
+
+
+class PickupFollowupOut(BaseModel):
+    order_id: int
+    applies: bool = Field(description="The order waits to be collected at the workshop (READY_TO_DELIVER, PICKUP).")
+    waiting_since: datetime | None
+    waited_days: int
+    overdue_days: int = Field(description="After this many days waiting the Managers are told and the contact may be recorded.")
+    overdue: bool
+    contacted_days: int = Field(description="Days until the cancellation after a CONTACTED record.")
+    unreachable_days: int = Field(description="Days until the cancellation after an UNREACHABLE record.")
+    mark: PickupMarkOut | None = Field(description="The record in force (the latest of this wait), or null: nothing counts down.")
+    sms_enabled: bool = Field(default=False, description="The Admin switched text SMS to customers on; off by default, and "
+                                                         "then the screen says nothing about SMS.")
+    sms: Literal["OFF", "QUEUED", "NO_PHONE", "UNAVAILABLE"] | None = Field(
+        default=None, description="Only in the answer to a new record. OFF: text SMS is switched off, nothing was tried. QUEUED: "
+                                  "an SMS was handed over to be sent after the save (best effort). NO_PHONE: the order has no "
+                                  "number. UNAVAILABLE: switched on, but this server cannot send a free-text SMS.")
+
+
 class ClosePreviewOut(BaseModel):
     order_id: int
     order_status: str
@@ -625,6 +658,33 @@ class PaperPositionIn(BaseModel):
         return self
 
 
+class PaperPositionCheckIn(BaseModel):
+    """0038: the corners just measured, checked and fitted without saving."""
+    paper_size: Literal["A4", "A5", "A6"]
+    probe_points: list[dict[str, float]] = Field(min_length=4, max_length=400)
+
+
+class CornerDeviation(BaseModel):
+    corner: str
+    deviation_mm: float
+    ok: bool
+
+
+class PaperPositionCheckOut(BaseModel):
+    paper_size: str
+    width_mm: float
+    height_mm: float
+    probe_points: list[dict[str, float]] = Field(description="P0..P3 on the fitted rectangle: what saving would store.")
+    measured_points: list[dict[str, float]]
+    corners: list[CornerDeviation]
+    max_deviation_mm: float
+    plane_max_mm: float = Field(description="Largest distance of a measured corner from the plane fitted through the four.")
+    limit_mm: float = Field(description="A corner further than this from the rectangle is refused on save (CORNER_OFF_RECTANGLE).")
+    ok: bool
+    suspect: str | None = Field(default=None, description="When not ok: the corner most likely set down wrong (the other three "
+                                "agree best with the sheet without it). The fit shares one corner's error out over all four.")
+
+
 class PaperPositionRetireIn(BaseModel):
     reason: Annotated[str, StringConstraints(max_length=500)]
 
@@ -638,7 +698,11 @@ class PaperPositionOut(BaseModel):
     paper_type_id: int | None = Field(default=None, description="The paper picked when measuring, if any (0036 rows).")
     paper_code: str = ""
     paper_name: str = ""
-    probe_points: Any
+    probe_points: Any = Field(description="0038: P0..P3 of the sheet-sized rectangle fitted to the measured corners (what a job uses).")
+    measured_points: Any = Field(default=None, description="0038: the corners as measured; null on rows saved before 0038 "
+                                 "(their probe_points are the measured corners).")
+    fit: dict[str, Any] | None = Field(default=None, description="0038: {corners: [{corner, deviation_mm, ok}], max_deviation_mm, "
+                                       "plane_max_mm, limit_mm, ok}; null before 0038.")
     frame_transform: dict[str, Any] | None = None
     has_motion: bool = Field(default=False, description="The motion / workspace block is saved with it (needed for a REAL run).")
     note: str | None = None

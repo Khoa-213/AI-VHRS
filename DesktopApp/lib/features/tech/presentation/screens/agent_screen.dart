@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/storage/secure_storage_service.dart';
 import '../../../../core/widgets/widgets.dart';
 import '../../../auth/domain/models/auth_state.dart';
 import '../../../auth/presentation/auth_notifier.dart';
@@ -257,8 +258,10 @@ Future<bool> startAgentAsSignedIn(BuildContext context, WidgetRef ref) async {
     if (password == null || password.isEmpty) return false;
     ref.read(authNotifierProvider.notifier).rememberPassword(password);
   }
+  final refreshToken =                                                   // the agent continues this app's session
+      await ref.read(secureStorageProvider).getRefreshToken(timeout: const Duration(seconds: 3));
   if (!context.mounted || agent.busy) return false;
-  await agent.start(email: auth.email, password: password);
+  await agent.start(email: auth.email, password: password, refreshToken: refreshToken);
   return true;
 }
 

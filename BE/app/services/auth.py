@@ -168,15 +168,25 @@ class AuthService:
         acc = self.repo.get_by_email(email)
         if acc is None or acc.status != AccountStatus.ACTIVE:
             return
-        link = f"{web_url(self.cfg)}/reset-password"         # the page where the code is typed; no token (2026-11-26)
-        otp = PhoneOtpService(self.session, None)
         try:
             with self.session.begin_nested():
-                otp._issue(acc.id, email_key(acc.id), EMAIL_RESET.replace("{link}", link),
-                           deliver=lambda body: self._mail(acc.email, "Mã đặt lại mật khẩu AI-VHRS", body),
-                           ttl_seconds=EMAIL_OTP_SECONDS)
+                self.send_reset_code(acc)
         except AppError as exc:                    # resend wait / daily limit: same answer, nothing sent
             log.info("password reset mail not sent: %s", exc.code)
+
+    def send_reset_code(self, acc: Account) -> None:
+        """The reset e-mail with its 6-digit code. Raises the resend wait / daily limit (the Admin's button shows it; the
+        public "forgot password" swallows it so that addresses cannot be told apart)."""
+        link = f"{web_url(self.cfg)}/reset-password"         # the page where the code is typed; no token (2026-11-26)
+        PhoneOtpService(self.session, None)._issue(
+            acc.id, email_key(acc.id), EMAIL_RESET.replace("{link}", link),
+            deliver=lambda body: self._mail(acc.email, "Mã đặt lại mật khẩu AI-VHRS", body), ttl_seconds=EMAIL_OTP_SECONDS)
+
+    def set_password_for(self, acc: Account, new_password: str) -> None:
+        """A new password chosen for the account by the Admin: every device is signed out and the owner gets the usual
+        "your password was changed" e-mail."""
+        security.validate_password_strength(new_password)
+        self._set_password(acc, new_password)
 
     def confirm_password_reset_code(self, email: str, code: str, new_password: str) -> None:
         """The 6-digit code of the reset e-mail (2026-11-26). Wrong guesses are counted (5, then the code is burned)."""

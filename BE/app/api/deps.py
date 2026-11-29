@@ -15,7 +15,7 @@ from app.core import security
 from app.core.net import resolve_client_ip
 from app.core.errors import AppError
 from app.db.session import get_session
-from app.models.account import Account, AccountStatus
+from app.models.account import Account, AccountStatus, RoleCode
 from app.repositories.sessions import SessionRepository
 
 # tokenUrl powers the "Authorize" form in Swagger UI (username = email).
@@ -97,7 +97,31 @@ def current_principal(request: Request, session: SessionDep, token: Annotated[st
     if (acc is None or acc.status != AccountStatus.ACTIVE
             or (acc.locked_until and acc.locked_until > datetime.now(timezone.utc))):
         raise AppError(401, "NOT_AUTHENTICATED", "Phiên đăng nhập không còn hiệu lực.")
+    _maintenance_gate(request, acc)
     return Principal(account=acc, session_id=sid)
+
+
+MAINTENANCE_DEFAULT = "Hệ thống đang bảo trì. Vui lòng quay lại sau."
+_MAINTENANCE_OPEN = ("/api/v1/auth/",)        # signing out (and the token refresh) must keep working
+
+
+def _maintenance_gate(request: Request, acc: Account) -> None:
+    """The Admin's maintenance switch (2026-11-30): `customers` keeps signed-in customers out, `all` everyone but the Admins.
+
+    Checked here, where the account is known, so it covers every signed-in route at once. Never kept out: the Admin, a robot
+    agent (its key does not come through here: a robot in the middle of a page must be able to report), anything without a
+    sign-in (payment and carrier callbacks, the public catalogue, signing in itself) and the auth routes."""
+    from app.core import runtime_switches
+    mode = runtime_switches.value("maintenance_mode")
+    if mode not in ("customers", "all"):
+        return
+    role = acc.role.code
+    if role == RoleCode.ADMIN.value or (mode == "customers" and role != RoleCode.CUSTOMER.value):
+        return
+    if request.url.path.startswith(_MAINTENANCE_OPEN):
+        return
+    note = runtime_switches.value("maintenance_message")
+    raise AppError(503, "MAINTENANCE", note or MAINTENANCE_DEFAULT, {"scope": mode, "note": note})
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]

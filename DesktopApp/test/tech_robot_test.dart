@@ -10,6 +10,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:ai_vhrs_mobile/core/network/network_exceptions.dart';
+import 'package:ai_vhrs_mobile/core/widgets/custom_button.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/agent_process.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/prefs.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/providers.dart';
@@ -75,6 +76,15 @@ class _Api implements TechApi {
   final saved = <(int, String, List<Mm3>, Map<String, dynamic>?, String?)>[];
   final retired = <(int, String)>[];
   Object? saveError;
+  /// 0038 check answer; null = an older server without the check route.
+  SheetCheck? check;
+  final checked = <List<Mm3>>[];
+
+  @override
+  Future<SheetCheck?> checkPaperPosition(int robotId, {required String paperSize, required List<Mm3> points}) async {
+    checked.add(points);
+    return check;
+  }
 
   @override
   Future<void> savePaperPosition(int robotId,
@@ -329,6 +339,54 @@ void main() {
       expect(motion, _motion);
       expect(find.byType(MeasurePaperDialog), findsNothing);
       expect(find.text('Paper position saved.'), findsOneWidget);
+    });
+
+    SheetCheck sheet({required bool ok, String? suspect}) => SheetCheck.fromJson({
+          'probe_points': [for (final p in _a5) {'x': p.x, 'y': p.y, 'z': p.z}],
+          'corners': [
+            for (final (i, d) in [1.2, 0.8, 2.6, 1.9].indexed)
+              {'corner': 'P$i', 'deviation_mm': ok ? d : d + 1.5, 'ok': ok || i != 2},
+          ],
+          'max_deviation_mm': ok ? 2.6 : 4.1,
+          'limit_mm': 3,
+          'ok': ok,
+          'suspect': suspect,
+        });
+
+    Future<void> readAll(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(TechButton, 'Measure again'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await tester.tap(find.widgetWithText(TechButton, 'Read P$i'));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    testWidgets('0038: the four corners are fitted to the sheet; each shows how far it is off', (tester) async {
+      final api = _Api()..check = sheet(ok: true);
+      await _pump(tester, '/tech/robot', api: api, agent: _Agent(_a5), agentDir: _agentDir().path, size: const Size(1440, 1600));
+      await readAll(tester);
+      expect(api.checked.single, _a5, reason: 'checked once, when the fourth corner is in');
+      expect(find.text('2.6 mm off the fitted sheet'), findsOneWidget);
+      expect(find.textContaining('The sheet fits: corners at most 2.6 mm off (limit 3 mm)'), findsOneWidget);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Save position')).onPressed, isNotNull);
+    });
+
+    testWidgets('0038: a corner too far off names the one to read again and blocks saving', (tester) async {
+      final api = _Api()..check = sheet(ok: false, suspect: 'P2');
+      await _pump(tester, '/tech/robot', api: api, agent: _Agent([..._a5, ..._a5]), agentDir: _agentDir().path,
+          size: const Size(1440, 1600));
+      await readAll(tester);
+      expect(find.textContaining('most likely set down wrong'), findsOneWidget);
+      expect(find.textContaining('read P2 again first'), findsOneWidget);
+      final save = find.widgetWithText(TechButton, 'Save position');
+      expect(tester.widget<TechButton>(save).onPressed, isNull);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Read again').at(2)).style, CustomButtonStyle.primary);
+      api.check = sheet(ok: true);                                       // P2 read again, now it fits
+      await tester.tap(find.widgetWithText(TechButton, 'Read again').at(2));
+      await tester.pumpAndSettle();
+      expect(api.checked, hasLength(2));
+      expect(tester.widget<TechButton>(save).onPressed, isNotNull);
     });
 
     testWidgets('a refused save stays open with the reason', (tester) async {

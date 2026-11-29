@@ -362,6 +362,55 @@ export async function managerClosePreview(orderId: number): Promise<ClosePreview
   return { orderStatus: r.order_status, allowed: r.allowed, errorCode: r.error_code, message: r.message, refundable: Number(r.refundable) }
 }
 
+// ---------- an order nobody comes to collect (manager.py, owner's rule 2026-11-30) ----------
+
+export type ContactResult = 'CONTACTED' | 'UNREACHABLE'
+
+export interface PickupFollowup {
+  /** The order waits to be collected at the workshop. */
+  applies: boolean
+  waitedDays: number
+  /** After this many days the Managers are told and the contact may be recorded. */
+  overdueDays: number
+  overdue: boolean
+  /** Days until the order is cancelled after each kind of record. */
+  contactedDays: number
+  unreachableDays: number
+  /** The record in force; without one nothing counts down. */
+  mark: { result: ContactResult; note: string | null; markedAt: string; markedBy: string; cancelAfterDays: number; cancelAt: string } | null
+  /** The Admin switched text SMS to customers on. Off by default, and then the screen says nothing about SMS. */
+  smsEnabled: boolean
+  /** Only in the answer to a new record: what became of the SMS to the customer (OFF: text SMS is switched off). */
+  sms: 'OFF' | 'QUEUED' | 'NO_PHONE' | 'UNAVAILABLE' | null
+}
+
+interface RawPickupFollowup {
+  applies: boolean; waited_days: number; overdue_days: number; overdue: boolean; contacted_days: number; unreachable_days: number
+  mark: { result: ContactResult; note: string | null; marked_at: string; marked_by_name: string; cancel_after_days: number; cancel_at: string } | null
+  sms_enabled?: boolean
+  sms?: 'OFF' | 'QUEUED' | 'NO_PHONE' | 'UNAVAILABLE' | null
+}
+
+const toPickupFollowup = (r: RawPickupFollowup): PickupFollowup => ({
+  applies: r.applies, waitedDays: r.waited_days, overdueDays: r.overdue_days, overdue: r.overdue,
+  contactedDays: r.contacted_days, unreachableDays: r.unreachable_days, sms: r.sms ?? null, smsEnabled: !!r.sms_enabled,
+  mark: r.mark ? { result: r.mark.result, note: r.mark.note, markedAt: r.mark.marked_at, markedBy: r.mark.marked_by_name,
+    cancelAfterDays: r.mark.cancel_after_days, cancelAt: r.mark.cancel_at } : null,
+})
+
+/** `GET /manager/orders/{id}/pickup-followup`: how long the order has waited for collection and what was recorded so far. */
+export const pickupFollowup = async (orderId: number): Promise<PickupFollowup> =>
+  toPickupFollowup(await api<RawPickupFollowup>(`/manager/orders/${orderId}/pickup-followup`))
+
+/**
+ * The Manager records what came of calling the customer of an order overdue for collection
+ * (`POST /manager/orders/{id}/pickup-contact`). The countdown to the cancellation starts now: 7 days when the customer was
+ * reached, 3 when nobody answered (the backend's settings). The customer is told the last moment in the app, by e-mail and
+ * by SMS; nothing is given back when the order is cancelled.
+ */
+export const markPickupContact = async (orderId: number, result: ContactResult, note: string): Promise<PickupFollowup> =>
+  toPickupFollowup(await api<RawPickupFollowup>(`/manager/orders/${orderId}/pickup-contact`, { method: 'POST', body: { result, note } }))
+
 /**
  * A Manager ends an order that will not complete (`POST /manager/orders/{id}/close`). `refundAmount` (VND, 0 to the preview's
  * `refundable`) only opens a refund request the Staff pay out by hand; nothing is transferred here.
