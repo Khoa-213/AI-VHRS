@@ -198,7 +198,8 @@ class AgentService:
         self.sessions: dict[str, Session] = {}
         # (code, email, password) set by `serve` when the desktop app started this agent: the app opens the workstation
         # screen with that code so the technician signed in to the app is signed in to the screen too (no second login).
-        self.screen_login: tuple[str, str, str] | None = None
+        self.screen_login: tuple[str, str, str, str | None] | None = None   # (code, email, password, the app's refresh token)
+        self.screen_password_refused = False        # a refused password is never sent again: 5 refusals lock the account 15 min
         # Email of the technician whose session the backend link holds (desktop app start). Jobs that technician loaded from
         # the app arrive through the link (owner id 0); that technician may switch REAL on for them at this workstation.
         self.link_owner: str | None = None
@@ -307,6 +308,19 @@ class AgentService:
             raise ApiError(exc.status, exc.code, "Đăng nhập thất bại.") from exc
         except httpx.HTTPError as exc:
             raise ApiError(503, "BACKEND_UNREACHABLE", f"Không gọi được máy chủ: {exc}") from exc
+        return self._screen_session(out)
+
+    def login_refresh(self, refresh_token: str) -> dict[str, Any]:
+        """A screen session that continues the app's own login session (`/auth/refresh` keeps its id): no password sent."""
+        try:
+            out = self.bridge("").root_req("POST", "/auth/refresh", auth=False, json={"refresh_token": refresh_token})
+        except BridgeError as exc:
+            raise ApiError(exc.status, exc.code, "Phiên đăng nhập của ứng dụng không còn hiệu lực.") from exc
+        except httpx.HTTPError as exc:
+            raise ApiError(503, "BACKEND_UNREACHABLE", f"Không gọi được máy chủ: {exc}") from exc
+        return self._screen_session(out)
+
+    def _screen_session(self, out: dict[str, Any]) -> dict[str, Any]:
         role = out["account"]["role"]
         if role not in ROLE_VIEW:
             raise ApiError(403, "FORBIDDEN", "Chỉ Technical Staff và Manager dùng được bảng điều khiển robot.")
@@ -318,7 +332,21 @@ class AgentService:
         sl = self.screen_login
         if sl is None or not hmac.compare_digest(code.encode(), sl[0].encode()):
             raise ApiError(401, "SCREEN_CODE_INVALID", "Mã đăng nhập từ ứng dụng không đúng: đăng nhập bằng tài khoản.")
-        return self.login(sl[1], sl[2])
+        if sl[3]:                                   # the app's session first: no password on the wire, nothing to lock the account
+            try:
+                return self.login_refresh(sl[3])
+            except ApiError as exc:
+                if exc.status not in (401, 403):
+                    raise
+        if self.screen_password_refused:
+            raise ApiError(401, "LOGIN_FAILED", "Mật khẩu ứng dụng đưa cho agent đã bị từ chối; agent không thử lại để tài khoản không "
+                           "bị khoá. Đăng xuất, đăng nhập lại ứng dụng rồi khởi động lại agent.")
+        try:
+            return self.login(sl[1], sl[2])
+        except ApiError as exc:
+            if exc.status == 401:
+                self.screen_password_refused = True
+            raise
 
     # ---- robots
     def kin(self):
@@ -1097,7 +1125,8 @@ def serve(cfg: ServerConfig, *, stop_on_stdin_eof: bool = False, parent_pid: int
     if email and password and not key:                                # the desktop app: log in, get a short-lived key, renew it
         from vhrs_agent.link import LinkClient
         from vhrs_agent.session_key import SessionKeyError, SessionKeyProvider
-        provider = SessionKeyProvider(cfg.backend_url, email, password, robot_id=cfg.robot_id)
+        provider = SessionKeyProvider(cfg.backend_url, email, password, robot_id=cfg.robot_id,
+                                      refresh_token=os.environ.get("VHRS_TECH_REFRESH_TOKEN") or None)
         try:
             provider.start()
         except SessionKeyError as exc:
@@ -1105,9 +1134,12 @@ def serve(cfg: ServerConfig, *, stop_on_stdin_eof: bool = False, parent_pid: int
         link = LinkClient(service, provider=provider)
         threading.Thread(target=link.run_forever, daemon=True, name="backend-link").start()
         print(f"Backend link ON (session of {email} on robot {provider.robot_id}); the key renews itself")
+        if not provider.app_session:
+            print("Note: the agent signed in on its own, not with the app's session: REAL run, dry run and align from the app "
+                  "will be refused (REAL_ONLY_AT_WORKSTATION). Sign out, sign in again and restart the agent from the app.")
         code = os.environ.get("VHRS_SCREEN_CODE", "")
         if len(code) >= 16:                                           # the app signs the screen in with this code
-            service.screen_login = (code, email, password)
+            service.screen_login = (code, email, password, os.environ.get("VHRS_TECH_REFRESH_TOKEN") or None)
         service.link_owner = email.lower()
     elif key:
         from vhrs_agent.link import LinkClient
