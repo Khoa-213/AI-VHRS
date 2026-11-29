@@ -34,9 +34,13 @@ class ImageAnalysis:
     chars_min: int
     chars_max: int
     chars_estimate: int
+    # Why `warning` is set, so the customer is told what is wrong with the photo and not only that something is
+    # (owner request 2026-11-29): BLURRY | TOO_DARK | TOO_BRIGHT | LOW_CONTRAST | NO_WRITING. Empty = no warning.
+    issues: tuple[str, ...] = ()
 
     def as_quality_result(self) -> dict[str, Any]:
         d = asdict(self)
+        d["issues"] = list(self.issues)
         d["analysed"] = True
         d["method"] = "opencv-heuristic-v1"
         return d
@@ -101,11 +105,13 @@ def analyze_image(data: bytes, *, rotation_deg: int = 0, crop_box: dict[str, Any
     brightness = float(np.median(img))
     contrast = brightness - float(np.percentile(img, 1))
     low, high, est = _estimate_chars(img)
-    warning = (sharpness < SHARPNESS_MIN or not BRIGHTNESS_RANGE[0] <= brightness <= BRIGHTNESS_RANGE[1]
-               or contrast < CONTRAST_MIN or est == 0)
+    issues = tuple(code for code, hit in (                 # the same limits as before; only named now
+        ("BLURRY", sharpness < SHARPNESS_MIN), ("TOO_DARK", brightness < BRIGHTNESS_RANGE[0]),
+        ("TOO_BRIGHT", brightness > BRIGHTNESS_RANGE[1]), ("LOW_CONTRAST", contrast < CONTRAST_MIN),
+        ("NO_WRITING", est == 0)) if hit)
     return ImageAnalysis(width=int(img.shape[1]), height=int(img.shape[0]), sharpness=round(sharpness, 1),
-                         brightness=round(brightness, 1), contrast=round(contrast, 1), warning=warning,
-                         chars_min=low, chars_max=high, chars_estimate=est)
+                         brightness=round(brightness, 1), contrast=round(contrast, 1), warning=bool(issues),
+                         chars_min=low, chars_max=high, chars_estimate=est, issues=issues)
 
 
 def sniff_mime(data: bytes) -> str | None:

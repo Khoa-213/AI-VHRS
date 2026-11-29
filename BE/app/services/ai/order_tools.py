@@ -200,8 +200,9 @@ class OrderTools:
         if order.order_type == OrderType.OT1_COPY_RESTORE:
             out["restoration_mode"] = order.restoration_mode
             out["images"] = [{"n": n + 1, "quality_warning": bool(r.is_quality_warning),
+                              "is_pdf": r.mime_type == "application/pdf",
                               "quality": {k: v for k, v in (r.quality_result or {}).items()
-                                          if k in ("analysed", "sharpness", "brightness", "contrast", "reason")}}
+                                          if k in ("analysed", "sharpness", "brightness", "contrast", "reason", "issues")}}
                              for n, r in enumerate(x for x in inputs if x.kind == OrderInputKind.ORIGINAL_IMAGE)]
         else:
             row = self._text_row(order)
@@ -231,17 +232,29 @@ class OrderTools:
                 "metrics": {k: (rev.metrics or {}).get(k) for k in ("total_stroke_mm", "pen_lift_count", "estimated_writing_sec")}}
 
     def sketch_needed(self) -> str | None:
-        """Why the order needs (a new) drawing now: NO_SKETCH (text + template but never drawn) | INPUTS_CHANGED (content
-        changed after the drawing) | None. Only template orders: the other types draw from photos / a canvas."""
+        """Why the order needs (a new) drawing now: NO_SKETCH (there is something to draw from and it was never drawn) |
+        INPUTS_CHANGED (the content changed after the drawing) | None.
+
+        A template order draws from its text and template. A restoration order (OT-1, owner request 2026-11-29: the customer
+        hands the photo to the assistant) draws from its photos: the engine restores JPG / PNG only, so with a PDF among them
+        nothing is drawn here (the engine would refuse the order, PDF_NOT_SUPPORTED_AI). A canvas drawing is never redrawn."""
         order = self.order()
-        if order.order_type != OrderType.OT3_TEMPLATE:
-            return None
-        row = self._text_row(order)
-        if row is None or not (row.text_content or "").strip() or row.template_id is None:
+        if order.order_type == OrderType.OT1_COPY_RESTORE:
+            photos = [x for x in OrderRepository(self.session).inputs(order.id) if x.kind == OrderInputKind.ORIGINAL_IMAGE]
+            if not photos or any(x.mime_type == "application/pdf" for x in photos):
+                return None
+        elif order.order_type == OrderType.OT3_TEMPLATE:
+            row = self._text_row(order)
+            if row is None or not (row.text_content or "").strip() or row.template_id is None:
+                return None
+        else:
             return None
         if order.current_sketch_revision_id is None:
             return "NO_SKETCH"
         return "INPUTS_CHANGED" if self.work.view(order.id)["inputs_changed"] else None
+
+    def draws_from_photos(self) -> bool:
+        return self.order().order_type == OrderType.OT1_COPY_RESTORE
 
     def sketch_pages(self) -> int | None:
         order = self.order()

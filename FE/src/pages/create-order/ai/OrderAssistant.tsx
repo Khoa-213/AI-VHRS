@@ -1,17 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  ArrowClockwise, ArrowCounterClockwise, ArrowUp, CaretLeft, ChatCircleText, ChatsCircle, ClockCounterClockwise, NotePencil, PencilSimpleLine,
-  Sparkle, Trash, X,
+  ArrowClockwise, ArrowCounterClockwise, ArrowUp, CaretLeft, ChatCircleText, ChatsCircle, ClockCounterClockwise, ImageSquare, NotePencil,
+  PencilSimpleLine, Sparkle, Trash, X,
 } from '@phosphor-icons/react'
 import { useLocale, useT } from '../../../i18n'
 import { ApiError } from '../../../services/api'
 import {
   aiConversation, aiSessions, aiStatus, applyProposal, deleteAiSession, redoSketch, redrawSketch, rejectProposal, revertProposal,
   selectionSize, sendAiMessage, staleReason, undoSketch,
-  type AiEvent, type AiMessage, type AiProposal, type AiSelection, type AiSession, type AiStatus, type EnsureOrder, type ReloadOrder,
+  type AiEvent, type AiMessage, type AiProposal, type AiSelection, type AiSession, type AiStatus, type AttachPhotos, type EnsureOrder, type ReloadOrder,
   type SketchInfo,
 } from '../../../services/orderAi'
-import { errText, orderErrorKey } from '../../../services/orders'
+import { ACCEPTED_UPLOADS, errText, orderErrorKey, type PhotoIssue } from '../../../services/orders'
 import ProposalCard, { type ProposalAction } from './ProposalCard'
 import RichText from './RichText'
 import StaffChat from './StaffChat'
@@ -37,12 +37,27 @@ const newRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
  * Conversations (migration 0031): "New chat" clears the panel without calling the backend; the first message then goes with
  * `new_session` and the next ones with the `session_id` it returned. The history lists the order's conversations; a draft's can
  * be deleted. A new conversation does not remember the others but still sees the order as it is now.
+ *
+ * Restoration orders (owner request 2026-11-29): the picture button hands photos of handwriting to the assistant. They are
+ * uploaded as the order's photos (`onAttach`, the same upload as the upload box), then a message saying so is sent, and the
+ * turn comes back with the strokes restored from them. The assistant never sees the picture itself: the workshop's
+ * restoration engine reads it, and the assistant edits the restored strokes by named commands.
  */
-export default function OrderAssistant({ orderId, ensureOrder, sketch, selection, onClearSelection, onChanged, onBusy, onConsentNeeded }: {
+export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded }: {
   orderId: number | null
   /** The draft on the server; it is created when the first message is sent. */
   ensureOrder: EnsureOrder
   sketch: SketchInfo | null
+  /** The draft is a restoration order: it is drawn from photos, not from typed words. */
+  photoMode: boolean
+  /** Photos the order has. */
+  photoCount: number
+  /** Photos the backend's quality check warns about (`n`: the photo's number on the form), with what is wrong with each. */
+  photoWarnings: { n: number; issues: PhotoIssue[] }[]
+  /** A photo is on its way to the server. */
+  uploading: boolean
+  /** Uploads photos as the order's photos; answers how many were added (0 when the customer cancelled or all failed). */
+  onAttach: AttachPhotos
   /** What the customer picked on the sketch (sent with the next message). */
   selection: AiSelection
   onClearSelection: () => void
@@ -84,8 +99,11 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
   // Dev only: the backend's status and code under the translated text, so a failure can be told apart.
   const [errInfo, setErrInfo] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
+  const filePick = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const loadedFor = useRef<number | null>(null)
+  /** A message is being sent: the conversation read for a draft created meanwhile (by an upload) must not replace it. */
+  const sending = useRef(false)
 
   const fail = (e: unknown, key?: string) => {
     setErr(key ?? orderErrorKey(e))
@@ -108,7 +126,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
     let live = true
     aiConversation(orderId)
       .then((c) => {
-        if (!live) return
+        if (!live || sending.current) return
         setMessages(c.messages)
         setSessionId(c.sessionId)
       })
@@ -168,6 +186,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
     setFreshId(null)
     setHoldId(null)
     setEchoed(false)
+    sending.current = true
     let answered: number | string | null = null
     await work(async () => {
       let id: number | null = orderId
@@ -189,7 +208,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
         if (stageOn.current) setHoldId(turn.reply.id)
         setEchoed(true)
         setMessages((m) => [...m, turn.user, turn.reply])
-        setText('')
+        if (said === undefined) setText('')            // a sentence sent for the customer leaves what they were typing
         onClearSelection()
         // An answer that only changes what Undo brings back goes straight onto the order (the sketch box shows it now). One that
         // changes more, or draws over the customer's own edits, waits on its card for Apply or Skip.
@@ -219,6 +238,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
         if (id !== null && sid !== null) await refresh(id, sid)
       }
     })
+    sending.current = false
     // The stage plays its ending (green, then the ball settles on the avatar) before the answer unfolds; never longer than 4 s.
     if (stageOn.current) {
       setStageEnd(answered !== null ? 'ok' : 'fail')
@@ -236,6 +256,14 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
     setFreshId(answered)
     setPending(null)
     setProgress([])
+  }
+
+  /** Photos handed to the assistant: uploaded as the order's photos, then the assistant is told and restores them. */
+  const attach = async (files: File[]) => {
+    if (!files.length || busy || uploading) return
+    setErr('')
+    const n = await onAttach(files)
+    if (n > 0) await send(t(n === 1 ? 'oa.photoSent.one' : 'oa.photoSent.many', { n }))
   }
 
   /** Apply or skip a waiting answer, or take an applied one back; then the order and the sketch are loaded again. */
@@ -422,7 +450,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
       <div className="oa-list" ref={list} role="log" aria-live="polite" aria-label={t('oa.title')}>
         {!messages.length && !pending && (
           <div className="oa-hero">
-            <b className="oa-hero-title">{t(fresh ? 'oa.newChat' : 'oa.emptyTitle')}</b>
+            <b className="oa-hero-title">{t(fresh ? 'oa.newChat' : photoMode ? 'oa.emptyTitlePhoto' : 'oa.emptyTitle')}</b>
             {fresh && <span className="oa-fine">{t('oa.newChatHint')}</span>}
           </div>
         )}
@@ -430,17 +458,25 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
           <span className="oa-avatar oa-avatar--sm" aria-hidden="true"><Sparkle weight="fill" /></span>
           <div className="oa-col">
             <div className="oa-by"><b>{t('oa.title')}</b></div>
-            <div className="oa-msg oa-msg--bot"><p>{t('oa.hello')}</p></div>
+            <div className="oa-msg oa-msg--bot"><p>{t(photoMode ? 'oa.helloPhoto' : 'oa.hello')}</p></div>
           </div>
         </div>
         {!messages.length && !pending && !unavailable && (
           <div className="oa-try">
-            {[1, 2].map((n) => (
-              <button key={n} type="button" className="oa-suggest" disabled={busy} onClick={() => { setText(t(`oa.ex.${n}`)); input.current?.focus() }}>
-                <PencilSimpleLine aria-hidden="true" className="oa-suggest-icon" />
-                <span>{t(`oa.ex.${n}`)}</span>
+            {photoMode && photoCount === 0 ? (
+              <button type="button" className="oa-suggest" disabled={busy || uploading || !canWrite} onClick={() => filePick.current?.click()}>
+                <ImageSquare aria-hidden="true" className="oa-suggest-icon" />
+                <span>{t('oa.attachFirst')}</span>
               </button>
-            ))}
+            ) : [1, 2].map((n) => {
+              const key = `${photoMode ? 'oa.exPhoto' : 'oa.ex'}.${n}`
+              return (
+                <button key={n} type="button" className="oa-suggest" disabled={busy} onClick={() => { setText(t(key)); input.current?.focus() }}>
+                  <PencilSimpleLine aria-hidden="true" className="oa-suggest-icon" />
+                  <span>{t(key)}</span>
+                </button>
+              )
+            })}
           </div>
         )}
 
@@ -496,6 +532,14 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
             <button type="button" className="oa-link" disabled={busy || orderId === null} onClick={() => move('redraw')}>{t('oa.redraw')}</button>
           </div>
         )}
+        {photoMode && photoWarnings.length > 0 && (
+          <div className="oa-note oa-note--warn oa-note--photo" role="status">
+            {photoWarnings.map((w) => (
+              <span key={w.n}>{t('oa.photoWarn', { n: w.n, why: w.issues.map((code) => t(`co.quality.short.${code}`)).join(', ') })}</span>
+            ))}
+            <span className="oa-note-tail">{t('oa.photoWarn.tail')}</span>
+          </div>
+        )}
         {ask && (
           <div className="oa-note oa-note--warn" role="alert">
             <span>{t(`oa.ask.${ask}`)}</span>
@@ -509,12 +553,19 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
         ) : (
           <>
             <div className={`oa-composer${busy ? ' busy' : ''}`}>
-              {picked > 0 && (
+              {(picked > 0 || uploading || (photoMode && photoCount > 0)) && (
                 <div className="oa-chips">
-                  <span className="oa-chip" role="status">
-                    {t('oa.picked', { n: picked })}
-                    <button type="button" aria-label={t('oa.clearPick')} title={t('oa.clearPick')} disabled={busy} onClick={onClearSelection}><X aria-hidden="true" weight="bold" /></button>
-                  </span>
+                  {uploading ? (
+                    <span className="oa-chip oa-chip--plain" role="status">{t('co.uploading')}</span>
+                  ) : photoMode && photoCount > 0 && (
+                    <span className="oa-chip oa-chip--plain">{t(photoCount === 1 ? 'oa.photos.one' : 'oa.photos.many', { n: photoCount })}</span>
+                  )}
+                  {picked > 0 && (
+                    <span className="oa-chip" role="status">
+                      {t('oa.picked', { n: picked })}
+                      <button type="button" aria-label={t('oa.clearPick')} title={t('oa.clearPick')} disabled={busy} onClick={onClearSelection}><X aria-hidden="true" weight="bold" /></button>
+                    </span>
+                  )}
                 </div>
               )}
               <div className="oa-input">
@@ -525,7 +576,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
                   value={text}
                   disabled={busy || outOfTurns}
                   aria-label={t('oa.inputLabel')}
-                  placeholder={t(outOfTurns ? 'oa.noTurns' : picked ? 'oa.placeholderPicked' : 'oa.placeholder')}
+                  placeholder={t(outOfTurns ? 'oa.noTurns' : picked ? 'oa.placeholderPicked' : photoMode ? 'oa.placeholderPhoto' : 'oa.placeholder')}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -536,6 +587,12 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, selection
                 />
               </div>
               <div className="oa-bar">
+                <input ref={filePick} type="file" multiple hidden accept={ACCEPTED_UPLOADS.join(',')}
+                  onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void attach(files) }} />
+                <button type="button" className="oa-tool oa-attach" aria-label={t('oa.attach')} title={t('oa.attach')}
+                  disabled={busy || uploading || !canWrite} onClick={() => filePick.current?.click()}>
+                  <ImageSquare aria-hidden="true" weight="bold" />
+                </button>
                 {!!status?.limit && <span className="oa-quota">{t('oa.quota', { left: status.left ?? 0, limit: status.limit })}</span>}
                 <button type="button" className="oa-send" aria-label={t(busy ? 'oa.sending' : 'oa.send')} title={t(busy ? 'oa.sending' : 'oa.send')}
                   disabled={busy || !text.trim() || !canWrite} onClick={() => void send()}>

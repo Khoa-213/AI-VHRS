@@ -1529,6 +1529,30 @@ Phần dưới là bản 0036 gốc; chỗ nào nói "loại giấy" thì nay hi
 - Lần viết REAL (`POST /technician/jobs/{id}/runs` với `mode = REAL`, và lệnh `RUN` REAL) bị từ chối `409 SHEET_SIZE_MISMATCH`. Robot Agent cũng tự từ chối ở kiểm tra trước của REAL và ở thao tác gắn bút tại góc giấy.
 - Hệ quả cho người đo: P1 và P2 phải đặt đúng **góc** trên-phải và dưới-trái của tờ giấy (trước đây chỉ cần nằm trên hai trục).
 
+## 7z-8. Trợ lý AI cho đơn phục dựng ảnh OT-1 (2026-11-29, không đổi DB, không đổi hợp đồng API)
+
+Đã có test trên Postgres cục bộ với nhà cung cấp LLM giả lập; **chưa chạy với LLM thật, chưa chạy bộ test trên Supabase**. Web `FE/`: đã làm (`check-order-ai-photo-browser.mjs`).
+
+- Các route `/orders/{id}/assistant/...` vốn đã nhận mọi loại đơn; trước đây chỉ web giới hạn trợ lý ở đơn viết theo mẫu chữ. Không có route mới, không có trường mới trong request / response.
+- **Khách đưa ảnh cho trợ lý**: ảnh vẫn là ảnh của đơn, tải bằng luồng sẵn có (`POST /orders/{id}/inputs/upload-url` → PUT → `.../confirm`). Tin nhắn gửi trợ lý không mang file. Trợ lý **không xem được ảnh** (`sends_photos = false` ở `GET /studio/assistant/status` không đổi): động cơ phục dựng của xưởng đọc ảnh, trợ lý chỉ nhận số đo chất lượng ảnh và làm việc trên các nét đã phục dựng.
+- **Cuối mỗi lượt**, nếu đơn OT-1 có ảnh JPG / PNG mà chưa có phác thảo, hoặc ảnh đã đổi sau lần phục dựng trước, máy chủ tự phục dựng (như đã làm với đơn theo mẫu chữ) và đưa phác thảo vào đề xuất của lượt đó (`changes[] = [{field: "sketch", ...}]`, `needs_confirmation = false`). Có file PDF trong đơn thì không tự phục dựng. Phác thảo đang có nét khách hoặc trợ lý đã sửa thì lần tự phục dựng bị từ chối (`generate_sketch` với `ok = false`, lỗi `SKETCH_HAS_EDITS`) và trợ lý hỏi khách trước.
+- Với đơn OT-1 trợ lý không có ba công cụ về chữ (`list_templates`, `update_text`, `set_layout`); còn lại như đơn khác: `get_order` (thêm `images[].is_pdf`), `choose_materials`, `set_options` (kể cả chế độ phục dựng), `check_order`, `generate_sketch`, `get_sketch`, `edit_strokes`, `undo_sketch`, `redo_sketch`, `flag_for_staff`.
+- Không dùng trợ lý thì luồng tải ảnh và nút "Xem trước bản phục dựng" (`POST /orders/{id}/sketch/generate`) không đổi.
+
+## 7z-9. Cảnh báo chất lượng ảnh có nêu lý do; email báo giá kèm file PDF (2026-11-29, không đổi DB)
+
+Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase; chưa gửi email thật qua SMTP**. Web `FE/`: đã làm phần cảnh báo ảnh.
+
+**Chất lượng ảnh**
+- `quality_result` của ảnh gốc (trong `OrderOut.inputs[]`) thêm `issues: string[]`: lý do của cảnh báo, theo đúng các ngưỡng cũ. Giá trị: `BLURRY` (mờ), `TOO_DARK` (tối), `TOO_BRIGHT` (quá sáng / loá), `LOW_CONTRAST` (mực nhạt so với giấy), `NO_WRITING` (không tìm thấy nét chữ). Rỗng khi `is_quality_warning = false`.
+- Ảnh phân tích trước ngày này không có `issues`: web coi là cảnh báo chung. Xoay hoặc cắt ảnh làm máy chủ phân tích lại và ghi `issues`.
+- Cảnh báo không chặn gửi đơn (BR-04, không đổi). Web hiện lý do và cách chụp lại ngay trên từng ảnh, và trong khung chat khi dùng trợ lý AI. Trợ lý cũng nhận `issues` trong `get_order`.
+
+**Email "đơn đã có báo giá" (MSG10)**
+- Khi Staff gửi báo giá (`POST /workshop/quotations/{id}/send`), email gửi khách kèm chính file PDF báo giá đã lưu (`orders/{id}/quotations/v{n}.pdf`), tên file `Bao-gia-<mã đơn>-v<n>.pdf`, và nội dung email thêm câu "Bản báo giá (PDF) được đính kèm theo email này.". Thông báo trong ứng dụng không đổi. Không đổi request / response của API nào.
+- Email gửi lại bởi tác vụ nền (`email_retry`) đọc lại file từ kho lưu trữ; không đọc được thì email vẫn đi, chỉ không có file. File lớn hơn 5 MB bị bỏ ra khỏi email.
+- Các email khác không có file đính kèm.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |

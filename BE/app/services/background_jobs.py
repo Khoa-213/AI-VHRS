@@ -164,13 +164,22 @@ def acceptance(session: Session, *, order_ids: list[int] | None = None, **_: Any
     return {"auto_accepted": accepted, "reminded": reminded}
 
 
-def email_retry(session: Session, *, order_ids: list[int] | None = None, **_: Any) -> dict[str, Any]:
+def email_retry(session: Session, *, order_ids: list[int] | None = None, storage: ObjectStorage | None = None,
+                **_: Any) -> dict[str, Any]:
+    from app.services.quotations import stored_mail_attachment
     now = _now()
-    q = (select(Notification.id, Account.email, Notification.title, Notification.body)
+    q = (select(Notification.id, Account.email, Notification.title, Notification.body, Notification.msg_code,
+                Notification.order_id)
          .join(Account, Account.id == Notification.account_id)
          .where(Notification.channel == NotificationChannel.EMAIL, Notification.sent_at.is_(None),
                 Notification.created_at < now - EMAIL_RETRY_MIN_AGE, Notification.created_at > now - EMAIL_RETRY_MAX_AGE))
-    rows = [tuple(r) for r in session.execute(_scoped(q, Notification.order_id, order_ids).limit(BATCH)).all() if r[1]]
+    rows = []
+    for nid, email, title, body, code, order_id in session.execute(_scoped(q, Notification.order_id, order_ids).limit(BATCH)).all():
+        if not email:
+            continue
+        # the "quotation ready" e-mail carries the quotation PDF: read it again, the first attempt kept nothing
+        file = stored_mail_attachment(session, order_id, storage) if code == "MSG10" else None
+        rows.append((nid, email, title, body, [file] if file is not None else []))
     session.rollback()                                      # nothing held while talking to the mail server
     if rows:
         notifications._send(get_mailer(), rows)
@@ -343,7 +352,8 @@ def run_all(*, only: list[str] | None = None, order_ids: list[int] | None = None
                     "seconds": 0.0}
         try:
             results: dict[str, Any] = {}
-            store = storage if storage is not None else (_storage() if "photo_purge" in names else None)
+            # the photo purge deletes files; the e-mail retry reads the quotation PDF that goes with a "quotation ready" e-mail
+            store = storage if storage is not None else (_storage() if {"photo_purge", "email_retry"} & set(names) else None)
             for name in names:
                 with (session_factory or _factory())() as session:
                     try:

@@ -1,9 +1,14 @@
 """Email port. ConsoleMailer is the dev/test adapter; SmtpMailer sends for real when SMTP_HOST is configured.
 
 SmtpMailer sends the text as text/plain plus an HTML alternative with the AI-VHRS logo inline (`mail_html`), and a
-`Reply-To` when SMTP_REPLY_TO is set (the From must be on the verified sending domain; replies go to the project mailbox)."""
+`Reply-To` when SMTP_REPLY_TO is set (the From must be on the verified sending domain; replies go to the project mailbox).
+
+A message may carry files (`Attachment`, owner request 2026-11-29: the quotation PDF goes with the "quotation ready" e-mail).
+`attachments` is only passed when there is one, so a mailer that knows nothing about files keeps working for every other mail."""
 import logging
 import smtplib
+from collections.abc import Sequence
+from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from typing import Protocol
@@ -14,18 +19,28 @@ from app.integrations import mail_html
 log = logging.getLogger("app.mail")
 
 
+@dataclass(frozen=True)
+class Attachment:
+    filename: str
+    data: bytes
+    mime: str = "application/pdf"
+
+
 class Mailer(Protocol):
-    def send(self, to: str, subject: str, body: str) -> None: ...
+    def send(self, to: str, subject: str, body: str, attachments: Sequence[Attachment] = ()) -> None: ...
 
 
 class ConsoleMailer:
-    """Logs the message and keeps it in `outbox` so tests can read it."""
+    """Logs the message and keeps it in `outbox` so tests can read it; the files of a message are kept in `attached`."""
 
     outbox: list[tuple[str, str, str]] = []
+    attached: list[tuple[str, str, list[Attachment]]] = []
 
-    def send(self, to: str, subject: str, body: str) -> None:
+    def send(self, to: str, subject: str, body: str, attachments: Sequence[Attachment] = ()) -> None:
         self.outbox.append((to, subject, body))
-        log.info("MAIL to=%s subject=%s", to, subject)
+        if attachments:
+            self.attached.append((to, subject, list(attachments)))
+        log.info("MAIL to=%s subject=%s attachments=%s", to, subject, [a.filename for a in attachments])
 
 
 class SmtpMailer:
@@ -37,7 +52,7 @@ class SmtpMailer:
         self.sender, self.starttls, self.timeout, self.factory = sender, starttls, timeout, factory
         self.reply_to, self.html = (reply_to or "").strip() or None, html
 
-    def build(self, to: str, subject: str, body: str) -> EmailMessage:
+    def build(self, to: str, subject: str, body: str, attachments: Sequence[Attachment] = ()) -> EmailMessage:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"], msg["Date"] = self.sender, to, subject, formatdate(localtime=False)
         domain = self.sender.rsplit("@", 1)[-1].strip(" >") if "@" in self.sender else None
@@ -52,17 +67,21 @@ class SmtpMailer:
             for cid, png in images:              # multipart/alternative > multipart/related(html, logos)
                 msg.get_payload()[1].add_related(png, "image", "png", cid=f"<{cid}>", filename=f"{cid}.png",
                                                  disposition="inline")
+        for a in attachments:                    # multipart/mixed > (the text and HTML above), the files
+            maintype, _, subtype = a.mime.partition("/")
+            msg.add_attachment(a.data, maintype=maintype or "application", subtype=subtype or "octet-stream",
+                               filename=a.filename)
         return msg
 
-    def send(self, to: str, subject: str, body: str) -> None:
-        msg = self.build(to, subject, body)
+    def send(self, to: str, subject: str, body: str, attachments: Sequence[Attachment] = ()) -> None:
+        msg = self.build(to, subject, body, attachments)
         with self.factory(self.host, self.port, timeout=self.timeout) as smtp:
             if self.starttls:
                 smtp.starttls()
             if self.user and self.password:
                 smtp.login(self.user, self.password)
             smtp.send_message(msg)
-        log.info("MAIL sent to=%s subject=%s", to, subject)
+        log.info("MAIL sent to=%s subject=%s attachments=%s", to, subject, [a.filename for a in attachments])
 
 
 _mailer: Mailer = ConsoleMailer()
