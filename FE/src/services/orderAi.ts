@@ -6,6 +6,8 @@
  * with the studio, hence `/studio/assistant/status`.
  */
 import { API_BASE, ApiError, api, apiFile, getTokens, refreshTokens } from './api'
+import type { Lang, TFn } from '../i18n'
+import { localizeAiPolicy } from '../utils/privacy'
 
 /** The draft the assistant works on (created when the first message is sent) and a reload of what changed on the server. */
 export type EnsureOrder = () => Promise<number>
@@ -26,8 +28,9 @@ export async function aiStatus(): Promise<AiStatus> {
 
 // ---------- data policy (migration 0031, guide 7s.1) ----------
 
-/** The AI chat data policy in force. The text is the backend's, in Vietnamese only. */
+/** The AI chat data policy in force, in the customer's selected language. */
 export interface AiPolicy {
+  language: Lang
   title: string
   version: string
   body: string
@@ -36,9 +39,9 @@ export interface AiPolicy {
   retentionDays: number | null
 }
 
-export async function aiChatPolicy(): Promise<AiPolicy> {
-  const p = await api<{ title: string; version: string; body: string; sections?: { title: string; body: string }[] | null; providers?: string[] | null; retention_days?: number | null }>('/privacy-policy/ai-chat')
-  return { title: p.title, version: p.version, body: p.body, sections: p.sections ?? [], providers: p.providers ?? [], retentionDays: p.retention_days ?? null }
+export async function aiChatPolicy(language: Lang, t: TFn): Promise<AiPolicy> {
+  const p = await api<{ title: string; version: string; body: string; sections?: { title: string; body: string }[] | null; providers?: string[] | null; retention_days?: number | null }>('/privacy-policy/ai-chat', { auth: false })
+  return localizeAiPolicy({ title: p.title, version: p.version, body: p.body, sections: p.sections ?? [], providers: p.providers ?? [], retentionDays: p.retention_days ?? null }, language, t)
 }
 
 /** Records the customer's consent to that version (`409 POLICY_VERSION_CHANGED` when a newer one came out meanwhile). */

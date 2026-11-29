@@ -7,7 +7,7 @@ import { OrderTimeline, SpecRows } from '../../components/ui/OrderParts'
 import { ORDER_HREF } from '../../constants'
 import { STATUS_COLOR, STATUS_STEP, STEP_KEYS } from '../../constants/orderStatus'
 import { useAsync } from '../../hooks/useAsync'
-import { useLocale, useT } from '../../i18n'
+import { useLang, useLocale, useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
   HAS_PRODUCT_PHOTOS, WAITING, acceptProduct, approveQuotation, cancelOrder, decidePrivacy, getInks, getOrder, getPapers, getPens,
@@ -35,6 +35,7 @@ const RELOAD_ON = ['STATE_CONFLICT', 'ACCEPTANCE_CLOSED', 'ORDER_NOT_AWAITING_AC
 export default function OrderReview({ id }: { id: string | null }) {
   const t = useT()
   const locale = useLocale()
+  const language = useLang()
   const orderId = Number(id)
   // Statuses that move on their own (the workshop works, the payment lands) are checked every 20 seconds.
   const q = useAsync(() => getOrder(orderId), [orderId], (o) => (o && WAITING.includes(o.status) ? 20000 : undefined))
@@ -48,7 +49,8 @@ export default function OrderReview({ id }: { id: string | null }) {
   const inks = useAsync(() => (order?.penId ? getInks(order.penId) : Promise.resolve([])), [order?.penId])
   const quote = useAsync(() => (status && HAS_QUOTE.includes(status) ? getQuotation(orderId) : Promise.resolve(null)), [orderId, status])
   // The policy is read and agreed to right above the deposit button, both before the quotation (AWAITING_PRIVACY) and on it.
-  const policy = useAsync(() => (status === 'AWAITING_PRIVACY' || status === 'QUOTED' ? getPrivacyPolicy() : Promise.resolve(null)), [status])
+  const policy = useAsync(() => (status === 'AWAITING_PRIVACY' || status === 'QUOTED' ? getPrivacyPolicy(language, t) : Promise.resolve(null)), [status, language])
+  const currentPolicy = policy.data?.language === language ? policy.data : null
   // Once the technician submits, the order shows the real photos of the written product, not the customer's input.
   const product = useAsync(() => (status && HAS_PRODUCT_PHOTOS.includes(status) ? getProductPhotos(orderId) : Promise.resolve(null)), [orderId, status])
 
@@ -163,13 +165,15 @@ export default function OrderReview({ id }: { id: string | null }) {
   const consent = (
     <div className={`ov-consent${agreed ? ' on' : ''}`}>
       <button type="button" role="checkbox" aria-checked={agreed} aria-label={t('ov.consentLabel')} className="ov-check"
-        disabled={busy || !policy.data} onClick={() => (agreed ? setAgreed(false) : setPolicyOpen(true))}>
+        disabled={busy || !currentPolicy} onClick={() => (agreed ? setAgreed(false) : setPolicyOpen(true))}>
         {agreed && <Check size={14} weight="bold" aria-hidden />}
       </button>
-      <span>{consentBefore}<button type="button" className="vh-link ov-consent-link" disabled={!policy.data} onClick={() => setPolicyOpen(true)}>{t('ov.privacyTitle')}</button>{consentAfter}</span>
-      {policyOpen && policy.data && (
+      <span>{consentBefore}<button type="button" className="vh-link ov-consent-link" disabled={!currentPolicy} onClick={() => setPolicyOpen(true)}>{t('ov.privacyTitle')}</button>{consentAfter}</span>
+      {!!policy.error && <p className="lg-error" role="alert">{policy.error instanceof Error && policy.error.message === 'err.policyTranslation' ? t('err.policyTranslation') : errText(t, orderErrorKey(policy.error))}</p>}
+      {policyOpen && currentPolicy && (
         <PrivacyDialog
-          policy={policy.data}
+          key={`${language}:${currentPolicy.version}`}
+          policy={currentPolicy}
           busy={busy}
           agreeLabel={t('ov.privacyAgreeRead')}
           declineLabel={t(status === 'AWAITING_PRIVACY' ? 'ov.decline' : 'common.close')}

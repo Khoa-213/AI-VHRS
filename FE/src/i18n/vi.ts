@@ -1,3 +1,4 @@
+import { AI_POLICY_TITLE, AI_POLICY_BODY, ORDER_POLICY_TITLE, ORDER_POLICY_BODY } from './privacySource'
 import type { Key } from './en'
 
 export const vi: Record<Key, string> = {
@@ -988,7 +989,7 @@ export const vi: Record<Key, string> = {
   "oa.policy.lede": "Đọc chính sách dưới đây trước khi dùng trợ lý AI. Bạn vẫn có thể tự làm đơn mà không cần trợ lý.",
   "oa.policy.providers": "Nhà cung cấp AI:",
   "oa.policy.retention": "Cuộc chat được lưu {n} ngày sau khi đơn hoàn tất hoặc bị huỷ.",
-  "oa.policy.onlyVi": "Chính sách hiện chỉ có bản tiếng Việt.",
+  "err.policyTranslation": "Chính sách chưa có bản theo ngôn ngữ bạn chọn. Vui lòng thử lại sau.",
   "oa.policy.loading": "Đang tải chính sách",
   "oa.policy.loadErr": "Không tải được chính sách. Kiểm tra kết nối rồi thử lại.",
   "oa.policy.retry": "Thử lại",
@@ -3967,4 +3968,10 @@ export const vi: Record<Key, string> = {
   "rs.help.openai_model": "Tên mô hình đúng như nhà cung cấp đặt. Tên sai thì nhà cung cấp này bị bỏ qua khi chạy.",
   "rs.gemini_model": "Mô hình Gemini",
   "rs.help.gemini_model": "Tên mô hình đúng như nhà cung cấp đặt. Tên sai thì nhà cung cấp này bị bỏ qua khi chạy.",
+  "oa.policy.document.title": AI_POLICY_TITLE,
+  "oa.policy.document.body": AI_POLICY_BODY,
+  "ov.policy.document.title": ORDER_POLICY_TITLE,
+  "ov.policy.document.body": ORDER_POLICY_BODY,
+  "oa.policy.noProviders": "chưa có nhà cung cấp nào được bật (trợ lý AI đang tắt)",
+  "oa.policy.providerLine": "Nhà cung cấp AI hiện được sử dụng: {providers}.",
 }
