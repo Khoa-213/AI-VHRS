@@ -13,6 +13,7 @@ import 'package:ai_vhrs_mobile/core/network/network_exceptions.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/agent_process.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/prefs.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/providers.dart';
+import 'package:ai_vhrs_mobile/features/tech/data/station_limits.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/tech_api.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/paper_position.dart';
@@ -369,5 +370,64 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('workstation hard limits (station_limits of agent.json)', () {
+    test('saving keeps every other setting, leaves a backup and reads back', () {
+      final d = Directory.systemTemp.createTempSync('station-limits');
+      addTearDown(() => d.deleteSync(recursive: true));
+      final f = File('${d.path}/agent.json')
+        ..writeAsStringSync('﻿${jsonEncode({'robot_id': 46, 'agent_key': 'k', 'station_limits': null, 'fairino': {'ip': '1.2.3.4'}})}');
+      expect(readStationLimits(d.path).configured, isFalse);
+      writeStationLimits(d.path, zFloorMm: -1.5, maxPressMm: 2);
+      final j = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+      expect(j['station_limits'], {'z_floor_mm': -1.5, 'max_press_mm': 2.0});
+      expect([j['robot_id'], j['agent_key'], j['fairino']], [46, 'k', {'ip': '1.2.3.4'}]);
+      expect(File('${d.path}/agent.json.bak').readAsStringSync(), contains('"station_limits":null'));
+      expect(File('${d.path}/agent.json.tmp').existsSync(), isFalse);
+      final back = readStationLimits(d.path);
+      expect((back.zFloorMm, back.maxPressMm, back.configured), (-1.5, 2.0, true));
+      expect(() => writeStationLimits(d.path, zFloorMm: 1, maxPressMm: 0), throwsArgumentError);
+    });
+
+    testWidgets("this machine's robot: read the pen tip, type the press, save after a confirm", (tester) async {
+      final dir = _agentDir();
+      final agent = _Agent([(x: 1.0, y: 2.0, z: -0.85)]);
+      await _pump(tester, '/tech/robot', agent: agent, agentDir: dir.path);
+      expect(find.text('Workstation hard limits'), findsOneWidget);
+      expect(find.text('Not set'), findsOneWidget);
+      final save = find.widgetWithText(TechButton, 'Save to this workstation');
+      expect(tester.widget<TechButton>(save).onPressed, isNull);
+
+      await tester.ensureVisible(find.text('Read the pen tip'));
+      await tester.tap(find.text('Read the pen tip'));
+      await tester.pumpAndSettle();
+      expect(agent.modes, ['real'], reason: 'read only, in the mode this workstation allows');
+      expect(find.text('-0.85'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, '1,5');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(readStationLimits(dir.path).configured, isFalse, reason: 'nothing written before the confirm');
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      final now = readStationLimits(dir.path);
+      expect((now.zFloorMm, now.maxPressMm), (-0.85, 1.5));
+      expect(find.text('Set'), findsOneWidget);
+      expect(find.textContaining('Saved in agent.json'), findsOneWidget);
+    });
+
+    testWidgets('a floor above the measured paper is flagged', (tester) async {
+      await _pump(tester, '/tech/robot', agentDir: _agentDir().path);
+      await tester.enterText(find.byType(TextField).first, '3');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The floor is not under the paper (lowest corner z = 0.00 mm, A5)'), findsOneWidget);
+    });
+
+    testWidgets("another computer's robot shows no hard limits", (tester) async {
+      await _pump(tester, '/tech/robot', agentDir: _agentDir(robot: 47).path);
+      expect(find.text('Workstation hard limits'), findsNothing);
+    });
   });
 }
