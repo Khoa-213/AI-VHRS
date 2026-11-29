@@ -350,6 +350,28 @@ void main() {
       StockLine(kind: 'INK', itemId: 3, name: 'Black', unit: 'cây', need: 0, issued: 0, stock: 30),
     ]);
 
+    testWidgets('robot control is one button in the header: shown always, open only at a robot step', (tester) async {
+      const t = T(Lang.en);
+      TechButton control() => tester.widget<TechButton>(find.widgetWithText(TechButton, t('rb.title')));
+      // Preparing, not calibrated: the job is on Calibrate, robot control waits.
+      await _pump(tester, const Size(1440, 2000), '/tech/jobs/276');
+      expect(control().onPressed, isNull);
+      expect(find.byTooltip(t('dk.ctl.locked')), findsOneWidget);
+      // Calibrated: the job is on LOAD, robot control opens; the step itself only points to it (no second button).
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, const Size(1440, 2000), '/tech/jobs/276',
+          detail: (id) => Stream.value(_detail(id, calibration: Calibration(id: 9, isValid: true, createdAt: DateTime.utc(2026)))));
+      expect(find.text('Step 5 of 12'), findsOneWidget);
+      expect(control().onPressed, isNotNull);
+      expect(find.text(t('dk.ctl.here')), findsOneWidget);
+      expect(find.text(t('dk.ws.openControl')), findsNothing);
+      // A job without a robot shows the button too, locked.
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, const Size(1440, 2000), '/tech/jobs/282');
+      expect(control().onPressed, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the current step opens, its materials light up, and what was taken shows', (tester) async {
       await _pump(tester, const Size(1440, 2000), '/tech/jobs/276', reference: ref, stock: taken);
       expect(find.text('Step 4 of 12'), findsOneWidget, reason: 'a preparing job without calibration is on Calibrate');

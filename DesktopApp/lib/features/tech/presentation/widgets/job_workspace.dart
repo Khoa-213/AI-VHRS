@@ -273,6 +273,71 @@ class StepPanel extends ConsumerWidget {
 
 // ─── Reference column ────────────────────────────────────────────────
 
+/// The job's approved sketch (or the verified path preview on an older server), zoomable: in the job's reference column and
+/// beside robot control.
+class JobSketchCard extends ConsumerWidget {
+  final int jobId;
+  final List<TrajectoryPage>? verifiedPages;
+  const JobSketchCard({super.key, required this.jobId, this.verifiedPages});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    final r = ref.watch(jobReferenceProvider(jobId)).valueOrNull;
+    final url = r?.previewUrl;
+    Widget picture;
+    if (url != null) {
+      picture = _Zoomable(
+        label: t('dk.ref.zoom'),
+        close: t('dk.ref.close'),
+        child: (fit) => Image.network(
+          url,
+          fit: fit,
+          errorBuilder: (_, _, _) => _refPlaceholder(t('dk.ref.noPreview')),
+          loadingBuilder: (_, child, p) => p == null ? child : const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+      );
+    } else if (verifiedPages != null && verifiedPages!.isNotEmpty) {
+      picture = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TrajectoryPreview(pages: verifiedPages!),
+          const SizedBox(height: 6),
+          Text(t('dk.ref.pathPreview'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        ],
+      );
+    } else {
+      picture = _refPlaceholder(t('dk.ref.noPreview'));
+    }
+    return TechCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CardHead(t('dk.ref.sketch'),
+              tag: r?.sketchVersion == null ? t('dk.ref.approved') : t('dk.ref.version', {'v': r!.sketchVersion})),
+          picture,
+          if (r != null && !r.pagesAssumed) ...[
+            const SizedBox(height: 8),
+            Text(t('dk.ref.pages', {'n': r.pages}), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+Widget _refPlaceholder(String text) => Container(
+        height: 160,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceVariant,
+          borderRadius: BorderRadius.circular(TechRadius.inner),
+        ),
+        child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+      );
+
 /// Final sketch, materials and instructions, beside every step. Works without `/reference` (older server): names come
 /// from the job detail and the sketch from the verified package.
 class JobReferenceColumn extends ConsumerWidget {
@@ -290,47 +355,7 @@ class JobReferenceColumn extends ConsumerWidget {
     final offline = r == null && q.hasError;
     final stock = ref.watch(jobStockProvider(jobId)).valueOrNull;
 
-    // ── sketch
-    final url = r?.previewUrl;
-    Widget picture;
-    if (url != null) {
-      picture = _Zoomable(
-        label: t('dk.ref.zoom'),
-        close: t('dk.ref.close'),
-        child: (fit) => Image.network(
-          url,
-          fit: fit,
-          errorBuilder: (_, _, _) => _placeholder(t('dk.ref.noPreview')),
-          loadingBuilder: (_, child, p) => p == null ? child : const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        ),
-      );
-    } else if (verifiedPages != null && verifiedPages!.isNotEmpty) {
-      picture = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TrajectoryPreview(pages: verifiedPages!),
-          const SizedBox(height: 6),
-          Text(t('dk.ref.pathPreview'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-        ],
-      );
-    } else {
-      picture = _placeholder(t('dk.ref.noPreview'));
-    }
-    final sketch = TechCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CardHead(t('dk.ref.sketch'),
-              tag: r?.sketchVersion == null ? t('dk.ref.approved') : t('dk.ref.version', {'v': r!.sketchVersion})),
-          picture,
-          if (r != null && !r.pagesAssumed) ...[
-            const SizedBox(height: 8),
-            Text(t('dk.ref.pages', {'n': r.pages}), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          ],
-        ],
-      ),
-    );
+    final sketch = JobSketchCard(jobId: jobId, verifiedPages: verifiedPages);
 
     // ── materials
     final rows = <(String, String?, RefMaterial?)>[
@@ -398,16 +423,6 @@ class JobReferenceColumn extends ConsumerWidget {
     );
   }
 
-  static Widget _placeholder(String text) => Container(
-        height: 160,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceVariant,
-          borderRadius: BorderRadius.circular(TechRadius.inner),
-        ),
-        child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
-      );
 }
 
 class _MaterialRow extends StatelessWidget {
