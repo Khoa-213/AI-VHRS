@@ -245,6 +245,23 @@ class Calibration(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue())
 
 
+class PaperPosition(Base):
+    """0036: where one paper type lies on one robot's table (measured corners + the motion / workspace block). The row with
+    `is_active` is the one a job on that paper takes as its calibration; measuring again retires it and adds a new row."""
+    __tablename__ = "paper_positions"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    robot_id: Mapped[int] = mapped_column(ForeignKey("robots.id"))
+    paper_type_id: Mapped[int] = mapped_column(ForeignKey("paper_types.id"))
+    probe_points: Mapped[Any] = mapped_column(JSONB)
+    frame_transform: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    note: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    measured_by: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue())
+    retired_by: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Incident(Base):
     """Robot / material / force-module incident (FR-48, UC-37). Photos belong to a later step; the column stays empty."""
     __tablename__ = "incidents"

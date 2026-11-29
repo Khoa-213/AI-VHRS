@@ -37,6 +37,10 @@ class FrameChecks:
     max_axes_skew_deg: float = 3.0      # P1-P0 and P2-P0 must be perpendicular within this (a sheet is rectangular)
     min_normal_z: float = 0.5           # |normal . robot +Z|: the sheet may not be steeper than ~60 deg from horizontal
     max_plane_residual_mm: float = 1.0  # extra probes further than this from the fitted plane mean a bad probe
+    # P0-P1 and P0-P2 must match the width and height of the sheet the job writes on within this (sheet_mismatch). The
+    # sizes differ by 43 mm or more (A6 105 x 148, A5 148 x 210, A4 210 x 297), so this tells them apart and still accepts a
+    # pen tip set down a few millimetres inside a corner. A chosen limit, not a measured one.
+    max_sheet_size_dev_mm: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,33 @@ def _vec(p: Any, i: int) -> np.ndarray:
     if not np.all(np.isfinite(v)):
         raise FrameError("INVALID_PROBE_POINTS", f"Điểm dò {i}: toạ độ không hữu hạn.")
     return v
+
+
+def sheet_mismatch(probe_points: Sequence[Any], width_mm: float, height_mm: float,
+                   checks: FrameChecks = FrameChecks()) -> dict[str, float] | None:
+    """Do the measured corners span the sheet that is to be written? None = they do.
+
+    The frame only takes its origin and its directions from the probes: it never scales. A calibration measured on an A4
+    sheet therefore "works" for an A5 job without any error, and the writing lands wherever the A4 sheet was, on the table if
+    the smaller sheet is clamped elsewhere. This compares P0-P1 with the page width and P0-P2 with the page height, which
+    holds when P0, P1, P2 are probed at the top-left, top-right and bottom-left corners (calibration.example.json).
+    Returns the measured and expected lengths when they differ by more than `max_sheet_size_dev_mm`."""
+    if len(probe_points) < 3:
+        return None
+    p0, p1, p2 = (_vec(p, i) for i, p in enumerate(probe_points[:3]))
+    l1, l2 = float(np.linalg.norm(p1 - p0)), float(np.linalg.norm(p2 - p0))
+    tol = checks.max_sheet_size_dev_mm
+    if abs(l1 - width_mm) <= tol and abs(l2 - height_mm) <= tol:
+        return None
+    return {"p0p1_mm": round(l1, 1), "p0p2_mm": round(l2, 1), "width_mm": float(width_mm), "height_mm": float(height_mm),
+            "tolerance_mm": tol}
+
+
+def sheet_mismatch_text(m: dict[str, float], paper_size: str = "") -> str:
+    name = f" {paper_size}" if paper_size else ""
+    return (f"Các góc giấy đã đo cách nhau {m['p0p1_mm']:g} x {m['p0p2_mm']:g} mm, không khớp khổ giấy{name} "
+            f"({m['width_mm']:g} x {m['height_mm']:g} mm, sai lệch cho phép {m['tolerance_mm']:g} mm). Toạ độ này được đo trên "
+            "một tờ giấy khác khổ, hoặc P1 / P2 không nằm ở góc trên-phải / dưới-trái.")
 
 
 def build_frame(probe_points: Sequence[Any], checks: FrameChecks = FrameChecks()) -> PaperFrame:

@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.api.deps import SessionDep, client_ip, require_roles
-from app.api.ops_schemas import (FinishIn, IssueIn, JobStockOut, StockSettleIn, CalibrationIn, CalibrationOut, IncidentIn, IncidentOut, JobEventIn, JobEventOut,
+from app.api.ops_schemas import (FinishIn, IssueIn, JobStockOut, StockSettleIn, CalibrationFromSavedIn, CalibrationIn, CalibrationOut, IncidentIn, IncidentOut, JobEventIn, JobEventOut,
                                  JobOut, JobPackageOut, JobReferenceOut, SimulationIn, TechJobDetail)
 from app.api.robot_schemas import ChooseRobotIn
 from app.api.photo_schemas import PhotoOut, PhotoQcIn, PhotoRegisterIn, PhotoUploadIn, PhotoUploadOut, QcFailIn
@@ -111,6 +111,17 @@ def calibration(job_id: int, body: CalibrationIn, svc: Svc) -> CalibrationOut:
     return CalibrationOut.model_validate(svc.calibrate(
         job_id, checklist=body.checklist, force_zero_offset=body.force_zero_offset, probe_points=body.probe_points,
         frame_transform=body.frame_transform, height_map=body.height_map, force_curve=body.force_curve))
+
+
+@router.post("/jobs/{job_id}/calibration/saved", response_model=CalibrationOut, status_code=status.HTTP_201_CREATED,
+             summary="Hiệu chuẩn job bằng toạ độ đã lưu của loại giấy trong đơn trên robot của job (không đo lại)",
+             description=("Lấy toạ độ đang dùng của (robot của job, loại giấy của đơn) làm hiệu chuẩn của job. Chỉ toạ độ được dùng "
+                          "lại: checklist là của riêng job này, và mô phỏng, chạy thử, mã cho phép vẫn phải làm lại như sau mọi lần "
+                          "hiệu chuẩn. `409 PAPER_POSITION_MISSING` khi giấy này chưa được đo trên robot này."),
+             responses={**CONFLICT, 422: {"model": ErrorOut, "description": "CHECKLIST_INCOMPLETE / SHEET_SIZE_MISMATCH"}})
+def calibration_from_saved(job_id: int, body: CalibrationFromSavedIn, svc: Svc) -> CalibrationOut:
+    return CalibrationOut.model_validate(svc.calibrate_from_saved(
+        job_id, checklist=body.checklist, force_zero_offset=body.force_zero_offset))
 
 
 @router.post("/jobs/{job_id}/simulation", response_model=JobOut,

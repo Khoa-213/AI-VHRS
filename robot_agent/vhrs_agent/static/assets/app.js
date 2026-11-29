@@ -20,7 +20,8 @@ const S = {
   agent: null, robots: null, robotsErr: '', jobs: null, jobsErr: '', robotFilter: null,
   sel: Number(new URLSearchParams(location.search).get('job')) || null, detail: null, detailErr: '',
   pkg: {}, loaded: {}, pre: {}, photos: {}, quality: {}, log: null,
-  open: null, busy: false, f: { mode: '', realmin: '30', calTab: 'robot' }, calFile: null, calFileErr: '',
+  open: null, busy: false, f: { mode: '', realmin: '30', calTab: '' }, calFile: null, calFileErr: '',
+  pp: null,                                    // the open 'Toạ độ giấy' panel: { robotId, data, err, form, motion, fileErr }
   snap: null, localJob: null, sig: '',
 };
 
@@ -224,6 +225,7 @@ function renderStrip() {
       <div class="acts">
         <button type="button" class="small" data-act="filter" data-id="${r.robot_id}">${S.robotFilter === r.robot_id ? 'Xem tất cả job' : 'Job của robot này'}</button>
         ${r.job_id ? `<button type="button" class="small" data-act="open" data-id="${r.job_id}">Mở job #${r.job_id}</button>` : ''}
+        <button type="button" class="small" data-act="papers" data-id="${r.robot_id}">Toạ độ giấy</button>
         ${remoteLive ? `<button type="button" class="small" data-act="rcmd" data-kind="PAUSE" data-id="${r.robot_id}">Tạm dừng</button>
           <button type="button" class="small danger" data-act="rcmd" data-kind="STOP" data-id="${r.robot_id}">DỪNG</button>` : ''}
       </div></div>`;
@@ -248,6 +250,95 @@ function renderJobs() {
         <span class="meta">Job #${j.id} · ${esc(robotLabel(j.robot_id))} · ${esc(fmt(j.slot_start))} · ${esc(JOB_STATUS[j.status] || j.status)}${j.progress_pct != null ? ' · ' + Math.round(j.progress_pct) + '%' : ''}</span>
       </button>`).join('');
   }).join('');
+}
+
+// ─── Saved paper positions (migration 0036) ──────────────────────────
+// Where each paper type lies on a robot's table: measured once, then taken by the job of any order on that paper.
+const CORNERS = ['góc trên-trái', 'góc trên-phải', 'góc dưới-trái', 'góc dưới-phải (điểm kiểm tra)'];
+const ppPoints = () => [0, 1, 2, 3].map((i) => ({ x: num(`pp${i}x`), y: num(`pp${i}y`), z: num(`pp${i}z`) }));
+const ppKeys = () => [0, 1, 2, 3].flatMap((i) => ['x', 'y', 'z'].map((a) => `pp${i}${a}`));
+const ppEmpty = () => ppKeys().every((k) => String(S.f[k] ?? '').trim() === '');
+function ppClearPoints() { ppKeys().forEach((k) => { delete S.f[k]; }); }
+function ppFillPoints(points) { points.slice(0, 4).forEach((q, i) => ['x', 'y', 'z'].forEach((a) => { S.f[`pp${i}${a}`] = String(q[a]); })); }
+
+/** The motion / workspace block to save with the corners: the chosen calibration.json, else the one of a position already saved here. */
+function ppMotion() {
+  if (S.pp.motion) return { block: S.pp.motion.block, from: 'file ' + S.pp.motion.name };
+  const src = ((S.pp.data && S.pp.data.positions) || []).find((x) => x.is_active && x.has_motion);
+  return src ? { block: src.frame_transform, from: 'toạ độ đã lưu của giấy ' + src.paper_name } : null;
+}
+function readMotionFile(text) {
+  let raw;
+  try { raw = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { throw new Error('File này không phải calibration.json hợp lệ.'); }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('File này không phải calibration.json hợp lệ.');
+  const strip = (x) => Array.isArray(x) ? x.map(strip)
+    : (x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith('_')).map(([k, v]) => [k, strip(v)])) : x);
+  const body = strip(raw), block = body.frame_transform, todo = [];
+  if (!block || typeof block !== 'object' || block.schema !== 'vhrs-motion/1') throw new Error('File không có khối frame_transform (schema vhrs-motion/1).');
+  const walk = (x, p) => {
+    if (Array.isArray(x)) x.forEach((v, i) => walk(v, `${p}[${i}]`));
+    else if (x && typeof x === 'object') Object.entries(x).forEach(([k, v]) => walk(v, p ? `${p}.${k}` : k));
+    else if (x === null || (typeof x === 'string' && x.startsWith('<'))) todo.push(p);
+  };
+  walk(block, 'frame_transform');
+  if (todo.length) throw new Error('calibration.json còn chỗ chưa điền: ' + todo.join(', '));
+  const pts = Array.isArray(body.probe_points) ? body.probe_points : [];
+  const numeric = pts.length >= 4 && pts.slice(0, 4).every((q) => q && [q.x, q.y, q.z].every((v) => typeof v === 'number' && Number.isFinite(v)));
+  return { block, points: numeric ? pts.slice(0, 4) : null };
+}
+function ppSpanText() {
+  const d = S.pp && S.pp.data, paper = d && d.papers.find((x) => x.id === Number(S.f.pp_paper));
+  const p = ppPoints(), ok = (q) => [q.x, q.y, q.z].every(Number.isFinite);
+  if (!paper || !ok(p[0]) || !ok(p[1]) || !ok(p[2])) return '<span class="hint">Chọn loại giấy và nhập P0, P1, P2 để đối chiếu với khổ giấy.</span>';
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z), w = dist(p[0], p[1]), h = dist(p[0], p[2]), tol = d.size_tolerance_mm;
+  const good = Math.abs(w - paper.width_mm) <= tol && Math.abs(h - paper.height_mm) <= tol;
+  return `<span class="${good ? 'okt' : 'err'}">P0 đến P1: ${w.toFixed(1)} mm (giấy ${esc(paper.size)} rộng ${paper.width_mm} mm) · P0 đến P2: ${h.toFixed(1)} mm (cao ${paper.height_mm} mm)`
+    + `${good ? ' · khớp khổ giấy' : ` · KHÔNG khớp khổ giấy (sai lệch tối đa ${tol} mm)`}</span>`;
+}
+async function loadPapers() {
+  const pp = S.pp;
+  if (!pp) return;
+  try { pp.data = await tech(`robots/${pp.robotId}/paper-positions`); pp.err = ''; } catch (e) { pp.data = null; pp.err = errText(e); }
+  if (S.pp === pp) renderPapers();
+}
+async function ppAct(fn, opts) { await act(fn, opts); await loadPapers(); }
+
+function renderPapers() {
+  const box = $('papers'), pp = S.pp;
+  box.hidden = !pp;
+  if (!pp) { box.innerHTML = ''; return; }
+  const d = pp.data, local = pp.robotId === localRobotId();
+  let html = `<div class="row" style="justify-content:space-between"><h2 id="papers-title">Toạ độ giấy của ${esc(robotLabel(pp.robotId))}</h2>${btn('ppClose', 'Đóng', { tone: 'small' })}</div>
+    <p class="hint">Mỗi loại giấy được đo một lần trên robot này. Job của đơn dùng loại giấy đó lấy toạ độ đã lưu ở bước Hiệu chuẩn, không phải đo lại. Đo lại khi bàn kẹp bị xê dịch hoặc đổi cữ đặt giấy.</p>`;
+  if (pp.err && !d) { box.innerHTML = html + `<p class="err">${esc(pp.err)}</p>`; return; }
+  if (!d) { box.innerHTML = html + '<p class="hint">Đang tải…</p>'; return; }
+  html += d.papers.map((p) => {
+    const pos = d.positions.find((x) => x.paper_type_id === p.id && x.is_active);
+    return `<div class="paperrow"><div><b>${esc(p.name)}</b> <span class="hint">${esc(p.size)} · ${p.width_mm} × ${p.height_mm} mm</span>
+        <div class="hint">${pos ? `${pill('Đã đo', 'ok')} ${esc(fmt(pos.created_at))}${pos.measured_by_name ? ' bởi ' + esc(pos.measured_by_name) : ''} · ${pos.probe_points.length} điểm${pos.has_motion ? '' : ' · ' + pill('chưa có thông số chuyển động', 'warn')}${pos.note ? ' · ' + esc(pos.note) : ''}`
+          : pill('Chưa đo', 'plain')}</div></div>
+      <div class="row">${btn('ppForm', pos ? 'Đo lại' : 'Thêm toạ độ', { tone: 'small', extra: `data-paper="${p.id}"` })}${pos ? btn('ppRetire', 'Ngừng dùng', { tone: 'small danger', extra: `data-id="${pos.id}"` }) : ''}</div></div>`;
+  }).join('') || '<p class="hint">Chưa có loại giấy nào đang bán.</p>';
+  if (pp.form) {
+    const motion = ppMotion();
+    html += `<div class="panel"><h3>Thêm toạ độ giấy</h3>
+      <label class="row">Loại giấy <select data-f="pp_paper" aria-label="Loại giấy"><option value="">Chọn loại giấy</option>${d.papers.map((p) =>
+        `<option value="${p.id}" ${Number(S.f.pp_paper) === p.id ? 'selected' : ''}>${esc(p.name)} (${esc(p.size)})</option>`).join('')}</select></label>
+      <p class="hint">Kẹp một tờ đúng loại giấy này vào đúng cữ. Đưa đầu bút chạm nhẹ lần lượt bốn góc như người đọc tờ giấy nhìn thấy, rồi lấy vị trí (đọc robot, không di chuyển) hoặc nhập tay (mm, hệ trục của robot).</p>
+      ${local ? `<div class="row">${modeSelect('mode', 'Đọc robot ở chế độ')}</div>` : '<p class="warnt">Robot này không nối với máy này: nhập số đã đo tại máy trạm của nó.</p>'}
+      <div class="points" style="margin-top:8px">${[0, 1, 2, 3].map((i) => `<div class="point"><b title="${CORNERS[i]}">P${i}</b>${['x', 'y', 'z'].map((a) =>
+        `<input data-f="pp${i}${a}" data-pp="1" inputmode="decimal" placeholder="${a} (mm)" aria-label="P${i} ${CORNERS[i]} ${a}" value="${esc(val('pp' + i + a))}">`).join('')}
+        ${btn('ppProbe', 'Lấy P' + i, { disabled: !local, extra: `data-i="${i}"` })}</div>`).join('')}</div>
+      <p class="hint">P0 ${CORNERS[0]}, P1 ${CORNERS[1]}, P2 ${CORNERS[2]}, P3 ${CORNERS[3]}.</p>
+      <div id="ppspan" style="margin-top:6px">${ppSpanText()}</div>
+      <div class="row" style="margin-top:10px"><label>Thông số chuyển động và vùng làm việc (calibration.json) <input type="file" accept=".json,application/json" data-change="ppFile" aria-label="File calibration.json"></label>
+        ${pp.motion && pp.motion.points ? btn('ppFilePoints', 'Lấy 4 điểm từ file', { tone: 'small' }) : ''}</div>
+      ${pp.fileErr ? `<p class="err">${esc(pp.fileErr)}</p>` : motion ? `<p class="okt">Thông số chuyển động: lấy từ ${esc(motion.from)}.</p>`
+        : '<p class="warnt">Chưa có thông số chuyển động. Vẫn lưu được, nhưng chạy REAL trên toạ độ này sẽ bị từ chối cho tới khi lưu lại kèm calibration.json.</p>'}
+      <label class="row" style="margin-top:8px">Ghi chú <input data-f="pp_note" maxlength="500" placeholder="Ví dụ: cữ trái, kẹp phía trên" value="${esc(val('pp_note'))}" style="flex:1;min-width:200px"></label>
+      <div class="row" style="margin-top:10px">${btn('ppSave', 'Lưu toạ độ', { tone: 'go' })}${btn('ppCancel', 'Huỷ')}</div></div>`;
+  }
+  box.innerHTML = html;
 }
 
 // ─── The open job: twelve steps ──────────────────────────────────────
@@ -316,9 +407,23 @@ function stepBody(k, d) {
     case 'prepare':
       return `<p class="hint">Ghi nhận chuẩn bị: gói đã kiểm, robot đã chọn.</p><div class="row">${btn('prepare', 'Bắt đầu chuẩn bị', { tone: 'go', disabled: d.status !== 'SCHEDULED' })}</div>`;
     case 'calibrate': {
-      const tab = val('calTab', 'robot');
+      const sp = d.saved_position, tab = val('calTab') || (sp ? 'saved' : 'robot');
       const head = `<div class="warnbox" style="border-color:var(--warn);color:var(--warn)">Gửi hiệu chuẩn mới xoá kết quả mô phỏng cũ: phải làm lại bước 5 đến 8.</div>
-        <div class="row" style="margin-top:8px">${btn('calTab', 'Đo bằng robot', { tone: tab === 'robot' ? 'go' : '', extra: 'data-v="robot"' })}${btn('calTab', 'Chọn file calibration.json', { tone: tab === 'file' ? 'go' : '', extra: 'data-v="file"' })}</div>`;
+        <div class="row" style="margin-top:8px">${btn('calTab', 'Toạ độ đã lưu', { tone: tab === 'saved' ? 'go' : '', extra: 'data-v="saved"' })}${btn('calTab', 'Đo bằng robot', { tone: tab === 'robot' ? 'go' : '', extra: 'data-v="robot"' })}${btn('calTab', 'Chọn file calibration.json', { tone: tab === 'file' ? 'go' : '', extra: 'data-v="file"' })}</div>`;
+      if (tab === 'saved') {
+        const paper = `${esc(d.paper_name || 'của đơn')}${d.paper_size ? ' (' + esc(d.paper_size) + ')' : ''}`;
+        if (!sp) {
+          return head + `<p class="warnt">Robot ${esc(robotLabel(d.robot_id))} chưa có toạ độ đã lưu cho giấy ${paper}.</p>
+            <p class="hint">Đo bốn góc của tờ giấy này một lần rồi lưu lại: các job sau trên cùng loại giấy dùng lại toạ độ đó.</p>
+            <div class="row">${btn('papers', 'Thêm toạ độ giấy', { tone: 'go', disabled: d.robot_id == null, extra: `data-id="${d.robot_id}" data-paper="${d.paper_type_id || ''}"` })}</div>`;
+        }
+        return head + `<p>Giấy <b>${paper}</b> trên ${esc(robotLabel(d.robot_id))}: đo lúc ${esc(fmt(sp.measured_at))}${sp.measured_by_name ? ' bởi ' + esc(sp.measured_by_name) : ''}, ${sp.probes} điểm.${sp.note ? ' Ghi chú: ' + esc(sp.note) : ''}</p>
+          ${sp.has_motion ? '' : '<p class="warnt">Toạ độ này chưa có thông số chuyển động: chạy REAL sẽ bị từ chối. Lưu lại toạ độ kèm calibration.json.</p>'}
+          <p class="hint">Toạ độ đã lưu chỉ đúng khi bàn kẹp chưa bị xê dịch và giấy được đặt đúng cữ như lúc đo. Nếu nghi ngờ, đo lại. Các bước Nạp, Kiểm tra trước, Mô phỏng và Chạy thử vẫn phải làm.</p>
+          <div class="stack" style="margin-top:8px">${CHECKLIST.map(([k, t]) => `<label class="chk"><input type="checkbox" data-f="chk_${k}" ${checked('chk_' + k)}> ${t}</label>`).join('')}</div>
+          <label class="row" style="margin-top:8px">Độ lệch zero lực (N) <input data-f="offset" inputmode="decimal" placeholder="0" value="${esc(val('offset'))}" style="width:120px"></label>
+          <div class="row" style="margin-top:10px">${btn('calSaved', 'Dùng toạ độ đã lưu', { tone: 'go' })}</div>`;
+      }
       if (tab === 'file') {
         return head + `<p class="hint">Chọn robot_agent/calibration.json. Ghi chú (khoá bắt đầu bằng _) được bỏ qua; ô chưa đo (null hoặc &lt;…&gt;) bị từ chối.</p>
           <div class="row"><input type="file" accept=".json,application/json" data-change="calFile" aria-label="File hiệu chuẩn">${btn('calSendFile', 'Gửi hiệu chuẩn', { tone: 'go', disabled: !S.calFile })}</div>
@@ -410,6 +515,8 @@ function photosBody(d) {
         <div class="row">${btn('qcFail', 'Báo QC không đạt', { tone: 'danger' })}</div></details>` : ''}`;
 }
 
+const PEN_CORNERS = [['TL', 'trên-trái'], ['TR', 'trên-phải'], ['BL', 'dưới-trái'], ['BR', 'dưới-phải']];   // TL = P0
+
 function toolsBody(d) {
   const live = ['PREPARING', 'WRITING', 'PAUSED'].includes(d.status);
   if (!live && !S.loaded[d.id]) return '';
@@ -419,6 +526,11 @@ function toolsBody(d) {
     <details style="margin-top:10px"><summary>Viết lại từ đầu (tờ mới)</summary>
       <label class="chk"><input type="checkbox" data-f="newsheet" ${checked('newsheet')}> Tờ giấy là tờ MỚI, trắng, kẹp đúng vị trí cũ</label>
       <div class="row">${btn('resetProgress', 'Đặt lại tiến độ', { disabled: !S.f.newsheet })}</div></details>
+    <details style="margin-top:10px"><summary>Gắn hoặc thay bút ở góc giấy</summary>
+      <p class="hint">Robot nhấc lên độ cao nhấc bút, đi tới phía trên góc giấy đã chọn rồi hạ chậm cho điểm đầu bút nằm đúng trên mặt giấy. Thả bút xuống cho đầu bút chạm giấy rồi siết kẹp: bút nào cũng được gắn ở cùng độ cao đầu bút. Xong thì bấm "Về điểm chờ" để nhấc bút lên.</p>
+      ${S.loaded[d.id] ? '' : '<p class="warnt">Hãy nạp job vào máy này trước (bước 5): góc giấy được tính từ hiệu chuẩn của job.</p>'}
+      <div class="row">${PEN_CORNERS.map(([v, name]) => btn('penMount', 'Góc ' + name, { tone: 'small', disabled: !S.loaded[d.id], extra: `data-corner="${v}"` })).join('')}</div>
+      <p class="hint">Chạy ở chế độ đang chọn (${esc((val('mode') || '').toUpperCase() || 'chưa chọn')}). Ở REAL cần đã bật REAL cho job này, và robot thật sẽ di chuyển.</p></details>
     ${live ? `<details style="margin-top:10px"><summary>Báo sự cố</summary>
       <div class="row" style="margin-top:6px"><select data-f="itype" aria-label="Loại sự cố">${[['ROBOT', 'Robot'], ['MATERIAL', 'Vật tư'], ['FORCE_MODULE', 'Module lực'], ['OTHER', 'Khác']].map(([v, t]) => `<option value="${v}" ${val('itype', 'OTHER') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <select data-f="iafter" aria-label="Trạng thái robot sau sự cố"><option value="">Giữ trạng thái robot</option><option value="MAINTENANCE" ${val('iafter') === 'MAINTENANCE' ? 'selected' : ''}>Chuyển sang bảo trì</option><option value="BROKEN" ${val('iafter') === 'BROKEN' ? 'selected' : ''}>Đánh dấu hỏng</option></select></div>
@@ -431,7 +543,7 @@ function toolsBody(d) {
 
 function signature(d) {
   const a = S.agent || {};
-  return JSON.stringify([d && [d.id, d.status, d.robot_id, d.calibration && d.calibration.id, d.calibration && d.calibration.is_valid, d.simulation_passed, d.downloaded_at, d.can_start, d.copies_written, d.open_run && [d.open_run.run_id, d.open_run.orphan]],
+  return JSON.stringify([d && [d.id, d.status, d.robot_id, d.calibration && d.calibration.id, d.calibration && d.calibration.is_valid, d.saved_position && d.saved_position.id, d.simulation_passed, d.downloaded_at, d.can_start, d.copies_written, d.open_run && [d.open_run.run_id, d.open_run.orphan]],
     S.open, S.busy, S.f.calTab, S.f.waive, S.f.newsheet, S.f.mode, Object.keys(S.loaded), S.pre[S.sel], S.pkg[S.sel], S.photos[S.sel], S.quality[S.sel], S.calFile && S.calFile.name, S.calFileErr, S.log,
     a.busy, a.last && [a.last.job_id, a.last.dry_run, a.last.result && a.last.result.state], a.real_enabled && [a.real_enabled.job_id, a.real_enabled.expires_at], (a.modes || []).join(),
     S.robots && S.robots.robots.map((r) => [r.robot_id, r.connection_state, r.robot_status]), S.detailErr]);
@@ -584,6 +696,47 @@ const ACTIONS = {
     sendCalibration({ checklist: Object.fromEntries(CHECKLIST.map(([k]) => [k, true])), force_zero_offset: offset, probe_points: points });
   },
   calSendFile: () => S.calFile && sendCalibration(S.calFile.body),
+  calSaved: () => {
+    const offset = String(S.f.offset ?? '').trim() === '' ? 0 : num('offset');
+    if (!CHECKLIST.every(([k]) => S.f['chk_' + k])) return toast('Hãy đánh dấu đủ bốn mục checklist.', true);
+    if (!Number.isFinite(offset)) return toast('Độ lệch zero lực phải là số.', true);
+    sendCalibration({ checklist: Object.fromEntries(CHECKLIST.map(([k]) => [k, true])), force_zero_offset: offset }, 'calibration/saved');
+  },
+  papers: (el) => {
+    const id = Number(el.dataset.id), paper = el.dataset.paper;
+    if (!id) return;
+    if (S.pp && S.pp.robotId === id && !paper) { S.pp = null; renderPapers(); return; }
+    S.pp = { robotId: id, data: null, err: '', form: !!paper, motion: null, fileErr: '' };
+    if (paper) S.f.pp_paper = paper;
+    renderPapers(); loadPapers();
+    $('papers').scrollIntoView({ block: 'nearest' });
+  },
+  ppClose: () => { S.pp = null; renderPapers(); },
+  ppForm: (el) => { S.pp.form = true; S.pp.motion = null; S.pp.fileErr = ''; if (el.dataset.paper) S.f.pp_paper = el.dataset.paper; ppClearPoints(); renderPapers(); },
+  ppCancel: () => { S.pp.form = false; renderPapers(); },
+  ppProbe: (el) => ppAct(async () => {
+    const i = el.dataset.i, r = await api('/api/robot/identify', { method: 'POST', body: { mode: S.f.mode } });
+    ['x', 'y', 'z'].forEach((a, k) => { S.f[`pp${i}${a}`] = String(r.tcp_mm[k]); });
+  }, { ok: 'Đã lấy vị trí đầu bút.' }),
+  ppFilePoints: () => { ppFillPoints(S.pp.motion.points); renderPapers(); },
+  ppSave: () => {
+    const pp = S.pp, d = pp.data, paperId = Number(S.f.pp_paper), paper = d && d.papers.find((x) => x.id === paperId), points = ppPoints();
+    if (!paper) return toast('Hãy chọn loại giấy.', true);
+    if (points.some((q) => ![q.x, q.y, q.z].every(Number.isFinite))) return toast('Hãy nhập số vào mọi ô của P0 đến P3.', true);
+    if (!planeOk(points)) return toast('P0, P1, P2 thẳng hàng hoặc trùng nhau: không xác định được mặt giấy.', true);
+    const motion = ppMotion();
+    ppAct(async () => {
+      await tech(`robots/${pp.robotId}/paper-positions`, { method: 'POST', body: { paper_type_id: paperId, probe_points: points,
+        frame_transform: motion ? motion.block : null, note: (S.f.pp_note || '').trim() || null } });
+      pp.form = false; S.f.pp_note = ''; ppClearPoints();
+    }, { confirm: paper.has_position ? `Giấy ${paper.name} đã có toạ độ đang dùng trên robot này. Lưu bản mới sẽ thay bản cũ. Lưu?` : null, ok: `Đã lưu toạ độ giấy ${paper.name}.` });
+  },
+  ppRetire: (el) => {
+    const reason = (window.prompt('Lý do ngừng dùng toạ độ này (ít nhất 5 ký tự). Job sau trên giấy này sẽ phải đo lại.') || '').trim();
+    if (!reason) return;
+    if (reason.length < 5) return toast('Lý do cần ít nhất 5 ký tự.', true);
+    ppAct(() => tech(`paper-positions/${el.dataset.id}/retire`, { method: 'POST', body: { reason } }), { ok: 'Đã ngừng dùng toạ độ này.' });
+  },
   load: () => act(async () => { S.loaded[S.sel] = await api(`/api/jobs/${S.sel}/load`, { method: 'POST' }); delete S.pre[S.sel]; }, { ok: 'Đã nạp job vào máy này.' }),
   preflight: () => act(async () => { S.pre[S.sel] = await api(`/api/jobs/${S.sel}/preflight`, { method: 'POST', body: { mode: S.f.mode } }); }),
   simulate: () => act(() => tech(`jobs/${S.sel}/simulation`, { method: 'POST', body: { passed: true } }), { ok: 'Đã ghi kết quả mô phỏng.' }),
@@ -643,6 +796,12 @@ const ACTIONS = {
       return api(`/api/jobs/${id}/align-start`, { method: 'POST', body: { mode, ...authFor(id, mode) } });
     }, { confirm: `DỪNG rồi đưa bút về điểm chờ (${(mode || '').toUpperCase()})?`, ok: 'Bút đã về điểm chờ.' });
   },
+  penMount: (el) => {
+    const id = S.sel, mode = S.f.mode, corner = el.dataset.corner, name = (PEN_CORNERS.find(([v]) => v === corner) || [])[1];
+    act(() => api(`/api/jobs/${id}/align-start`, { method: 'POST', body: { mode, corner, ...authFor(id, mode) } }), {
+      confirm: `Hạ kẹp bút xuống mặt giấy ở góc ${name} (${(mode || '').toUpperCase()})?` + (mode === 'real' ? ' Robot THẬT sẽ di chuyển: đứng cạnh nút E-Stop, vùng robot trống.' : ''),
+      ok: `Kẹp bút đã ở góc ${name}: gắn bút cho đầu bút chạm giấy, rồi bấm "Về điểm chờ".` });
+  },
   log: () => act(async () => {
     const r = await api(`/api/jobs/${S.sel}/log?tail=200`);
     S.log = r.lines.length ? r.file + '\n' + r.lines.map((x) => JSON.stringify(x)).join('\n') : 'Chưa có nhật ký chạy cho job này.';
@@ -667,15 +826,24 @@ const ACTIONS = {
   },
 };
 
-function sendCalibration(body) {
+function sendCalibration(body, path = 'calibration') {
   const d = S.detail, again = d.calibration || d.simulation_passed != null;
   act(async () => {
-    await tech(`jobs/${S.sel}/calibration`, { method: 'POST', body });
+    await tech(`jobs/${S.sel}/${path}`, { method: 'POST', body });
     delete S.loaded[S.sel]; delete S.pre[S.sel]; S.calFile = null;
   }, { confirm: again ? 'Hiệu chuẩn mới xoá kết quả mô phỏng cũ: phải làm lại Nạp, Kiểm tra trước, Mô phỏng và Chạy thử. Gửi?' : null, ok: 'Đã gửi hiệu chuẩn.' });
 }
 
 const CHANGES = {
+  ppFile: async (el) => {
+    const file = el.files && el.files[0];
+    if (!file || !S.pp) return;
+    try {
+      S.pp.motion = { name: file.name, ...readMotionFile(await file.text()) }; S.pp.fileErr = '';
+      if (S.pp.motion.points && ppEmpty()) { ppFillPoints(S.pp.motion.points); toast('Đã lấy thông số chuyển động và 4 điểm từ file.'); }
+    } catch (e) { S.pp.motion = null; S.pp.fileErr = e.message; }
+    renderPapers();
+  },
   calFile: async (el) => {
     const file = el.files && el.files[0];
     if (!file) return;
@@ -706,10 +874,11 @@ document.addEventListener('input', (e) => {
   if (!el.dataset || !el.dataset.f) return;
   S.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
   if (['waive', 'newsheet', 'mode', 'robotpick'].includes(el.dataset.f)) renderDetail(true);
+  if (el.dataset.pp && $('ppspan')) $('ppspan').innerHTML = ppSpanText();   // no re-render: the technician is typing
 });
 document.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.dataset && el.dataset.f && (el.type === 'radio' || el.tagName === 'SELECT')) { S.f[el.dataset.f] = el.value; renderDetail(true); }
+  if (el.dataset && el.dataset.f && (el.type === 'radio' || el.tagName === 'SELECT')) { S.f[el.dataset.f] = el.value; renderDetail(true); if (S.pp) renderPapers(); }
   if (el.dataset && el.dataset.change && CHANGES[el.dataset.change]) CHANGES[el.dataset.change](el);
 });
 

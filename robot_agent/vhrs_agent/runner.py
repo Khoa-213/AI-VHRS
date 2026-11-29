@@ -22,7 +22,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from app.services.motion.frame import PaperFrame, build_frame
+from app.services.motion.frame import PaperFrame, build_frame, sheet_mismatch, sheet_mismatch_text
 from app.services.motion.plan import OPTIONAL, MotionConfig, PagePlan
 from app.services.motion.validate import Workspace, validate
 from app.services.stroke_ai.trajectory import Page
@@ -378,6 +378,13 @@ class JobRunner:
             if frame.mirrored:                                   # TP-09
                 fail("PROBE_ORDER_MIRRORED", "P0, P1, P2 quay ngược chiều: chữ viết ra sẽ bị soi gương. Kiểm tra lại P1 (góc trên-phải) "
                      "và P2 (góc dưới-trái) rồi hiệu chuẩn lại.")
+            for page in pages:
+                # The frame never scales: corners measured on another sheet size pass every other check, and the writing lands
+                # where that other sheet was (on the table when the smaller sheet is clamped elsewhere).
+                wrong = sheet_mismatch(probes, page.width_mm, page.height_mm)
+                if wrong is not None:
+                    fail("SHEET_SIZE_MISMATCH", sheet_mismatch_text(wrong, page.paper_size) + " Đo lại các góc của đúng tờ giấy "
+                         "này, hoặc dùng toạ độ đã lưu của loại giấy trong đơn.", wrong)
             if cfg.press_mm > self.station.max_press_mm:
                 fail("PRESS_ABOVE_STATION_LIMIT", f"Kế hoạch nén lò xo {cfg.press_mm:.2f} mm, vượt giới hạn máy trạm "
                      f"{self.station.max_press_mm:g} mm (station_limits.max_press_mm).",

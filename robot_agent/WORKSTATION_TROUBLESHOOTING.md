@@ -64,6 +64,7 @@ Hai số này do người đo. AI không điền thay.
 |---|---|
 | `probe_points` có **ít nhất 4 điểm**: P0 góc trên trái, P1 góc trên phải, P2 góc dưới trái, P3 góc dưới phải (điểm kiểm tra) | `PROBE_CHECK_POINT_REQUIRED` |
 | P0, P1, P2 đúng thứ tự (không lật gương) | `PROBE_ORDER_MIRRORED` |
+| P0, P1, P2 nằm đúng **góc** của tờ giấy đang kẹp: P0-P1 bằng chiều rộng, P0-P2 bằng chiều cao của khổ giấy trong đơn (sai lệch tối đa 10 mm) | `SHEET_SIZE_MISMATCH` |
 | Có khối `frame_transform` với `"schema": "vhrs-motion/1"`, `motion` và `workspace` (`box_min_mm`, `box_max_mm`) | Máy chủ: `SERVER_VALIDATION_REQUIRED`. Agent: `START_OUTSIDE_WORKSPACE`, `VALIDATION_FAILED` |
 | `checklist` chỉ đặt `true` khi việc đó đã làm thật | `CHECKLIST_INCOMPLETE` |
 
@@ -103,6 +104,7 @@ Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web
 |---|---|---|---|
 | `PROBE_CHECK_POINT_REQUIRED` | Dưới 4 điểm dò | Dò thêm P3 (góc dưới phải) | VH |
 | `PROBE_ORDER_MIRRORED` | P1 và P2 bị đổi chỗ: chữ sẽ bị soi gương | Kiểm lại P1, P2, hiệu chuẩn lại | VH |
+| `SHEET_SIZE_MISMATCH` | Các góc đã đo không khớp khổ giấy của job (ví dụ đo bằng tờ A4, job là A5), hoặc P1 / P2 không đặt ở góc. Hệ trục giấy không co giãn nên chữ sẽ rơi vào chỗ tờ giấy kia từng nằm | Đo lại bốn góc của đúng tờ giấy này, hoặc dùng toạ độ đã lưu của loại giấy trong đơn (mục 4.6). Mã lỗi kèm số đo: `p0p1_mm`, `p0p2_mm` so với `width_mm`, `height_mm` | VH |
 | `BELOW_Z_FLOOR` | Kế hoạch (hoặc thao tác gắn bút ở góc giấy) xuống thấp hơn `z_floor_mm` | Gần như luôn là **điểm dò nhập sai độ cao**. Kiểm lại z của các điểm dò trước. Không hạ `z_floor_mm` | VH |
 | `PRESS_ABOVE_STATION_LIMIT` | Độ nén lò xo trong kế hoạch lớn hơn `max_press_mm` | Kiểm `spring_k_n_per_mm` và `f_target_n` của bút. Không tăng `max_press_mm` khi chưa đo | VH |
 | `START_OUTSIDE_WORKSPACE` | Vị trí hiện tại hoặc điểm đến nằm ngoài `workspace` | Đưa robot về tư thế khởi đầu bằng jog tại máy; kiểm `box_min_mm`, `box_max_mm` | VH |
@@ -115,6 +117,7 @@ Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web
 | Mã | Nguyên nhân | Việc cần làm | Ai |
 |---|---|---|---|
 | `SERVER_VALIDATION_REQUIRED` | Lần viết REAL cần máy chủ tự kiểm quỹ đạo và đạt. `details.server_validation` là `NOT_RUN` (hiệu chuẩn thiếu `frame_transform`) hoặc `FAIL` | Gửi hiệu chuẩn có khối `frame_transform`, ghi lại mô phỏng | VH |
+| `PAPER_POSITION_MISSING` | Bấm "Dùng toạ độ đã lưu" nhưng loại giấy của đơn chưa được đo trên robot của job (hoặc toạ độ đã bị ngừng dùng) | Đo và lưu toạ độ của giấy đó (mục 4.6), hoặc hiệu chuẩn riêng cho job | VH |
 | `SIMULATION_STALE`, `SIMULATION_REQUIRED`, `SIMULATION_FAILED` | Mô phỏng chưa có, không đạt, hoặc cũ hơn hiệu chuẩn | Ghi lại mô phỏng sau hiệu chuẩn | VH |
 | `RED_ALERT_OPEN` | Robot còn cảnh báo mức 4 chưa đóng | QL kiểm robot rồi đóng cảnh báo trên web | QL |
 | `ROBOT_UNAVAILABLE` | Robot đang `MAINTENANCE` / `BROKEN` | QL đổi trạng thái | QL |
@@ -174,9 +177,24 @@ Giấy đã xuất cho job chỉ tự trả về kho ở bước "Viết xong", 
 
 Sổ kho chỉ có đường trả lại cho giấy. Bút và mực đã xuất nhầm cho một job thì không tự trả được: báo Manager để kiểm kê lại số tồn (phiếu điều chỉnh có lý do). Đây là giới hạn đã chấp nhận, không phải lỗi.
 
+### 4.6. Giấy khổ khác (A5, A6): đo một lần rồi lưu toạ độ
+
+Robot không tự nhận biết tờ giấy. Nó viết đúng khổ giấy của đơn, ở vị trí lấy từ các góc đã đo. Mỗi loại giấy được đo một lần trên mỗi robot rồi lưu lại:
+
+1. Trang máy trạm, thẻ robot, nút "Toạ độ giấy", rồi "Thêm toạ độ" ở dòng loại giấy cần đo.
+2. Kẹp một tờ đúng loại giấy đó vào đúng cữ. Đưa đầu bút chạm nhẹ lần lượt bốn góc: P0 trên-trái, P1 trên-phải, P2 dưới-trái, P3 dưới-phải, nhìn như người đọc tờ giấy. Bấm "Lấy P…" ở từng góc (đọc vị trí robot, không di chuyển) hoặc nhập tay.
+3. Dòng đối chiếu phải báo "khớp khổ giấy". Chọn `calibration.json` của máy trạm để lấy khối thông số chuyển động và vùng làm việc (hoặc để trang lấy lại từ một toạ độ đã lưu của robot này). Bấm "Lưu toạ độ".
+4. Từ đó, job của đơn dùng loại giấy này có tab "Toạ độ đã lưu" ở bước Hiệu chuẩn: tick checklist rồi bấm "Dùng toạ độ đã lưu". Các bước Nạp, Kiểm tra trước, Mô phỏng, Chạy thử và mã cho phép vẫn làm như cũ.
+
+Toạ độ đã lưu chỉ đúng khi bàn kẹp chưa bị xê dịch và giấy được đặt đúng cữ như lúc đo. Khi bàn kẹp bị động vào, đo lại ("Đo lại") hoặc "Ngừng dùng" toạ độ cũ. Vùng làm việc (`workspace`) trong `calibration.json` phải chứa được cả tờ giấy ở vị trí mới; số trong đó do người đo, AI không điền thay.
+
+Nhiều loại bút: dùng thao tác gắn bút ở góc giấy (mục 4.3). Robot đưa kẹp bút về đúng độ cao mặt giấy tại một góc; người đứng máy thả bút xuống cho đầu bút chạm giấy rồi siết kẹp. Bút nào cũng được gắn ở cùng độ cao đầu bút, nên toạ độ giấy không phụ thuộc loại bút.
+
 ### 4.3. Thao tác gắn bút ở góc giấy (hạ đầu bút xuống mặt giấy)
 
-Ở REAL, thao tác này qua cùng các khoá của máy trạm như một lần chạy: `station_limits`, 4 điểm dò, không lật gương, mặt giấy không thấp hơn `z_floor_mm`. Lỗi tra ở mục 3.1 và 3.2.
+Cách gọi: trang máy trạm, mục Công cụ của job đã nạp, "Gắn hoặc thay bút ở góc giấy", chọn một góc (hoặc `robot_console.py pen-mount --corner TL`). Robot nhấc lên độ cao nhấc bút, đi tới phía trên góc giấy đó rồi hạ chậm cho điểm đầu bút nằm trên mặt giấy; người đứng máy thả bút cho đầu bút chạm giấy rồi siết kẹp. "Về điểm chờ" nhấc bút lên lại.
+
+Ở REAL, thao tác này qua cùng các khoá của máy trạm như một lần chạy: `station_limits`, 4 điểm dò, không lật gương, các góc khớp khổ giấy của job, mặt giấy không thấp hơn `z_floor_mm`. Lỗi tra ở mục 3.1 và 3.2.
 
 ## 5. Bằng chứng nằm ở đâu
 
@@ -214,5 +232,6 @@ Test bị bỏ qua ở trên treo vô hạn trên macOS và Linux (lỗi đã bi
 
 - Các khoá mới của agent mới chạy với robot mô phỏng và robot giả trong test. **Chưa lần nào chạy trên FR3 thật.** Lần chạy thật đầu tiên sau khi cập nhật phải có người đứng cạnh E-Stop.
 - `station_limits` và 4 điểm dò chưa từng được đặt trên máy trạm thật tính tới 2026-11-28.
+- Toạ độ giấy đã lưu và bước đối chiếu khổ giấy (2026-11-29) mới chạy với robot giả trong test và trình duyệt giả lập. Chưa có toạ độ nào được đo trên FR3 thật.
 - Gripper lò xo không cảm biến lực: phần mềm không phát hiện được quá lực hay mất tiếp xúc. Bỏ chạy thử (`waive_dry_run`) là ngoại lệ có ghi nhật ký, không phải cách làm thường ngày.
 - App desktop chưa có câu chữ cho các mã mới (`COPIES_MISSING`, `SERVER_VALIDATION_REQUIRED`, `PACKAGE_NOT_SIGNED`, `NO_ANSWER`, `RUN_STILL_ACTIVE`): app có thể chỉ hiện mã hoặc câu tiếng Việt của máy chủ.
