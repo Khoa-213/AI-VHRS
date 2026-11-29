@@ -72,6 +72,28 @@ def test_real_refuses_probe_points_turned_the_wrong_way(tmp_path):
     assert e.value.code == "PROBE_ORDER_MIRRORED" and robot.commands == []
 
 
+# ---------------------------------------------------------------------------------------------- sheet size (2026-11-29)
+def _a5_corners():
+    """The corners of an A5 sheet (148 x 210 mm) put against the same top-left stop as PROBES (which are A4 corners)."""
+    p0 = PROBES[0]
+    return [p0, {**p0, "y": p0["y"] - 148.0}, {**p0, "x": p0["x"] - 210.0}, {"x": p0["x"] - 210.0, "y": p0["y"] - 148.0, "z": p0["z"]}]
+
+
+def test_real_refuses_corners_measured_on_another_sheet_size(tmp_path):
+    """The frame takes only its origin and directions from the corners, it never scales: corners of an A5 sheet pass every
+    other check for an A4 page, and the writing would run off the smaller sheet onto the table."""
+    a5 = _a5_corners()
+    r, robot = runner(tmp_path, robot=FakeReal(START, speed_factor=None))
+    with pytest.raises(RunRefused) as e:
+        r.run(job_id=7, pages=pages(), package_hash=HASH, probes=a5, cfg=CFG, ws=WS, authorization=_token(a5))
+    assert e.value.code == "SHEET_SIZE_MISMATCH" and robot.commands == []
+    assert e.value.details == {"p0p1_mm": 148.0, "p0p2_mm": 210.0, "width_mm": 210.0, "height_mm": 297.0, "tolerance_mm": 10.0}
+    sim, _ = runner(tmp_path / "sim")                                  # a simulated station is only warned
+    assert sim.run(job_id=7, pages=pages(), package_hash=HASH, probes=a5, cfg=CFG, ws=WS).state == "DONE"
+    ok, _ = runner(tmp_path / "ok", robot=FakeReal(START, speed_factor=None))     # the right sheet passes this check, and is
+    assert _refusal(ok, authorization=_token()).code == "DRY_RUN_REQUIRED"         # held by the next gate as before
+
+
 # ---------------------------------------------------------------------------------------------- RB-03
 def test_a_watchdog_set_to_an_absurd_value_is_a_watchdog_switched_off(tmp_path):
     assert WATCHDOGS.configured() and WATCHDOGS.problems() == []

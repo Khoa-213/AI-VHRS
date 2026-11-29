@@ -35,7 +35,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.requests import HTTPConnection
 
-from app.services.motion.frame import build_frame
+from app.services.motion.frame import build_frame, sheet_mismatch, sheet_mismatch_text
 from app.services.motion.plan import MotionConfig
 from app.services.motion.validate import Workspace, validate
 
@@ -516,6 +516,11 @@ class AgentService:
         if build_frame(ctx.probes).mirrored:
             raise ApiError(409, "PROBE_ORDER_MIRRORED", "P0, P1, P2 quay ngược chiều: góc giấy được chọn sẽ là góc khác trên bàn. Kiểm "
                            "tra lại P1 (góc trên-phải) và P2 (góc dưới-trái) rồi hiệu chuẩn lại.")
+        for page in ctx.pages:
+            wrong = sheet_mismatch(ctx.probes, page.width_mm, page.height_mm)
+            if wrong is not None:
+                raise ApiError(409, "SHEET_SIZE_MISMATCH", sheet_mismatch_text(wrong, page.paper_size) + " Góc giấy tính ra sẽ không "
+                               "nằm trên tờ giấy này: đo lại các góc, hoặc dùng toạ độ đã lưu của loại giấy trong đơn.", wrong)
         z = float(self.corner_point(ctx, corner)[2])
         if z < station.z_floor_mm:
             raise ApiError(409, "BELOW_Z_FLOOR", f"Mặt giấy ở góc {corner} tính ra z = {z:.2f} mm, thấp hơn sàn của máy trạm "

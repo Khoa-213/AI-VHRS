@@ -17,6 +17,10 @@ const edge = process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/
 assert.ok(existsSync(edge), 'Set TECH_BROWSER_PATH to an installed Chromium/Edge executable')
 const scratch = await mkdtemp(join(tmpdir(), 'vhrs-workspace-'))
 const photoFile = join(scratch, 'photo.png')
+const calFile = join(scratch, 'calibration.json')            // the station's motion / workspace block (fixture values, not measurements)
+const motionBlock = { schema: 'vhrs-motion/1', motion: { a_lat_mm_s2: 2000, a_tan_mm_s2: 1000, travel_speed_mm_s: 100, approach_speed_mm_s: 10, pen_up_clearance_mm: 5, spring_k_n_per_mm: 0.4, max_spring_travel_mm: 6 },
+  workspace: { box_min_mm: [-100, -100, -50], box_max_mm: [600, 600, 200], edge_margin_mm: 3 } }
+await writeFile(calFile, JSON.stringify({ _help: 'notes are dropped', checklist: { frame_mounted: true }, force_zero_offset: 0, probe_points: [], frame_transform: { ...motionBlock, _note: 'dropped' } }))
 await writeFile(photoFile, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const now = new Date().toISOString()
@@ -28,6 +32,7 @@ const job = {
   is_rewrite: false, slot_start: now, slot_end: now, estimated_duration_min: 30, package_hash: createHash('sha256').update(trajectory).digest('hex'),
   progress_pct: 0, downloaded_at: null, started_at: null, finished_at: null, simulation_passed: null, order_type: 'OT3_TEMPLATE', quantity: 1,
   paper_name: 'A5', pen_name: 'Ballpoint', ink_name: 'Black', approach_note: null, calibration: null, can_start: false, incidents: [],
+  paper_type_id: 3, paper_size: 'A5', saved_position: null,
 }
 const robot = (id, code, link, status, extra = {}) => ({ robot_id: id, robot_code: code, state: link === 'ONLINE' ? 'IDLE' : 'OFFLINE', headline_vi: link === 'ONLINE' ? 'Sẵn sàng' : '',
   level: 1, mode: null, connection_state: link, last_seen_at: null, job_id: null, job_status: null, open_run: null, open_alerts: [], calibration_age_minutes: null,
@@ -35,7 +40,12 @@ const robot = (id, code, link, status, extra = {}) => ({ robot_id: id, robot_cod
   enabled_modes: link === 'ONLINE' ? ['MOCK', 'SIM', 'REAL'] : [], agent_busy: false, real_enabled: null, ...extra })
 const robots = { total: 2, online: 1, active: 0, robots: [robot(46, 'FR3-01', 'ONLINE', 'AVAILABLE'), robot(47, 'FR3-02', 'OFFLINE', 'MAINTENANCE')] }
 const agent = { version: 'test', auth_required: true, modes: ['mock', 'sim', 'real'], busy: false, current: null, last: null, real_enabled: null, robot_id: 46 }
-const probes = [[0, 0, 19], [100, 0, 19], [0, 100, 19]]
+// what the robot reports at each "Lấy P": first the four corners of the A5 sheet (saved as the paper's position), then P0 to P2 of step 4
+const probes = [[0, 210, 19], [148, 210, 19], [0, 0, 19], [148, 0, 19], [0, 0, 19], [100, 0, 19], [0, 100, 19]]
+const papers = [{ id: 3, code: 'A5-120', name: 'Giấy mỹ thuật A5', size: 'A5', width_mm: 148, height_mm: 210, has_position: false },
+  { id: 4, code: 'A4-100', name: 'Giấy trơn A4', size: 'A4', width_mm: 210, height_mm: 297, has_position: false }]
+const positions = []
+const aligns = []                                         // what was sent to the agent's align move
 let loaded = null
 let robotAnswers = false                                  // the first 'Bật REAL' finds the robot switched off
 const photos = []
@@ -55,6 +65,22 @@ function answer(method, path, body) {
   if (path === '/api/technician/jobs/12/robot' && method === 'PUT') { assert.equal(body.robot_id, 46, 'the robot of this machine is offered first'); job.robot_id = 46; job.robot_code = 'FR3-01'; return [200, job] }
   if (path === '/api/technician/jobs/12/prepare') { assert.ok(job.downloaded_at && job.robot_id); job.status = 'PREPARING'; return [200, job] }
   if (path === '/api/robot/identify') { const p = probes.shift(); return [200, { info: {}, healthy: true, tcp_mm: p, joints_deg: [] }] }
+  if (path === '/api/technician/robots/46/paper-positions' && method === 'GET') return [200, { robot_id: 46, robot_code: 'FR3-01', positions, papers, size_tolerance_mm: 10 }]
+  if (path === '/api/technician/robots/46/paper-positions' && method === 'POST') {
+    assert.equal(body.paper_type_id, 3, 'the paper of the job is preselected'); assert.equal(body.probe_points.length, 4)
+    assert.deepEqual(body.probe_points[1], { x: 148, y: 210, z: 19 }); assert.deepEqual(body.frame_transform, motionBlock, 'the motion block of the file, notes dropped')
+    assert.equal(body.note, 'Cữ trái')
+    const row = { id: 9, robot_id: 46, paper_type_id: 3, paper_code: 'A5-120', paper_name: 'Giấy mỹ thuật A5', paper_size: 'A5', probe_points: body.probe_points, frame_transform: body.frame_transform,
+      has_motion: true, note: body.note, is_active: true, measured_by: 7, measured_by_name: 'Ky Thuat', created_at: now, retired_at: null, retired_by_name: '' }
+    positions.push(row); papers[0].has_position = true
+    job.saved_position = { id: 9, paper_type_id: 3, probes: 4, has_motion: true, measured_at: now, measured_by_name: 'Ky Thuat', note: body.note }
+    return [201, row]
+  }
+  if (path === '/api/technician/jobs/12/calibration/saved') {
+    assert.ok(Object.values(body.checklist).every(Boolean) && Object.keys(body.checklist).length === 4); assert.equal(body.force_zero_offset, 0)
+    assert.equal(body.probe_points, undefined, 'only the checklist is sent: the server copies the saved coordinates')
+    job.calibration = { id: 2, is_valid: true, created_at: now }; job.simulation_passed = null; return [201, { id: 2, is_valid: true }]
+  }
   if (path === '/api/technician/jobs/12/calibration') {
     assert.equal(body.probe_points.length, 3); assert.deepEqual(body.probe_points[1], { x: 100, y: 0, z: 19 }); assert.equal(body.force_zero_offset, 0.2)
     assert.ok(Object.values(body.checklist).every(Boolean)); job.calibration = { id: 1, is_valid: true, created_at: now }; job.simulation_passed = null; return [201, { id: 1, is_valid: true }]
@@ -62,6 +88,7 @@ function answer(method, path, body) {
   if (path === '/api/jobs/12' && method === 'GET') return loaded ? [200, loaded] : err(409, 'JOB_NOT_LOADED')
   if (path === '/api/jobs/12/load') { loaded = { job_id: 12, robot_id: 46, pages: 1, strokes: 30, pen: 'Ballpoint', estimated_seconds: 600, validation: { passed: true }, authorization_token: 'AUTHORIZE-12-plan' }; return [200, loaded] }
   if (path === '/api/jobs/12/preflight') return [200, { ok: true, mode: body.mode, moves: 12 }]
+  if (path === '/api/jobs/12/align-start') { aligns.push(body); return [200, { ok: true, corner: body.corner || null, on_paper: !!body.corner }] }
   if (path === '/api/technician/jobs/12/simulation') { job.simulation_passed = true; job.can_start = true; return [200, job] }
   if (path === '/api/jobs/12/real-enable') {
     assert.equal(body.minutes, 30); assert.equal(body.waive_dry_run, undefined, 'no waiver unless ticked')
@@ -171,18 +198,60 @@ try {
   await act('chooseRobot'); await wait(`document.querySelectorAll('.step.done').length>=2`, 'robot chosen')
   // 3. Prepare.
   await act('prepare'); await wait(`JSON.stringify([...document.querySelectorAll('.step.current .t')].map(e=>e.textContent)).includes('Hiệu chuẩn')`, 'prepared')
-  // 4. Calibration measured with the robot: P0 to P2 from /api/robot/identify.
+  // 4a. Saved paper positions (0036). This paper was never measured on this robot: the step says so and opens the form with the
+  // job's paper preselected. Four corners read from the robot, compared with the paper size, saved with the file's motion block.
+  await act('calTab', 'Toạ độ đã lưu')
+  await wait(text('chưa có toạ độ đã lưu cho giấy A5 (A5)'), 'no saved position yet')
+  await act('papers', 'Thêm toạ độ giấy')
+  await wait(`!document.getElementById('papers').hidden && ${text('Toạ độ giấy của FR3-01')} && !!document.querySelector('[data-f="pp_paper"]')`, 'paper positions panel with the form')
+  assert.equal(await evaluate(`document.querySelector('[data-f="pp_paper"]').value`), '3', 'the paper of the job is preselected')
+  assert.ok(await evaluate(text('Chưa đo')) && await evaluate(text('Chưa có thông số chuyển động')), 'nothing measured, no motion block yet')
+  for (const i of [0, 1, 2, 3]) { await act('ppProbe', 'Lấy P' + i); await wait(`document.querySelector('[data-f="pp${i}z"]') && document.querySelector('[data-f="pp${i}z"]').value==='19'`, 'corner ' + i) }
+  await wait(text('P0 đến P1: 148.0 mm (giấy A5 rộng 148 mm) · P0 đến P2: 210.0 mm (cao 210 mm) · khớp khổ giấy'), 'corners match the A5 sheet')
+  await setField('pp_paper', '4')                                       // the same corners against an A4 sheet: told before saving
+  await wait(text('KHÔNG khớp khổ giấy (sai lệch tối đa 10 mm)'), 'corners of another sheet size are flagged')
+  await setField('pp_paper', '3')
+  { const { root: doc } = await cdp('DOM.getDocument')
+    const { nodeId } = await cdp('DOM.querySelector', { nodeId: doc.nodeId, selector: 'input[data-change="ppFile"]' })
+    await cdp('DOM.setFileInputFiles', { nodeId, files: [calFile] }) }
+  await wait(text('Thông số chuyển động: lấy từ file calibration.json.'), 'motion block read from the file')
+  await setField('pp_note', 'Cữ trái')
+  await shot('1a-paper-position-form-1440')
+  await act('ppSave')
+  await wait(`${text('Đã đo')} && !document.querySelector('[data-f="pp_paper"]')`, 'position saved, form closed')
+  assert.ok(calls.includes('POST /api/technician/robots/46/paper-positions'))
+  // the job now offers the saved position: only the checklist is this job's own
+  await wait(`!!document.querySelector('[data-act="calSaved"]') && ${text('Giấy A5 (A5) trên FR3-01')}`, 'the job offers the saved position')
+  await act('calSaved'); await wait(text('Hãy đánh dấu đủ bốn mục checklist.'), 'the checklist is still required')
+  for (const k of ['frame_mounted', 'paper_clamped', 'pen_installed', 'force_zeroed']) await setField('chk_' + k, true)
+  await shot('1b-saved-position-1440')
+  await act('calSaved'); await wait(`[...document.querySelectorAll('.step.done .t')].some(e=>e.textContent.includes('Hiệu chuẩn'))`, 'calibrated from the saved position')
+  assert.ok(calls.includes('POST /api/technician/jobs/12/calibration/saved'))
+  await act('ppClose'); await wait(`document.getElementById('papers').hidden`, 'panel closed')
+  // 4. Calibration measured again with the robot (the other tab): P0 to P2 from /api/robot/identify.
+  await openStep('calibrate')
+  await act('calTab', 'Đo bằng robot')
+  await wait(`!!document.querySelector('[data-f="p0x"]')`, 'measure tab')
   for (const k of ['frame_mounted', 'paper_clamped', 'pen_installed', 'force_zeroed']) await setField('chk_' + k, true)
   await setField('offset', '0.2')
   await shot('1-calibration-1440')
   for (const i of [0, 1, 2]) { await act('probe', 'Lấy P' + i); await wait(`document.querySelector('[data-f="p${i}x"]') && document.querySelector('[data-f="p${i}x"]').value!==''`, 'probe ' + i) }
   await act('calSend'); await wait(`[...document.querySelectorAll('.step.done .t')].some(e=>e.textContent.includes('Hiệu chuẩn'))`, 'calibrated')
-  // 5. Load here, 6. preflight, 7. simulation.
+  // 5. Load here, 6. preflight, 7. simulation. (The calibration step was opened by hand for the second calibration, so the next
+  // step does not open by itself here.)
+  await openStep('load')
   await act('load'); await wait(stepDone('load'), 'loaded')
   await openStep('load')
   await wait(text('AUTHORIZE-12-pla'), 'the plan token is shown, shortened')
   await openStep('preflight')
   await act('preflight'); await wait(stepDone('preflight'), 'preflight ok')
+  // Tools: the pen-mount move. The gripper goes down onto the paper at a sheet corner so that any pen is fitted at the same tip
+  // height. It is the agent's existing align move with a corner; the page only asks for it, in the chosen mode.
+  await evaluate(`[...document.querySelectorAll('details summary')].find(s=>s.textContent.includes('Gắn hoặc thay bút')).parentElement.open=true`)
+  await act('penMount', 'Góc dưới-phải')
+  await wait(text('Kẹp bút đã ở góc dưới-phải'), 'pen-mount move asked for')
+  assert.equal(aligns.length, 1); assert.equal(aligns[0].corner, 'BR'); assert.ok(['mock', 'sim'].includes(aligns[0].mode), 'not REAL unless REAL is chosen')
+  assert.equal(aligns[0].authorization, undefined, 'the plan token goes with a REAL move only')
   await act('simulate'); await wait(stepDone('simulate'), 'simulated')
   // 8 before 9 refused for REAL; 9 switches REAL on with the button; then the REAL dry run.
   await setField('mode', 'real')

@@ -25,7 +25,10 @@ CHECKLIST = {"frame_mounted": True, "paper_clamped": True, "pen_installed": True
 CAL = {"checklist": CHECKLIST, "force_zero_offset": 0.02, "probe_points": POINTS}
 # The same calibration with the measured motion block (TEST FIXTURES, not measurements of any robot): with it the server
 # re-validates the trajectory itself, which a REAL writing run needs (A03, tests/test_audit_crosscheck.py).
-CAL_MOTION = {**CAL, "frame_transform": {
+# Its points are the corners of the test catalogue's A5 sheet (148 x 210 mm), turning the way a sheet that is read does: a REAL
+# run is refused on corners that do not span the job's paper (SHEET_SIZE_MISMATCH, tests/test_paper_positions.py).
+SHEET_A5 = [{"x": 0, "y": 210, "z": 10.0}, {"x": 148, "y": 210, "z": 10.1}, {"x": 0, "y": 0, "z": 10.2}]
+CAL_MOTION = {**CAL, "probe_points": SHEET_A5, "frame_transform": {
     "schema": "vhrs-motion/1",
     "motion": {"a_lat_mm_s2": 2000.0, "a_tan_mm_s2": 1000.0, "travel_speed_mm_s": 100.0, "approach_speed_mm_s": 10.0,
                "pen_up_clearance_mm": 5.0, "spring_k_n_per_mm": 0.4, "max_spring_travel_mm": 6.0},

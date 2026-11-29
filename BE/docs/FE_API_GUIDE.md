@@ -1497,6 +1497,29 @@ Mọi thay đổi dưới đây đã có test trên Postgres cục bộ; **chưa
 - `401 INVALID_VIEW_TICKET`: vé xem 3D của tài khoản đã bị khoá.
 - `429 RATE_LIMITED` trên `GET /catalog/templates/{id}/preview`: quá 600 lượt / phút / địa chỉ.
 
+## 7z-7. Toạ độ giấy đã lưu theo robot và loại giấy; đối chiếu khổ giấy (2026-11-29, migration 0036)
+
+Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase**; **chưa thử với robot thật**. Bảng `paper_positions` đã có trên Supabase (2026-11-29); các endpoint dưới đây chỉ có sau khi code được gộp `main` và deploy. Nơi dùng: trang máy trạm của Robot Agent (`robot_agent/vhrs_agent/static/`, đã làm) và trang `/staff/robots` của Manager (đã làm). `DesktopApp/` chưa có.
+
+**Vì sao.** Trước đây mỗi job phải đo lại các góc giấy (`POST /technician/jobs/{id}/calibration`), không có gì được giữ theo loại giấy. Hệ trục giấy chỉ lấy gốc và hướng từ các điểm đo, không co giãn: hiệu chuẩn đo bằng tờ A4 dùng cho job A5 vẫn qua mọi bước kiểm và chữ rơi vào chỗ tờ A4 từng nằm.
+
+**Lưu toạ độ (kỹ thuật viên của robot)**
+- `GET /technician/robots/{robot_id}/paper-positions[?include_retired=true]` → `{robot_id, robot_code, positions[], papers[], size_tolerance_mm}`. `positions[]`: `{id, paper_type_id, paper_code, paper_name, paper_size, probe_points, frame_transform, has_motion, note, is_active, measured_by, measured_by_name, created_at, retired_at, retired_by_name}`. `papers[]`: mọi loại giấy đang bán `{id, code, name, size, width_mm, height_mm, has_position}`.
+- `POST /technician/robots/{robot_id}/paper-positions {paper_type_id, probe_points, frame_transform?, note?}` → `201`. `probe_points`: ít nhất 4 điểm `{x,y,z}` (mm, hệ trục robot): P0 góc trên-trái, P1 trên-phải, P2 dưới-trái, P3 dưới-phải. `frame_transform`: khối `frame_transform` của `calibration.json` (`schema = vhrs-motion/1`); thiếu thì lưu được nhưng lần viết REAL trên toạ độ này bị từ chối (`SERVER_VALIDATION_REQUIRED`). Bản mới thay bản đang dùng; bản cũ được giữ (`is_active = false`).
+- Lỗi khi lưu (`422`): `PROBE_CHECK_POINT_REQUIRED` (dưới 4 điểm), `INVALID_PROBE_POINTS`, `PROBE_ORDER_MIRRORED`, `PROBE_NOT_ON_PLANE`, `SHEET_SIZE_MISMATCH` (P0-P1 / P0-P2 lệch chiều rộng / chiều cao của khổ giấy quá 10 mm; `details`: `p0p1_mm, p0p2_mm, width_mm, height_mm, tolerance_mm`), `INVALID_CONFIG`. `404 ROBOT_NOT_FOUND` (robot không được giao cho người gọi), `404 PAPER_NOT_FOUND`.
+- `POST /technician/paper-positions/{id}/retire {reason}` và `POST /manager/paper-positions/{id}/retire {reason}` (lý do ít nhất 5 ký tự) → ngừng dùng. `409 PAPER_POSITION_RETIRED`, `404 PAPER_POSITION_NOT_FOUND`.
+- `GET /manager/robots/{robot_id}/paper-positions` → cùng dạng (Manager xem mọi robot).
+
+**Job dùng toạ độ đã lưu**
+- `GET /technician/jobs/{id}` thêm `paper_type_id`, `paper_size`, `saved_position` (`{id, paper_type_id, probes, has_motion, measured_at, measured_by_name, note}` hoặc `null`): toạ độ đang dùng của (robot của job, loại giấy của đơn).
+- `POST /technician/jobs/{id}/calibration/saved {checklist, force_zero_offset?}` → `201 CalibrationOut`. Máy chủ chép `probe_points` và `frame_transform` của toạ độ đã lưu vào hiệu chuẩn của job; client chỉ gửi checklist của chính job đó. Mọi thứ sau hiệu chuẩn không đổi (kết quả mô phỏng cũ bị xoá, phải mô phỏng và chạy thử lại). `409 PAPER_POSITION_MISSING` khi giấy này chưa được đo trên robot của job; `422 CHECKLIST_INCOMPLETE`; `422 SHEET_SIZE_MISMATCH` nếu khổ của loại giấy đã bị sửa sau khi đo.
+- Endpoint `POST .../calibration` cũ không đổi.
+
+**Đối chiếu khổ giấy (áp cho mọi hiệu chuẩn, kể cả đo tay)**
+- Kiểm chứng quỹ đạo (`simulation_report.server_validation`) thêm cảnh báo `SHEET_SIZE_MISMATCH` trong `warnings[]` khi các góc đã đo không khớp khổ giấy của job. Với máy trạm mô phỏng đây chỉ là cảnh báo.
+- Lần viết REAL (`POST /technician/jobs/{id}/runs` với `mode = REAL`, và lệnh `RUN` REAL) bị từ chối `409 SHEET_SIZE_MISMATCH`. Robot Agent cũng tự từ chối ở kiểm tra trước của REAL và ở thao tác gắn bút tại góc giấy.
+- Hệ quả cho người đo: P1 và P2 phải đặt đúng **góc** trên-phải và dưới-trái của tờ giấy (trước đây chỉ cần nằm trên hai trục).
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |

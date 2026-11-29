@@ -377,6 +377,42 @@ export const closeOrderByManager = (orderId: number, reason: string, refundAmoun
 export const settleJobStock = (jobId: number, waste: number): Promise<{ held: number; waste: number; returned: number }> =>
   api(`/manager/jobs/${jobId}/stock/settle`, { method: 'POST', body: { waste } })
 
+// ---------- saved paper positions of a robot (robot_ops.py, migration 0036) ----------
+
+export interface PaperPosition {
+  id: number; paperName: string; paperSize: string; points: number
+  /** The motion / workspace block is saved with the corners; without it a REAL run on this position is refused. */
+  hasMotion: boolean
+  note: string | null; measuredAt: string; measuredBy: string
+}
+
+export interface RobotPaperPositions {
+  /** The positions in use: one per paper the technician measured on this robot. */
+  positions: PaperPosition[]
+  /** Papers on sale that were never measured on this robot: a job on one of them is measured by hand. */
+  unmeasured: string[]
+}
+
+/** `GET /manager/robots/{id}/paper-positions`: where each paper type lies on this robot's table (measured by its technician). */
+export async function managerPaperPositions(robotId: number): Promise<RobotPaperPositions> {
+  const r = await api<{
+    positions: { id: number; paper_name: string; paper_size: string; probe_points: unknown[]; has_motion: boolean; note: string | null; created_at: string; measured_by_name: string }[]
+    papers: { name: string; has_position: boolean }[]
+  }>(`/manager/robots/${robotId}/paper-positions`)
+  return {
+    positions: r.positions.map((x) => ({ id: x.id, paperName: x.paper_name, paperSize: x.paper_size, points: x.probe_points.length, hasMotion: x.has_motion,
+      note: x.note, measuredAt: x.created_at, measuredBy: x.measured_by_name })),
+    unmeasured: r.papers.filter((x) => !x.has_position).map((x) => x.name),
+  }
+}
+
+/**
+ * Takes a saved paper position out of use (`POST /manager/paper-positions/{id}/retire`, reason of 5 characters or more): the
+ * fixture moved or the measurement was wrong. The next job on that paper is measured again; jobs already calibrated keep theirs.
+ */
+export const retirePaperPosition = (positionId: number, reason: string): Promise<unknown> =>
+  api(`/manager/paper-positions/${positionId}/retire`, { method: 'POST', body: { reason } })
+
 /**
  * Closes a run the workstation left open (`POST /manager/runs/{run_id}/close-orphan`, result UNKNOWN, reason of 10 characters or
  * more). Refused with `409 RUN_STILL_ACTIVE` while the workstation reports that it is still running it.

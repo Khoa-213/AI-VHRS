@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0035 (alembic head), generated 2026-11-28 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0036 (alembic head), generated 2026-11-29 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0035);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0035;
+--      baseline schema and every migration up to 0036);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0036;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -1518,6 +1518,67 @@ CREATE TABLE public.paper_pen_compats (
 );
 
 --
+-- Name: paper_positions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.paper_positions (
+    id bigint NOT NULL,
+    robot_id bigint NOT NULL,
+    paper_type_id bigint NOT NULL,
+    probe_points jsonb NOT NULL,
+    frame_transform jsonb,
+    note text,
+    is_active boolean DEFAULT true NOT NULL,
+    measured_by bigint,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    retired_by bigint,
+    retired_at timestamp with time zone,
+    CONSTRAINT chk_paper_position_points CHECK (((jsonb_typeof(probe_points) = 'array'::text) AND (jsonb_array_length(probe_points) >= 4))),
+    CONSTRAINT chk_paper_position_retired CHECK ((is_active = (retired_at IS NULL)))
+);
+
+--
+-- Name: TABLE paper_positions; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.paper_positions IS 'Measured position of one paper type on one robot table; a job on that paper takes it as its calibration';
+
+--
+-- Name: COLUMN paper_positions.probe_points; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_positions.probe_points IS '[{x,y,z}] in the robot base frame, mm: P0 top-left, P1 top-right, P2 bottom-left, then check points';
+
+--
+-- Name: COLUMN paper_positions.frame_transform; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_positions.frame_transform IS 'Motion and workspace block sent with the calibration (schema vhrs-motion/1); NULL = none saved';
+
+--
+-- Name: COLUMN paper_positions.is_active; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_positions.is_active IS 'The row in use for this robot and paper; measuring again or retiring sets it to false';
+
+--
+-- Name: paper_positions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.paper_positions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: paper_positions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.paper_positions_id_seq OWNED BY public.paper_positions.id;
+
+--
 -- Name: paper_types; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2866,6 +2927,12 @@ ALTER TABLE ONLY public.htr_readings ALTER COLUMN id SET DEFAULT nextval('public
 ALTER TABLE ONLY public.material_profiles ALTER COLUMN id SET DEFAULT nextval('public.material_profiles_id_seq'::regclass);
 
 --
+-- Name: paper_positions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paper_positions ALTER COLUMN id SET DEFAULT nextval('public.paper_positions_id_seq'::regclass);
+
+--
 -- Name: product_certificates id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3140,6 +3207,13 @@ ALTER TABLE ONLY public.orders
 
 ALTER TABLE ONLY public.paper_pen_compats
     ADD CONSTRAINT paper_pen_compats_pkey PRIMARY KEY (paper_type_id, pen_type_id);
+
+--
+-- Name: paper_positions paper_positions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paper_positions
+    ADD CONSTRAINT paper_positions_pkey PRIMARY KEY (id);
 
 --
 -- Name: paper_types paper_types_code_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3713,6 +3787,12 @@ CREATE INDEX ix_orders_staff ON public.orders USING btree (assigned_staff_id) WH
 CREATE INDEX ix_orders_status ON public.orders USING btree (order_status, production_status);
 
 --
+-- Name: ix_paper_positions_robot; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_paper_positions_robot ON public.paper_positions USING btree (robot_id, created_at DESC);
+
+--
 -- Name: ix_payments_order; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3897,6 +3977,12 @@ CREATE INDEX ix_styles_owner ON public.handwriting_styles USING btree (owner_id)
 --
 
 CREATE INDEX ix_technician_robots_technician ON public.technician_robots USING btree (technician_id);
+
+--
+-- Name: uq_paper_positions_in_use; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_paper_positions_in_use ON public.paper_positions USING btree (robot_id, paper_type_id) WHERE is_active;
 
 --
 -- Name: ux_accounts_email; Type: INDEX; Schema: public; Owner: -
@@ -4595,6 +4681,34 @@ ALTER TABLE ONLY public.paper_pen_compats
     ADD CONSTRAINT paper_pen_compats_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.accounts(id);
 
 --
+-- Name: paper_positions paper_positions_measured_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paper_positions
+    ADD CONSTRAINT paper_positions_measured_by_fkey FOREIGN KEY (measured_by) REFERENCES public.accounts(id) ON DELETE SET NULL;
+
+--
+-- Name: paper_positions paper_positions_paper_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paper_positions
+    ADD CONSTRAINT paper_positions_paper_type_id_fkey FOREIGN KEY (paper_type_id) REFERENCES public.paper_types(id) ON DELETE CASCADE;
+
+--
+-- Name: paper_positions paper_positions_retired_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paper_positions
+    ADD CONSTRAINT paper_positions_retired_by_fkey FOREIGN KEY (retired_by) REFERENCES public.accounts(id) ON DELETE SET NULL;
+
+--
+-- Name: paper_positions paper_positions_robot_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paper_positions
+    ADD CONSTRAINT paper_positions_robot_id_fkey FOREIGN KEY (robot_id) REFERENCES public.robots(id) ON DELETE CASCADE;
+
+--
 -- Name: payments payments_confirmed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5256,6 +5370,12 @@ ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.paper_pen_compats ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: paper_positions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.paper_positions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: paper_types; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5422,7 +5542,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0035');
+INSERT INTO alembic_version (version_num) VALUES ('0036');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

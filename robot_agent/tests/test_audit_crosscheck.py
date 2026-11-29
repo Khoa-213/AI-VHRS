@@ -146,6 +146,8 @@ def test_the_real_pen_mount_descent_obeys_the_station_locks(tmp_path):
     assert code(limits=None) == "STATION_LIMITS_UNCONFIGURED"
     assert code(probes=p[:3]) == "PROBE_CHECK_POINT_REQUIRED"
     assert code(probes=[p[0], p[2], p[1], p[3]]) == "PROBE_ORDER_MIRRORED"
+    half = [p[0]] + [{k: (q[k] + p[0][k]) / 2 for k in "xyz"} for q in p[1:]]                # the same corner, a sheet half the size
+    assert code(probes=half) == "SHEET_SIZE_MISMATCH"                                     # the chosen corner would not be on this sheet
     assert code(limits={"z_floor_mm": 60.0, "max_press_mm": 4.0}) == "BELOW_Z_FLOOR"     # the "paper" is under the station's floor
     assert svc._busy is False                                                            # refused before anything was claimed or moved
 

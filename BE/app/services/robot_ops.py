@@ -67,6 +67,14 @@ def require_real_write_ready(job: ProductionJob) -> None:
                        "Robot thật chỉ viết khi máy chủ đã tự kiểm quỹ đạo với hiệu chuẩn hiện hành và đạt. Gửi hiệu chuẩn có khối "
                        "thông số chuyển động (calibration.json của máy trạm) rồi ghi lại kết quả mô phỏng.",
                        {"server_validation": status})
+    report = (job.simulation_report or {}).get("server_validation") or {}
+    wrong = next((w for w in report.get("warnings") or [] if isinstance(w, dict) and w.get("code") == "SHEET_SIZE_MISMATCH"), None)
+    if wrong is not None:
+        # The frame never scales: corners measured on another sheet size pass every other check and the writing lands where
+        # that other sheet was. Only a warning for a simulated station; a real arm does not write on it.
+        raise AppError(409, "SHEET_SIZE_MISMATCH", str(wrong.get("message") or "Các góc giấy đã đo không khớp khổ giấy của job.")
+                       + " Đo lại các góc của đúng tờ giấy này, hoặc dùng toạ độ đã lưu của loại giấy trong đơn.",
+                       (report.get("stats") or {}).get("sheet_mismatch"))
 
 
 def _same_robot(agent_robot_id: int | None, robot_id: int | None) -> None:

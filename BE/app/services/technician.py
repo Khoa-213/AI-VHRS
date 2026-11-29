@@ -195,7 +195,16 @@ class TechnicianJobService:
         pen = self.catalog.pen(order.pen_type_id) if order.pen_type_id else None
         ink = self.catalog.ink(order.ink_color_id) if order.ink_color_id else None
         cal = self.calibrations.valid(job.id)
+        from app.services.paper_positions import _has_motion, active_position        # late: it imports robot_ops
+        pos = active_position(self.session, job.robot_id, order.paper_type_id)
+        saved = None if pos is None else {
+            "id": pos.id, "paper_type_id": pos.paper_type_id, "probes": len(pos.probe_points or []),
+            "has_motion": _has_motion(pos.frame_transform), "measured_at": pos.created_at,
+            "measured_by_name": getattr(self.accounts.get(pos.measured_by), "full_name", "") if pos.measured_by else "",
+            "note": pos.note}
         return {"order_type": order.order_type.value, "quantity": order.quantity, "eta": order.eta,
+                "paper_type_id": order.paper_type_id, "paper_size": paper.size.value if paper else None,
+                "saved_position": saved,
                 "copies_written": len(self._written_runs(job.id)),
                 "open_run": self._open_run_info(job.id),
                 "paper_name": paper.name if paper else None, "pen_name": pen.name if pen else None,
@@ -355,7 +364,7 @@ class TechnicianJobService:
 
     def calibrate(self, job_id: int, *, checklist: dict[str, bool], force_zero_offset: float,
                   probe_points: list[dict[str, float]], frame_transform: dict[str, Any] | None,
-                  height_map: Any, force_curve: Any) -> Calibration:
+                  height_map: Any, force_curve: Any, saved_position_id: int | None = None) -> Calibration:
         job = self._job(job_id, lock=True)
         order = self._order(job)
         self._require_open(job, order)
@@ -379,11 +388,32 @@ class TechnicianJobService:
                                      "calibration_id": row.id}
         else:
             job.simulation_passed, job.simulation_report = None, None
-        self._event(job, JobEventType.CALIBRATED, payload={"calibration_id": row.id, "probe_points": len(probe_points)})
+        self._event(job, JobEventType.CALIBRATED, payload={"calibration_id": row.id, "probe_points": len(probe_points),
+                                                           "paper_position_id": saved_position_id})
         audit.record(self.session, actor_id=self.tech.id, action="JOB_CALIBRATE", entity_type="production_job",
-                     entity_id=job.id, new={"calibration_id": row.id}, ip=self.ip)
+                     entity_id=job.id, new={"calibration_id": row.id, "paper_position_id": saved_position_id}, ip=self.ip)
         self.session.flush()
         return row
+
+    def calibrate_from_saved(self, job_id: int, *, checklist: dict[str, bool], force_zero_offset: float) -> Calibration:
+        """0036: the job takes the saved position of its paper on its robot as its calibration, instead of being measured
+        again. Only the coordinates are reused. The checklist is this job's own (the sheet is clamped, the pen is in), and
+        everything after it is unchanged: simulation, rehearsal and the operator's authorisation are done again."""
+        from app.services.paper_positions import active_position, check_points       # late: it imports robot_ops
+        job = self._job(job_id)
+        order = self.orders.get(job.order_id)
+        pos = active_position(self.session, job.robot_id, order.paper_type_id if order else None)
+        if pos is None:
+            paper = self.catalog.paper(order.paper_type_id) if order and order.paper_type_id else None
+            raise AppError(409, "PAPER_POSITION_MISSING", f"Robot này chưa có toạ độ đã lưu cho giấy "
+                           f"{paper.name if paper else 'của đơn'}. Đo các góc giấy rồi lưu toạ độ, hoặc hiệu chuẩn riêng cho job.",
+                           {"robot_id": job.robot_id, "paper_type_id": order.paper_type_id if order else None})
+        paper = self.catalog.paper(pos.paper_type_id)
+        if paper is not None:
+            check_points(pos.probe_points, paper)        # the paper's size may have been edited since it was measured
+        return self.calibrate(job_id, checklist=checklist, force_zero_offset=force_zero_offset,
+                              probe_points=pos.probe_points, frame_transform=pos.frame_transform, height_map=None,
+                              force_curve=None, saved_position_id=pos.id)
 
     # ------------------------------------------------------------------ UC-34: simulation result
     def record_simulation(self, job_id: int, *, passed: bool, errors: list[str], report: dict[str, Any] | None

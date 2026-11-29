@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from app.services.motion.frame import FrameChecks, FrameError, PaperFrame, build_frame
+from app.services.motion.frame import FrameChecks, FrameError, PaperFrame, build_frame, sheet_mismatch, sheet_mismatch_text
 from app.services.motion.plan import DEFAULT_DS_MM, MotionConfig, PagePlan, PlanError, plan_page
 from app.services.stroke_ai.trajectory import Page
 
@@ -124,6 +124,14 @@ def validate(pages: list[Page], probe_points: list[Any], cfg: MotionConfig, work
         # TP-09: not an error here (simulated stations use typed-in points); the Robot Agent refuses a REAL run on it.
         rep.warn("PROBE_ORDER_MIRRORED", "P0, P1, P2 quay ngược chiều: chữ viết ra sẽ bị soi gương khi nhìn từ trên xuống. "
                  "Kiểm tra lại P1 (góc trên-phải) và P2 (góc dưới-trái).")
+    for pi, page in enumerate(pages):
+        # Not an error here either, for the same reason: typed-in points of a simulated station are rarely at the corners. The
+        # Robot Agent and the server refuse a REAL run on it, and a saved paper position is refused when it does not match.
+        wrong = sheet_mismatch(probe_points, page.width_mm, page.height_mm, frame_checks)
+        if wrong is not None:
+            rep.warn("SHEET_SIZE_MISMATCH", sheet_mismatch_text(wrong, page.paper_size), pi)
+            rep.stats["sheet_mismatch"] = wrong
+            break
     _check(rep, "calibration_frame", n)
 
     # 3. spring contact is mechanically possible

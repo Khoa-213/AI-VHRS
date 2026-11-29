@@ -70,6 +70,11 @@ function answer(method, path, search) {
     { code: 'CALIBRATION_OLD', level: 2, title_vi: 'Hiệu chuẩn đã cũ.', action_vi: 'Hiệu chuẩn lại trước khi viết.', estop_advised: false, notify_roles: ['TECHNICAL_STAFF'], send_email: false, threshold: null, is_active: true, updated_at: now },
   ]
   if (/^\/manager\/alert-catalog\/[A-Z_]+$/.test(path)) return {}
+  // Saved paper positions of the robot (0036): A5 measured, A4 not; retiring it empties the list.
+  if (path === '/manager/robots/1/paper-positions') return { robot_id: 1, robot_code: 'FR3-01', size_tolerance_mm: 10,
+    positions: retired ? [] : [{ id: 9, robot_id: 1, paper_type_id: 3, paper_code: 'A5', paper_name: 'Giấy mỹ thuật A5', paper_size: 'A5', probe_points: [{}, {}, {}, {}], frame_transform: null, has_motion: false, note: 'Cữ trái', is_active: true, measured_by: 5, measured_by_name: 'Kỹ thuật viên A', created_at: now, retired_at: null, retired_by_name: '' }],
+    papers: [{ id: 3, code: 'A5', name: 'Giấy mỹ thuật A5', size: 'A5', width_mm: 148, height_mm: 210, has_position: !retired }, { id: 4, code: 'A4', name: 'Giấy trơn A4', size: 'A4', width_mm: 210, height_mm: 297, has_position: false }] }
+  if (path === '/manager/paper-positions/9/retire') { retired = true; return {} }
   if (path === '/manager/runs') return page([{ id: 38, run_id: 'r38', job_id: 291, robot_id: 1, mode: 'REAL', dry_run: false, started_at: now, ended_at: now, result: 'DONE', completed_strokes: 34, total_strokes: 34, plan_digest: null, authorized_by: null, authorized_at: null, agent_version: null, robot_info: null, summary: null }])
   if (/^\/manager\/jobs\/\d+\/compliance$/.test(path)) return { job_id: 291, order_code: 'VHRS-T1', robot_code: 'FR3-01', job_status: 'PAUSED', steps: [{ key: 'package', label_vi: 'Gói job khớp mã hash', status: 'PASS', at: now, detail: null }, { key: 'dry_run', label_vi: 'Chạy thử pen-up', status: 'FAIL', at: null, detail: 'Có lần viết thật mà chưa có chạy thử' }], exceptions: ['Có lần viết thật mà chưa có chạy thử'], followed_process: false }
   if (/^\/manager\/jobs\/\d+\/events$/.test(path)) return page([{ id: 1, job_id: 291, event_type: 'DOWNLOADED', actor_id: 5, incident_id: null, stroke_index: null, force_summary: null, payload: null, occurred_at: now }, { id: 2, job_id: 291, event_type: 'PAUSE', actor_id: 5, incident_id: null, stroke_index: 12, force_summary: null, payload: null, occurred_at: now }])
@@ -116,6 +121,7 @@ const port = server.address().port
 let browser, ws
 const errors = []
 let settled = false          // job 293's paper
+let retired = false          // robot 1's saved A5 position
 let failed291 = false        // job 291 ended by the Manager
 let bell = []                // what the notification bell lists
 const calls = []
@@ -352,6 +358,30 @@ try {
   await wait(`document.body.innerText.includes('Paper settled. 3 sheet(s) went back to the stock.')`, 'paper settled')
   assert.ok(calls.includes('POST /manager/jobs/293/stock/settle'), 'Settle calls the Manager route')
   await wait(`!${jobBtn('Settle paper')}`, 'no second settlement offered')
+
+  // Saved paper positions of the robot (0036): the Manager sees what was measured and may take one out of use with a reason.
+  await go('/staff/robots', '.mgr-robot')
+  await wait(`document.body.innerText.includes('Saved paper positions · FR3-01') && document.body.innerText.includes('Giấy mỹ thuật A5 · A5')`, 'saved positions listed')
+  assert.ok(await evaluate(`document.body.innerText.includes('Not measured on this robot: Giấy trơn A4.')`), 'papers never measured are named')
+  assert.ok(await evaluate(`document.body.innerText.includes('Missing')`), 'a position without motion settings is flagged')
+  await evaluate(`[...document.querySelectorAll('.mgr-table button.vh-link')].find(b=>b.textContent.includes('Stop using')).click()`)
+  const retireBtn = jobBtn('Stop using this position')
+  await wait(`!!${retireBtn}`, 'the reason field opens')
+  assert.equal(await evaluate(`${retireBtn}.disabled`), true, 'Retiring needs a reason')
+  await reasonFor(retireBtn, 'no')
+  assert.equal(await evaluate(`${retireBtn}.disabled`), true, 'Retiring needs at least 5 characters')
+  await reasonFor(retireBtn, 'The fixture was moved')
+  await evaluate(`${retireBtn}.closest('.mgr-actions').scrollIntoView({block:'center'})`)
+  await shot('robots-paper-positions')
+  await evaluate(`window.confirm=()=>false`)
+  calls.length = 0
+  await evaluate(`${retireBtn}.click()`)
+  await sleep(300)
+  assert.ok(!calls.includes('POST /manager/paper-positions/9/retire'), 'Retiring does nothing when the confirmation is declined')
+  await evaluate(`window.confirm=()=>true`)
+  await evaluate(`${retireBtn}.click()`)
+  await wait(`document.body.innerText.includes('This position is no longer used.') && document.body.innerText.includes('No paper position is saved for this robot yet.')`, 'position retired')
+  assert.ok(calls.includes('POST /manager/paper-positions/9/retire'), 'Retiring calls the Manager route')
 
   // The bell: an overdue balance opens the ORDER (where the Manager closes it); only a refund to pay out opens the refunds desk.
   // Before, every workshop PAYMENT notification opened the refunds desk, which was empty for an overdue balance.

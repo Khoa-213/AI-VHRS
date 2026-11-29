@@ -599,6 +599,78 @@ class CalibrationIn(BaseModel):
         return self
 
 
+class CalibrationFromSavedIn(BaseModel):
+    """0036: the job takes the saved position of its paper; only this job's checklist and force zero are sent."""
+    checklist: dict[str, bool]
+    force_zero_offset: float = Field(default=0.0, allow_inf_nan=False, ge=-1000, le=1000)
+
+
+class PaperPositionIn(BaseModel):
+    """0036: the measured corners of one paper type on this robot, with the motion / workspace block of the station."""
+    paper_type_id: int = Field(ge=1)
+    probe_points: list[dict[str, float]] = Field(min_length=4, max_length=400, description="[{x,y,z}, ...] robot base frame, mm: "
+                                                 "P0 top-left, P1 top-right, P2 bottom-left, then check points (P3 bottom-right).")
+    frame_transform: dict[str, Any] | None = Field(default=None, description="The frame_transform block of calibration.json "
+                                                   "(schema vhrs-motion/1). Without it a REAL run on this position is refused.")
+    note: Annotated[str, StringConstraints(max_length=500)] | None = None
+
+    @model_validator(mode="after")
+    def _size(self) -> "PaperPositionIn":
+        _bounded(self.frame_transform)
+        return self
+
+
+class PaperPositionRetireIn(BaseModel):
+    reason: Annotated[str, StringConstraints(max_length=500)]
+
+
+class PaperPositionOut(BaseModel):
+    id: int
+    robot_id: int
+    paper_type_id: int
+    paper_code: str = ""
+    paper_name: str = ""
+    paper_size: str = ""
+    probe_points: Any
+    frame_transform: dict[str, Any] | None = None
+    has_motion: bool = Field(default=False, description="The motion / workspace block is saved with it (needed for a REAL run).")
+    note: str | None = None
+    is_active: bool
+    measured_by: int | None = None
+    measured_by_name: str = ""
+    created_at: datetime
+    retired_at: datetime | None = None
+    retired_by_name: str = ""
+
+
+class PaperOfRobot(BaseModel):
+    id: int
+    code: str
+    name: str
+    size: str
+    width_mm: float
+    height_mm: float
+    has_position: bool
+
+
+class PaperPositionsOut(BaseModel):
+    robot_id: int
+    robot_code: str
+    positions: list[PaperPositionOut]
+    papers: list[PaperOfRobot] = Field(description="Every paper on sale, with whether this robot has a position in use for it.")
+    size_tolerance_mm: float = Field(default=10.0, description="P0-P1 / P0-P2 may differ from the paper's width / height by this much.")
+
+
+class SavedPositionInfo(BaseModel):
+    id: int
+    paper_type_id: int
+    probes: int
+    has_motion: bool
+    measured_at: datetime
+    measured_by_name: str = ""
+    note: str | None = None
+
+
 class CalibrationOut(_ORM):
     id: int
     job_id: int
@@ -763,6 +835,10 @@ class TechJobDetail(JobOut):
     quantity: int = 1
     eta: date | None = None
     paper_name: str | None = None
+    paper_type_id: int | None = None
+    paper_size: str | None = None
+    saved_position: SavedPositionInfo | None = Field(default=None, description="0036: the position saved for this job's paper on "
+                                                     "this job's robot; `POST .../calibration/saved` takes it as the calibration.")
     pen_name: str | None = None
     ink_name: str | None = None
     approach_note: str | None = None

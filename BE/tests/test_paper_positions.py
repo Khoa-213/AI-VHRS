@@ -1,0 +1,207 @@
+"""Saved paper positions (owner request 2026-11-29, migration 0036) and the sheet-size check.
+
+Every coordinate here is a TEST FIXTURE: the corners of an imaginary sheet lying flat on an imaginary table, not a
+measurement of any robot. The test catalogue's paper is A5 (148 x 210 mm).
+"""
+import pytest
+
+from app.services.motion.frame import sheet_mismatch
+from app.services.motion.plan import MotionConfig
+from app.services.motion.validate import Workspace, validate
+from app.services.stroke_ai.trajectory import Page, Stroke
+from tests.test_api_orders import API, _sql, issue_paper
+from tests.test_api_robot_ops import open_run
+from tests.test_api_scheduling import _give, _robot, mgr, robot, tech  # noqa: F401
+from tests.test_api_technician import CAL_MOTION, CHECKLIST, M, T, _err, _job, _post
+from tests.test_api_workshop import _user, cust, policy, staff, store, wcat  # noqa: F401
+
+
+def corners(width: float, height: float, z: float = 10.0) -> list[dict[str, float]]:
+    """P0 top-left, P1 top-right, P2 bottom-left, P3 bottom-right of a sheet whose top edge lies at y = height: seen from
+    above, P0 -> P1 -> P2 turn the way a sheet that is read does (not mirrored)."""
+    return [{"x": 0, "y": height, "z": z}, {"x": width, "y": height, "z": z + 0.1}, {"x": 0, "y": 0, "z": z + 0.2},
+            {"x": width, "y": 0, "z": z + 0.3}]
+
+
+A5, A4 = corners(148, 210), corners(210, 297)
+MOTION = CAL_MOTION["frame_transform"]
+SAVED_BODY = {"checklist": CHECKLIST, "force_zero_offset": 0.02}
+
+
+def _save(client, who, robot_id, paper_id, points=None, **kw):
+    return client.post(f"{T}/robots/{robot_id}/paper-positions", headers=who[0],
+                       json={"paper_type_id": paper_id, "probe_points": A5 if points is None else points,
+                             "frame_transform": MOTION, **kw})
+
+
+def _prepared(client, cust, staff, mgr, wcat, robot, tech):
+    oid, jid = _job(client, cust, staff, mgr, wcat, robot, tech)
+    assert client.get(f"{T}/jobs/{jid}/package", headers=tech[0]).status_code == 200
+    issue_paper(client, tech[0], jid)
+    _post(client, tech, jid, "prepare", status=200)
+    return oid, jid
+
+
+# ---------------------------------------------------------------------------------------------- the size check itself
+def test_corners_must_span_the_sheet_that_is_written():
+    assert sheet_mismatch(A5, 148, 210) is None
+    assert sheet_mismatch(corners(140, 203), 148, 210) is None                      # the pen set down a little inside the corners
+    wrong = sheet_mismatch(A4, 148, 210)                                            # measured on A4, the job writes A5
+    assert wrong == {"p0p1_mm": 210.0, "p0p2_mm": 297.0, "width_mm": 148.0, "height_mm": 210.0, "tolerance_mm": 10.0}
+    assert sheet_mismatch(corners(210, 148), 148, 210) is not None                  # the sheet turned a quarter
+    assert sheet_mismatch(corners(148, 190), 148, 210) is not None                  # one side is enough
+
+
+def test_validation_warns_and_still_plans_when_the_corners_are_of_another_sheet():
+    page = Page(paper_size="A5", strokes=[Stroke(points=[(20.0, 20.0), (60.0, 20.0)])])
+    cfg = MotionConfig.from_dict({**MOTION["motion"], "f_target_n": 0.6, "v_max_mm_s": 30})
+    ws = Workspace.from_dict(MOTION["workspace"])
+    good, plans = validate([page], A5, cfg, ws)
+    assert good.passed and plans and not [w for w in good.warnings if w.code == "SHEET_SIZE_MISMATCH"]
+    rep, plans = validate([page], A4, cfg, ws)
+    assert rep.passed and plans                                                     # a warning: a simulated station still plans
+    assert [w.code for w in rep.warnings] == ["SHEET_SIZE_MISMATCH"] and rep.stats["sheet_mismatch"]["p0p1_mm"] == 210.0
+
+
+# ---------------------------------------------------------------------------------------------- saving a position
+def test_a_technician_saves_the_position_of_a_paper_on_their_robot(client, wcat, robot, tech):
+    _give(robot, tech[1])
+    before = client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0]).json()
+    assert before["positions"] == [] and before["robot_id"] == robot
+    mine = next(p for p in before["papers"] if p["id"] == wcat["paper"])
+    assert mine == {"id": wcat["paper"], "code": mine["code"], "name": "Giay test A5", "size": "A5", "width_mm": 148.0,
+                    "height_mm": 210.0, "has_position": False}
+
+    r = _save(client, tech, robot, wcat["paper"], note="  Cữ trái, kẹp trên  ")
+    assert r.status_code == 201, r.text
+    row = r.json()
+    assert row["is_active"] and row["paper_size"] == "A5" and row["probe_points"] == A5 and row["has_motion"] is True
+    assert row["note"] == "Cữ trái, kẹp trên" and row["measured_by"] == tech[1] and row["retired_at"] is None
+
+    after = client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0]).json()
+    assert [p["id"] for p in after["positions"]] == [row["id"]]
+    assert next(p for p in after["papers"] if p["id"] == wcat["paper"])["has_position"] is True
+    assert next(p for p in after["papers"] if p["id"] == wcat["gloss"])["has_position"] is False   # another paper: not measured
+    assert _sql("select count(*) from audit_logs where action='PAPER_POSITION_SAVE' and entity_id=:i", i=row["id"]) == 1
+
+
+def test_measuring_again_replaces_the_position_in_use_and_keeps_the_old_one(client, wcat, robot, tech):
+    _give(robot, tech[1])
+    first = _save(client, tech, robot, wcat["paper"]).json()["id"]
+    second = _save(client, tech, robot, wcat["paper"], points=corners(148, 210, z=12.0)).json()["id"]
+    assert second != first
+    in_use = client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0]).json()["positions"]
+    assert [p["id"] for p in in_use] == [second] and in_use[0]["probe_points"][0]["z"] == 12.0
+    rows = client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0], params={"include_retired": True}).json()["positions"]
+    assert [(p["id"], p["is_active"]) for p in rows] == [(second, True), (first, False)]
+    assert rows[1]["retired_at"] is not None and rows[1]["retired_by_name"]
+
+
+@pytest.mark.parametrize("points, code", [
+    ([A5[0], A5[2], A5[1], A5[3]], "PROBE_ORDER_MIRRORED"),                          # P1 and P2 swapped: mirror writing
+    (A4, "SHEET_SIZE_MISMATCH"),                                                    # measured on another sheet size
+    ([*A5[:3], {**A5[3], "z": A5[3]["z"] + 5.0}], "PROBE_NOT_ON_PLANE"),             # the check point shows a wrong height
+    ([A5[0], {**A5[0], "x": 50}, {**A5[0], "x": 100}, A5[3]], "INVALID_PROBE_POINTS"),   # three points on one line
+])
+def test_a_position_that_cannot_be_trusted_is_not_saved(client, wcat, robot, tech, points, code):
+    _give(robot, tech[1])
+    r = _save(client, tech, robot, wcat["paper"], points=points)
+    assert r.status_code == 422 and _err(r) == code, r.text
+    assert _sql("select count(*) from paper_positions where robot_id=:r", r=robot) == 0
+
+
+def test_saving_needs_four_points_a_known_paper_and_a_readable_motion_block(client, wcat, robot, tech):
+    _give(robot, tech[1])
+    assert _save(client, tech, robot, wcat["paper"], points=A5[:3]).status_code == 422            # three points fit any plane
+    assert _err(_save(client, tech, robot, 999999999)) == "PAPER_NOT_FOUND"
+    r = _save(client, tech, robot, wcat["paper"], frame_transform={"schema": "something-else"})
+    assert r.status_code == 422 and _err(r) == "INVALID_CONFIG"
+    r = _save(client, tech, robot, wcat["paper"], frame_transform=None)                           # allowed, and said plainly
+    assert r.status_code == 201 and r.json()["has_motion"] is False
+
+
+def test_only_the_robots_technician_or_a_manager_reaches_its_positions(client, wcat, robot, tech, mgr, staff):
+    _give(robot, tech[1])
+    pid = _save(client, tech, robot, wcat["paper"]).json()["id"]
+    other = _user(client, "TECHNICAL_STAFF")
+    assert _err(client.get(f"{T}/robots/{robot}/paper-positions", headers=other[0])) == "ROBOT_NOT_FOUND"
+    assert _err(_save(client, other, robot, wcat["paper"])) == "ROBOT_NOT_FOUND"
+    r = client.post(f"{T}/paper-positions/{pid}/retire", headers=other[0], json={"reason": "không phải robot của tôi"})
+    assert r.status_code == 404 and _err(r) == "ROBOT_NOT_FOUND"
+    assert client.get(f"{M}/robots/{robot}/paper-positions", headers=staff[0]).status_code == 403   # Staff: not their desk
+    seen = client.get(f"{M}/robots/{robot}/paper-positions", headers=mgr)
+    assert seen.status_code == 200 and [p["id"] for p in seen.json()["positions"]] == [pid]
+
+
+# ---------------------------------------------------------------------------------------------- a job takes it
+def test_a_job_takes_the_saved_position_of_its_paper_as_its_calibration(client, cust, staff, mgr, wcat, robot, tech):
+    oid, jid = _prepared(client, cust, staff, mgr, wcat, robot, tech)
+    d = client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()
+    assert d["saved_position"] is None and d["paper_size"] == "A5" and d["paper_type_id"] == wcat["paper"]
+    r = _post(client, tech, jid, "calibration/saved", SAVED_BODY)
+    assert r.status_code == 409 and _err(r) == "PAPER_POSITION_MISSING"             # this paper was never measured here
+
+    pid = _save(client, tech, robot, wcat["paper"]).json()["id"]
+    d = client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()
+    assert d["saved_position"]["id"] == pid and d["saved_position"]["probes"] == 4 and d["saved_position"]["has_motion"] is True
+
+    r = _post(client, tech, jid, "calibration/saved", {"checklist": {**CHECKLIST, "paper_clamped": False}})
+    assert r.status_code == 422 and _err(r) == "CHECKLIST_INCOMPLETE"               # the checklist is this job's own
+    cal = _post(client, tech, jid, "calibration/saved", SAVED_BODY, status=201).json()
+    assert cal["probe_points"] == A5 and cal["frame_transform"] == MOTION and cal["is_valid"] and cal["job_id"] == jid
+    assert _sql("""select payload->>'paper_position_id' from job_events where job_id=:j and event_type='CALIBRATED'
+                   order by id desc limit 1""", j=jid) == str(pid)
+
+    # everything after the calibration is unchanged: the server validates the path itself, and a REAL run may open
+    _post(client, tech, jid, "simulation", {"passed": True}, status=200)
+    report = _sql("select simulation_report->'server_validation' from production_jobs where id=:j", j=jid)
+    assert report["status"] == "PASS" and report["warnings"] == []
+    _post(client, tech, jid, "start", status=200)
+    run, _ = open_run(client, tech, jid, mode="REAL", authorized=True, plan_digest="a" * 64)
+    assert run.status_code == 201 and run.json()["mode"] == "REAL", run.text
+
+
+def test_a_position_belongs_to_one_robot_and_one_paper(client, cust, staff, mgr, wcat, robot, tech):
+    oid, jid = _prepared(client, cust, staff, mgr, wcat, robot, tech)
+    elsewhere = _robot()
+    _give(elsewhere, tech[1])
+    try:
+        assert _save(client, tech, elsewhere, wcat["paper"]).status_code == 201     # the same paper, measured on another table
+        assert _save(client, tech, robot, wcat["gloss"]).status_code == 201          # this table, another paper
+        assert client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()["saved_position"] is None
+        assert _err(_post(client, tech, jid, "calibration/saved", SAVED_BODY)) == "PAPER_POSITION_MISSING"
+    finally:
+        _sql("update robots set status='MAINTENANCE' where id=:r returning 1", r=elsewhere)
+
+
+def test_a_retired_position_is_no_longer_taken(client, cust, staff, mgr, wcat, robot, tech):
+    oid, jid = _prepared(client, cust, staff, mgr, wcat, robot, tech)
+    pid = _save(client, tech, robot, wcat["paper"]).json()["id"]
+    r = client.post(f"{M}/paper-positions/{pid}/retire", headers=mgr, json={"reason": "no"})
+    assert r.status_code == 422 and _err(r) == "REASON_REQUIRED"
+    r = client.post(f"{M}/paper-positions/{pid}/retire", headers=mgr, json={"reason": "Bàn kẹp đã bị xê dịch"})
+    assert r.status_code == 200 and r.json()["is_active"] is False and r.json()["retired_at"]
+    again = client.post(f"{M}/paper-positions/{pid}/retire", headers=mgr, json={"reason": "Bàn kẹp đã bị xê dịch"})
+    assert again.status_code == 409 and _err(again) == "PAPER_POSITION_RETIRED"
+    assert client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()["saved_position"] is None
+    assert _err(_post(client, tech, jid, "calibration/saved", SAVED_BODY)) == "PAPER_POSITION_MISSING"
+    assert _sql("select reason from audit_logs where action='PAPER_POSITION_RETIRE' and entity_id=:i", i=pid) == "Bàn kẹp đã bị xê dịch"
+    assert client.post(f"{M}/paper-positions/999999999/retire", headers=mgr, json={"reason": "không có"}).status_code == 404
+
+
+# ---------------------------------------------------------------------------------------------- a real arm and the size
+def test_the_real_robot_does_not_write_on_corners_measured_for_another_sheet(client, cust, staff, mgr, wcat, robot, tech):
+    """The job is on A5. Its calibration was measured on an A4 sheet: every other check passes, because the frame only takes
+    its origin and directions from the corners. A simulated run is not held back; a REAL one is."""
+    oid, jid = _prepared(client, cust, staff, mgr, wcat, robot, tech)
+    _post(client, tech, jid, "calibration", {**CAL_MOTION, "probe_points": A4}, status=201)
+    _post(client, tech, jid, "simulation", {"passed": True}, status=200)
+    report = _sql("select simulation_report->'server_validation' from production_jobs where id=:j", j=jid)
+    assert report["status"] == "PASS" and [w["code"] for w in report["warnings"]] == ["SHEET_SIZE_MISMATCH"]
+    _post(client, tech, jid, "start", status=200)
+    r, _ = open_run(client, tech, jid, mode="REAL", authorized=True, plan_digest="a" * 64)
+    assert r.status_code == 409 and _err(r) == "SHEET_SIZE_MISMATCH", r.text
+    assert r.json()["error"]["details"]["p0p1_mm"] == 210.0 and r.json()["error"]["details"]["width_mm"] == 148.0
+    sim, _ = open_run(client, tech, jid)
+    assert sim.status_code == 201
+    assert _sql("select count(*) from robot_runs where job_id=:j and mode='REAL'", j=jid) == 0

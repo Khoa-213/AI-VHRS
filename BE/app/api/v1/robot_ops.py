@@ -12,10 +12,12 @@ from app.api.deps import AGENT_SESSION, Principal, PrincipalDep, SessionDep, cli
 from app.api.robot_schemas import (AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ChartsOut, ComplianceOut, HealthOut,
                                    HeartbeatIn, MyRobotsOut, RobotStatusOut, RunCloseIn, RunCloseOrphanIn, RunOpenIn,
                                    RunOut)
+from app.api.ops_schemas import PaperPositionIn, PaperPositionOut, PaperPositionRetireIn, PaperPositionsOut
 from app.api.schemas import ErrorOut, Page
 from app.core.errors import AppError
 from app.models.account import Account, RoleCode
 from app.models.ops import RobotAlert
+from app.services.paper_positions import PaperPositionService
 from app.services.robot_charts import RobotChartsService
 from app.services.robot_ops import OFFLINE_AFTER_S, RobotOpsService, dispatch_mail
 
@@ -139,6 +141,60 @@ def tech_resolve(alert_id: int, body: AlertResolveIn, svc: TechSvc) -> AlertOut:
 def heartbeat(robot_id: int, body: HeartbeatIn, svc: TechSvc) -> dict:
     robot = svc.heartbeat(robot_id, **body.model_dump())
     return {"ok": True, "robot_id": robot.id, "offline_after_seconds": OFFLINE_AFTER_S}
+
+
+# ---------------------------------------------------------------------------------------------- saved paper positions (0036)
+POSITION_ERRORS = {404: {"model": ErrorOut, "description": "ROBOT_NOT_FOUND / PAPER_NOT_FOUND / PAPER_POSITION_NOT_FOUND"},
+                   409: {"model": ErrorOut, "description": "PAPER_POSITION_RETIRED"},
+                   422: {"model": ErrorOut, "description": "INVALID_PROBE_POINTS / PROBE_CHECK_POINT_REQUIRED / PROBE_ORDER_MIRRORED / "
+                                                           "SHEET_SIZE_MISMATCH / PROBE_NOT_ON_PLANE / INVALID_CONFIG / REASON_REQUIRED"}}
+
+
+def _positions(session: SessionDep, who: Account, request: Request) -> PaperPositionService:
+    return PaperPositionService(session, who, client_ip(request))
+
+
+@technician_router.get("/robots/{robot_id}/paper-positions", response_model=PaperPositionsOut, responses=POSITION_ERRORS,
+                       summary="Toạ độ giấy đã lưu của một robot của tôi, và danh sách loại giấy kèm cờ đã đo hay chưa")
+def my_paper_positions(robot_id: int, session: SessionDep, tech: TechDep, request: Request,
+                       include_retired: bool = Query(False)) -> PaperPositionsOut:
+    return PaperPositionsOut(**_positions(session, tech, request).list(robot_id, include_retired=include_retired))
+
+
+@technician_router.post("/robots/{robot_id}/paper-positions", response_model=PaperPositionOut, responses=POSITION_ERRORS,
+                        status_code=status.HTTP_201_CREATED,
+                        summary="Lưu toạ độ một loại giấy trên robot (4 góc đã đo + khối thông số chuyển động). Bản mới thay bản đang dùng",
+                        description=("Kiểm chặt hơn hiệu chuẩn của một job vì toạ độ này được dùng lại: ít nhất 4 điểm, không quay "
+                                     "ngược chiều, và P0-P1 / P0-P2 phải khớp chiều rộng / chiều cao của khổ giấy (sai lệch tối đa "
+                                     "10 mm). Robot phải là robot được giao cho kỹ thuật viên, hoặc đang có job của họ."))
+def save_paper_position(robot_id: int, body: PaperPositionIn, session: SessionDep, tech: TechDep, request: Request) -> PaperPositionOut:
+    svc = _positions(session, tech, request)
+    row = svc.save(robot_id, paper_type_id=body.paper_type_id, probe_points=body.probe_points,
+                   frame_transform=body.frame_transform, note=body.note)
+    return PaperPositionOut(**svc.out([row])[0])
+
+
+@technician_router.post("/paper-positions/{position_id}/retire", response_model=PaperPositionOut, responses=POSITION_ERRORS,
+                        summary="Ngừng dùng một toạ độ giấy của robot của tôi (bàn kẹp đã xê dịch, đo sai): job sau phải đo lại")
+def retire_my_paper_position(position_id: int, body: PaperPositionRetireIn, session: SessionDep, tech: TechDep,
+                             request: Request) -> PaperPositionOut:
+    svc = _positions(session, tech, request)
+    return PaperPositionOut(**svc.out([svc.retire(position_id, body.reason)])[0])
+
+
+@manager_router.get("/robots/{robot_id}/paper-positions", response_model=PaperPositionsOut, responses=POSITION_ERRORS,
+                    summary="Toạ độ giấy đã lưu của một robot (Manager xem; `include_retired` để xem cả bản đã ngừng dùng)")
+def paper_positions(robot_id: int, session: SessionDep, manager: ManagerDep, request: Request,
+                    include_retired: bool = Query(False)) -> PaperPositionsOut:
+    return PaperPositionsOut(**_positions(session, manager, request).list(robot_id, include_retired=include_retired))
+
+
+@manager_router.post("/paper-positions/{position_id}/retire", response_model=PaperPositionOut, responses=POSITION_ERRORS,
+                     summary="Manager ngừng dùng một toạ độ giấy: job sau trên giấy đó phải đo lại")
+def retire_paper_position(position_id: int, body: PaperPositionRetireIn, session: SessionDep, manager: ManagerDep,
+                          request: Request) -> PaperPositionOut:
+    svc = _positions(session, manager, request)
+    return PaperPositionOut(**svc.out([svc.retire(position_id, body.reason)])[0])
 
 
 @technician_router.get("/robots", response_model=MyRobotsOut,
