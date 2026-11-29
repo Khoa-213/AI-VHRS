@@ -206,6 +206,55 @@ class AdminSystemService:
                     "toggleable": False, "enabled": bool(s.google_client_id)})
         return out
 
+    # ---- announcements (2026-11-30, third batch)
+    ANNOUNCE_ROLES = ("CUSTOMER", "STAFF", "TECHNICAL_STAFF", "MANAGER", "ADMIN")
+
+    def announce(self, *, title: str, body: str, roles: list[str], email: bool, password: str | None) -> dict[str, Any]:
+        """One message from the Admin to every active account of the chosen roles: in the app, and by e-mail when asked.
+        It reaches people outside the workshop, so the Admin's own password is typed again (a stolen session must not be able
+        to write to every customer)."""
+        from app.core.security import verify_password
+        from app.models.account import AccountStatus
+        from app.services import notifications
+        title, body = " ".join(title.split()), body.strip()
+        roles = list(dict.fromkeys(r.upper() for r in roles))
+        if not roles or any(r not in self.ANNOUNCE_ROLES for r in roles):
+            raise AppError(422, "INVALID_AUDIENCE", f"Chọn ít nhất một vai trò nhận trong {list(self.ANNOUNCE_ROLES)}.")
+        if len(title) < 3 or len(body) < 5:
+            raise AppError(422, "ANNOUNCEMENT_EMPTY", "Thông báo cần tiêu đề (ít nhất 3 ký tự) và nội dung (ít nhất 5 ký tự).")
+        if not password or not verify_password(password, self.admin.password_hash):
+            audit.record(self.session, actor_id=self.admin.id, action="ANNOUNCEMENT_DENIED", entity_type="system", entity_id=None,
+                         reason="sai mật khẩu xác nhận", ip=self.ip)
+            self.session.commit()               # keep the trail although the request fails
+            raise AppError(403, "PASSWORD_INCORRECT", "Mật khẩu xác nhận không đúng.")
+        sent = notifications.broadcast(self.session, self._audience(roles), title=title, body=body, email=email)
+        audit.record(self.session, actor_id=self.admin.id, action="ANNOUNCEMENT_SEND", entity_type="system", entity_id=None,
+                     new={"title": title, "body": body, "roles": roles, "email": email, "recipients": sent}, ip=self.ip)
+        return {"recipients": sent, "email": email, "roles": roles}
+
+    def _audience(self, roles: list[str]) -> list[int]:
+        """The active accounts of these roles. (Tests narrow this to their own accounts: the test database may be the shared
+        one, and a test must never write to a real person.)"""
+        from app.models.account import AccountStatus
+        return list(self.session.scalars(select(Account.id).join(Role, Role.id == Account.role_id).where(
+            Account.status == AccountStatus.ACTIVE, Role.code.in_(roles)).order_by(Account.id)))
+
+    def announcement_audience(self, roles: list[str]) -> dict[str, int]:
+        """How many active accounts each role has (what the form shows before sending)."""
+        from app.models.account import AccountStatus
+        rows = self.session.execute(select(Role.code, func.count()).join(Account, Account.role_id == Role.id).where(
+            Account.status == AccountStatus.ACTIVE).group_by(Role.code)).all()
+        counts = {code: n for code, n in rows}
+        return {r: counts.get(r, 0) for r in (roles or self.ANNOUNCE_ROLES)}
+
+    def announcements(self, limit: int = 20) -> list[dict[str, Any]]:
+        """What was announced, newest first (read from the audit log: nothing else keeps an announcement as one thing)."""
+        from app.models.account import AuditLog
+        rows = self.session.execute(select(AuditLog, Account.full_name).outerjoin(Account, Account.id == AuditLog.actor_id)
+                                    .where(AuditLog.action == "ANNOUNCEMENT_SEND").order_by(AuditLog.id.desc()).limit(limit)).all()
+        return [{"id": log.id, "sent_at": log.created_at, "by_name": name, **{k: (log.new_value or {}).get(k) for k in
+                 ("title", "body", "roles", "email", "recipients")}} for log, name in rows]
+
     def mail_test(self, mailer: Any) -> dict[str, Any]:
         """One test e-mail to the Admin's own address, sent now so that the answer says whether the mail server took it."""
         s = get_settings()
@@ -265,7 +314,13 @@ class AdminSystemService:
             "background_jobs": {"enabled": s.background_jobs_enabled, "interval_seconds": s.background_jobs_interval_seconds,
                                 "last_run": background_jobs.last_run(self.session)},
             "notifications": {"emails_failed_last_24h": failed_mail or 0},
+            "maintenance": self._maintenance(),
         }
+
+    @staticmethod
+    def _maintenance() -> dict[str, Any]:
+        from app.core import runtime_switches
+        return {"mode": runtime_switches.value("maintenance_mode"), "message": runtime_switches.value("maintenance_message")}
 
 
 def _count(items) -> dict[str, int]:

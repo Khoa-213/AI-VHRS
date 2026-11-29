@@ -1,3 +1,4 @@
+import MaintenanceScreen from './components/ui/MaintenanceScreen'
 import Account, { type Section } from './pages/account/Account'
 import CreateOrder from './pages/create-order/CreateOrder'
 import DrawStudio from './pages/create-order/DrawStudio'
@@ -6,6 +7,7 @@ import SignInDialog from './pages/create-order/SignInDialog'
 import { closeAuth, openAuth, useAuthDialog } from './store/authDialog'
 import AdminDashboard from './pages/admin/AdminDashboard'
 import Accounts from './pages/admin/Accounts'
+import Announcements from './pages/admin/Announcements'
 import AuditLog from './pages/admin/AuditLog'
 import Settings from './pages/admin/Settings'
 import Refunds from './pages/staff/Refunds'
@@ -116,6 +118,7 @@ function Routes() {
   if (path === '/admin/accounts') return <RequireStaff role="admin"><Accounts /></RequireStaff>
   if (path === '/admin/audit') return <RequireStaff role="admin"><AuditLog /></RequireStaff>
   if (path === '/admin/settings') return <RequireStaff role="admin"><Settings /></RequireStaff>
+  if (path === '/admin/announcements') return <RequireStaff role="admin"><Announcements /></RequireStaff>
 
   // Technicians work only in the desktop app (2026-11-26): /tech and the old job, preview and QC links say so.
   if (path === '/tech' || path.startsWith('/tech/')) return <RequireStaff role="technician"><TechDesktopOnly /></RequireStaff>
@@ -139,5 +142,5 @@ function Routes() {
 export default function App() {
   useInterceptLinks()
   const auth = useAuthDialog()
-  return <><Routes /><ChatDock />{auth ? <SignInDialog initialMode={auth.mode} next={auth.next} onClose={closeAuth} /> : <PhoneReminderDialog />}</>
+  return <><Routes /><ChatDock /><MaintenanceScreen />{auth ? <SignInDialog initialMode={auth.mode} next={auth.next} onClose={closeAuth} /> : <PhoneReminderDialog />}</>
 }

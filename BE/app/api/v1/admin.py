@@ -239,6 +239,40 @@ def put_integration(name: str, body: IntegrationIn, admin: AdminDep, session: Se
     return AdminSystemService(session, admin, client_ip(request)).set_integration(name, body.enabled, body.reason)
 
 
+class AnnouncementIn(BaseModel):
+    title: str = Field(min_length=3, max_length=150)
+    body: str = Field(min_length=5, max_length=2000)
+    roles: list[Literal["CUSTOMER", "STAFF", "TECHNICAL_STAFF", "MANAGER", "ADMIN"]] = Field(min_length=1)
+    email: bool = Field(default=False, description="Gửi kèm email cho từng người nhận (ngoài thông báo trong ứng dụng).")
+    password: str = Field(max_length=200, description="Mật khẩu của chính Admin, nhập lại.")
+
+
+class AnnouncementSentOut(BaseModel):
+    recipients: int
+    email: bool
+    roles: list[str]
+
+
+@router.get("/announcements", response_model=dict[str, Any], summary="Thông báo chung đã gửi và số người nhận theo vai trò",
+            description="`sent[]`: các thông báo đã gửi, mới nhất trước (`title`, `body`, `roles`, `email`, `recipients`, "
+                        "`by_name`, `sent_at`). `audience`: số tài khoản đang hoạt động của từng vai trò.")
+def list_announcements(admin: AdminDep, session: SessionDep, limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
+    svc = AdminSystemService(session, admin)
+    return {"sent": svc.announcements(limit), "audience": svc.announcement_audience([])}
+
+
+@router.post("/announcements", response_model=AnnouncementSentOut, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(rate_limit("admin_announce", 5, 600))],
+             responses={403: {"model": ErrorOut, "description": "PASSWORD_INCORRECT"},
+                        422: {"model": ErrorOut, "description": "INVALID_AUDIENCE / ANNOUNCEMENT_EMPTY"}},
+             summary="Gửi một thông báo chung tới mọi tài khoản đang hoạt động của các vai trò đã chọn",
+             description="Thông báo trong ứng dụng (`msg_code = ANNOUNCE`, loại SYSTEM), kèm email khi `email = true`. Cần "
+                         "`password` (mật khẩu của chính Admin). 5 lần / 10 phút. Ghi AuditLog `ANNOUNCEMENT_SEND`.")
+def send_announcement(body: AnnouncementIn, admin: AdminDep, session: SessionDep, request: Request) -> AnnouncementSentOut:
+    return AnnouncementSentOut(**AdminSystemService(session, admin, client_ip(request)).announce(
+        title=body.title, body=body.body, roles=list(body.roles), email=body.email, password=body.password))
+
+
 class RateLimitResetOut(BaseModel):
     cleared: int
 

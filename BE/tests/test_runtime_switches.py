@@ -206,7 +206,7 @@ def test_a_number_switch_has_its_range_and_is_in_force_at_once(client, admin, sw
 
 def test_every_switch_names_its_group_and_a_number_switch_overrides_a_number(client, admin, switches):
     rows = client.get(f"{A}/runtime-switches", headers=admin).json()
-    assert {r["group"] for r in rows} == {"ops", "security", "otp", "sms", "carrier", "payment", "ai"}
+    assert {r["group"] for r in rows} == {"maintenance", "ops", "security", "otp", "sms", "carrier", "payment", "ai"}
     env = env_settings()
     for r in rows:
         spec = rs.SWITCHES[r["key"]]

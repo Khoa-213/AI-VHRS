@@ -1,4 +1,4 @@
-import { ArrowLeft, Gear, List, Scroll, SignOut, SquaresFour, Users, X } from '@phosphor-icons/react'
+import { ArrowLeft, Gear, List, Megaphone, Scroll, SignOut, SquaresFour, Users, X } from '@phosphor-icons/react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import { useT } from '../../i18n'
@@ -19,7 +19,7 @@ import '../ui/language.css'
 import './admin-shell.css'
 import './admin-ui.css'
 
-export type AdminKey = 'overview' | 'accounts' | 'audit' | 'settings'
+export type AdminKey = 'overview' | 'accounts' | 'announce' | 'audit' | 'settings'
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?'
 
@@ -49,6 +49,7 @@ export default function AdminFrame({
   const items: { key: AdminKey; to: string; icon: ReactNode; count?: number }[] = [
     { key: 'overview', to: '/admin', icon: <SquaresFour size={22} aria-hidden /> },
     { key: 'accounts', to: '/admin/accounts', icon: <Users size={22} aria-hidden />, count: locked.data ?? 0 },
+    { key: 'announce', to: '/admin/announcements', icon: <Megaphone size={22} aria-hidden /> },
     { key: 'audit', to: '/admin/audit', icon: <Scroll size={22} aria-hidden /> },
     { key: 'settings', to: '/admin/settings', icon: <Gear size={22} aria-hidden /> },
   ]
