@@ -42,7 +42,7 @@ const GROUPS: { id: string; keys: string[] }[] = [
  * Run-time switches come grouped by the backend (`group`), in the backend's order inside a group; this is only the order of
  * the groups on the page. A group the page does not know lands under "Other".
  */
-const SWITCH_GROUPS = ['ops', 'security', 'otp', 'sms', 'carrier', 'payment', 'ai']
+const SWITCH_GROUPS = ['maintenance', 'ops', 'security', 'otp', 'sms', 'carrier', 'payment', 'ai']
 const REASON_MIN = 10        // backend: a sensitive switch needs a reason of 10 characters or more
 
 const same = (a: SettingValue, b: SettingValue) => JSON.stringify(a) === JSON.stringify(b)
@@ -168,15 +168,18 @@ function SettingRow({ setting, onSaved }: { setting: SystemSetting; onSaved: Job
 function SwitchRow({ item, onChanged }: { item: RuntimeSwitch; onChanged: Job }) {
   const t = useT()
   /** What the Admin picked and has not confirmed yet (sensitive switches only). */
-  const [pending, setPending] = useState<{ value: SwitchValue } | { reset: true } | null>(null)
+  const [pending, setPending] = useState<{ value: Exclude<SwitchValue, null> } | { reset: true } | null>(null)
   /** A number being typed (number switches): sent with its Save button, not on every key. */
-  const [typed, setTyped] = useState(String(item.value))
+  const [typed, setTyped] = useState(item.value === null ? '' : String(item.value))
+  const current = item.value === null ? '' : String(item.value)         // what `typed` is compared with
   const [reason, setReason] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const unit = item.unit ? worded(t, `rs.unit.${item.unit}`, item.unit) : ''
-  const shown = (v: SwitchValue) => (typeof v === 'boolean' ? t(v ? 'st.on' : 'st.off') : typeof v === 'number' ? `${v} ${unit}`.trim() : worded(t, `rs.opt.${v}`, v))
+  const shown = (v: SwitchValue) => (v === null || v === '' ? t('rs.notSet') : typeof v === 'boolean' ? t(v ? 'st.on' : 'st.off') : typeof v === 'number' ? `${v} ${unit}`.trim()
+    : item.kind === 'text' ? v : worded(t, `rs.opt.${v}`, v))
+  const textOk = item.kind === 'text' && typed.trim() !== ''
   const number = Number(typed)
   const numberOk = item.kind === 'int' && typed.trim() !== '' && inSwitchRange(number, item.min, item.max)
   const name = worded(t, `rs.${item.key}`, item.label)
@@ -196,7 +199,7 @@ function SwitchRow({ item, onChanged }: { item: RuntimeSwitch; onChanged: Job })
       setBusy(false)
     }
   }
-  const pick = (value: SwitchValue) => {
+  const pick = (value: Exclude<SwitchValue, null>) => {
     setErr('')
     if (value === item.value) { setPending(null); return }
     if (item.sensitive) setPending({ value })
@@ -226,15 +229,26 @@ function SwitchRow({ item, onChanged }: { item: RuntimeSwitch; onChanged: Job })
       </div>
       <div className="adm-srow-edit">
         {item.sensitive && <Chip tone="warn">{t('rs.sensitive')}</Chip>}
-        {item.kind === 'int' ? (
+        {item.kind === 'text' ? (
+          <>
+            <input className="adm-input adm-text" type="text" maxLength={item.maxLength ?? undefined} value={typed} disabled={busy || !!pending} aria-label={name}
+              placeholder={t('rs.notSet')} onChange={(e) => { setTyped(e.target.value); setErr('') }} />
+            {typed !== current && !pending && (
+              <>
+                <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy || !textOk} onClick={() => pick(typed.trim())}>{t('ad.acc.save')}</button>
+                <button type="button" className="adm-btn adm-btn--line adm-btn--sm" disabled={busy} onClick={() => { setTyped(current); setErr('') }}>{t('st.undo')}</button>
+              </>
+            )}
+          </>
+        ) : item.kind === 'int' ? (
           <>
             <input className="adm-input adm-num" type="number" inputMode="numeric" min={item.min ?? undefined} max={item.max ?? undefined} value={typed} disabled={busy || !!pending}
               aria-label={name} title={item.min !== null && item.max !== null ? t('st.range', { min: item.min, max: item.max }) : undefined} onChange={(e) => { setTyped(e.target.value); setErr('') }} />
             {unit && <span className="adm-fine">{unit}</span>}
-            {typed !== String(item.value) && !pending && (
+            {typed !== current && !pending && (
               <>
                 <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy || !numberOk} onClick={() => pick(number)}>{t('ad.acc.save')}</button>
-                <button type="button" className="adm-btn adm-btn--line adm-btn--sm" disabled={busy} onClick={() => { setTyped(String(item.value)); setErr('') }}>{t('st.undo')}</button>
+                <button type="button" className="adm-btn adm-btn--line adm-btn--sm" disabled={busy} onClick={() => { setTyped(current); setErr('') }}>{t('st.undo')}</button>
               </>
             )}
           </>
@@ -249,11 +263,12 @@ function SwitchRow({ item, onChanged }: { item: RuntimeSwitch; onChanged: Job })
             {item.options.map((o) => <option key={o.value} value={o.value} disabled={!o.available && o.value !== item.value}>{shown(o.value)}</option>)}
           </select>
         )}
-        {item.overridden && !pending && typed === String(item.value) && (
+        {item.overridden && !pending && typed === current && (
           <button type="button" className="adm-btn adm-btn--line adm-btn--sm" disabled={busy} onClick={reset}>{t('rs.reset')}</button>
         )}
       </div>
-      {item.kind === 'int' && typed !== String(item.value) && !numberOk && item.min !== null && item.max !== null && (
+      {item.note && <p className="adm-fine adm-swhy" data-note>{item.note}</p>}
+      {item.kind === 'int' && typed !== current && !numberOk && item.min !== null && item.max !== null && (
         <p className="adm-fine adm-swhy">{t('st.range', { min: item.min, max: item.max })}</p>
       )}
       {blocked.map((o) => (

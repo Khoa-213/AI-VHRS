@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Order, Profile, OrderStatus, User } from '../types'
-import { getTokens, onSessionExpired } from '../services/api'
+import { getTokens, onMaintenanceMode, onSessionExpired } from '../services/api'
 import { apiGoogleLogin, apiLogin, apiLogout, apiMe, apiUpdateMe, apiVerifyPhone, apiVerifyPhoneFirebase, type PhoneReminder, type SignedIn } from '../services/auth'
 
 /**
@@ -113,6 +113,12 @@ const expiredStore = createStore<boolean>(
   },
 )
 
+/**
+ * Set when the backend refused a call with 503 MAINTENANCE (the Admin put the system in maintenance and this account is
+ * kept out): the Admin's own words, or '' for the default sentence. null = not in maintenance. Not kept: a reload asks again.
+ */
+const maintenanceStore = createStore<string | null>(() => null, () => undefined)
+
 /** The reminder of the last sign-in (add or verify the phone number), until it is answered or put off. Not kept. */
 const reminderStore = createStore<PhoneReminder | null>(() => null, () => undefined)
 
@@ -121,6 +127,8 @@ const reminderStore = createStore<PhoneReminder | null>(() => null, () => undefi
 export const useOrders = () => useSyncExternalStore(ordersStore.subscribe, ordersStore.get)
 export const useUser = () => useSyncExternalStore(userStore.subscribe, userStore.get)
 export const useSessionExpired = () => useSyncExternalStore(expiredStore.subscribe, expiredStore.get)
+export const useMaintenance = () => useSyncExternalStore(maintenanceStore.subscribe, maintenanceStore.get)
+export const clearMaintenance = () => maintenanceStore.set(null)
 export const usePhoneReminder = () => useSyncExternalStore(reminderStore.subscribe, reminderStore.get)
 /** Profile of the signed-in user. Missing fields fall back to the account name. */
 export function useProfile(): Profile {
@@ -185,6 +193,7 @@ export async function signInWithGoogle(idToken: string): Promise<User> {
 /** Signs out here at once and revokes the session on the server in the background. */
 export function signOut() {
   void apiLogout()
+  maintenanceStore.set(null)
   reminderStore.set(null)
   userStore.set(null)
 }
@@ -198,6 +207,7 @@ export function startSession() {
     userStore.set(null)
     expiredStore.set(true)
   })
+  onMaintenanceMode((note) => maintenanceStore.set(note ?? ''))
   if (!getTokens()) {
     if (userStore.get()) userStore.set(null)
     return

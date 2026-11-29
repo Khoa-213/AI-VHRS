@@ -112,6 +112,33 @@ export const sendPasswordReset = async (id: number) =>
 export const setAccountPassword = async (id: number, newPassword: string, password: string, reason: string) =>
   toAccount(await api<RawAccount>(`/admin/accounts/${id}/password`, { method: 'POST', body: { new_password: newPassword, password, reason: reason.trim() } }))
 
+// ---------- announcements (2026-11-30, third batch) ----------
+
+export const ANNOUNCE_ROLES = ['CUSTOMER', 'STAFF', 'TECHNICAL_STAFF', 'MANAGER', 'ADMIN'] as const
+export type AnnounceRole = (typeof ANNOUNCE_ROLES)[number]
+
+export interface Announcement {
+  id: number; sentAt: string; byName: string | null; title: string; body: string; roles: string[]; email: boolean; recipients: number
+}
+
+interface RawAnnouncement { id: number; sent_at: string; by_name: string | null; title: string | null; body: string | null; roles: string[] | null; email: boolean | null; recipients: number | null }
+
+/** `GET /admin/announcements`: what was announced (newest first) and how many active accounts each role has. */
+export const listAnnouncements = async (): Promise<{ sent: Announcement[]; audience: Record<string, number> }> => {
+  const r = await api<{ sent: RawAnnouncement[]; audience: Record<string, number> }>('/admin/announcements')
+  return {
+    audience: r.audience ?? {},
+    sent: (r.sent ?? []).map((a) => ({ id: a.id, sentAt: a.sent_at, byName: a.by_name, title: a.title ?? '', body: a.body ?? '', roles: a.roles ?? [], email: !!a.email, recipients: a.recipients ?? 0 })),
+  }
+}
+
+/**
+ * `POST /admin/announcements`: one message to every active account of the chosen roles, in the app and (when `email`) by
+ * e-mail. The Admin's own password is typed again. Returns how many accounts it was written to.
+ */
+export const sendAnnouncement = async (b: { title: string; body: string; roles: string[]; email: boolean; password: string }) =>
+  (await api<{ recipients: number }>('/admin/announcements', { method: 'POST', body: { ...b, title: b.title.trim(), body: b.body.trim() } })).recipients
+
 // ---------- small system tools (2026-11-30) ----------
 
 /** `POST /admin/rate-limits/reset`: forgets the per-address call counters (someone blocked by 429 by mistake). */
@@ -224,13 +251,13 @@ export const saveSetting = async (key: string, value: SettingValue, reason?: str
  * payment and carrier modes, the SMS provider, the background jobs... Keys and endpoints stay on the server, so an option
  * the server has no keys for is `available: false` with the backend's reason.
  */
-export type SwitchValue = boolean | string | number
+export type SwitchValue = boolean | string | number | null
 
 export interface RuntimeSwitch {
   key: string
   /** Vietnamese label from the backend; the screen shows its own translation and keeps this as a fallback. */
   label: string
-  kind: 'bool' | 'choice' | 'int'
+  kind: 'bool' | 'choice' | 'int' | 'text'
   /** Where the screen shows it: ops, security, otp, sms, carrier, payment, ai. */
   group: string
   options: { value: string; available: boolean; why: string | null }[]
@@ -238,7 +265,10 @@ export interface RuntimeSwitch {
   min: number | null
   max: number | null
   unit: string | null
-  /** The value in force. */
+  /** Of a text switch: its longest length, and a line from the backend about what the server has for it (never a key). */
+  maxLength: number | null
+  note: string | null
+  /** The value in force (null: a text nobody set, e.g. a model name the server has none for). */
   value: SwitchValue
   /** What the server's own configuration says; it applies again when the Admin's value is dropped. */
   serverValue: SwitchValue
@@ -251,14 +281,14 @@ export interface RuntimeSwitch {
 
 interface RawSwitch {
   key: string; label: string; kind: RuntimeSwitch['kind']; group?: string; options: { value: string; available: boolean; why: string | null }[]
-  min?: number; max?: number; unit?: string | null
+  min?: number; max?: number; unit?: string | null; max_length?: number; note?: string | null
   value: SwitchValue; server_value: SwitchValue; overridden: boolean; sensitive: boolean
   updated_by_name: string | null; updated_at: string | null
 }
 
 const toSwitch = (s: RawSwitch): RuntimeSwitch => ({
   key: s.key, label: s.label, kind: s.kind, group: s.group ?? 'other', options: s.options ?? [], min: s.min ?? null, max: s.max ?? null, unit: s.unit ?? null,
-  value: s.value, serverValue: s.server_value,
+  maxLength: s.max_length ?? null, note: s.note ?? null, value: s.value, serverValue: s.server_value,
   overridden: s.overridden, sensitive: s.sensitive, updatedByName: s.updated_by_name, updatedAt: s.updated_at,
 })
 
@@ -269,7 +299,7 @@ const confirmation = (reason?: string, password?: string) => ({
 export const listSwitches = async () => (await api<RawSwitch[]>('/admin/runtime-switches')).map(toSwitch)
 
 /** `PUT /admin/runtime-switches/{key}`: in force at once. A sensitive switch needs `password` and `reason`. */
-export const saveSwitch = async (key: string, value: SwitchValue, reason?: string, password?: string) =>
+export const saveSwitch = async (key: string, value: Exclude<SwitchValue, null>, reason?: string, password?: string) =>
   toSwitch(await api<RawSwitch>(`/admin/runtime-switches/${encodeURIComponent(key)}`, { method: 'PUT', body: { value, ...confirmation(reason, password) } }))
 
 /** `POST /admin/runtime-switches/{key}/reset`: the server's own configuration decides again. */
@@ -299,6 +329,8 @@ export interface SystemDashboard {
   integrations: Integration[]
   backgroundJobs: { enabled: boolean; intervalSeconds: number; lastRun: JobsRun | null }
   emailsFailedLast24h: number
+  /** The Admin's maintenance switch: `off`, `customers` (customers are kept out) or `all` (everyone but the Admins). */
+  maintenance: { mode: string; message: string | null }
 }
 
 interface RawDashboard {
@@ -309,6 +341,7 @@ interface RawDashboard {
   integrations: Integration[]
   background_jobs: { enabled: boolean; interval_seconds: number; last_run: RawJobsRun | null }
   notifications: { emails_failed_last_24h: number }
+  maintenance?: { mode: string; message: string | null }
 }
 
 export async function systemDashboard(): Promise<SystemDashboard> {
@@ -325,6 +358,7 @@ export async function systemDashboard(): Promise<SystemDashboard> {
       lastRun: d.background_jobs.last_run ? toJobsRun(d.background_jobs.last_run) : null,
     },
     emailsFailedLast24h: d.notifications.emails_failed_last_24h,
+    maintenance: d.maintenance ?? { mode: 'off', message: null },
   }
 }
 

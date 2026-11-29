@@ -58,7 +58,13 @@ const switchRows = [
   sw('payment_mode', 'choice', 'mock', true, modes(false), 'payment'), sw('allow_test_payments', 'bool', true, true, [], 'payment'),
   sw('gateway_momo_enabled', 'bool', true, true, [], 'payment'),
   sw('added_by_a_later_backend', 'bool', true, false, [], 'a_group_added_later'),
+  // third batch (2026-11-30): maintenance, and text switches (a message, a model name the server has no key for)
+  sw('maintenance_mode', 'choice', 'off', true, ['off', 'customers', 'all'].map((value) => ({ value, available: true, why: null })), 'maintenance'),
+  sw('maintenance_message', 'text', null, false, [], 'maintenance', { max_length: 300, note: null }),
+  sw('gemini_model', 'text', null, true, [], 'ai', { max_length: 100, note: 'Máy chủ chưa có khoá của nhà cung cấp này: đổi mô hình chưa có tác dụng.' }),
 ]
+const state = { maintenance: 'off', blocked: false }     // what the dashboard reports, and whether every call is refused for maintenance
+const announcements = []
 // Account 19: signing in is locked for a while by wrong passwords, two devices are signed in (2026-11-30, second batch).
 const tech = { id: 19, email: 'tech@example.test', full_name: 'Lan Tech', phone: null, role: 'TECHNICAL_STAFF', status: 'ACTIVE', addresses: [],
   created_at: '2026-10-25T00:00:01Z', last_login_at: '2026-10-24T08:00:00Z', login_locked_until: '2099-01-01T10:30:00Z', failed_login_count: 0, active_sessions: 2 }
@@ -92,8 +98,17 @@ try {
     try {
       const account={id:17,email:'admin@example.test',full_name:'Preview',role:'ADMIN',status:'ACTIVE',addresses:[],created_at:now}
       const page={items:[],total:0,page:1,page_size:100}
+      // maintenance, as an account that is kept out sees it: every call is refused, with the Admin's own words
+      if(state.blocked && !path.startsWith('/auth/')) return void fulfill(requestId,{error:{code:'MAINTENANCE',message:'Back at 10 pm',details:{scope:'all',note:'Back at 10 pm'}}},503)
       if(path==='/me') data=account
-      else if(path==='/admin/dashboard') data={generated_at:now,database_ms:48,accounts:{by_role:{ADMIN:{ACTIVE:1,LOCKED:2}},new_last_7_days:1,active_sessions:1},robots:{total:1,online:1,by_status:{IDLE:1}},integrations:[],background_jobs:{enabled:true,interval_seconds:60,last_run:null},notifications:{emails_failed_last_24h:3}}
+      else if(path==='/admin/announcements' && request.method==='GET') data={sent:announcements,audience:{CUSTOMER:12,STAFF:3,TECHNICAL_STAFF:2,MANAGER:1,ADMIN:1}}
+      else if(path==='/admin/announcements') {
+        const body=JSON.parse(request.postData||'{}'); sent.push(['POST',path,body])
+        if(body.password!==PASSWORD) return void fulfill(requestId,{error:{code:'PASSWORD_INCORRECT',message:'Mật khẩu xác nhận không đúng.'}},403)
+        announcements.unshift({id:announcements.length+1,sent_at:now,by_name:'Preview',title:body.title,body:body.body,roles:body.roles,email:body.email,recipients:15})
+        data={recipients:15,email:body.email,roles:body.roles}
+      }
+      else if(path==='/admin/dashboard') data={generated_at:now,database_ms:48,accounts:{by_role:{ADMIN:{ACTIVE:1,LOCKED:2}},new_last_7_days:1,active_sessions:1},robots:{total:1,online:1,by_status:{IDLE:1}},integrations:[],background_jobs:{enabled:true,interval_seconds:60,last_run:null},notifications:{emails_failed_last_24h:3},maintenance:{mode:state.maintenance,message:null}}
       else if(path==='/admin/accounts') {
         const rows=[account,{...account,id:18,role:'STAFF',created_at:'2026-10-25T00:00:02Z'},tech]
         data={...page,items:u.searchParams.get('login_locked')==='true'?rows.filter((a)=>a.login_locked_until):rows,total:3}
@@ -242,7 +257,7 @@ try {
   await wait(`document.querySelectorAll('[data-switch]').length===${switchRows.length}`,'every switch listed')
   // the backend names the group of each switch; one it added later lands under "Other"
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-switch-group]')].map(g=>g.dataset.switchGroup+':'+g.querySelectorAll('[data-switch]').length)`),
-    ['ops:4','security:1','sms:3','carrier:1','payment:3','other:1'])
+    ['maintenance:2','ops:4','security:1','sms:3','carrier:1','payment:3','ai:1','other:1'])
   const text = async () => evaluate(`document.querySelector('.adm-app').innerText`)
   const all = await text()
   assert.ok(!/\b(st|rs|adm)\.[a-z_.]+/.test(all), 'No raw translation key on the page: ' + (all.match(/\b(st|rs|adm)\.[a-z_.]+/)||[''])[0])
@@ -379,7 +394,62 @@ try {
   await command('Emulation.setDeviceMetricsOverride',{width:390,height:1000,deviceScaleFactor:1,mobile:true}); await sleep(200)
   await press('tech@example.test','Edit'); await press('tech@example.test','Set a new password')
   assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'No overflow on a phone with the sign-in panel and its form open')
+  // ---- third batch: a text switch, announcements, and what maintenance looks like (2026-11-30) ----
+  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
+  await go('/admin/settings')
+  await wait(`!!${row('maintenance_message')}`,'maintenance switches listed')
+  assert.ok((await evaluate(`${row('maintenance_message')}.innerText`)).includes('Server configuration: not set'))
+  assert.deepEqual(await evaluate(`[...${row('maintenance_mode')}.querySelector('select').options].map(o=>o.textContent)`),['Off','Keep customers out','Keep everyone out but Admins'])
+  await setInput('[data-switch="maintenance_message"] input[type=text]','  Back at 10 pm ')
+  await evaluate(`(${rowButton('maintenance_message','Save')}).click()`)
+  await wait(`${row('maintenance_message')}.innerText.includes('changed by an Admin (Preview)')`,'text switch saved')
+  assert.deepEqual(sent.at(-1),['PUT','/admin/runtime-switches/maintenance_message',{value:'Back at 10 pm'}])
+  // a model name is a paid choice: it asks first; the line under it says the server has no key for this provider
+  assert.ok((await evaluate(`${row('gemini_model')}.querySelector('[data-note]').innerText`)).includes('chưa có khoá'))
+  const before3 = sent.length
+  await setInput('[data-switch="gemini_model"] input[type=text]','gemini-test-1')
+  await evaluate(`(${rowButton('gemini_model','Save')}).click()`)
+  await wait(`!!${row('gemini_model')}.querySelector('.adm-sconfirm')`,'a model change asks for reason and password')
+  assert.equal(sent.length,before3,'nothing sent before the confirmation')
+  // the dashboard says first that maintenance is on
+  state.maintenance='all'; await go('/admin')
+  await wait(`document.body.innerText.includes('Maintenance is on: only Admins can use the system')`,'maintenance on the dashboard')
+  state.maintenance='off'
+  // announcements: roles with their numbers, the Admin's password, a question with the number of recipients
+  await evaluate(`[...document.querySelectorAll('.staff-nav a')].find(a=>a.textContent.includes('Announcements')).click()`)
+  await wait(`location.pathname==='/admin/announcements' && document.body.innerText.includes('Customer (12)')`,'announcement form')
+  assert.ok((await evaluate(`document.body.innerText`)).includes('No announcement was sent yet.'))
+  const sendBtn = `[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Send announcement')`
+  await setInput('form.adm-edit input[maxlength="150"]','Workshop closed')
+  await evaluate(`(()=>{const i=document.querySelector('form.adm-edit textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(i,'Closed from 30 April to 1 May.');i.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+  assert.equal(await evaluate(`(${sendBtn}).disabled`),true,'needs a role and the password')
+  await evaluate(`[...document.querySelectorAll('form.adm-edit .adm-checks input')].filter((_,i)=>i<2).forEach(i=>i.click())`)
+  await wait(`document.body.innerText.includes('It will go to 15 accounts.')`,'number of recipients')
+  await setInput('form.adm-edit input[type=password]','not-mine')
+  await evaluate(`window.asked=[];window.confirm=(q)=>{window.asked.push(q);return false}`); await evaluate(`(${sendBtn}).click()`); await sleep(200)
+  assert.ok(await evaluate(`window.asked[0].includes('15 accounts (Customer, Staff)')`),'the question names how many and who')
+  assert.notEqual(sent.at(-1)[1],'/admin/announcements','declining sends nothing')
+  await evaluate(`window.confirm=()=>true`); await evaluate(`(${sendBtn}).click()`)
+  await wait(`document.body.innerText.includes('The password is not correct.')`,'wrong password refused')
+  await setInput('form.adm-edit input[type=password]',PASSWORD)
+  await evaluate(`(${sendBtn}).click()`)
+  await wait(`document.body.innerText.includes('Sent to 15 accounts.') && !!document.querySelector('[data-announcement]')`,'announcement sent and listed')
+  assert.deepEqual(sent.at(-1),['POST','/admin/announcements',{title:'Workshop closed',body:'Closed from 30 April to 1 May.',roles:['CUSTOMER','STAFF'],email:false,password:PASSWORD}])
+  assert.ok((await evaluate(`document.querySelector('[data-announcement]').innerText`)).includes('sent to Customer, Staff · 15 accounts'))
+  await command('Emulation.setDeviceMetricsOverride',{width:390,height:1000,deviceScaleFactor:1,mobile:true}); await sleep(200)
+  assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'No overflow on a phone on the announcements page')
+  // what an account that is kept out sees on any page: the notice over everything, with the Admin's words, and a way out
+  state.blocked=true
+  await command('Page.navigate',{url:`http://127.0.0.1:${port}/admin/accounts`})
+  await wait(`!!document.querySelector('.mt-screen')`,'maintenance notice')
+  const notice3 = await evaluate(`document.querySelector('.mt-screen').innerText`)
+  assert.ok(notice3.includes('The system is under maintenance') && notice3.includes('Back at 10 pm') && notice3.includes('Try again'), notice3)
+  assert.ok(await evaluate(`(()=>{const r=document.querySelector('.mt-screen').getBoundingClientRect();return r.width>=innerWidth-1&&r.height>=innerHeight-1})()`),'the notice covers the page')
+  await evaluate(`[...document.querySelectorAll('.mt-screen button')].find(b=>b.textContent.trim()==='Sign out').click()`)
+  await wait(`!document.querySelector('.mt-screen') && !localStorage.getItem('aivhrs-auth')`,'signing out stays possible')
+  state.blocked=false
   assert.deepEqual(errors,[])
+  console.log('PASS: third batch: text switch saved, a model change asks first, maintenance on the dashboard, announcement (roles with counts, password, question, list), maintenance notice for an account kept out.')
   console.log('PASS: accounts: lock by wrong passwords shown, filtered and lifted; devices listed and signed out; reset e-mail; new password (reason + own password); name of an internal account. Settings: number switch, backend groups, test e-mail, rate-limit counters.')
   console.log('PASS: settings page: an editor for every setting (backend type, range, choices; backend label for a later setting), run-time switches (plain click; reason + password for sensitive ones, wrong password, reset, unavailable mode with the server reason, undo).')
   console.log('PASS: widget navigation and back links; dropdown pointer/keyboard selection, Escape, focus, viewport positioning, disabled self role; locking an account that holds work (list, forced with a reason); light/dark, vi/ja, desktop/mobile. API fixture isolation.')

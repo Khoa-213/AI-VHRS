@@ -60,6 +60,16 @@ export function setTokens(t: Tokens | null) {
 
 /** Called once when the refresh token is rejected too, so the app can sign out. */
 let onExpired: (() => void) | null = null
+/** Called when the backend answers 503 MAINTENANCE: the Admin put the system in maintenance and this account is kept out. */
+let onMaintenance: ((note: string | null) => void) | null = null
+export const onMaintenanceMode = (fn: (note: string | null) => void) => {
+  onMaintenance = fn
+}
+/** The Admin's own words for the maintenance (`details.note`), or null when the default sentence applies. */
+const maintenanceNote = (e: ApiError): string | null => {
+  const note = (e.details as { note?: unknown } | null | undefined)?.note
+  return typeof note === 'string' && note.trim() ? note : null
+}
 export const onSessionExpired = (fn: () => void) => {
   onExpired = fn
 }
@@ -159,6 +169,7 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
   if (!res.ok) {
     const e = await toError(res)
     logFailure(opts.method ?? 'GET', path, e)
+    if (e.code === 'MAINTENANCE') onMaintenance?.(maintenanceNote(e))
     throw e
   }
   if (res.status === 204) return undefined as T

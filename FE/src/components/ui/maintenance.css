@@ -1,0 +1,11 @@
+/* The maintenance notice: over every page, in the colours of the current theme. */
+.mt-screen{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;padding:24px;background:var(--bg,#101018);overflow:auto}
+.mt-card{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:520px;text-align:center;color:var(--t1,#f2f2f6)}
+.mt-card svg{color:var(--accent,#c9a15b)}
+.mt-card h1{margin:0;font-size:26px;line-height:1.25}
+.mt-card p{margin:0;font-size:15px;line-height:1.6;color:var(--t3,#b9bac6)}
+.mt-card .mt-note{padding:12px 16px;border-radius:12px;background:var(--fx-06,rgba(255,255,255,.06));color:var(--t1,#f2f2f6);white-space:pre-line;overflow-wrap:anywhere}
+.mt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:6px}
+.mt-btn{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--line-strong,rgba(255,255,255,.25));background:transparent;color:var(--t1,#f2f2f6);font:inherit;font-weight:700;cursor:pointer}
+.mt-btn--solid{background:var(--btn-inv-bg,#f2f2f6);color:var(--btn-inv-fg,#101018);border-color:transparent}
+.mt-btn:focus-visible{outline:2px solid var(--accent,#c9a15b);outline-offset:2px}
