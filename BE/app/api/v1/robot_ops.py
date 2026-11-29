@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
 
 from app.api.deps import AGENT_SESSION, Principal, PrincipalDep, SessionDep, client_ip, require_roles
-from app.api.robot_schemas import (AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ComplianceOut, HealthOut,
+from app.api.robot_schemas import (AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ChartsOut, ComplianceOut, HealthOut,
                                    HeartbeatIn, MyRobotsOut, RobotStatusOut, RunCloseIn, RunCloseOrphanIn, RunOpenIn,
                                    RunOut)
 from app.api.ops_schemas import PaperPositionIn, PaperPositionOut, PaperPositionRetireIn, PaperPositionsOut
@@ -18,6 +18,7 @@ from app.core.errors import AppError
 from app.models.account import Account, RoleCode
 from app.models.ops import RobotAlert
 from app.services.paper_positions import PaperPositionService
+from app.services.robot_charts import RobotChartsService
 from app.services.robot_ops import OFFLINE_AFTER_S, RobotOpsService, dispatch_mail
 
 technician_router = APIRouter(prefix="/technician", tags=["Robot operations"])
@@ -212,6 +213,13 @@ def tech_status(svc: TechSvc, bg: BackgroundTasks) -> list[RobotStatusOut]:
     return _status_out(svc, rows)
 
 
+@technician_router.get("/robot-charts", response_model=ChartsOut,
+                       summary="Biểu đồ của tôi: lần chạy và lệnh tôi bấm, nét của job tôi, cảnh báo robot của tôi; theo ngày và theo 10 phút hôm nay")
+def tech_charts(session: SessionDep, tech: TechDep, request: Request, days: Annotated[int, Query(ge=1, le=31)] = 7,
+                robot_id: int | None = None) -> ChartsOut:
+    return ChartsOut(**RobotChartsService(session, tech, client_ip(request)).charts(days=days, robot_id=robot_id, mine=True))
+
+
 def _status_out(svc: RobotOpsService, rows: list[dict]) -> list[RobotStatusOut]:
     out = []
     for r in rows:
@@ -227,6 +235,13 @@ def mgr_status(svc: MgrSvc, bg: BackgroundTasks) -> list[RobotStatusOut]:
     rows = svc.all_robots_status()
     _flush_mail(svc, bg)
     return _status_out(svc, rows)
+
+
+@manager_router.get("/robot-charts", response_model=ChartsOut,
+                    summary="Biểu đồ robot: lần chạy, lệnh, nét, cảnh báo theo ngày (7/30/90) và theo 10 phút hôm nay; mọi robot hoặc một robot")
+def mgr_charts(session: SessionDep, manager: ManagerDep, request: Request, days: Annotated[int, Query(ge=1, le=90)] = 30,
+               robot_id: int | None = None) -> ChartsOut:
+    return ChartsOut(**RobotChartsService(session, manager, client_ip(request)).charts(days=days, robot_id=robot_id, mine=False))
 
 
 @manager_router.get("/robots/{robot_id}/health", response_model=HealthOut, summary="Sức khoẻ robot trong N ngày: lần chạy, dừng an toàn, cảnh báo, % lực trong dải")

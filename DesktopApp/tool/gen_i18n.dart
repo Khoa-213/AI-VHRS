@@ -35,7 +35,7 @@ String _unescape(String s) => s.replaceAllMapped(_escape, (m) {
 /// way of writing entries fails here instead of silently dropping strings.
 Map<String, String> parseDictionary(String source, String name) {
   final out = <String, String>{};
-  final lines = source.split('\n');
+  final lines = source.replaceAll('\r', '').split('\n');   // the FE files may come with Windows line ends
   for (var i = 0; i < lines.length; i++) {
     final m = _entry.firstMatch(lines[i]);
     if (m != null) {
