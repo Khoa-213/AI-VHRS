@@ -132,7 +132,7 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
 
 
 def _order_ot1(pages: list[Page], regions: list) -> dict[str, Any]:
-    """U7 for OT-1: a U4 region (one word) is one cluster; its stroke range is moved with it."""
+    """OT-1: a U4 region (one word) is one group; the order is kept (reading order), so the ranges stay as recovered."""
     by_page: dict[int, list] = {}
     for r in regions:
         by_page.setdefault(r.page_no, []).append(r)
@@ -217,7 +217,7 @@ def generate_ot3(text: str | None, canvas: dict | None, *, font_uri: str | None,
             plain_pages[0].strokes.extend(canvas_strokes)
     if not pages:
         raise AppError(422, "NO_CONTENT", "Đơn chưa có nội dung chữ hoặc hình vẽ để sinh phác thảo.")
-    _, order_summary = path_order.optimise_pages(pages)                         # U7: words stay whole
+    _, order_summary = path_order.optimise_pages(pages)                         # reading order kept (owner 2026-11-29)
     metrics = compute_metrics(pages, v_max_mm_s)
     kind = ("learned-style-compose" if style is not None
             else "outline-centerline-compose" if font_uri and font_uri.startswith(outline_font.OUTLINE_PREFIX)

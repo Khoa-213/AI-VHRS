@@ -142,6 +142,9 @@ class FairinoConfig:
     linear_max_segment_mm: float = 5.0
     linear_stale_state_s: float = 0.2          # no fresh robot state packet for this long during a MoveL segment = stop (a hiccup shorter than this is tolerated)
     linear_arrival_tol_mm: float = 0.05       # a MoveL segment counts as finished when the TCP is this close to its end and has settled
+    # owner 2026-11-29, faster writing: points this close to a straight line become one MoveL (0 = only exactly collinear points)
+    linear_merge_tol_mm: float = 0.05
+    linear_settle_s: float = 0.03             # ...and has stood still this long (was a fixed 0.1 s per MoveL: ~50 s of a 34-stroke job)
 
 
 def _open_sdk_connection(ip: str) -> Any:
@@ -299,13 +302,16 @@ class FairinoRobot(RobotPort):
 
     # ---- RobotPort
     def connect(self) -> RobotInfo:
+        from vhrs_agent.linear_motion import MAX_MERGE_TOL_MM, SETTLE_S_RANGE
         if self.cfg.motion_method not in ("servo", "movel"):
             raise RobotError("INVALID_CONFIG", "motion_method phải là servo hoặc movel.")
         if self.cfg.motion_method == "movel" and (
                 self.cfg.speed_cap_mm_s is None
                 or not 0 < self.cfg.linear_accel_mm_s2 <= 100
-                or not 0 < self.cfg.linear_max_segment_mm <= 12):  # 12 mm: owner 2026-11-27, one MoveL per 10.3 mm plunge
-            raise RobotError("INVALID_CONFIG", "MoveL cần giới hạn tốc độ, gia tốc và độ dài đoạn hợp lệ.")
+                or not 0 < self.cfg.linear_max_segment_mm <= 12  # 12 mm: owner 2026-11-27, one MoveL per 10.3 mm plunge
+                or not 0 <= self.cfg.linear_merge_tol_mm <= MAX_MERGE_TOL_MM
+                or not SETTLE_S_RANGE[0] <= self.cfg.linear_settle_s <= SETTLE_S_RANGE[1]):
+            raise RobotError("INVALID_CONFIG", "MoveL cần giới hạn tốc độ, gia tốc, độ dài đoạn, dung sai gộp và thời gian đứng yên hợp lệ.")
         if self.cfg.servo_cmd_period_s is None or self.cfg.servo_cmd_period_s <= 0:
             raise RobotError("UNCONFIGURED", "servo_cmd_period_s chưa được cấu hình (cần đo ở bước spike).")
         cap = self.cfg.speed_cap_mm_s

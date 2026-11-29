@@ -161,7 +161,7 @@ Robot vẽ QR bằng bút là khả thi về hình học nhưng dễ hỏng khi 
 
 Giữ kiến trúc hiện có (đã đúng hướng: quỹ đạo xác định, server kiểm lại, agent mô phỏng trước). Việc nên làm, theo thứ tự lợi ích / rủi ro:
 
-1. **Thứ tự nét và đường pen-up:** giữ thứ tự trong một chữ (thứ tự viết có ý nghĩa với dấu tiếng Việt), tối ưu thứ tự **giữa các cụm** bằng nearest-neighbour + 2-opt, cho phép đảo chiều nét chỉ khi nét không có chiều bắt buộc. Đo trước/sau: tổng quãng pen-up (mm), thời gian ước tính. Toàn phần mềm, đo được ngay bằng mô phỏng.
+1. **(Đã bỏ 2026-11-29: chủ dự án yêu cầu robot viết theo thứ tự đọc, từ trên xuống, trái qua phải; `path_order.py` nay giữ nguyên thứ tự do bộ sinh tạo ra.)** **Thứ tự nét và đường pen-up:** giữ thứ tự trong một chữ (thứ tự viết có ý nghĩa với dấu tiếng Việt), tối ưu thứ tự **giữa các cụm** bằng nearest-neighbour + 2-opt, cho phép đảo chiều nét chỉ khi nét không có chiều bắt buộc. Đo trước/sau: tổng quãng pen-up (mm), thời gian ước tính. Toàn phần mềm, đo được ngay bằng mô phỏng.
 2. **Giới hạn jerk** (profile S-curve) trong `speed_profile`: giảm rung ở chỗ đổi tốc độ. Phải đo trên robot thật mới biết hiệu quả (HW).
 3. **Nối đoạn `movel`:** lệnh hiện tại ≤ 5 mm, controller dừng giữa các đoạn. Cần đọc tài liệu SDK FAIRINO về blending trước khi đổi; **không tự bịa API** (HW + đọc tài liệu).
 4. ROS 2 / MoveIt 2: **không đề xuất** lúc này. Bài toán là viết trên mặt phẳng trong hộp làm việc cố định, IK do controller FR3 giải; thêm ROS tăng độ phức tạp vận hành mà không giải quyết đúng điểm nghẽn hiện tại (dừng giữa đoạn, hiệu chuẩn).
