@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0037 (alembic head), generated 2026-11-29 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0038 (alembic head), generated 2026-11-29 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0037);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0037;
+--      baseline schema and every migration up to 0038);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0038;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -1534,6 +1534,7 @@ CREATE TABLE public.paper_positions (
     retired_by bigint,
     retired_at timestamp with time zone,
     paper_size public.paper_size NOT NULL,
+    measured_points jsonb,
     CONSTRAINT chk_paper_position_points CHECK (((jsonb_typeof(probe_points) = 'array'::text) AND (jsonb_array_length(probe_points) >= 4))),
     CONSTRAINT chk_paper_position_retired CHECK ((is_active = (retired_at IS NULL)))
 );
@@ -1573,6 +1574,12 @@ COMMENT ON COLUMN public.paper_positions.is_active IS 'The row in use for this r
 --
 
 COMMENT ON COLUMN public.paper_positions.paper_size IS 'Sheet size the corners were measured for (A4/A5/A6); one row in use per robot and size';
+
+--
+-- Name: COLUMN paper_positions.measured_points; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_positions.measured_points IS 'Corners as measured; probe_points holds the sheet-sized rectangle fitted to them (NULL = saved before 0038, uncorrected)';
 
 --
 -- Name: paper_positions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -5555,7 +5562,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0037');
+INSERT INTO alembic_version (version_num) VALUES ('0038');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

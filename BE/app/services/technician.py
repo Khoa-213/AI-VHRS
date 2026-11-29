@@ -410,7 +410,9 @@ class TechnicianJobService:
                            f"{paper.size.value if paper else 'giấy của đơn'}. Đo các góc giấy rồi lưu toạ độ, hoặc hiệu chuẩn riêng cho job.",
                            {"robot_id": job.robot_id, "paper_type_id": order.paper_type_id if order else None,
                             "paper_size": paper.size.value if paper else None})
-        check_points(pos.probe_points, pos.paper_size)   # the corners still span the size they were saved for
+        # the corners still span the size they were saved for; a saved row is not refused again for a corner off its rectangle
+        # (0038 rows are the fitted rectangle; rows saved before keep the corners as they were measured)
+        check_points(pos.probe_points, pos.paper_size, refuse_off=False)
         return self.calibrate(job_id, checklist=checklist, force_zero_offset=force_zero_offset,
                               probe_points=pos.probe_points, frame_transform=pos.frame_transform, height_map=None,
                               force_curve=None, saved_position_id=pos.id)

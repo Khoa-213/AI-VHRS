@@ -12,7 +12,8 @@ from app.api.deps import AGENT_SESSION, Principal, PrincipalDep, SessionDep, cli
 from app.api.robot_schemas import (AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ChartsOut, ComplianceOut, HealthOut,
                                    HeartbeatIn, MyRobotsOut, RobotStatusOut, RunCloseIn, RunCloseOrphanIn, RunOpenIn,
                                    RunOut)
-from app.api.ops_schemas import PaperPositionIn, PaperPositionOut, PaperPositionRetireIn, PaperPositionsOut
+from app.api.ops_schemas import (PaperPositionCheckIn, PaperPositionCheckOut, PaperPositionIn, PaperPositionOut,
+                                 PaperPositionRetireIn, PaperPositionsOut)
 from app.api.schemas import ErrorOut, Page
 from app.core.errors import AppError
 from app.models.account import Account, RoleCode
@@ -148,7 +149,7 @@ POSITION_ERRORS = {404: {"model": ErrorOut, "description": "ROBOT_NOT_FOUND / PA
                    409: {"model": ErrorOut, "description": "PAPER_POSITION_RETIRED"},
                    422: {"model": ErrorOut, "description": "INVALID_PROBE_POINTS / PROBE_CHECK_POINT_REQUIRED / PROBE_ORDER_MIRRORED / "
                                                            "SHEET_SIZE_MISMATCH / PROBE_NOT_ON_PLANE / INVALID_CONFIG / REASON_REQUIRED / "
-                                                           "PAPER_SIZE_REQUIRED / PAPER_SIZE_CONFLICT"}}
+                                                           "PAPER_SIZE_REQUIRED / PAPER_SIZE_CONFLICT / CORNER_OFF_RECTANGLE"}}
 
 
 def _positions(session: SessionDep, who: Account, request: Request) -> PaperPositionService:
@@ -167,12 +168,26 @@ def my_paper_positions(robot_id: int, session: SessionDep, tech: TechDep, reques
                         summary="Lưu toạ độ một khổ giấy (A4/A5/A6) trên robot (4 góc đã đo + khối thông số chuyển động). Bản mới thay bản đang dùng",
                         description=("Kiểm chặt hơn hiệu chuẩn của một job vì toạ độ này được dùng lại: ít nhất 4 điểm, không quay "
                                      "ngược chiều, và P0-P1 / P0-P2 phải khớp chiều rộng / chiều cao của khổ giấy (sai lệch tối đa "
-                                     "10 mm). Robot phải là robot được giao cho kỹ thuật viên, hoặc đang có job của họ."))
+                                     "10 mm). 0038: lưu hình chữ nhật đúng khổ khớp nhất với 4 góc (`probe_points`) và góc đo gốc "
+                                     "(`measured_points`); góc lệch quá 3 mm → 422 CORNER_OFF_RECTANGLE. Robot phải là robot được "
+                                     "giao cho kỹ thuật viên, hoặc đang có job của họ."))
 def save_paper_position(robot_id: int, body: PaperPositionIn, session: SessionDep, tech: TechDep, request: Request) -> PaperPositionOut:
     svc = _positions(session, tech, request)
     row = svc.save(robot_id, paper_size=body.paper_size, paper_type_id=body.paper_type_id, probe_points=body.probe_points,
                    frame_transform=body.frame_transform, note=body.note)
     return PaperPositionOut(**svc.out([row])[0])
+
+
+@technician_router.post("/robots/{robot_id}/paper-positions/check", response_model=PaperPositionCheckOut,
+                        responses=POSITION_ERRORS,
+                        summary="Kiểm 4 góc vừa đo, không lưu: hình chữ nhật đúng khổ giấy khớp nhất và độ lệch từng góc",
+                        description=("0038: góc đo tay không tạo thành hình chữ nhật. Trả về các góc đã khớp (bản sẽ được lưu) và độ "
+                                     "lệch của từng góc; `ok` = false khi có góc lệch quá `limit_mm` (lúc lưu sẽ bị "
+                                     "CORNER_OFF_RECTANGLE). Các lỗi khác (quay ngược chiều, sai khổ) báo như khi lưu."))
+def check_paper_position(robot_id: int, body: PaperPositionCheckIn, session: SessionDep, tech: TechDep,
+                         request: Request) -> PaperPositionCheckOut:
+    return PaperPositionCheckOut(**_positions(session, tech, request).check(robot_id, probe_points=body.probe_points,
+                                                                            paper_size=body.paper_size))
 
 
 @technician_router.post("/paper-positions/{position_id}/retire", response_model=PaperPositionOut, responses=POSITION_ERRORS,
