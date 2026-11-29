@@ -27,6 +27,52 @@ export function StrokeSheet({ canvas, color = '#1b2440', label }: { canvas: Canv
   )
 }
 
+/** The SVG transform that puts a `w` x `h` picture turned clockwise by `rotation` into the box [0, W] x [0, H]. */
+function turn(rotation: number, w: number, h: number): string {
+  if (rotation === 90) return `translate(${h} 0) rotate(90)`
+  if (rotation === 180) return `translate(${w} ${h}) rotate(180)`
+  if (rotation === 270) return `translate(0 ${w}) rotate(-90)`
+  return ''
+}
+
+/**
+ * The photo as the order uses it: turned first, then cut to the crop box, as the backend does (`_apply_orientation`). The
+ * box is in the turned picture, as fractions (0..1) or as pixels. Drawn with SVG, so the signed link needs no CORS.
+ */
+function OrientedPhoto({ url, rotation, cropBox, alt }: { url: string; rotation: number; cropBox: Record<string, unknown> | null; alt: string }) {
+  const [size, setSize] = useState<{ url: string; w: number; h: number } | null>(null)
+  useEffect(() => {
+    let live = true
+    const img = new Image()
+    img.onload = () => live && setSize({ url, w: img.naturalWidth, h: img.naturalHeight })
+    img.src = url
+    return () => {
+      live = false
+    }
+  }, [url])
+  const known = size?.url === url ? size : null
+  if (!known || (!rotation && !cropBox)) return <img className="opv-img" src={url} alt={alt} />
+  const { w, h } = known
+  const quarter = rotation === 90 || rotation === 270
+  const W = quarter ? h : w
+  const H = quarter ? w : h
+  let [x, y, cw, ch] = [0, 0, W, H]
+  const box = cropBox ? ['x', 'y', 'w', 'h'].map((k) => Number(cropBox[k])) : null
+  if (box && box.every(Number.isFinite)) {
+    const frac = Math.max(...box) <= 1
+    x = Math.max(0, frac ? box[0] * W : box[0])
+    y = Math.max(0, frac ? box[1] * H : box[1])
+    cw = Math.min(W - x, frac ? box[2] * W : box[2])
+    ch = Math.min(H - y, frac ? box[3] * H : box[3])
+  }
+  if (cw < 8 || ch < 8) [x, y, cw, ch] = [0, 0, W, H]
+  return (
+    <svg className="opv-svg" viewBox={`${x} ${y} ${cw} ${ch}`} role="img" aria-label={alt} style={{ aspectRatio: `${cw} / ${ch}` }}>
+      <image href={url} width={w} height={h} transform={turn(rotation, w, h)} />
+    </svg>
+  )
+}
+
 /** A photo or PDF the customer uploaded, through a temporary link. PDFs have no thumbnail. */
 function Original({ orderId, input }: { orderId: number; input: OrderInput }) {
   const t = useT()
@@ -46,7 +92,9 @@ function Original({ orderId, input }: { orderId: number; input: OrderInput }) {
       ? <a className="vh-link" href={input.fileUrl} target="_blank" rel="noreferrer">{t('wk.openPdf')}</a>
       : <span className="opv-note">{t('opv.pdf')}</span>
   }
-  return url ? <img className="opv-img" src={url} alt={t('opv.original')} /> : <span className="opv-note">{t('opv.loading')}</span>
+  return url
+    ? <OrientedPhoto url={url} rotation={input.rotation} cropBox={input.cropBox} alt={t('opv.original')} />
+    : <span className="opv-note">{t('opv.loading')}</span>
 }
 
 interface Props {

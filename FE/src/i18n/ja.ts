@@ -1052,6 +1052,7 @@ export const ja: Record<Key, string> = {
   "oa.nextPage": "次のページ",
   "oa.page": "{n}/{total} ページ",
   "oa.outdated": "スケッチ作成後に文面または紙が変更されました。",
+  "oa.redrawing": "変更に合わせて下書きを描き直しています...",
   "oa.redraw": "スケッチを描き直す",
   "oa.proposalOutdated": "手を加えたストロークがあるため、スケッチはまだ新しい文面と一致していません。アシスタントに描き直しを依頼してください。",
   "oa.confirmWhy": "この回答はあなたの確認を待っています。次の項目は「元に戻す」では戻せません。",

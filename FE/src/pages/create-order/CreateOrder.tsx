@@ -601,6 +601,64 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
       setRestoring(false)
     }
   }
+
+  // The sketch follows the form. Paper, pen and ink only change how it looks: the picture is asked for again (`sketchLook`).
+  // The words, their layout, the drawing, the photos (rotation, crop) and the paper size change the strokes: once that change
+  // is saved and the server says the sketch is out of date, it is drawn again. Strokes the customer or the assistant edited
+  // are never thrown away (SKETCH_HAS_EDITS): the box then keeps the out-of-date notice and its own buttons. Upload mode draws
+  // over edits, as "Preview restoration" does, because they belong to the photos it replaces.
+  const sketchLook = order ? `${order.paperId ?? ''}.${order.penId ?? ''}.${order.inkId ?? ''}` : ''
+  const drawnFrom = order
+    ? JSON.stringify([order.type, order.paperId, order.inputs.map((i) => [
+        i.id, i.kind, i.text, i.templateId, i.fontSizeMm, i.alignment, i.layout, i.canvas, i.rotation, i.cropBox, i.quality !== null,
+      ])])
+    : ''
+  const [redrawing, setRedrawing] = useState(false)
+  const hasSketch = sketch !== null
+  const photoSigRef = useRef(photoSig)
+  photoSigRef.current = photoSig
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  useEffect(() => {
+    const id = orderRef.current?.id
+    if (!id || !hasSketch || !drawnFrom || aiBusy || restoring) return
+    let live = true
+    const timer = window.setTimeout(async () => {
+      try {
+        await idle()                                   // what was changed has to be on the server first
+        if (!live) return
+        const now = await getSketchInfo(id)
+        if (!live || !now) return
+        if (!now.inputsChanged) {
+          setSketch((cur) => (cur && cur.revisionId === now.revisionId && cur.inputsChanged === now.inputsChanged ? cur : now))
+          return
+        }
+        setRedrawing(true)
+        const upload = modeRef.current === 'upload'
+        const sig = photoSigRef.current
+        try {
+          const drawn = await redrawSketch(id, upload)
+          if (!live) return
+          setSketch(drawn)
+          if (upload) setRestoredFor(sig)
+        } catch (e) {
+          if (!live) return
+          setSketch(now)                               // keeps the out-of-date notice
+          if (!(e instanceof ApiError && e.code === 'SKETCH_HAS_EDITS')) setErr(orderErrorKey(e))
+        }
+      } catch {
+        // reading the sketch failed: the box stays as it is, the next change tries again
+      } finally {
+        setRedrawing(false)
+      }
+    }, 800)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+    // Runs when what the sketch is drawn from changed (`drawnFrom`), never on its own result.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawnFrom, hasSketch, aiBusy, restoring])
   const strokes = canvas?.canvas?.strokes.length ?? 0
   const materialsOk = suggest || !!(paperId && penId && inkId)
 
@@ -1035,7 +1093,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
                           {sketch && (
                             <div className="co-restore-stage">
-                              <SketchView orderId={order.id} sketch={sketch} paper={paper} outdatedKey="co.restore.stale" />
+                              <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} outdatedKey="co.restore.stale" />
                               {restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
                             </div>
                           )}
@@ -1236,7 +1294,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 </div>
                 <div className={`co-sketch-stage${aiBusy ? ' busy' : ''}`} aria-busy={aiBusy}>
                   {order && sketch ? (
-                    <SketchView orderId={order.id} sketch={sketch} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy} />
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy} />
                   ) : (
                     <span className="co-hint">{t(mode === 'upload' ? 'oa.sketchEmptyPhoto' : 'oa.sketchEmpty')}</span>
                   )}
@@ -1284,7 +1342,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 <div className="co-preview">
                   {/* In upload mode the restoration sits under the photos; this box keeps the original for comparison. */}
                   {order && sketch && mode !== 'upload' ? (
-                    <SketchView orderId={order.id} sketch={sketch} />
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
                   ) : order && order.inputs.length ? (
