@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { PencilSimple } from '@phosphor-icons/react'
 import type { Job, Run } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
@@ -6,11 +6,11 @@ import { useT } from '../../i18n'
 import { orderErrorKey, errText } from '../../services/orders'
 import { ApiError } from '../../services/api'
 import {
-  COMPLEXITIES, editSketchStrokes, finalizeSketch, generateSketch, listSketches, patchSketch, sketchForEdit, uploadTrajectory,
+  COMPLEXITIES, editSketchStrokes, finalizeSketch, generateSketch, listSketches, patchSketch, sketchBackdrops, sketchForEdit, uploadTrajectory,
   type Complexity, type Sketch, type WorkOrder,
 } from '../../services/workshop'
 import SketchEditor from './SketchEditor'
-import { blankPage, pagesFromDocument, pagesFromTrajectory, removedOnly, trajectoryFromPages, type EditorPage } from './sketchPages'
+import { blankPage, pagesFromDocument, pagesFromTrajectory, removedOnly, trajectoryFromPages, type EditorPage, type PaperSize } from './sketchPages'
 
 const SIZES = ['', 'A6', 'A5', 'A4'] as const
 /** The backend's limit of strokes in one edit (`MAX_SELECTION`). */
@@ -82,6 +82,10 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
     }
   }
 
+  // OT-1: the customer's photos under the strokes, so the Staff trace the customer's own ink.
+  const orderId = order.id
+  const backdrop = useCallback((size: PaperSize) => sketchBackdrops(orderId, size), [orderId])
+
   const openEditor = async (version: number) => {
     const { trajectory, document } = await sketchForEdit(order.id, version)
     const tracked = pagesFromDocument(document)
@@ -115,6 +119,7 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
         <SketchEditor
           initial={editing.pages}
           tracked={!!editing.base}
+          backdrop={order.type === 'OT1_COPY_RESTORE' ? backdrop : undefined}
           busy={busy}
           onCancel={() => setEditing(null)}
           onSave={(pages) => void run(async () => {
