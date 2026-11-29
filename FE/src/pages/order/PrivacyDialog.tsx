@@ -14,7 +14,7 @@ const inline = (s: string): ReactNode[] =>
  * (`BE/app/services/quotation_pdf.py`): section titles, bullets with a small accent square, and a paragraph that opens
  * with a bold label (`**Cam kết:** ...`) as the accent callout.
  */
-function PolicyBody({ body }: { body: string }) {
+export function PolicyBody({ body }: { body: string }) {
   const out: ReactNode[] = []
   let items: string[] = []
   let terms: { n: string; label?: string; text: string }[] = []
