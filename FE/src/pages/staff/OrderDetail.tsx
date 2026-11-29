@@ -7,7 +7,7 @@ import { useAsync } from '../../hooks/useAsync'
 import { useMaterials } from '../../hooks/useMaterials'
 import { useLocale, useT } from '../../i18n'
 import { Link } from '../../router/router'
-import { orderErrorKey, errText } from '../../services/orders'
+import { orderErrorKey, errText, photoIssues } from '../../services/orders'
 import {
   REJECT_REASONS, acceptOrder, assignStaff, getStaffDirectory, getWork, orderJobs, orderPayments, rejectOrder, requestInfo,
   type RejectReason,
@@ -93,7 +93,8 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   // The intake panel below assigns an unclaimed new order; this block moves any other order to a different Staff.
   const canAssign = manager && !(unassigned && order.status === 'SUBMITTED') && ['SUBMITTED', 'NEED_INFO', 'ACCEPTED', ...AFTER_QUOTE.filter((status) => status !== 'COMPLETED')].includes(order.status)
   const inputs = order.inputs
-  const blurry = inputs.some((i) => i.kind === 'ORIGINAL_IMAGE' && i.qualityWarning)
+  // Photos the quality check warns about, with why (photo numbers as the customer saw them: the order of upload).
+  const warned = inputs.filter((i) => i.kind === 'ORIGINAL_IMAGE').map((i, n) => ({ n: n + 1, issues: photoIssues(i) })).filter((w) => w.issues.length > 0)
   const canvas = inputs.find((i) => i.kind === 'CANVAS')
   const text = inputs.find((i) => i.kind === 'TEXT_CONTENT')
 
@@ -147,7 +148,12 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         <h3>{t('wk.content')}</h3>
         <OrderPreview order={order} inkColor={mats.ink?.hex} />
         {text?.text && <p className="wk-text">{text.text}</p>}
-        {blurry && <p className="wk-warn">{t('wk.qualityWarn')}</p>}
+        {warned.length > 0 && (
+          <div className="wk-warn" role="status">
+            <span>{t('wk.qualityWarn')}</span>
+            {warned.map((w) => <span key={w.n} style={{ display: 'block' }}>{t('wk.qualityPhoto', { n: w.n, why: w.issues.map((code) => t(`co.quality.short.${code}`)).join(', ') })}</span>)}
+          </div>
+        )}
         {!!order.warnings.length && order.warnings.map((w) => <p key={w} className="wk-warn">{w}</p>)}
         {canvas?.canvas && <p className="sd-sub">{t('co.strokes', { n: canvas.canvas.strokes.length })}</p>}
       </section>
@@ -242,7 +248,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
                 <dt>
                   {p.gateway} · {t(`pst.${p.status}`)}
                   {p.mode === 'MOCK' ? ` · ${t('dp.mockTag')}` : p.mode === 'SANDBOX' ? ` · ${t('dp.sandboxTag')}` : ''}
-                  {p.needsRefund ? ` · ${t('dp.refundTag')}` : ''}
+                  {p.refundState ? ` · ${t(`pay.refund.${p.refundState}`)}` : ''}
                 </dt>
                 <dd>{fmt(p.amount)}</dd>
               </div>

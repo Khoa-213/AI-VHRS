@@ -3,6 +3,7 @@ import { CaretDown } from '@phosphor-icons/react'
 import type { Job } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
+import { Link } from '../../router/router'
 import { errText, orderErrorKey } from '../../services/orders'
 import { type WorkOrder, orderPayments } from '../../services/workshop'
 import {
@@ -58,7 +59,8 @@ export default function FulfillmentPanel({ order, onChanged }: { order: WorkOrde
     finally { await refresh(); setBusy(false) }
   }
   const paidRows = (payments.data ?? []).filter((p) => p.status === 'SUCCESS')
-  const needsRefund = payments.data?.some((p) => p.needsRefund)
+  // Money that reached the workshop on a transaction that no longer counted and has no refund opened yet.
+  const needsRefund = payments.data?.some((p) => p.refundState === 'DUE')
   return <details className="wk-block fulfillment sp-disclosure" open aria-label={t('sp.title')}>
     <summary className="sp-fold-summary">
       <h3>{t('sp.title')}</h3>
@@ -89,7 +91,7 @@ export default function FulfillmentPanel({ order, onChanged }: { order: WorkOrde
     </dl>
     <div className="sp-payment">
       <h4>{t('sp.payment')}</h4>
-      {needsRefund && <p className="wk-warn">{t('dp.refundBody')}</p>}
+      {needsRefund && <p className="wk-warn">{t('sp.refundDue')} <Link to="/staff/refunds" className="vh-link">{t('sp.refundDesk')}</Link></p>}
       {payments.loading && !payments.data && <p role="status">{t('co.loading')}</p>}
       {payments.error != null && <p className="lg-error" role="alert">{errText(t, orderErrorKey(payments.error))}</p>}
       <dl className="wk-rows">

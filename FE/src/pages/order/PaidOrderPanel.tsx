@@ -28,7 +28,7 @@ export function AccountFields({ value, onChange, disabled }: { value: RefundAcco
   )
 }
 
-function RefundRow({ order, refund, onChanged }: { order: Order; refund: Refund; onChanged: Job }) {
+export function RefundRow({ order, refund, onChanged }: { order: Order; refund: Refund; onChanged: Job }) {
   const t = useT()
   const locale = useLocale()
   const [edit, setEdit] = useState(false)
