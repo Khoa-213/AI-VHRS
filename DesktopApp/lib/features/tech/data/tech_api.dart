@@ -135,6 +135,20 @@ class TechApi {
         'note': note,
       });
 
+  /// Checks the measured corners without saving (0038): the fitted sheet and each corner's deviation. Null when the server
+  /// is older than 0038 (no such route): the dialog then saves the corners as measured, as before.
+  Future<SheetCheck?> checkPaperPosition(int robotId, {required String paperSize, required List<Mm3> points}) async {
+    try {
+      return SheetCheck.fromJson(await _post('${ApiConstants.technicianRobots}/$robotId/paper-positions/check', {
+        'paper_size': paperSize,
+        'probe_points': [for (final p in points) {'x': p.x, 'y': p.y, 'z': p.z}],
+      }));
+    } on NotFoundException catch (e) {
+      if (e.code == null) return null;                                  // no route: an older server
+      rethrow;
+    }
+  }
+
   Future<void> retirePaperPosition(int id, String reason) =>
       _post('/technician/paper-positions/$id/retire', {'reason': reason.trim()});
   Future<TechJob> start(int id) => _action(id, 'start');
