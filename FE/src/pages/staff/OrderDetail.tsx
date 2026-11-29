@@ -19,6 +19,7 @@ import ChangeRequests from './ChangeRequests'
 import { isManagerRole } from './RequireStaff'
 import FulfillmentPanel, { FULFILLMENT_STATES } from './FulfillmentPanel'
 import OrderExits from './OrderExits'
+import PickupFollowup from './PickupFollowup'
 import PaidOrderDesk, { PAID_STATES } from './PaidOrderDesk'
 import ProductPhotosPanel from './ProductPhotosPanel'
 import QuotationPanel from './QuotationPanel'
@@ -138,6 +139,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         {staff.error != null && <p className="lg-error" role="alert">{errText(t, orderErrorKey(staff.error))}</p>}
       </section>}
 
+      <PickupFollowup order={order} onChanged={async () => { await q.reload(); onChanged() }} />
       <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
 
       {PAID_STATES.includes(order.status) && <PaidOrderDesk order={order} onChanged={async () => { await q.reload(); onChanged() }} />}

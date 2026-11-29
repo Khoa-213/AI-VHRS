@@ -289,6 +289,8 @@ export interface Order {
   deliveryAddress: Partial<DeliveryAddress> | null
   pickupStart: string | null
   pickupEnd: string | null
+  /** An order waiting to be collected whose customer was called: after this moment it is cancelled, nothing is given back. */
+  pickupCancelAt: string | null
   shippingCarrier: Carrier | null
   shippingService: string | null
   shippingEta: string | null
@@ -315,7 +317,7 @@ export interface RawOrder {
   eta: unknown; last_saved_at: string; submitted_at: string | null; created_at: string
   inputs?: RawInput[]; warnings?: string[]
   delivery_method?: DeliveryMethod | null; delivery_address?: Partial<DeliveryAddress> | null
-  pickup_slot_start?: string | null; pickup_slot_end?: string | null
+  pickup_slot_start?: string | null; pickup_slot_end?: string | null; pickup_cancel_at?: string | null
   completed_at?: string | null; received_confirmed_at?: string | null
   shipping_carrier?: Carrier | null; shipping_service_code?: string | null; shipping_eta?: string | null
 }
@@ -339,7 +341,7 @@ export const toOrder = (o: RawOrder): Order => ({
   savedAt: o.last_saved_at, submittedAt: o.submitted_at, createdAt: o.created_at,
   inputs: (o.inputs ?? []).map(toInput), warnings: o.warnings ?? [],
   deliveryMethod: o.delivery_method ?? null, deliveryAddress: o.delivery_address ?? null,
-  pickupStart: o.pickup_slot_start ?? null, pickupEnd: o.pickup_slot_end ?? null,
+  pickupStart: o.pickup_slot_start ?? null, pickupEnd: o.pickup_slot_end ?? null, pickupCancelAt: o.pickup_cancel_at ?? null,
   completedAt: o.completed_at ?? null, receivedConfirmedAt: o.received_confirmed_at ?? null,
   shippingCarrier: o.shipping_carrier ?? null, shippingService: o.shipping_service_code ?? null, shippingEta: o.shipping_eta ?? null,
 })
@@ -906,6 +908,18 @@ const ERROR_KEYS: Record<string, string> = {
   RUN_STILL_ACTIVE: 'err.runStillActive',
   PAPER_POSITION_RETIRED: 'err.paperPositionGone',
   PAPER_POSITION_NOT_FOUND: 'err.paperPositionGone',
+  PICKUP_NOT_OVERDUE: 'err.pickupNotOverdue',
+  PICKUP_FOLLOWUP_UNSUPPORTED: 'err.pickupFollowupGone',
+  PASSWORD_INCORRECT: 'err.passwordIncorrect',
+  LOGIN_NOT_LOCKED: 'err.loginNotLocked',
+  ACCOUNT_NOT_ACTIVE: 'err.accountNotActive',
+  PROFILE_NOT_EDITABLE: 'err.profileNotEditable',
+  ADMIN_PROTECTED: 'err.adminProtected',
+  SELF_CHANGE: 'err.selfChange',
+  GATEWAY_DISABLED: 'err.gatewayPaused',
+  SWITCH_NOT_AVAILABLE: 'err.switchUnavailable',
+  INVALID_SWITCH_VALUE: 'err.switchValue',
+  SWITCH_NOT_FOUND: 'err.switchValue',
   FAITHFUL_NEEDS_REGIONS: 'err.faithfulNeedsRegions',
   PAPER_SIZE_MISMATCH: 'err.paperSizeMismatch',
   RUN_ALREADY_CLOSED: 'err.runAlreadyClosed',
