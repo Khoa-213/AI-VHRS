@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/dio_client.dart';
@@ -24,6 +25,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   String? _sessionPassword;
   String? get sessionPassword => _sessionPassword;
   void rememberPassword(String password) => _sessionPassword = password;
+  /// The backend refused the kept password (typed wrong, or changed since): ask for it again next time.
+  void forgetPassword() => _sessionPassword = null;
 
   AuthNotifier({
     required AuthRepository repository,
@@ -33,9 +36,22 @@ class AuthNotifier extends StateNotifier<AuthState> {
         _storage = storage,
         super(const AuthInitial());
 
+  /// Longest the start screen waits for a restore (the Render free plan can take about a minute to wake up).
+  static const restoreTimeout = Duration(seconds: 100);
+
   /// Restores a saved session. The interceptor refreshes an expired access token.
+  /// Never leaves the start screen spinning: a restore that takes too long or fails in an unexpected way ends on sign-in.
   Future<void> checkAuthStatus() async {
     state = const AuthLoading();
+    try {
+      await _restore().timeout(restoreTimeout);
+    } catch (e, st) {
+      debugPrint('Session restore failed: $e $st');
+      if (state is AuthLoading) state = const AuthUnauthenticated();
+    }
+  }
+
+  Future<void> _restore() async {
     if (!await _storage.hasToken()) {
       state = const AuthUnauthenticated();
       return;

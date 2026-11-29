@@ -152,6 +152,19 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(c.state.phase, AgentPhase.failed);
     expect(c.state.error, contains('LOGIN_FAILED'));
+    expect(c.state.passwordRefused, isTrue, reason: 'the app asks for the password again instead of reusing the wrong one');
+    c.dispose();
+  });
+
+  test('another failure is not taken for a wrong password', () async {
+    final p = _FakeProcess();
+    final c = AgentController(dir: dir.path, starter: (_, _, _, _) async => p, probe: (_) async => false);
+    await c.start(email: 'tech@netviet.vn', password: 'x');
+    p.say('Cannot take control of the robot: NO_ROBOT: Chưa có robot');
+    p.finish(1);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(c.state.phase, AgentPhase.failed);
+    expect(c.state.passwordRefused, isFalse);
     c.dispose();
   });
 

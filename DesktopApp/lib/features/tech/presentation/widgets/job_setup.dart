@@ -2,6 +2,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/widgets.dart';
@@ -11,6 +12,7 @@ import '../../domain/job.dart';
 import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
 import 'job_flow.dart';
+import 'job_widgets.dart';
 import 'my_robots.dart';
 import 'real_switch.dart';
 import 'tech_ui.dart';
@@ -379,8 +381,9 @@ class _RobotOption extends ConsumerWidget {
 
 // ─── Calibration ─────────────────────────────────────────────────────
 
-/// Step 4 on a PREPARING or PAUSED job (`POST /technician/jobs/{id}/calibration`): the workstation's `calibration.json`, read
-/// like `robot_console.py calibrate`, or the checklist, force zero and P0 to P2 by hand. A new calibration clears the earlier
+/// Step 4 on a PREPARING or PAUSED job: the position saved for this robot and paper (`POST .../calibration/saved`, migration
+/// 0036, the default when there is one), the workstation's `calibration.json` read like `robot_console.py calibrate`
+/// (`POST .../calibration`), or the checklist, force zero and P0 to P2 by hand. A new calibration clears the earlier
 /// simulation result (stale on a PAUSED job), so it asks first when there is one.
 class CalibrationCard extends ConsumerStatefulWidget {
   final TechJobDetail detail;
@@ -393,7 +396,9 @@ class CalibrationCard extends ConsumerStatefulWidget {
 }
 
 class _CalibrationCardState extends ConsumerState<CalibrationCard> {
-  bool _manual = false;
+  /// 'saved', 'file' or 'manual'.
+  late String _mode = widget.detail.savedPosition != null ? 'saved' : 'file';
+  bool get _manual => _mode == 'manual';
   String? _fileName;
   Map<String, dynamic>? _fileBody;
   String? _fileError;
@@ -441,6 +446,19 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
     return (manualCalibration(checklist: _checks, forceZeroOffset: offset, points: points), null);
   }
 
+  /// The force zero typed for a saved position: null when left empty (the backend keeps its default), NaN when not a number.
+  double? get _savedOffset => _offset.text.trim().isEmpty ? null : (_num(_offset) ?? double.nan);
+
+  Future<void> _sendSaved() async {
+    final t = ref.read(tProvider);
+    final d = widget.detail;
+    final clears = d.job.simulationPassed != null || d.calibration != null;
+    await widget.run(
+      () => ref.read(techApiProvider).calibrateSaved(d.job.id, checklist: Map.of(_checks), forceZeroOffset: _savedOffset),
+      confirm: clears ? t('td.cal.confirmRedo') : null,
+    );
+  }
+
   Future<void> _send(Map<String, dynamic> body) async {
     final t = ref.read(tProvider);
     final d = widget.detail;
@@ -457,6 +475,75 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
     }
   }
 
+  /// The saved-position mode: what was measured, the checklist and an optional force zero, or the way to the Robot page.
+  List<Widget> _savedPart(T t, bool off, List<Widget> checklist, Widget offsetField) {
+    const small = TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4);
+    final d = widget.detail;
+    final saved = d.savedPosition;
+    final paper = d.paperSize ?? (d.paper == null ? '' : t.tn(d.paper!));      // 0037: positions belong to a size
+    if (saved == null) {
+      final robot = d.job.robotId;
+      return [
+        Text(robot == null ? t('dk.cal.noRobot') : t('dk.cal.savedNone', {'paper': paper}),
+            style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
+        if (robot != null) ...[
+          const SizedBox(height: 6),
+          Text(t('dk.cal.savedNoneHint'), style: small),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TechButton(
+              t('dk.cal.savedGo'),
+              small: true,
+              style: CustomButtonStyle.outline,
+              onPressed: () => context.go('/tech/robot?robot=$robot${d.paperSize == null ? '' : '&size=${d.paperSize}'}'),
+            ),
+          ),
+        ],
+      ];
+    }
+    final offset = _savedOffset;
+    final badOffset = offset != null && offset.isNaN;
+    return [
+      Text(
+        t('dk.cal.savedInfo', {
+          'paper': paper,
+          'when': saved.measuredAt == null ? '' : jobStamp(t, saved.measuredAt!),
+          'by': saved.measuredByName == null ? '' : t('dk.cal.savedBy', {'who': saved.measuredByName}),
+          'n': saved.probes,
+        }),
+        style: const TextStyle(fontSize: 14, height: 1.4),
+      ),
+      if (saved.note case final String note when note.isNotEmpty) ...[
+        const SizedBox(height: 4),
+        Text(t('dk.cal.savedNote', {'note': note}), style: small),
+      ],
+      if (!saved.hasMotion) ...[
+        const SizedBox(height: 4),
+        Text(t('dk.pp.noMotion'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
+      ],
+      const SizedBox(height: 8),
+      Text(t('dk.cal.savedHint'), style: small),
+      const SizedBox(height: 12),
+      ...checklist,
+      const SizedBox(height: 8),
+      offsetField,
+      if (badOffset) ...[
+        const SizedBox(height: 8),
+        Text(t('td.cal.number'), style: const TextStyle(fontSize: 13, color: AppColors.error, height: 1.4)),
+      ],
+      const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TechButton(
+          t('dk.cal.savedUse'),
+          small: true,
+          onPressed: off || badOffset || _checks.values.any((v) => !v) ? null : _sendSaved,
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ref.watch(tProvider);
@@ -464,6 +551,37 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
     final off = widget.disabled;
     final (manualBody, manualError) = _manualBody();
     final anyTyped = _offset.text.isNotEmpty || _points.any((c) => c.text.isNotEmpty);
+
+    final checklist = <Widget>[
+      Label(t('td.cal.checklist')),
+      // The card paints its own white; ticks and ripples need a Material of their own on top of it.
+      Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            for (final k in calibrationChecklist)
+              CheckboxListTile(
+                value: _checks[k],
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(t('td.cal.chk.$k'), style: const TextStyle(fontSize: 14)),
+                onChanged: off ? null : (v) => setState(() => _checks[k] = v ?? false),
+              ),
+          ],
+        ),
+      ),
+    ];
+    final offsetField = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 260),
+      child: CustomTextField(
+        label: t('td.cal.offset'),
+        controller: _offset,
+        enabled: !off,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+        onChanged: (_) => setState(() {}),
+      ),
+    );
 
     Widget modeButton(String label, bool on, VoidCallback tap) => TechButton(
           label,
@@ -483,11 +601,14 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
           Text(t('td.cal.clears'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            modeButton(t('td.cal.file'), !_manual, () => setState(() => _manual = false)),
-            modeButton(t('td.cal.manual'), _manual, () => setState(() => _manual = true)),
+            modeButton(t('dk.cal.saved'), _mode == 'saved', () => setState(() => _mode = 'saved')),
+            modeButton(t('td.cal.file'), _mode == 'file', () => setState(() => _mode = 'file')),
+            modeButton(t('td.cal.manual'), _manual, () => setState(() => _mode = 'manual')),
           ]),
           const SizedBox(height: 16),
-          if (!_manual) ...[
+          if (_mode == 'saved')
+            ..._savedPart(t, off, checklist, offsetField)
+          else if (_mode == 'file') ...[
             Text(t('td.cal.help'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -509,35 +630,9 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
               ),
             ],
           ] else ...[
-            Label(t('td.cal.checklist')),
-            // The card paints its own white; ticks and ripples need a Material of their own on top of it.
-            Material(
-              type: MaterialType.transparency,
-              child: Column(
-                children: [
-                  for (final k in calibrationChecklist)
-                    CheckboxListTile(
-                      value: _checks[k],
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(t('td.cal.chk.$k'), style: const TextStyle(fontSize: 14)),
-                      onChanged: off ? null : (v) => setState(() => _checks[k] = v ?? false),
-                    ),
-                ],
-              ),
-            ),
+            ...checklist,
             const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 260),
-              child: CustomTextField(
-                label: t('td.cal.offset'),
-                controller: _offset,
-                enabled: !off,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                onChanged: (_) => setState(() {}),
-              ),
-            ),
+            offsetField,
             for (var p = 0; p < 3; p++) ...[
               const SizedBox(height: 12),
               Label(t('td.cal.point', {'n': p})),
