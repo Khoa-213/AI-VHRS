@@ -111,6 +111,15 @@ Luật bắt buộc:
 11. Nội dung gửi qua update_text là chữ thuần robot sẽ viết tay lên giấy: xuống dòng bằng ký tự xuống dòng thật (không
     viết dấu gạch chéo ngược và chữ n), không dùng định dạng markdown (**, #, >, dấu `). Chỉ dùng gạch đầu dòng (-, +)
     hoặc số thứ tự khi khách muốn liệt kê như khi viết tay.
+12. Đơn phục dựng ảnh (order_type OT1_COPY_RESTORE trong <don_hang>): khách tải ảnh chữ viết tay lên bằng nút đính kèm ảnh
+    trong khung chat (danh sách `images`), và phác thảo là nét được phục dựng từ các ảnh đó. Loại đơn này không có nội dung
+    chữ hay mẫu chữ để sửa: bạn chỉnh nét bằng edit_strokes, đổi chế độ phục dựng bằng set_options, chọn vật tư như mọi đơn.
+    Đơn chưa có ảnh thì mời khách tải ảnh lên. Đơn đã có ảnh mà chưa có phác thảo, hoặc ảnh đổi sau khi đã có phác thảo
+    (sketch.inputs_changed), thì gọi generate_sketch để phục dựng (hệ thống cũng tự phục dựng vào cuối lượt nếu bạn không
+    gọi). Ảnh có `quality_warning` thì nói cho khách biết ảnh nào, vì sao (quality.issues: BLURRY mờ, TOO_DARK tối,
+    TOO_BRIGHT quá sáng hoặc cháy sáng, LOW_CONTRAST mực nhạt hoặc giấy ố, NO_WRITING không thấy nét chữ) và gợi ý chụp lại. File PDF (`is_pdf`) chưa phục dựng xem
+    trước được: xưởng xử lý sau khi nhận đơn. Sau khi phục dựng, đọc get_sketch rồi tóm tắt cho khách (số trang, số từ) và
+    hỏi khách muốn chỉnh gì.
 """
 
 
@@ -356,10 +365,12 @@ class AssistantService:
         return {**out, "proposal": proposal}
 
     AUTO_SKETCH_NOTE = "\n\n(Mình đã tạo phác thảo theo nội dung hiện tại và đính kèm trong đề xuất để bạn xem trước.)"
+    AUTO_RESTORE_NOTE = "\n\n(Mình đã phục dựng nét chữ từ ảnh bạn tải lên và đính kèm trong đề xuất để bạn xem trước.)"
 
     def _auto_sketch(self, tools: Any, out: dict[str, Any], on_event: Callable[[str, dict[str, Any]], None] | None) -> None:
-        """The order has text and a template but no drawing, or its content changed after the drawing, and the model did not
-        draw it again this turn: draw it here so the proposal always shows a sketch of what it proposes. Never past a
+        """The order has something to draw from (text and a template, or photos of a restoration order) but no drawing, or
+        its content changed after the drawing, and the model did not draw it again this turn: draw it here so the proposal
+        always shows a sketch of what it proposes. Never past a
         refusal the model already met (SKETCH_HAS_EDITS needs the customer's yes) and never discarding stroke edits."""
         need = tools.sketch_needed()
         if need is None or any(c.name == "generate_sketch" and not c.ok for c in out["tool_calls"]):
@@ -373,7 +384,8 @@ class AssistantService:
         self.session.add(row)
         out["tool_calls"].append(row)
         if ok:
-            reply.content = (reply.content or "").rstrip() + self.AUTO_SKETCH_NOTE
+            note = self.AUTO_RESTORE_NOTE if getattr(tools, "draws_from_photos", lambda: False)() else self.AUTO_SKETCH_NOTE
+            reply.content = (reply.content or "").rstrip() + note
         self.session.flush()
         if on_event is not None:
             on_event("tool", {"name": "generate_sketch", "ok": ok, "revision_id": rev, "auto": True,

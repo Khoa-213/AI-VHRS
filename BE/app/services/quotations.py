@@ -6,6 +6,7 @@ Quotation statuses have no DB guard, so the rules are enforced here and covered 
 """
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.db.session import set_actor
 from app.domain import quotation_rules as rules
+from app.integrations.mailer import Attachment
 from app.integrations.storage import ObjectStorage
 from app.models.account import Account
 from app.models.order import ComplexityLevel, Order, OrderStatus, OrderType
@@ -83,6 +85,30 @@ def expire_all(session: Session, now: datetime | None = None) -> int:
             _expire(session, q, order)
             count += 1
     return count
+
+
+def mail_attachment(order_code: str, version: int, pdf: bytes) -> Attachment:
+    """The quotation PDF as the file of the "quotation ready" e-mail (MSG10). A plain ASCII name: mail clients differ on others."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", order_code).strip("-") or "don"
+    return Attachment(f"Bao-gia-{safe}-v{version}.pdf", pdf, "application/pdf")
+
+
+def stored_mail_attachment(session: Session, order_id: int | None, storage: ObjectStorage | None) -> Attachment | None:
+    """The same file read back from the storage, for an e-mail that is sent again later (the retry job): the latest quotation
+    of the order that was sent. None when there is none or it cannot be read: the e-mail then goes without it."""
+    if order_id is None or storage is None:
+        return None
+    q = session.scalar(select(Quotation).where(Quotation.order_id == order_id, Quotation.file_url.is_not(None))
+                       .order_by(Quotation.version.desc()).limit(1))
+    order = session.get(Order, order_id)
+    if q is None or order is None:
+        return None
+    try:
+        pdf = storage.read(q.file_url)
+    except Exception:                                    # noqa: BLE001 - the e-mail matters more than its file
+        logging.getLogger(__name__).exception("quotation PDF of order %s not readable for the e-mail", order_id)
+        return None
+    return mail_attachment(order.code, q.version, pdf) if pdf else None
 
 
 def _setting_int(catalog: CatalogRepository, key: str, default: int) -> int:
@@ -407,7 +433,8 @@ class QuotationService:
         self.session.flush()
         self.session.refresh(q)
         path = f"orders/{order.id}/quotations/v{q.version}.pdf"
-        self.storage.write(path, self._pdf(q, order), "application/pdf")
+        pdf = self._pdf(q, order)
+        self.storage.write(path, pdf, "application/pdf")
         q.file_url = path
 
         # The order's own ETA is set when the deposit succeeds (services/eta.py); until then the quotation's ETA is what counts.
@@ -419,8 +446,9 @@ class QuotationService:
         audit.record(self.session, actor_id=self.actor.id, action="QUOTATION_SEND", entity_type="quotation",
                      entity_id=q.id, new={"order_id": order.id, "version": q.version,
                                           "final_total": str(q.final_total)}, ip=self.ip)
+        # The e-mail that says "your quotation is ready" carries the quotation itself (owner request 2026-11-29).
         notifications.notify(self.session, account_id=order.customer_id, order_id=order.id, msg_code="MSG10", code=order.code,
-                             total=str(q.final_total))
+                             total=str(q.final_total), attachment=mail_attachment(order.code, q.version, pdf))
         return q
 
     def _check_paper_size(self, q: Quotation, sketch) -> None:
