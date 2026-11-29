@@ -72,8 +72,9 @@ function answer(method, path, search) {
   if (/^\/manager\/alert-catalog\/[A-Z_]+$/.test(path)) return {}
   // Saved paper positions of the robot (0036): A5 measured, A4 not; retiring it empties the list.
   if (path === '/manager/robots/1/paper-positions') return { robot_id: 1, robot_code: 'FR3-01', size_tolerance_mm: 10,
-    positions: retired ? [] : [{ id: 9, robot_id: 1, paper_type_id: 3, paper_code: 'A5', paper_name: 'Giấy mỹ thuật A5', paper_size: 'A5', probe_points: [{}, {}, {}, {}], frame_transform: null, has_motion: false, note: 'Cữ trái', is_active: true, measured_by: 5, measured_by_name: 'Kỹ thuật viên A', created_at: now, retired_at: null, retired_by_name: '' }],
-    papers: [{ id: 3, code: 'A5', name: 'Giấy mỹ thuật A5', size: 'A5', width_mm: 148, height_mm: 210, has_position: !retired }, { id: 4, code: 'A4', name: 'Giấy trơn A4', size: 'A4', width_mm: 210, height_mm: 297, has_position: false }] }
+    positions: retired ? [] : [{ id: 9, robot_id: 1, paper_size: 'A5', width_mm: 148, height_mm: 210, paper_type_id: null, paper_code: '', paper_name: '', probe_points: [{}, {}, {}, {}], frame_transform: null, has_motion: false, note: 'Cữ trái', is_active: true, measured_by: 5, measured_by_name: 'Kỹ thuật viên A', created_at: now, retired_at: null, retired_by_name: '' }],
+    papers: [{ id: 3, code: 'A5', name: 'Giấy mỹ thuật A5', size: 'A5', width_mm: 148, height_mm: 210, has_position: !retired }, { id: 4, code: 'A4', name: 'Giấy trơn A4', size: 'A4', width_mm: 210, height_mm: 297, has_position: false }],
+    sizes: [{ size: 'A4', width_mm: 210, height_mm: 297, has_position: false, papers: ['Giấy trơn A4'] }, { size: 'A5', width_mm: 148, height_mm: 210, has_position: !retired, papers: ['Giấy mỹ thuật A5'] }, { size: 'A6', width_mm: 105, height_mm: 148, has_position: false, papers: [] }] }
   if (path === '/manager/paper-positions/9/retire') { retired = true; return {} }
   if (path === '/manager/runs') return page([{ id: 38, run_id: 'r38', job_id: 291, robot_id: 1, mode: 'REAL', dry_run: false, started_at: now, ended_at: now, result: 'DONE', completed_strokes: 34, total_strokes: 34, plan_digest: null, authorized_by: null, authorized_at: null, agent_version: null, robot_info: null, summary: null }])
   if (/^\/manager\/jobs\/\d+\/compliance$/.test(path)) return { job_id: 291, order_code: 'VHRS-T1', robot_code: 'FR3-01', job_status: 'PAUSED', steps: [{ key: 'package', label_vi: 'Gói job khớp mã hash', status: 'PASS', at: now, detail: null }, { key: 'dry_run', label_vi: 'Chạy thử pen-up', status: 'FAIL', at: null, detail: 'Có lần viết thật mà chưa có chạy thử' }], exceptions: ['Có lần viết thật mà chưa có chạy thử'], followed_process: false }
@@ -361,8 +362,8 @@ try {
 
   // Saved paper positions of the robot (0036): the Manager sees what was measured and may take one out of use with a reason.
   await go('/staff/robots', '.mgr-robot')
-  await wait(`document.body.innerText.includes('Saved paper positions · FR3-01') && document.body.innerText.includes('Giấy mỹ thuật A5 · A5')`, 'saved positions listed')
-  assert.ok(await evaluate(`document.body.innerText.includes('Not measured on this robot: Giấy trơn A4.')`), 'papers never measured are named')
+  await wait(`document.body.innerText.includes('Saved paper positions · FR3-01') && document.body.innerText.includes('A5 · 148 × 210 mm')`, 'saved positions listed')
+  assert.ok(await evaluate(`document.body.innerText.includes('Sizes not measured on this robot: A4, A6.')`), 'sizes never measured are named')
   assert.ok(await evaluate(`document.body.innerText.includes('Missing')`), 'a position without motion settings is flagged')
   await evaluate(`[...document.querySelectorAll('.mgr-table button.vh-link')].find(b=>b.textContent.includes('Stop using')).click()`)
   const retireBtn = jobBtn('Stop using this position')

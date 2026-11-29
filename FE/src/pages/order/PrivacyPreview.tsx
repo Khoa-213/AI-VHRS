@@ -2,7 +2,16 @@ import { useState } from 'react'
 import { useT } from '../../i18n'
 import PrivacyDialog from './PrivacyDialog'
 
-/** Dev only (`/dev/privacy`): the privacy popup with sample text, no backend or order needed. */
+/** Dev only (`/dev/privacy`): the privacy popup with sample text, no backend or order needed.
+ *  `?live` shows the text the backend serves today (`GET /privacy-policy`, copied 2026-11-29: numbered clauses). */
+const LIVE = `1. Dữ liệu chúng tôi nhận: ảnh bản gốc, mẫu chữ viết tay, nội dung chữ, hình vẽ, thông tin liên hệ và địa chỉ giao hàng bạn cung cấp cho đơn.
+2. Mục đích: chỉ dùng để thực hiện đơn của bạn (phục dựng nét, sinh phác thảo, báo giá, viết bằng robot, giao hàng). Không dùng cho mục đích khác.
+3. Thời hạn lưu: ảnh và bộ nét của bạn bị xóa sau 90 ngày kể từ khi đơn hoàn tất, trừ khi bạn đồng ý để xưởng lưu bộ nét.
+4. Xưởng không nhận viết chữ ký, giấy tờ pháp lý hoặc văn bản có dấu hiệu giả mạo.
+5. Bạn xác nhận có quyền sử dụng tài liệu và nét chữ bạn gửi lên.
+6. Thanh toán thực hiện qua cổng thanh toán; xưởng không lưu thông tin thẻ hay tài khoản ngân hàng.
+7. Mọi thay đổi trạng thái, giá và lịch sản xuất của đơn được ghi nhật ký (ai, khi nào, lý do).`
+
 const BODY = `Xưởng Nét Việt – AI-VHRS. Phiên bản 1.0.
 
 Tại Xưởng Nét Việt, chúng tôi tôn trọng và cam kết bảo vệ thông tin cá nhân, hình ảnh, tài liệu và nét chữ mà Quý khách cung cấp.
@@ -50,7 +59,9 @@ export default function PrivacyPreview() {
       <p role="status">{result}</p>
       {open && (
         <PrivacyDialog
-          policy={{ version: '1.0', title: 'Chính sách quyền riêng tư', body: BODY }}
+          policy={new URLSearchParams(location.search).has('live')
+            ? { version: '1.0', title: 'Chính sách riêng tư, Xưởng Nét Việt', body: LIVE }
+            : { version: '1.0', title: 'Chính sách quyền riêng tư', body: BODY }}
           busy={false}
           onClose={() => setOpen(false)}
           onDecline={() => { setResult('declined'); setOpen(false) }}

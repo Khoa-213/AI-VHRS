@@ -670,6 +670,7 @@ const Map<String, String> enStrings = {
   'err.jobState': 'This step is not available for the job as it is now. Reload the page.',
   'err.runAlreadyClosed': 'This run has already been closed.',
   'err.runStillActive': 'The workstation reports that the robot is still running this run. Stop the robot first.',
+  'err.paperPositionGone': 'This paper position is no longer in use. Reload the page.',
   'err.faithfulNeedsRegions': 'The customer chose faithful restoration, but this sketch was uploaded by hand and does not record which strokes come from the customer\'s photo. Use the generated sketch and edit that one, or ask the customer to switch to assisted restoration.',
   'err.paperSizeMismatch': 'The sketch was laid out for another paper size than the paper in this quotation. Generate the sketch again for the right size, or pick a paper of that size and make the quotation again.',
   'err.orderNotDelivering': 'Only an order that is out for delivery, with a failed delivery, can become a collection.',

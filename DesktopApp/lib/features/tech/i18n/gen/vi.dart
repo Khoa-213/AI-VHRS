@@ -670,6 +670,7 @@ const Map<String, String> viStrings = {
   'err.jobState': 'Bước này không dùng được với trạng thái hiện tại của job. Hãy tải lại trang.',
   'err.runAlreadyClosed': 'Lần chạy này đã được đóng rồi.',
   'err.runStillActive': 'Máy trạm đang báo robot còn chạy lần này. Hãy dừng robot trước.',
+  'err.paperPositionGone': 'Toạ độ giấy này không còn dùng nữa. Hãy tải lại trang.',
   'err.faithfulNeedsRegions': 'Khách chọn phục dựng trung thành, nhưng phác thảo này được tải lên bằng tay nên không ghi nét nào lấy từ ảnh của khách. Hãy dùng bản do hệ thống sinh rồi chỉnh trên đó, hoặc hỏi khách chuyển sang chế độ hỗ trợ.',
   'err.paperSizeMismatch': 'Phác thảo được dàn cho khổ giấy khác với giấy trong báo giá này. Hãy sinh lại phác thảo đúng khổ, hoặc chọn giấy đúng khổ rồi lập lại báo giá.',
   'err.orderNotDelivering': 'Chỉ đơn đang giao mà giao không thành công mới chuyển sang nhận tại xưởng được.',

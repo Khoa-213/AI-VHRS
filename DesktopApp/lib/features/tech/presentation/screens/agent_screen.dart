@@ -249,9 +249,11 @@ Future<bool> startAgentAsSignedIn(BuildContext context, WidgetRef ref) async {
   final auth = ref.read(authNotifierProvider);
   final agent = ref.read(agentControllerProvider.notifier);
   if (auth is! AuthAuthenticated || agent.busy || ref.read(agentControllerProvider).phase == AgentPhase.notFound) return false;
+  final refused = ref.read(agentControllerProvider).passwordRefused;
+  if (refused) ref.read(authNotifierProvider.notifier).forgetPassword();    // a wrong password is not tried again
   var password = ref.read(authNotifierProvider.notifier).sessionPassword;
   if (password == null) {
-    password = await showDialog<String>(context: context, builder: (_) => AgentPasswordDialog(email: auth.email));
+    password = await showDialog<String>(context: context, builder: (_) => AgentPasswordDialog(email: auth.email, wrong: refused));
     if (password == null || password.isEmpty) return false;
     ref.read(authNotifierProvider.notifier).rememberPassword(password);
   }
@@ -302,7 +304,10 @@ class _AgentAutoStartState extends ConsumerState<AgentAutoStart> {
 /// Asked once after a restored session: the agent signs in with the technician's own password.
 class AgentPasswordDialog extends ConsumerStatefulWidget {
   final String email;
-  const AgentPasswordDialog({super.key, required this.email});
+
+  /// The last try was refused by the backend: say so above the field.
+  final bool wrong;
+  const AgentPasswordDialog({super.key, required this.email, this.wrong = false});
 
   @override
   ConsumerState<AgentPasswordDialog> createState() => AgentPasswordDialogState();
@@ -327,6 +332,10 @@ class AgentPasswordDialogState extends ConsumerState<AgentPasswordDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(t('dk.agent.pw.body').replaceAll('{email}', widget.email)),
+          if (widget.wrong) ...[
+            const SizedBox(height: 8),
+            Text(t('dk.agent.pw.wrong'), style: const TextStyle(color: AppColors.error)),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: _c,

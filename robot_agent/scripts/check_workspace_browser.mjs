@@ -44,6 +44,10 @@ const agent = { version: 'test', auth_required: true, modes: ['mock', 'sim', 're
 const probes = [[0, 210, 19], [148, 210, 19], [0, 0, 19], [148, 0, 19], [0, 0, 19], [100, 0, 19], [0, 100, 19]]
 const papers = [{ id: 3, code: 'A5-120', name: 'Giấy mỹ thuật A5', size: 'A5', width_mm: 148, height_mm: 210, has_position: false },
   { id: 4, code: 'A4-100', name: 'Giấy trơn A4', size: 'A4', width_mm: 210, height_mm: 297, has_position: false }]
+// 0037: a position belongs to a size; every paper of that size takes it
+const sizes = [{ size: 'A4', width_mm: 210, height_mm: 297, has_position: false, papers: ['Giấy trơn A4'] },
+  { size: 'A5', width_mm: 148, height_mm: 210, has_position: false, papers: ['Giấy mỹ thuật A5'] },
+  { size: 'A6', width_mm: 105, height_mm: 148, has_position: false, papers: [] }]
 const positions = []
 const aligns = []                                         // what was sent to the agent's align move
 let loaded = null
@@ -65,15 +69,15 @@ function answer(method, path, body) {
   if (path === '/api/technician/jobs/12/robot' && method === 'PUT') { assert.equal(body.robot_id, 46, 'the robot of this machine is offered first'); job.robot_id = 46; job.robot_code = 'FR3-01'; return [200, job] }
   if (path === '/api/technician/jobs/12/prepare') { assert.ok(job.downloaded_at && job.robot_id); job.status = 'PREPARING'; return [200, job] }
   if (path === '/api/robot/identify') { const p = probes.shift(); return [200, { info: {}, healthy: true, tcp_mm: p, joints_deg: [] }] }
-  if (path === '/api/technician/robots/46/paper-positions' && method === 'GET') return [200, { robot_id: 46, robot_code: 'FR3-01', positions, papers, size_tolerance_mm: 10 }]
+  if (path === '/api/technician/robots/46/paper-positions' && method === 'GET') return [200, { robot_id: 46, robot_code: 'FR3-01', positions, sizes, papers, size_tolerance_mm: 10 }]
   if (path === '/api/technician/robots/46/paper-positions' && method === 'POST') {
-    assert.equal(body.paper_type_id, 3, 'the paper of the job is preselected'); assert.equal(body.probe_points.length, 4)
+    assert.equal(body.paper_size, 'A5', 'the size of the job is preselected'); assert.equal(body.paper_type_id, undefined); assert.equal(body.probe_points.length, 4)
     assert.deepEqual(body.probe_points[1], { x: 148, y: 210, z: 19 }); assert.deepEqual(body.frame_transform, motionBlock, 'the motion block of the file, notes dropped')
     assert.equal(body.note, 'Cữ trái')
-    const row = { id: 9, robot_id: 46, paper_type_id: 3, paper_code: 'A5-120', paper_name: 'Giấy mỹ thuật A5', paper_size: 'A5', probe_points: body.probe_points, frame_transform: body.frame_transform,
+    const row = { id: 9, robot_id: 46, paper_size: 'A5', width_mm: 148, height_mm: 210, paper_type_id: null, paper_code: '', paper_name: '', probe_points: body.probe_points, frame_transform: body.frame_transform,
       has_motion: true, note: body.note, is_active: true, measured_by: 7, measured_by_name: 'Ky Thuat', created_at: now, retired_at: null, retired_by_name: '' }
-    positions.push(row); papers[0].has_position = true
-    job.saved_position = { id: 9, paper_type_id: 3, probes: 4, has_motion: true, measured_at: now, measured_by_name: 'Ky Thuat', note: body.note }
+    positions.push(row); papers[0].has_position = true; sizes[1].has_position = true
+    job.saved_position = { id: 9, paper_size: 'A5', paper_type_id: null, probes: 4, has_motion: true, measured_at: now, measured_by_name: 'Ky Thuat', note: body.note }
     return [201, row]
   }
   if (path === '/api/technician/jobs/12/calibration/saved') {
@@ -198,19 +202,20 @@ try {
   await act('chooseRobot'); await wait(`document.querySelectorAll('.step.done').length>=2`, 'robot chosen')
   // 3. Prepare.
   await act('prepare'); await wait(`JSON.stringify([...document.querySelectorAll('.step.current .t')].map(e=>e.textContent)).includes('Hiệu chuẩn')`, 'prepared')
-  // 4a. Saved paper positions (0036). This paper was never measured on this robot: the step says so and opens the form with the
-  // job's paper preselected. Four corners read from the robot, compared with the paper size, saved with the file's motion block.
+  // 4a. Saved paper positions (0036, by size since 0037). A5 was never measured on this robot: the step says so and opens the
+  // form with the job's size preselected. Four corners read from the robot, compared with the paper size, saved with the file's motion block.
   await act('calTab', 'Toạ độ đã lưu')
-  await wait(text('chưa có toạ độ đã lưu cho giấy A5 (A5)'), 'no saved position yet')
+  await wait(text('chưa có toạ độ đã lưu cho khổ A5'), 'no saved position yet')
   await act('papers', 'Thêm toạ độ giấy')
-  await wait(`!document.getElementById('papers').hidden && ${text('Toạ độ giấy của FR3-01')} && !!document.querySelector('[data-f="pp_paper"]')`, 'paper positions panel with the form')
-  assert.equal(await evaluate(`document.querySelector('[data-f="pp_paper"]').value`), '3', 'the paper of the job is preselected')
+  await wait(`!document.getElementById('papers').hidden && ${text('Toạ độ giấy của FR3-01')} && !!document.querySelector('[data-f="pp_size"]')`, 'paper positions panel with the form')
+  assert.equal(await evaluate(`document.querySelector('[data-f="pp_size"]').value`), 'A5', 'the size of the job is preselected')
+  assert.ok(await evaluate(text('Khổ A6')) && await evaluate(text('chưa có loại giấy nào khổ này đang bán')), 'a size with no paper on sale can be measured')
   assert.ok(await evaluate(text('Chưa đo')) && await evaluate(text('Chưa có thông số chuyển động')), 'nothing measured, no motion block yet')
   for (const i of [0, 1, 2, 3]) { await act('ppProbe', 'Lấy P' + i); await wait(`document.querySelector('[data-f="pp${i}z"]') && document.querySelector('[data-f="pp${i}z"]').value==='19'`, 'corner ' + i) }
-  await wait(text('P0 đến P1: 148.0 mm (giấy A5 rộng 148 mm) · P0 đến P2: 210.0 mm (cao 210 mm) · khớp khổ giấy'), 'corners match the A5 sheet')
-  await setField('pp_paper', '4')                                       // the same corners against an A4 sheet: told before saving
+  await wait(text('P0 đến P1: 148.0 mm (khổ A5 rộng 148 mm) · P0 đến P2: 210.0 mm (cao 210 mm) · khớp khổ giấy'), 'corners match the A5 sheet')
+  await setField('pp_size', 'A4')                                       // the same corners against an A4 sheet: told before saving
   await wait(text('KHÔNG khớp khổ giấy (sai lệch tối đa 10 mm)'), 'corners of another sheet size are flagged')
-  await setField('pp_paper', '3')
+  await setField('pp_size', 'A5')
   { const { root: doc } = await cdp('DOM.getDocument')
     const { nodeId } = await cdp('DOM.querySelector', { nodeId: doc.nodeId, selector: 'input[data-change="ppFile"]' })
     await cdp('DOM.setFileInputFiles', { nodeId, files: [calFile] }) }
@@ -218,10 +223,10 @@ try {
   await setField('pp_note', 'Cữ trái')
   await shot('1a-paper-position-form-1440')
   await act('ppSave')
-  await wait(`${text('Đã đo')} && !document.querySelector('[data-f="pp_paper"]')`, 'position saved, form closed')
+  await wait(`${text('Đã đo')} && !document.querySelector('[data-f="pp_size"]')`, 'position saved, form closed')
   assert.ok(calls.includes('POST /api/technician/robots/46/paper-positions'))
   // the job now offers the saved position: only the checklist is this job's own
-  await wait(`!!document.querySelector('[data-act="calSaved"]') && ${text('Giấy A5 (A5) trên FR3-01')}`, 'the job offers the saved position')
+  await wait(`!!document.querySelector('[data-act="calSaved"]') && ${text('(khổ A5) trên FR3-01')}`, 'the job offers the saved position')
   await act('calSaved'); await wait(text('Hãy đánh dấu đủ bốn mục checklist.'), 'the checklist is still required')
   for (const k of ['frame_mounted', 'paper_clamped', 'pen_installed', 'force_zeroed']) await setField('chk_' + k, true)
   await shot('1b-saved-position-1440')

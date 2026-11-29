@@ -8,6 +8,7 @@ import '../../../core/network/dio_client.dart';
 import '../../../core/network/network_exceptions.dart';
 import '../domain/job.dart';
 import '../domain/notification.dart';
+import '../domain/paper_position.dart';
 import '../domain/robot.dart';
 import 'notification_api.dart';
 import 'robot_api.dart';
@@ -181,6 +182,11 @@ final myRobotsProvider = StreamProvider.autoDispose<MyRobots>((ref) => pollStrea
       ref.watch(robotApiProvider).myRobots,
       next: (m) => m.active > 0 || m.robots.any((r) => r.level >= 3) ? const Duration(seconds: 5) : const Duration(seconds: 15),
     ));
+
+/// Saved paper positions of one robot, asked again after every change.
+final paperPositionsProvider = FutureProvider.autoDispose.family<RobotPapers, int>(
+  (ref, robotId) => ref.watch(techApiProvider).paperPositions(robotId),
+);
 
 /// Live frames of a robot: 4 times a second while it runs, once a second otherwise.
 final robotLiveProvider = StreamProvider.autoDispose.family<LiveView, int>((ref, robotId) {

@@ -104,6 +104,9 @@ class AgentState {
   static const port = 8765;
   String get screenUrl => 'http://$host:$port/';
 
+  /// The agent stopped because the backend refused the technician's email / password (agent's `LOGIN_FAILED`).
+  bool get passwordRefused => phase == AgentPhase.failed && (error ?? '').contains('LOGIN_FAILED');
+
   AgentState copyWith({AgentPhase? phase, String? error, bool clearError = false, List<String>? log, bool? linked, bool? screenReady}) =>
       AgentState(
         phase: phase ?? this.phase,
@@ -354,6 +357,14 @@ class AgentLocalApi {
       });
 
   Future<void> realDisable() => _send('DELETE', '/api/real-enable');
+
+  /// Reads where the pen tip is now, in mm in the robot's frame (`POST /api/robot/identify`): read only, the arm does not
+  /// move. [mode] is the agent's `real`, `sim` or `mock`. 502 ROBOT_UNREACHABLE, 409 ROBOT_CONFIG_MISMATCH otherwise.
+  Future<({double x, double y, double z})> penTip(String mode) async {
+    final r = await _send('POST', '/api/robot/identify', body: {'mode': mode});
+    final tcp = [for (final v in r['tcp_mm'] as List<dynamic>) (v as num).toDouble()];
+    return (x: tcp[0], y: tcp[1], z: tcp[2]);
+  }
 }
 
 /// The local API of the agent this app runs, while it runs; null otherwise (another computer, stopped, tests).

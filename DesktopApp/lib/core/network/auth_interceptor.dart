@@ -66,9 +66,15 @@ class AuthInterceptor extends QueuedInterceptor {
           final options = err.requestOptions;
           options.headers['Authorization'] = 'Bearer $newToken';
 
-          final response = await _dio.fetch(options);
+          // Not `_dio.fetch`: this is a QueuedInterceptor, so a request sent through `_dio` from inside onError waits for
+          // this onError to finish, which waits for it: the app hung on "restoring the session" whenever the saved access
+          // token had expired. The retry goes out on its own Dio (same connection pool) and skips the queue.
           _isRefreshing = false;
-          return handler.resolve(response);
+          try {
+            return handler.resolve(await _retryDio().fetch(options));
+          } on DioException catch (retryErr) {
+            return handler.next(retryErr);       // the new token works; this request failed for its own reason
+          }
         }
       } catch (e) {
         _logger.e('Token refresh failed', error: e);
@@ -82,6 +88,15 @@ class AuthInterceptor extends QueuedInterceptor {
 
     handler.next(err);
   }
+
+  /// A Dio without this interceptor, for the one retry after a refresh.
+  Dio _retryDio() => Dio(BaseOptions(
+        baseUrl: ApiConstants.baseUrl,
+        connectTimeout: ApiConstants.connectTimeout,
+        receiveTimeout: ApiConstants.receiveTimeout,
+        sendTimeout: ApiConstants.sendTimeout,
+      ))
+        ..httpClientAdapter = _dio.httpClientAdapter;
 
   /// Attempts to refresh the access token using the stored refresh token.
   Future<bool> _attemptTokenRefresh() async {

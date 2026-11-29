@@ -13,6 +13,7 @@ import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/tech_api.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/calibration.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/job.dart';
+import 'package:ai_vhrs_mobile/features/tech/domain/paper_position.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/robot.dart';
 import 'package:ai_vhrs_mobile/features/tech/i18n/tech_strings.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/job_detail_screen.dart';
@@ -48,8 +49,11 @@ final _jobs = [
   _job(282, JobStatus.scheduled, robot: null),
 ];
 
-TechJobDetail _detail(int id, {Calibration? calibration}) => TechJobDetail(
+TechJobDetail _detail(int id, {Calibration? calibration, SavedPosition? saved}) => TechJobDetail(
       calibration: calibration,
+      paperTypeId: 3,
+      paperSize: 'A5',
+      savedPosition: saved,
       job: _jobs.firstWhere((j) => j.id == id),
       orderType: 'OT3_TEMPLATE',
       quantity: 2,
@@ -114,6 +118,11 @@ class _Api implements TechApi {
   @override
   Future<void> calibrate(int id, Map<String, dynamic> body) async => calibrations.add(body);
 
+  final savedCalibrations = <(int, Map<String, bool>, double?)>[];
+  @override
+  Future<void> calibrateSaved(int id, {required Map<String, bool> checklist, double? forceZeroOffset}) async =>
+      savedCalibrations.add((id, checklist, forceZeroOffset));
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -161,6 +170,7 @@ Future<GoRouter> _pump(
           ),
           GoRoute(path: '/tech/qc', builder: (_, _) => const JobsScreen(filter: JobFilter.qc)),
           GoRoute(path: '/tech/qc/:id', builder: (_, _) => const Text('photos page')),
+          GoRoute(path: '/tech/robot', builder: (_, s) => Text('robot page ${s.uri.query}')),
         ],
       ),
     ],
@@ -536,6 +546,45 @@ void main() {
         {'x': 0.0, 'y': 100.0, 'z': 0.0},
       ]);
       expect((api.calibrations.single['checklist'] as Map).values.every((v) => v == true), isTrue);
+    });
+
+    testWidgets('a saved position is the default and is sent with the checklist and an optional force zero', (tester) async {
+      final api = _Api();
+      final saved = SavedPosition(id: 11, probes: 4, hasMotion: true, measuredAt: DateTime.utc(2026, 11, 29, 2), measuredByName: 'Technical Staff');
+      await _pump(tester, const Size(1440, 3000), '/tech/jobs/276', api: api, detail: (id) => Stream.value(_detail(id, saved: saved)));
+      expect(find.textContaining('measured'), findsWidgets);
+      expect(find.textContaining('Technical Staff'), findsWidgets);
+      final use = find.widgetWithText(TechButton, 'Use the saved position');
+      expect(tester.widget<TechButton>(use).onPressed, isNull, reason: 'the checklist comes first');
+      for (final k in ['Frame mounted', 'Paper clamped', 'Pen installed', 'Force zeroed (pen lifted)']) {
+        await tester.tap(find.text(k));
+      }
+      final offset = find.descendant(of: find.byType(CalibrationCard), matching: find.byType(TextFormField));
+      expect(offset, findsOneWidget);
+      await tester.enterText(offset, 'abc');
+      await tester.pumpAndSettle();
+      expect(tester.widget<TechButton>(use).onPressed, isNull, reason: 'a force zero that is not a number');
+      await tester.enterText(offset, '0,2');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(use);
+      await tester.tap(use);
+      await tester.pumpAndSettle();
+      expect(api.savedCalibrations, hasLength(1));
+      final (job, checks, zero) = api.savedCalibrations.single;
+      expect((job, zero), (276, 0.2));
+      expect(checks.values.every((v) => v), isTrue);
+      expect(api.calibrations, isEmpty);
+    });
+
+    testWidgets('no saved position: the file mode is the default, and the saved tab leads to the Robot page for its size', (tester) async {
+      final router = await _pump(tester, const Size(1440, 3000), '/tech/jobs/276');
+      expect(find.text('Choose calibration.json'), findsOneWidget);
+      await tester.tap(find.text('Saved position'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('has no saved position for size A5'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TechButton, 'Measure this size'));
+      await tester.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/tech/robot?robot=46&size=A5');
     });
 
     for (final lang in Lang.values) {
