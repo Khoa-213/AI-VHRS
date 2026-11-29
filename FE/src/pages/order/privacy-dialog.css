@@ -1,21 +1,74 @@
-.pv{position:fixed;inset:0;margin:auto;width:min(640px,calc(100% - 32px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--line-strong);border-radius:20px;background:var(--surface,var(--bg));color:var(--t1);box-shadow:0 32px 100px #0005;overflow:hidden}
+/* Privacy policy dialog, laid out like the quotation PDF (BE/app/services/quotation_pdf.py, colours from
+   report_theme.py). The sheet is paper: it keeps the PDF's light palette in both themes; only the desk around it,
+   the progress bar and the action bar follow the app theme. */
+.pv{
+  --pv-acc:#D4401B;--pv-acc-soft:#FBE7E2;--pv-ink:#201F23;--pv-ink2:#45515C;--pv-ink3:#596269;
+  --pv-muted:#8A9097;--pv-line:#E9E7E1;--pv-field:#F4F3EF;--pv-paper:#fff;
+  position:fixed;inset:0;margin:auto;width:min(760px,calc(100% - 32px));max-height:calc(100dvh - 32px);padding:0;
+  border:1px solid var(--line-strong);border-radius:20px;background:var(--surface,var(--bg));color:var(--t1);
+  box-shadow:0 32px 100px #0005;overflow:hidden}
 .pv[open]{display:flex}
 .pv::backdrop{background:rgba(5,7,10,.65);backdrop-filter:blur(10px)}
-.pv-card{display:flex;flex-direction:column;width:100%;min-height:0;max-height:calc(100dvh - 32px)}
-.pv-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:22px 24px 14px}
-.pv-head h2{margin:0;font-size:22px;line-height:1.2;letter-spacing:-.02em;font-weight:700}
-.pv-ver{font-size:12px;color:var(--t5)}
-.pv-x{flex:none;display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line-strong);border-radius:50%;background:var(--fx-04);color:var(--t1);font-size:20px;line-height:1;cursor:pointer}
-.pv-bar{height:3px;background:var(--line-strong)}
-.pv-bar span{display:block;height:100%;background:var(--accent);transition:width .1s linear}
-.pv-body{flex:1 1 auto;min-height:160px;overflow:auto;padding:18px 24px;font-size:14px;line-height:1.7;color:var(--t3);overscroll-behavior:contain}
-.pv-body:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.pv-body h3{margin:20px 0 6px;font-size:15px;color:var(--t1)}
-.pv-body h3:first-child{margin-top:0}
+.pv-card{position:relative;display:flex;flex-direction:column;width:100%;min-height:0;max-height:calc(100dvh - 32px)}
+.pv-bar{flex:none;height:3px;background:var(--line-strong)}
+.pv-bar span{display:block;height:100%;background:var(--pv-acc);transition:width .1s linear}
+.pv-x{position:absolute;top:14px;right:16px;z-index:2;display:grid;place-items:center;width:36px;height:36px;
+  border:1px solid var(--pv-line);border-radius:50%;background:var(--pv-paper);color:var(--pv-ink);font-size:20px;
+  line-height:1;cursor:pointer;box-shadow:0 2px 8px #0002}
+.pv-x:focus-visible{outline:2px solid var(--pv-acc);outline-offset:2px}
+
+/* Desk and sheet */
+.pv-desk{flex:1 1 auto;min-height:160px;overflow:auto;padding:22px;background:var(--fx-04,var(--pv-field));overscroll-behavior:contain}
+.pv-desk:focus-visible{outline:2px solid var(--pv-acc);outline-offset:-2px}
+.pv-sheet{max-width:680px;margin:0 auto;padding:36px 44px 22px;background:var(--pv-paper);color:var(--pv-ink2);
+  border-radius:4px;box-shadow:0 1px 2px #0001,0 10px 30px #0000001f;font-size:14px;line-height:1.65}
+
+/* Header: logo left, workshop right, then the rule with the accent mark */
+.pv-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding-right:40px}
+.pv-logo .brand-logo{width:120px}
+.pv-org{display:flex;flex-direction:column;align-items:flex-end;text-align:right;font-size:11.5px;line-height:1.5;color:var(--pv-ink3)}
+.pv-org b{font-size:13px;color:var(--pv-ink)}
+.pv-rule{position:relative;height:1px;margin:18px 0 22px;background:var(--pv-line)}
+.pv-rule::before{content:"";position:absolute;left:0;top:-1px;width:68px;height:3px;background:var(--pv-acc)}
+
+/* Eyebrow, title, addressee */
+.pv-eyebrow{margin:0 0 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--pv-acc)}
+.pv-title{margin:0;font-size:26px;line-height:1.25;letter-spacing:-.01em;font-weight:700;color:var(--pv-ink)}
+.pv-dear{margin:6px 0 16px;font-size:14px;color:var(--pv-ink2)}
+
+/* Metadata band */
+.pv-meta{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0 0 24px;padding:10px 16px;background:var(--pv-field)}
+.pv-meta dt{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--pv-ink3)}
+.pv-meta dd{margin:2px 0 0;font-size:13px;font-weight:700;color:var(--pv-ink)}
+
+/* Body */
+.pv-body b{color:var(--pv-ink)}
 .pv-body p{margin:0 0 10px}
-.pv-body ul{margin:0 0 10px;padding-left:20px}
-.pv-body li{margin-bottom:4px}
-.pv-foot{display:flex;flex-direction:column;gap:10px;padding:14px 24px 20px;border-top:1px solid var(--line-strong)}
+.pv-sec{margin:22px 0 8px;font-size:16px;line-height:1.35;color:var(--pv-ink)}
+.pv-sec:first-child{margin-top:0}
+.pv-list{margin:0 0 12px;padding:0;list-style:none}
+.pv-list li{position:relative;margin-bottom:5px;padding-left:18px}
+.pv-list li::before{content:"";position:absolute;left:3px;top:.62em;width:6px;height:6px;background:var(--pv-acc)}
+.pv-terms{margin:0 0 12px;padding:0;list-style:none;border-top:2px solid var(--pv-ink)}
+.pv-terms li{display:grid;grid-template-columns:34px 1fr;gap:10px;padding:11px 4px;border-bottom:1px solid var(--pv-line)}
+.pv-terms li:nth-child(even){background:#FAF9F6}
+.pv-n{font-weight:700;color:var(--pv-acc);font-variant-numeric:tabular-nums}
+.pv-note{margin:14px 0;padding:10px 14px 10px 16px;border-left:3px solid var(--pv-acc);background:var(--pv-acc-soft);color:var(--pv-ink2)}
+
+/* Sheet footer, like the PDF page footer */
+.pv-sheet-foot{margin-top:28px;padding-top:8px;border-top:1px solid var(--pv-line);font-size:11px;color:var(--pv-ink3)}
+.pv-sheet-foot b{color:var(--pv-ink)}
+
+/* Action bar */
+.pv-foot{flex:none;display:flex;flex-direction:column;gap:10px;padding:14px 24px 20px;border-top:1px solid var(--line-strong)}
 .pv-hint{margin:0;font-size:12px;color:var(--t5)}
 .pv-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+
+@media(max-width:560px){
+  .pv-desk{padding:10px}
+  .pv-sheet{padding:24px 18px 16px;font-size:13.5px}
+  .pv-head{flex-direction:column;gap:10px}
+  .pv-org{align-items:flex-start;text-align:left}
+  .pv-title{font-size:22px}
+}
 @media(prefers-reduced-motion:reduce){.pv-bar span{transition:none}}
