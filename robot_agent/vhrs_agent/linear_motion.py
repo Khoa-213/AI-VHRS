@@ -16,11 +16,18 @@ from vhrs_agent.port import CommunicationLost, RobotError, StopRequested
 
 SETTLE_JITTER_MM = 0.1      # reading noise allowed while "standing still": with the pen pressed on the paper the pose flickers by more than 0.02 mm
 SEGMENT_TIMEOUT_BASE_S = 5.0
+MAX_MERGE_TOL_MM = 0.1      # the most a merged MoveL may leave the planned path; a written line is ~0.5 mm wide
+SETTLE_S_RANGE = (0.02, 0.1)
 PRE_MOVE_DEADLINE_S = 2.0   # between segments the robot stands still: a slow answer from the controller is not a reason to abandon the pen mid-page
 
 
-def segments(points, speeds, cap, max_length):
-    """Merge only collinear forward points; retain every bend.
+def segments(points, speeds, cap, max_length, tol=0.0):
+    """Merge forward points that lie within `tol` mm of one straight line; retain every bend larger than that.
+
+    `tol` (owner 2026-11-29, faster writing): a stroke is planned as points ~0.6 mm apart and every MoveL stops, so a gentle curve
+    cost one stop per 0.6 mm. With `tol` > 0 the points between two ends may sit up to `tol` mm off the chord (and must still move
+    forward along it); the pen then follows the chord, never further than `tol` from the planned path. `tol` = 0 is the strict
+    behaviour: only exactly collinear points merge.
 
     Split long lines to bound the distance covered by a single accepted command.
     Speed (owner 2026-11-27, faster writing): the planner's cruise speed on the merged straight interval, i.e. its highest planned
@@ -33,7 +40,8 @@ def segments(points, speeds, cap, max_length):
     if (points.ndim != 2 or points.shape[1] != 3 or len(points) < 2
             or speeds.shape != (len(points),) or not np.isfinite(points).all()
             or not np.isfinite(speeds).all() or np.any(speeds <= 0)
-            or not math.isfinite(cap) or cap <= 0 or not math.isfinite(max_length) or max_length <= 0):
+            or not math.isfinite(cap) or cap <= 0 or not math.isfinite(max_length) or max_length <= 0
+            or not math.isfinite(tol) or not 0 <= tol <= MAX_MERGE_TOL_MM):
         raise RobotError("INVALID_LINEAR_PLAN", "Điểm hoặc tốc độ MoveL không hợp lệ.")
     start = 0
     while start < len(points) - 1:
@@ -44,13 +52,21 @@ def segments(points, speeds, cap, max_length):
             start += 1
             continue
         unit = vector / length
+        dev = max(float(tol), 1e-8)
         while end + 1 < len(points):
             candidate = points[end + 1] - points[start]
-            along = float(candidate @ unit)
-            if along < length - 1e-9 or np.linalg.norm(candidate - along * unit) > 1e-8:
+            c_len = float(np.linalg.norm(candidate))
+            if c_len < length - 1e-9:
+                break
+            c_unit = candidate / c_len
+            # every point from start to the candidate end: forward along the new chord, and within `dev` of it
+            inner = points[start + 1:end + 2] - points[start]
+            along = inner @ c_unit
+            if (np.any(np.diff(along) < -1e-9) or along[0] < -1e-9
+                    or np.max(np.linalg.norm(inner - np.outer(along, c_unit), axis=1)) > dev):
                 break
             end += 1
-            length = along
+            length, unit = c_len, c_unit
         speed = min(float(np.max(speeds[start:end + 1])), cap)
         count = max(1, math.ceil(length / max_length))
         for i in range(count):
@@ -74,7 +90,8 @@ class LinearExecutor:
     def execute(self, points, speeds, ctl, on_tcp):
         robot = self.robot
         # Materialize/validate all segments before any motion.
-        moves = list(segments(points, speeds, robot.cfg.speed_cap_mm_s, robot.cfg.linear_max_segment_mm))
+        moves = list(segments(points, speeds, robot.cfg.speed_cap_mm_s, robot.cfg.linear_max_segment_mm,
+                              float(getattr(robot.cfg, "linear_merge_tol_mm", 0.0))))
         # How smooth was it? Every segment ends with the robot standing still (one command at a time), so the wall time is longer than
         # length/speed. These numbers let a person judge "stop and go" without watching: logged by the runner as `motion_stats`.
         t_begin = time.perf_counter()
@@ -155,6 +172,7 @@ class LinearExecutor:
         fresh_seen = False
         tol = float(getattr(robot.cfg, "linear_arrival_tol_mm", 0.05))
         stale_s = float(getattr(robot.cfg, "linear_stale_state_s", 0.2))
+        settle_s = float(getattr(robot.cfg, "linear_settle_s", 0.1))       # still for this long at the end = arrived
         seen: dict = {}                                         # what the last look at the robot said, for the timeout report
         while True:
             # Blocking on a pause flag would leave a controller-planned move
@@ -196,7 +214,7 @@ class LinearExecutor:
             if fresh_seen and done == 1 and dist <= tol:
                 if anchor is None or np.linalg.norm(pose[:3] - anchor) > SETTLE_JITTER_MM:
                     anchor, stable_at = pose[:3].copy(), now
-                elif now - stable_at >= .1:
+                elif now - stable_at >= settle_s:
                     return pose
             else:
                 anchor, stable_at = None, None

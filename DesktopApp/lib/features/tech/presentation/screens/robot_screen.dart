@@ -12,6 +12,7 @@ import '../../domain/paper_position.dart';
 import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
 import '../widgets/job_widgets.dart';
+import '../widgets/station_limits_card.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
 
@@ -36,6 +37,7 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
     final mine = ref.watch(myRobotsProvider);
     final robots = mine.valueOrNull?.robots ?? const <RobotStatus>[];
     final here = ref.watch(agentControllerProvider.select((a) => a.info?.robotId));
+    final agentDir = ref.watch(agentControllerProvider.select((a) => a.info?.dir));
     final ids = robots.map((r) => r.robotId).toList();
     int? pick(int? id) => id != null && ids.contains(id) ? id : null;
     final selected = pick(_picked) ?? pick(widget.robotId) ?? pick(here) ?? (ids.isEmpty ? null : ids.first);
@@ -66,6 +68,11 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
             robotId: selected!,
             openSize: selected == widget.robotId || widget.robotId == null ? widget.paperSize : null,
           ),
+          // The hard limits live in agent.json of the computer wired to the robot: shown for that robot only.
+          if (agentDir != null && selected == here) ...[
+            const SizedBox(height: 16),
+            StationLimitsCard(key: ValueKey('sl$selected'), dir: agentDir, robotId: selected),
+          ],
         ],
       );
     }

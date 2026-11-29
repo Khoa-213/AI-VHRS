@@ -223,6 +223,18 @@ export interface CanvasData {
   height_mm?: number
 }
 
+/** Why the backend warns about a photo (`quality_result.issues`). UNKNOWN: a warning stored before the reasons were named. */
+export type PhotoIssue = 'BLURRY' | 'TOO_DARK' | 'TOO_BRIGHT' | 'LOW_CONTRAST' | 'NO_WRITING' | 'UNKNOWN'
+const PHOTO_ISSUES: PhotoIssue[] = ['BLURRY', 'TOO_DARK', 'TOO_BRIGHT', 'LOW_CONTRAST', 'NO_WRITING']
+
+/** What is wrong with an uploaded photo, in the backend's order; empty when it raised no warning. */
+export function photoIssues(input: { quality: Record<string, unknown> | null; qualityWarning: boolean }): PhotoIssue[] {
+  if (!input.qualityWarning) return []
+  const raw = input.quality?.issues
+  const named = Array.isArray(raw) ? PHOTO_ISSUES.filter((code) => raw.includes(code)) : []
+  return named.length ? named : ['UNKNOWN']
+}
+
 export interface OrderInput {
   id: number
   kind: InputKind
@@ -552,6 +564,8 @@ export interface Payment {
   mode: PayMode
   /** Money landed on a cancelled payment or with the wrong amount: the workshop has to refund it. */
   needsRefund: boolean
+  /** For such money: DUE = not refunded yet, IN_PROGRESS = the workshop opened the refund, DONE = sent back. */
+  refundState: 'DUE' | 'IN_PROGRESS' | 'DONE' | null
   createdAt: string
   /** SANDBOX / LIVE, while PENDING: the gateway's page the customer is sent to. */
   payUrl: string | null
@@ -562,13 +576,16 @@ export interface Payment {
 
 export interface RawPayment {
   id: number; type?: string; amount: string; status: string; gateway: Gateway; mode?: string
-  needs_refund?: boolean; created_at: string; pay_url?: string | null; pay_url_expires_at?: string | null
+  needs_refund?: boolean; refund_state?: 'DUE' | 'IN_PROGRESS' | 'DONE' | null
+  created_at: string; pay_url?: string | null; pay_url_expires_at?: string | null
   bank?: { bin: string | null; account_number: string | null; account_name: string | null; amount: number | string; content: string | null } | null
 }
 
 export const toPayment = (p: RawPayment): Payment => ({
   id: p.id, type: p.type ?? 'DEPOSIT', amount: num(p.amount) ?? 0, status: p.status, gateway: p.gateway,
-  mode: (p.mode ?? 'MOCK') as PayMode, needsRefund: !!p.needs_refund, createdAt: p.created_at,
+  mode: (p.mode ?? 'MOCK') as PayMode, needsRefund: !!p.needs_refund,
+  // a backend from before `refund_state` existed: flagged money counts as still owed
+  refundState: p.needs_refund ? (p.refund_state ?? 'DUE') : null, createdAt: p.created_at,
   payUrl: p.pay_url ?? null, payUrlExpiresAt: p.pay_url_expires_at ?? null,
   bank: p.bank ? {
     bin: p.bank.bin, accountNumber: p.bank.account_number, accountName: p.bank.account_name,
@@ -822,6 +839,7 @@ const ERROR_KEYS: Record<string, string> = {
   GATEWAY_UNAVAILABLE: 'err.gatewayDown',
   GATEWAY_REJECTED: 'err.gatewayRejected',
   NOT_A_MOCK_PAYMENT: 'err.notMock',
+  TEST_PAYMENTS_DISABLED: 'err.testPaymentsOff',
   ORDER_CANCEL_UNSUPPORTED: 'err.cancelUnsupported',
   JOB_RUNNING: 'err.jobRunning',
   CANCEL_AFTER_WRITING_STARTED: 'err.cancelAfterWriting',

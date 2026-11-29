@@ -1,10 +1,10 @@
-"""Upgrade U7 (docs/UPGRADE_AI_ROBOT_PLAN.md 3.6): pen-up travel is reduced by changing only the order of whole words;
-a word's strokes keep their order and direction, only free strokes may be drawn the other way, never worse than before.
+"""Stroke order of generated pages: the reading order (owner 2026-11-29). U7's travel reordering (docs/UPGRADE_AI_ROBOT_PLAN.md
+3.6) made the robot write words in a jumping order and was removed; the generators' own order is kept and only measured.
 """
-import math
+
 
 from app.services.stroke_ai import engine, path_order
-from app.services.stroke_ai.trajectory import Stroke, compute_metrics
+from app.services.stroke_ai.trajectory import Page, Stroke, compute_metrics
 from tests.test_u4_regions import _scan
 
 
@@ -14,44 +14,51 @@ def _word(x: float, y: float, g: int) -> list[Stroke]:
             Stroke([(x + 3, y - 2), (x + 4, y - 3)], "mark", g)]
 
 
-def _words_intact(before: list[Stroke], res: path_order.OrderResult) -> bool:
-    pos = {old: new for new, old in enumerate(res.order)}
-    for g in {s.group for s in before if s.group is not None}:
-        idx = [i for i, s in enumerate(before) if s.group == g]
-        if [pos[i] for i in idx] != list(range(pos[idx[0]], pos[idx[0]] + len(idx))):
-            return False
-    return True
-
-
-def test_scrambled_words_are_reordered_and_each_word_stays_whole():
-    xs = [10, 90, 30, 70, 50, 110, 20, 100]                 # one line, written in a jumping order
+def test_scrambled_words_keep_the_order_they_were_generated_in():
+    # owner 2026-11-29: the robot must write in reading order, so words are never reordered for a shorter pen-up path
+    xs = [10, 90, 30, 70, 50, 110, 20, 100]
     strokes = [s for g, x in enumerate(xs) for s in _word(x, 20, g)]
-    res = path_order.optimise(strokes)
-    out = path_order.apply(strokes, res.order, res.reversed)
-    assert res.travel_after_mm < res.travel_before_mm * 0.6
-    assert math.isclose(path_order.travel_mm(out), res.travel_after_mm, abs_tol=0.01)
-    assert sorted(res.order) == list(range(len(strokes))) and not res.reversed
-    assert _words_intact(strokes, res)
-    assert res.order[:3] == [0, 1, 2]                       # the first word stays first
-    assert [s.kind for s in out[:3]] == ["base", "base", "mark"]   # marks still after their letters
+    res = path_order.keep(strokes)
+    assert res.order == list(range(len(strokes))) and not res.reversed
+    assert res.travel_after_mm == res.travel_before_mm == round(path_order.travel_mm(strokes), 2)
+    assert res.clusters == len(xs)
 
 
-def test_only_free_strokes_are_turned_round():
+def test_free_strokes_are_never_turned_round():
     word = _word(10, 20, 0)
-    free = [Stroke([(80, 21), (40, 21)], "canvas"), Stroke([(90, 60), (20, 60)], "base")]   # drawn "backwards"
-    res = path_order.optimise(word + free)
-    assert res.reversed and res.reversed <= {3, 4}
-    far_word = _word(60, 20, 1)
-    far_word[0] = Stroke(list(reversed(far_word[0].points)), "base", 1)
-    res2 = path_order.optimise(word + far_word + free)
-    assert not ({3, 4, 5} & res2.reversed)                  # word strokes never reversed
+    free = [Stroke([(80, 21), (40, 21)], "canvas"), Stroke([(90, 60), (20, 60)], "base")]
+    pages = [Page("A5", word + free)]
+    _, summary = path_order.optimise_pages(pages)
+    assert pages[0].strokes == word + free and summary["reversed_strokes"] == 0
 
 
-def test_already_good_order_is_left_alone():
-    strokes = [s for g, x in enumerate([10, 20, 30, 40]) for s in _word(x, 20, g)]
-    res = path_order.optimise(strokes)
-    assert res.order == list(range(len(strokes))) and res.travel_after_mm == res.travel_before_mm
-    assert path_order.optimise(strokes[:3]).order == [0, 1, 2]
+def _reading_key(page):
+    """(line, x) of every word: lines from the top, words from the left; a new line starts when a word jumps back left."""
+    words, line, last_x = [], 0, -1e9
+    for s in page.strokes:
+        if s.group is None or (words and words[-1][0] == s.group):
+            continue
+        x = min(p[0] for p in s.points)
+        if x < last_x - 1:
+            line += 1
+        words.append((s.group, line, min(p[1] for p in s.points)))
+        last_x = x
+    return words
+
+
+def test_ot3_text_is_written_line_by_line_from_the_top_and_left_to_right():
+    g = engine.generate_ot3("Kính gửi quý khách hàng thân mến, chúc mừng năm mới an khang thịnh vượng", None,
+                            font_uri="hershey:scripts", font_size_mm=8, alignment="CENTER", paper_size="A5", seed=1,
+                            v_max_mm_s=30, pen_category="GEL", chars=70)
+    page = g.pages[0]
+    groups = [s.group for s in page.strokes if s.group is not None]
+    assert groups == sorted(groups)                                    # words in layout order
+    words = _reading_key(page)
+    lines = {}
+    for _, line, top in words:
+        lines.setdefault(line, []).append(top)
+    tops = [min(v) for _, v in sorted(lines.items())]
+    assert len(tops) >= 2 and tops == sorted(tops)                     # each new line is lower on the page
 
 
 def test_ot3_generation_reports_the_gain_and_the_metrics_use_the_new_order():
@@ -59,7 +66,7 @@ def test_ot3_generation_reports_the_gain_and_the_metrics_use_the_new_order():
                             font_uri="hershey:scripts", font_size_mm=8, alignment="CENTER", paper_size="A5", seed=1,
                             v_max_mm_s=30, pen_category="GEL", chars=70)
     po = g.engine["path_order"]
-    assert po["method"] == path_order.METHOD and po["travel_mm_after"] <= po["travel_mm_before"]
+    assert po["method"] == path_order.METHOD and po["travel_mm_after"] == po["travel_mm_before"]
     assert g.metrics.travel_mm == compute_metrics(g.pages, 30).travel_mm == po["travel_mm_after"]
 
 
@@ -73,7 +80,8 @@ def test_ot1_regions_follow_their_strokes():
         assert all(x0 - .01 <= x <= x1 + .01 and y0 - .01 <= y <= y1 + .01
                    for s in page.strokes[r.stroke_start:r.stroke_end] for x, y in s.points)
         assert {s.group for s in page.strokes[r.stroke_start:r.stroke_end]} == {r.region_no}
-    assert g.engine["path_order"]["travel_mm_after"] <= g.engine["path_order"]["travel_mm_before"]
+    assert [r.stroke_start for r in g.regions] == sorted(r.stroke_start for r in g.regions)   # regions (reading order) in stroke order
+    assert g.engine["path_order"]["travel_mm_after"] == g.engine["path_order"]["travel_mm_before"]
 
 
 # ---- opt-in jerk limit (motion/plan.py) ----------------------------------------------------------------

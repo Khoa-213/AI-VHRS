@@ -17,7 +17,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const now = '2026-10-25T00:00:00Z'
 const order = { id: 42, code: 'VH-TEST-FINAL', order_type: 'OT3_TEMPLATE', order_status: 'AWAITING_FINAL_PAYMENT', production_status: 'FINISHED', total_amount: '7400', deposit_amount: '3700', deposit_pct: '50', delivery_method: 'DELIVERY', quantity: 1, inputs: [], created_at: now, last_saved_at: now }
 const fee = 30000, balance = 3700
-const payments = [{ id: 1, type: 'DEPOSIT', amount: '3700', status: 'SUCCESS', gateway: 'VNPAY', mode: 'MOCK', created_at: now }]
+// The deposit, and money that reached the workshop on a closed transaction (not on the order, not sent back yet): every page
+// that lists payments has to carry it in three languages and at phone width.
+const payments = [{ id: 1, type: 'DEPOSIT', amount: '3700', status: 'SUCCESS', gateway: 'VNPAY', mode: 'MOCK', created_at: now },
+  { id: 2, type: 'DEPOSIT', amount: '3700', status: 'CANCELLED', gateway: 'PAYOS', mode: 'MOCK', needs_refund: true, refund_state: 'DUE', created_at: '2026-01-01T00:00:00Z' }]
 const quote = () => ({ balance: String(balance), paper_size: 'A4', package_type: 'DOCUMENT', is_fallback_fee: true, chosen: order.delivery_method, options: { DELIVERY: { fee: String(fee), total_due: String(balance + fee) }, PICKUP: { fee: '0', total_due: String(balance) } }, services: [], chosen_service: order.delivery_method === 'DELIVERY' ? { carrier: 'GHTK', service_code: 'STANDARD', service_name: 'Standard', fee: String(fee), total_due: String(balance + fee), is_fallback_fee: true, mode: 'FALLBACK' } : null })
 const server = createServer(async (req, res) => {
   try {
@@ -123,6 +126,11 @@ try {
           assert.equal(state.overlap, false, context)
           assert.notEqual(state.radius, '0px', context)
           assert.equal(state.theme, theme, context)
+          if (lang === 'en' && path.endsWith('/review')) {
+            // Money that is not on the order is said on the order page from the first payment step on, and nowhere before.
+            const told = await evaluate(`document.querySelector('.ov').innerText.includes('Some money is not on this order')`)
+            assert.equal(told, ['CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'DELIVERING', 'COMPLETED', 'CANCELLED'].includes(status), 'stray money notice: ' + context)
+          }
           assert.ok(await evaluate(`[...document.querySelectorAll('.ov .vh-choice,.ov .vh-input,.ov .ov-opt')].every(el => parseFloat(getComputedStyle(el).borderRadius) >= 12)`), 'Legacy square controls: ' + context)
           if (lang === 'vi' && ((theme === 'light' && width === 1440 && status === 'QUOTED') || (theme === 'dark' && width === 390 && path.endsWith('/delivery')))) {
             const shot = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })

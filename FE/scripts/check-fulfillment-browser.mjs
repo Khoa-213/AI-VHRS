@@ -19,6 +19,8 @@ let actorRole = 'STAFF', mutations = 0, nextId = 100, shipmentError = false, clo
 const closed = []          // what the Manager's close sent
 const order = { id: 42, code: 'VH-TEST-SHIPPING', customer_name: 'Test Customer', assigned_staff_id: 17, order_type: 'OT3_TEMPLATE', order_status: 'READY_TO_DELIVER', production_status: 'FINISHED', total_amount: '7400', deposit_amount: '3700', deposit_pct: '50', delivery_method: 'DELIVERY', delivery_address: { receiver: 'Test Recipient', phone: '0901234567', street: 'Test street', ward_name: 'Test ward', district_name: 'Test district', province_name: 'Test city' }, shipping_carrier: 'GHTK', shipping_service_code: 'STANDARD', quantity: 1, inputs: [], created_at: now, submitted_at: now, pickup_slot_start: now, pickup_slot_end: now, completed_at: null, received_confirmed_at: null }
 const payments = ['DEPOSIT','FINAL','SHIPPING'].map((type, i) => ({ id: i + 1, type, amount: i === 2 ? '30000' : '3700', status: 'SUCCESS', gateway: 'VNPAY', mode: 'MOCK', created_at: now }))
+// ... and money on a closed transaction that is still owed to the customer (not counted in the sums of the paid rows)
+payments.push({ id: 9, type: 'FINAL', amount: '3700', status: 'CANCELLED', gateway: 'PAYOS', mode: 'MOCK', needs_refund: true, refund_state: 'DUE', created_at: now })
 const shipments = []
 const moves = { CREATED:['PICKED_UP','DELIVERING','DELIVERED','FAILED','RETURNED','CANCELLED'], PICKED_UP:['DELIVERING','DELIVERED','FAILED','RETURNED'], DELIVERING:['DELIVERED','FAILED','RETURNED'], FAILED:['DELIVERING','DELIVERED','RETURNED'], DELIVERED:[], RETURNED:[], CANCELLED:[] }
 const server = createServer(async (req, res) => {
@@ -139,6 +141,11 @@ try {
   await wait(`!!(${button('Create waybill')})`,'shipping panel')
   assert.equal(mutations,0)
   assert.equal(await evaluate(`document.querySelector('.fulfillment').open`),true)
+  // Money that reached the workshop on a closed transaction and has no refund opened yet (refund_state DUE): the Staff is told
+  // in the workshop's words and sent to the refunds desk. Before, this panel showed the customer's sentence.
+  const owed = await evaluate(`document.querySelector('.fulfillment .sp-payment .wk-warn')?.innerText ?? ''`)
+  assert.ok(owed.includes('has not been sent back to the customer yet') && owed.includes('Open the refunds desk'), owed)
+  assert.equal(await evaluate(`document.querySelector('.fulfillment .sp-payment .wk-warn a').getAttribute('href')`), '/staff/refunds')
   await field('.fulfillment .sp-form textarea','Keep this packing note')
   await evaluate(`document.querySelector('.fulfillment > summary').click()`)
   assert.equal(await evaluate(`document.querySelector('.fulfillment').open`),false,'Fulfillment collapses')

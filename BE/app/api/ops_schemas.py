@@ -62,6 +62,9 @@ class PaymentOut(_ORM):
     bank: dict | None = Field(default=None, description="PAYOS: who receives the transfer and what it must say "
                               "({bin, account_number, account_name, amount, content}); show it next to the QR as a fallback.")
     needs_refund: bool = False
+    refund_state: Literal["DUE", "IN_PROGRESS", "DONE"] | None = Field(
+        default=None, description="Rows with `needs_refund` only: DUE = the workshop has not opened the refund yet, IN_PROGRESS = a "
+                                  "refund request is open, DONE = the money was sent back. Tells the customer's pages what to say.")
     refund: RefundInfo | None = Field(default=None, description="REFUND rows only: why, from which payment, where to and the "
                                       "bank / gateway reference once Staff has paid it out.")
 

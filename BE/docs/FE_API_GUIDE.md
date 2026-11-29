@@ -452,7 +452,9 @@ GET  .../sketches/compare?from_version=&to_version=                   U2: so sá
 GET  .../sketches/{version}/regions                                    U4: các vùng phục dựng (OT-1)
 POST .../sketches/{version}/regions/{region_id}/edit {action, note, strokes?, label?, text?, font?}   U4: sửa đúng 1 vùng → phiên bản mới (201 SketchOut)
 ```
-**Thứ tự nét (U7):** phác thảo sinh tự động (OT-1, OT-3) được sắp lại thứ tự **giữa các từ** để robot nhấc bút đi ít hơn; nét trong một từ (kể cả dấu thanh) giữ nguyên thứ tự và chiều, chỉ nét tự do (hình vẽ của khách, gạch chân / gạch ngang) có thể bị đảo chiều. Hệ quả FE thấy được: chấm xanh đầu nét trên ảnh xem trước có thể không theo thứ tự đọc; `trajectory.engine.path_order` = `{method, travel_mm_before, travel_mm_after, clusters, reversed_strokes}`; `SketchOut.estimated_writing_sec` đã tính theo thứ tự mới. Quỹ đạo Staff tải lên / sửa vùng (U4) **không** bị sắp lại. Với OT-1, `stroke_start` / `stroke_end` của vùng là vị trí sau khi sắp; `region_no` vẫn theo thứ tự đọc.
+**Thứ tự nét: thứ tự đọc (đổi 2026-11-29, chủ dự án yêu cầu).** Robot viết theo dòng từ trên xuống, trong dòng từ trái qua phải; phác thảo sinh tự động **không còn** bị sắp lại để bớt quãng nhấc bút (bước U7 làm robot viết các từ nhảy lung tung). `trajectory.engine.path_order.method` = `reading-order-v1`, `travel_mm_before` = `travel_mm_after`, `reversed_strokes` = 0. Phác thảo sinh trước ngày này vẫn giữ thứ tự cũ cho tới khi sinh lại. Đoạn dưới là mô tả U7 cũ, chỉ để tra lịch sử.
+
+**(Cũ) Thứ tự nét (U7):** phác thảo sinh tự động (OT-1, OT-3) được sắp lại thứ tự **giữa các từ** để robot nhấc bút đi ít hơn; nét trong một từ (kể cả dấu thanh) giữ nguyên thứ tự và chiều, chỉ nét tự do (hình vẽ của khách, gạch chân / gạch ngang) có thể bị đảo chiều. Hệ quả FE thấy được: chấm xanh đầu nét trên ảnh xem trước có thể không theo thứ tự đọc; `trajectory.engine.path_order` = `{method, travel_mm_before, travel_mm_after, clusters, reversed_strokes}`; `SketchOut.estimated_writing_sec` đã tính theo thứ tự mới. Quỹ đạo Staff tải lên / sửa vùng (U4) **không** bị sắp lại. Với OT-1, `stroke_start` / `stroke_end` của vùng là vị trí sau khi sắp; `region_no` vẫn theo thứ tự đọc.
 
 **Dòng xác thực (U8, migration 0020):** với đơn OT-1 và đơn OT-3 khách bật `physical_watermark`, **mỗi lần lưu phiên bản phác thảo** (sinh tự động, tải tay, sửa vùng) BE tự thêm vào cuối mỗi trang các nét `kind: "watermark"`: dòng "Tái tạo bằng AI-VHRS - Mã XXXX-XXXX" (font Hershey một nét, chữ hoa cao 2,2 mm, căn giữa, cách mép giấy 5 mm, ở lề dưới; nội dung chạm lề dưới thì lên lề trên; cả hai lề đều có nội dung → `409 WATERMARK_NO_SPACE`, Staff tăng lề / đổi khổ giấy). Nét watermark Staff tải lên bị bỏ và vẽ lại, nên không xoá hay làm giả được. Mã (`XXXX-XXXX`, 31 ký tự không nhầm lẫn, không có 0/O/1/I/L) cấp một lần cho mỗi đơn, mọi bản in của đơn dùng chung. `SketchOut.watermark` = `{method, code, text, pages:[{page_no, placement: "BOTTOM"|"TOP", cap_mm, strokes}]}` hoặc `null`. Thẻ chứng nhận: `GET /workshop/orders/{id}/certificate` → PDF khổ A6 (Staff và Manager), có câu khẳng định "bản tái tạo, không phải bản gốc", mã, QR tới trang xác thực; chỉ in được sau khi đơn đã khoá gói sản xuất (`409 CERTIFICATE_NOT_READY`), đơn đã huỷ → `409 CERTIFICATE_REVOKED`. Trang xác thực công khai: mục 7p.
 
@@ -1526,6 +1528,47 @@ Phần dưới là bản 0036 gốc; chỗ nào nói "loại giấy" thì nay hi
 - Kiểm chứng quỹ đạo (`simulation_report.server_validation`) thêm cảnh báo `SHEET_SIZE_MISMATCH` trong `warnings[]` khi các góc đã đo không khớp khổ giấy của job. Với máy trạm mô phỏng đây chỉ là cảnh báo.
 - Lần viết REAL (`POST /technician/jobs/{id}/runs` với `mode = REAL`, và lệnh `RUN` REAL) bị từ chối `409 SHEET_SIZE_MISMATCH`. Robot Agent cũng tự từ chối ở kiểm tra trước của REAL và ở thao tác gắn bút tại góc giấy.
 - Hệ quả cho người đo: P1 và P2 phải đặt đúng **góc** trên-phải và dưới-trái của tờ giấy (trước đây chỉ cần nằm trên hai trục).
+
+## 7z-8. Trợ lý AI cho đơn phục dựng ảnh OT-1 (2026-11-29, không đổi DB, không đổi hợp đồng API)
+
+Đã có test trên Postgres cục bộ với nhà cung cấp LLM giả lập; **chưa chạy với LLM thật, chưa chạy bộ test trên Supabase**. Web `FE/`: đã làm (`check-order-ai-photo-browser.mjs`).
+
+- Các route `/orders/{id}/assistant/...` vốn đã nhận mọi loại đơn; trước đây chỉ web giới hạn trợ lý ở đơn viết theo mẫu chữ. Không có route mới, không có trường mới trong request / response.
+- **Khách đưa ảnh cho trợ lý**: ảnh vẫn là ảnh của đơn, tải bằng luồng sẵn có (`POST /orders/{id}/inputs/upload-url` → PUT → `.../confirm`). Tin nhắn gửi trợ lý không mang file. Trợ lý **không xem được ảnh** (`sends_photos = false` ở `GET /studio/assistant/status` không đổi): động cơ phục dựng của xưởng đọc ảnh, trợ lý chỉ nhận số đo chất lượng ảnh và làm việc trên các nét đã phục dựng.
+- **Cuối mỗi lượt**, nếu đơn OT-1 có ảnh JPG / PNG mà chưa có phác thảo, hoặc ảnh đã đổi sau lần phục dựng trước, máy chủ tự phục dựng (như đã làm với đơn theo mẫu chữ) và đưa phác thảo vào đề xuất của lượt đó (`changes[] = [{field: "sketch", ...}]`, `needs_confirmation = false`). Có file PDF trong đơn thì không tự phục dựng. Phác thảo đang có nét khách hoặc trợ lý đã sửa thì lần tự phục dựng bị từ chối (`generate_sketch` với `ok = false`, lỗi `SKETCH_HAS_EDITS`) và trợ lý hỏi khách trước.
+- Với đơn OT-1 trợ lý không có ba công cụ về chữ (`list_templates`, `update_text`, `set_layout`); còn lại như đơn khác: `get_order` (thêm `images[].is_pdf`), `choose_materials`, `set_options` (kể cả chế độ phục dựng), `check_order`, `generate_sketch`, `get_sketch`, `edit_strokes`, `undo_sketch`, `redo_sketch`, `flag_for_staff`.
+- Không dùng trợ lý thì luồng tải ảnh và nút "Xem trước bản phục dựng" (`POST /orders/{id}/sketch/generate`) không đổi.
+
+## 7z-9. Cảnh báo chất lượng ảnh có nêu lý do; email báo giá kèm file PDF (2026-11-29, không đổi DB)
+
+Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase; chưa gửi email thật qua SMTP**. Web `FE/`: đã làm phần cảnh báo ảnh.
+
+**Chất lượng ảnh**
+- `quality_result` của ảnh gốc (trong `OrderOut.inputs[]`) thêm `issues: string[]`: lý do của cảnh báo, theo đúng các ngưỡng cũ. Giá trị: `BLURRY` (mờ), `TOO_DARK` (tối), `TOO_BRIGHT` (quá sáng / loá), `LOW_CONTRAST` (mực nhạt so với giấy), `NO_WRITING` (không tìm thấy nét chữ). Rỗng khi `is_quality_warning = false`.
+- Ảnh phân tích trước ngày này không có `issues`: web coi là cảnh báo chung. Xoay hoặc cắt ảnh làm máy chủ phân tích lại và ghi `issues`.
+- Cảnh báo không chặn gửi đơn (BR-04, không đổi). Web hiện lý do và cách chụp lại ngay trên từng ảnh, và trong khung chat khi dùng trợ lý AI. Trợ lý cũng nhận `issues` trong `get_order`.
+
+**Email "đơn đã có báo giá" (MSG10)**
+- Khi Staff gửi báo giá (`POST /workshop/quotations/{id}/send`), email gửi khách kèm chính file PDF báo giá đã lưu (`orders/{id}/quotations/v{n}.pdf`), tên file `Bao-gia-<mã đơn>-v<n>.pdf`, và nội dung email thêm câu "Bản báo giá (PDF) được đính kèm theo email này.". Thông báo trong ứng dụng không đổi. Không đổi request / response của API nào.
+- Email gửi lại bởi tác vụ nền (`email_retry`) đọc lại file từ kho lưu trữ; không đọc được thì email vẫn đi, chỉ không có file. File lớn hơn 5 MB bị bỏ ra khỏi email.
+- Các email khác không có file đính kèm.
+
+## 7z-10. Tiền vào giao dịch không còn hiệu lực; trang kết quả thanh toán (2026-11-29, không đổi DB)
+
+Đã có test trên Postgres cục bộ với cổng MOCK; **chưa chạy bộ test trên Supabase; chưa thử với cổng thật (payOS / VNPay / MoMo)**. Web `FE/`: đã làm (`pages/order/PaymentResult.tsx`, `check-payment-result-browser.mjs`).
+
+- `GET /orders/{id}/payments` (khách) và `GET /workshop/orders/{id}/payments` (xưởng): mỗi giao dịch có `needs_refund = true` (tiền đã về một giao dịch không còn tính: link đã đóng, đơn không còn chờ, sai số tiền, trả hai lần) thêm `refund_state`: `DUE` (xưởng chưa mở yêu cầu hoàn), `IN_PROGRESS` (đã mở), `DONE` (đã hoàn). Cờ `needs_refund` không bao giờ được gỡ, nên phải đọc `refund_state` để biết tiền còn nợ hay đã trả. Giao dịch khác: `null`.
+- Ở cả hai route đó: giao dịch `PENDING` của cổng thật có link đã quá hạn thì `pay_url`, `qr_code`, `bank` là `null` (trước đây vẫn trả link chết); `pay_url_expires_at` vẫn có để trang báo "đã hết hạn".
+- Khi tiền bị gắn cờ, khách nhận thông báo trong ứng dụng **và email** (`msg_code = PAY_BACK`: khoản tiền không tính vào đơn và sẽ được hoàn), Staff phụ trách nhận thông báo `REFUND_DUE` dẫn tới trang Hoàn tiền. Mỗi khoản tiền chỉ báo một lần.
+- Quy tắc nghiệp vụ không đổi: tiền vào link cũ khi khách đã có giao dịch mới **không** thanh toán đơn (đi theo luồng hoàn tiền), như quyết định A07.
+
+**Trang kết quả `/payment/result`** kết luận theo các giao dịch chứ không chỉ theo trạng thái đơn:
+- Đơn ở trạng thái sau thanh toán (`CONFIRMED`, `AWAITING_ACCEPTANCE`, `READY_TO_DELIVER`, `DELIVERING`, `COMPLETED`) → "đã nhận thanh toán"; nếu còn tiền nợ hoàn thì có thêm một câu.
+- Có tiền nợ hoàn (`needs_refund` và `refund_state != DONE`) mà đơn chưa được thanh toán → "đã nhận tiền, nhưng chưa tính vào đơn" (đơn còn chờ: kèm nút thanh toán lại; đơn đã huỷ: chỉ xem đơn).
+- Đơn không còn nhận thanh toán và không có tiền → "đơn không còn chờ thanh toán" (trước đây báo "đã thanh toán").
+- **Trang đơn của khách** (`/orders/{id}/review`): từ bước cọc trở đi có khung "Có một khoản tiền không được tính vào đơn" khi còn giao dịch `refund_state = DUE`; với đơn `AWAITING_DEPOSIT` và `COMPLETED` (không có khung đơn đã cọc) các dòng hoàn tiền cũng hiện ở đây để khách theo dõi và nhập tài khoản nhận hoàn.
+- **Trang của Staff**: lịch sử thanh toán gắn nhãn theo `refund_state` (chờ hoàn / đang hoàn / đã hoàn); bảng giao hàng báo khoản chưa hoàn bằng lời của xưởng và dẫn tới trang Hoàn tiền; chi tiết đơn nêu ảnh nào bị cảnh báo chất lượng và vì sao (`quality_result.issues`).
+- Đơn còn chờ, giao dịch cuối của bước đó `FAILED` → "thanh toán không thành công, không có tiền nào bị trừ". Giao dịch cuối đã đóng (`CANCELLED`) hoặc không có → "chưa có khoản thanh toán nào được ghi nhận" (trước đây báo "không thành công"); trang chờ 15 giây cho webhook đến trễ trước khi kết luận.
 
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 

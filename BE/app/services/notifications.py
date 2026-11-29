@@ -6,6 +6,10 @@ error is only logged. What leaves the process (e-mail, the live SSE push) waits 
 nothing: the ids are kept on the session and handled by an `after_commit` hook, which re-reads them in a fresh session (rows
 discarded by a later rollback simply are not found). The e-mail row gets `sent_at` once the mailer accepted it; a failed send
 leaves it NULL (a retry job belongs to Phase 5).
+
+A notification may carry a file for its e-mail (`attachment`, 2026-11-29: the quotation PDF). It is kept with the pending
+ids until the commit and sent with that e-mail only; the in-app row never has one. The retry job reads the file again from
+the storage (`background_jobs.email_retry`), because nothing of it is kept here after the request.
 """
 from __future__ import annotations
 
@@ -19,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.domain import notification_messages as nm
-from app.integrations.mailer import ConsoleMailer, get_mailer
+from app.integrations.mailer import Attachment, ConsoleMailer, get_mailer
 from app.models.account import Account
 from app.models.notification import Notification, NotificationChannel, NotificationType
 from app.services.notification_stream import broker
@@ -27,7 +31,10 @@ from app.services.notification_stream import broker
 log = logging.getLogger("app.notify")
 
 _PENDING = "notify_pending"
+_FILES = "notify_files"                     # e-mail notification id -> the file that goes with it
 _HOOKED = "notify_hooked"
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024      # a larger file is left out and the e-mail goes without it
+ATTACHED_NOTE = "\n\nBản báo giá (PDF) được đính kèm theo email này."
 MAIL_FOOTER = "\n\n--\nXem chi tiết trong ứng dụng AI-VHRS. Đây là email tự động, vui lòng không trả lời."
 
 
@@ -36,7 +43,8 @@ def _now() -> datetime:
 
 
 # ---------------------------------------------------------------------------------------------------------- writing
-def notify(session: Session, *, account_id: int | None, order_id: int | None, msg_code: str, **params: Any) -> None:
+def notify(session: Session, *, account_id: int | None, order_id: int | None, msg_code: str,
+           attachment: Attachment | None = None, **params: Any) -> None:
     if account_id is None:
         return
     try:
@@ -56,6 +64,11 @@ def notify(session: Session, *, account_id: int | None, order_id: int | None, ms
             session.add_all(rows)
             session.flush()
         _pending(session).extend(r.id for r in rows)
+        if attachment is not None and msg.email:
+            if len(attachment.data) <= MAX_ATTACHMENT_BYTES:
+                session.info.setdefault(_FILES, {})[rows[1].id] = attachment
+            else:
+                log.warning("attachment %s left out of the e-mail: %s bytes", attachment.filename, len(attachment.data))
     except Exception:                                    # noqa: BLE001
         log.exception("notification not stored: account=%s code=%s", account_id, msg_code)
 
@@ -83,6 +96,7 @@ def _pending(session: Session) -> list[int]:
 def _after_soft_rollback(session: Session, previous_transaction) -> None:
     if previous_transaction.parent is None:              # the whole transaction, not a SAVEPOINT
         session.info.pop(_PENDING, None)
+        session.info.pop(_FILES, None)
 
 
 def _after_commit(session: Session) -> None:
@@ -94,8 +108,11 @@ def _after_commit(session: Session) -> None:
     # e-mail of every notification but the last of a request were silently dropped) and, with the pool busy, waited for a
     # connection while holding the order's lock: a deadlock that only the 30 s pool timeout ended.
     ids = session.info.pop(_PENDING, None)
-    if ids:
-        dispatch(ids)
+    files = session.info.pop(_FILES, None)
+    if ids and files:
+        dispatch(ids, files)
+    elif ids:
+        dispatch(ids)                                    # as before files existed: most requests have none
 
 
 # ---------------------------------------------------------------------------------------------------------- delivery
@@ -104,8 +121,9 @@ def _new_session() -> Session:
     return _factory()()
 
 
-def dispatch(ids: list[int]) -> None:
-    """After the commit: push the in-app rows to open streams and send the e-mails. Never raises."""
+def dispatch(ids: list[int], files: dict[int, Attachment] | None = None) -> None:
+    """After the commit: push the in-app rows to open streams and send the e-mails (each with its file, if it has one).
+    Never raises."""
     try:
         with _new_session() as s:
             rows = s.execute(select(Notification, Account.email).join(Account, Account.id == Notification.account_id)
@@ -115,7 +133,8 @@ def dispatch(ids: list[int]) -> None:
                 if n.channel == NotificationChannel.IN_APP:
                     broker.publish(n.account_id, payload(n))
                 elif n.sent_at is None and email:
-                    mails.append((n.id, email, n.title, n.body))
+                    file = (files or {}).get(n.id)
+                    mails.append((n.id, email, n.title, n.body, [file] if file is not None else []))
     except Exception:                                    # noqa: BLE001
         log.exception("notification dispatch failed for ids=%s", ids)
         return
@@ -128,11 +147,16 @@ def dispatch(ids: list[int]) -> None:
         threading.Thread(target=_send, args=(mailer, mails), name="notify-mail", daemon=True).start()
 
 
-def _send(mailer, mails: list[tuple[int, str, str, str]]) -> None:
+def _send(mailer, mails: list[tuple]) -> None:
+    """`mails`: (notification id, address, title, body) and, optionally, the list of files that go with it."""
     sent = []
-    for nid, to, title, body in mails:
+    for nid, to, title, body, *rest in mails:
+        files = list(rest[0]) if rest and rest[0] else []
         try:
-            mailer.send(to, f"[AI-VHRS] {title}", body + MAIL_FOOTER)
+            if files:
+                mailer.send(to, f"[AI-VHRS] {title}", body + ATTACHED_NOTE + MAIL_FOOTER, attachments=files)
+            else:
+                mailer.send(to, f"[AI-VHRS] {title}", body + MAIL_FOOTER)
             sent.append(nid)
         except Exception:                                # noqa: BLE001 - sent_at stays NULL
             log.exception("notification e-mail %s not sent", nid)

@@ -84,6 +84,12 @@ CATALOG: dict[str, _T] = {
                         lambda p: f"Đơn {p['code']} đã được huỷ."
                                   + (f" Số tiền được hoàn: {money(p['refund_amount'])}."
                                      if p.get("refund_amount") not in (None, "0", "0.00", 0) else "")),
+    # Money reached us on a payment that no longer counted (a closed link, an order that stopped waiting, a second payment):
+    # it is not on the order and will be sent back. E-mailed too: the customer has just paid and may not be in the app.
+    "PAYMENT_NOT_APPLIED": ("PAYMENT", "PAY_BACK", True, False, lambda p: f"Khoản tiền của đơn {p['code']} sẽ được hoàn lại",
+                            lambda p: f"Xưởng đã nhận {money(p.get('amount'))} cho đơn {p['code']} qua một giao dịch không còn hiệu "
+                                      "lực (giao dịch đã đóng, sai số tiền, hoặc đơn không còn chờ khoản này). Khoản tiền này không được tính vào "
+                                      "đơn và xưởng sẽ hoàn lại cho bạn. Xưởng có thể liên hệ để xin thông tin tài khoản nhận hoàn."),
     "REFUND_REQUESTED": ("PAYMENT", None, False, False, lambda p: f"Đang hoàn tiền đơn {p['code']}",
                          lambda p: f"Xưởng đang xử lý hoàn {money(p.get('amount'))} cho đơn {p['code']}."),
     "REFUND_SENT": ("PAYMENT", None, False, False, lambda p: f"Đã hoàn tiền đơn {p['code']}",
@@ -116,6 +122,9 @@ CATALOG: dict[str, _T] = {
     "MESSAGE_UNCLAIMED": ("NEW_MESSAGE", None, False, True, lambda p: f"Tin nhắn ở đơn chưa có Staff: {p['code']}",
                           lambda p: f"Khách của đơn {p['code']} nhắn tin nhưng đơn chưa có Staff phụ trách."),
     # msg_code REFUND_DUE: the one workshop notification that opens the refunds desk; every other one opens the order
+    "ORPHAN_TO_REFUND": ("PAYMENT", "REFUND_DUE", False, False, lambda p: f"Cần hoàn tiền đơn {p['code']}",
+                         lambda p: f"Đơn {p['code']} nhận {money(p.get('amount'))} qua một giao dịch không còn hiệu lực. Khoản này "
+                                   "không tính vào đơn: mở trang Hoàn tiền để hoàn cho khách."),
     "REFUND_TO_PROCESS": ("PAYMENT", "REFUND_DUE", False, False, lambda p: f"Cần hoàn tiền đơn {p['code']}",
                           lambda p: f"Đơn {p['code']} đã huỷ, cần hoàn {money(p.get('amount'))} cho khách."),
     "ORDER_READY_TO_DELIVER": ("ORDER_STATUS_CHANGED", None, False, False, lambda p: f"Đơn {p['code']} sẵn sàng giao",

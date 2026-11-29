@@ -9,6 +9,8 @@ import { API_BASE, ApiError, api, apiFile, getTokens, refreshTokens } from './ap
 
 /** The draft the assistant works on (created when the first message is sent) and a reload of what changed on the server. */
 export type EnsureOrder = () => Promise<number>
+/** Uploads photos of handwriting as the order's photos; answers how many were added (0: cancelled, or every upload failed). */
+export type AttachPhotos = (files: File[]) => Promise<number>
 export type ReloadOrder = () => Promise<void>
 /** Loads a picture that needs the Bearer header and gives its object URL. */
 export type LoadUrl = () => Promise<string>
