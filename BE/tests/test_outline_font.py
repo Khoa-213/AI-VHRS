@@ -44,9 +44,11 @@ def test_garbage_is_not_a_font():
 
 def test_a_vietnamese_letter_becomes_a_body_and_separate_marks(src):
     g = src.char("ế")
-    assert g is not None and g.base and g.marks                  # e body, circumflex and acute as their own strokes
-    assert src.char("e").marks == []
-    assert src.char("ạ").marks                                   # the dot below is a mark too
+    assert g is not None and g.base and g.marks and g.tones      # e body, circumflex and acute as their own strokes
+    assert src.char("e").marks == [] and src.char("e").tones == []
+    assert src.char("ê").marks and src.char("ê").tones == []   # the circumflex is part of the letter (written right after it)
+    assert src.char("ạ").tones and src.char("ạ").marks == []   # the dot below is a tone mark (written after the word, S4)
+    assert src.char("t").marks and src.char("t").tones == []   # the t bar is part of the letter
     assert src.char(" ") is None
 
 

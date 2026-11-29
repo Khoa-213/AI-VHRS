@@ -18,6 +18,7 @@ from app.models.order import Order
 
 def begin(gateway: PaymentGateway) -> tuple[str, str]:
     """(transaction reference, mode label) for a new payment on `gateway`."""
+    gw.require_switched_on(gateway)                               # the Admin took this gateway off the checkout (2026-11-30)
     adapter = gw.real_adapter(gateway)
     if adapter is None:
         mock = gw.get_gateway()

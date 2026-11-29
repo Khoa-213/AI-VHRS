@@ -452,7 +452,7 @@ GET  .../sketches/compare?from_version=&to_version=                   U2: so sá
 GET  .../sketches/{version}/regions                                    U4: các vùng phục dựng (OT-1)
 POST .../sketches/{version}/regions/{region_id}/edit {action, note, strokes?, label?, text?, font?}   U4: sửa đúng 1 vùng → phiên bản mới (201 SketchOut)
 ```
-**Thứ tự nét: thứ tự đọc (đổi 2026-11-29, chủ dự án yêu cầu).** Robot viết theo dòng từ trên xuống, trong dòng từ trái qua phải; phác thảo sinh tự động **không còn** bị sắp lại để bớt quãng nhấc bút (bước U7 làm robot viết các từ nhảy lung tung). `trajectory.engine.path_order.method` = `reading-order-v1`, `travel_mm_before` = `travel_mm_after`, `reversed_strokes` = 0. Phác thảo sinh trước ngày này vẫn giữ thứ tự cũ cho tới khi sinh lại. Đoạn dưới là mô tả U7 cũ, chỉ để tra lịch sử.
+**Thứ tự nét: thứ tự đọc (đổi 2026-11-29, chủ dự án yêu cầu).** Robot viết theo dòng từ trên xuống, trong dòng từ trái qua phải; phác thảo sinh tự động **không còn** bị sắp lại để bớt quãng nhấc bút (bước U7 làm robot viết các từ nhảy lung tung). `trajectory.engine.path_order.method` = `reading-order-v1`, `travel_mm_before` = `travel_mm_after`, `reversed_strokes` = 0. Trong một từ (OT-3, đổi 2026-11-29): mỗi chữ viết thân chữ rồi ngay sau đó phần của chữ (gạch t, chấm i, mũ â/ê/ô, trăng ă); dấu thanh (sắc/huyền/hỏi/ngã/nặng) viết sau cả từ. Với font outline, các mảnh của một chữ được nối thành nét liền theo đường bút nên số nét ít hơn. Phác thảo sinh trước ngày này vẫn giữ thứ tự cũ cho tới khi sinh lại. Đoạn dưới là mô tả U7 cũ, chỉ để tra lịch sử.
 
 **(Cũ) Thứ tự nét (U7):** phác thảo sinh tự động (OT-1, OT-3) được sắp lại thứ tự **giữa các từ** để robot nhấc bút đi ít hơn; nét trong một từ (kể cả dấu thanh) giữ nguyên thứ tự và chiều, chỉ nét tự do (hình vẽ của khách, gạch chân / gạch ngang) có thể bị đảo chiều. Hệ quả FE thấy được: chấm xanh đầu nét trên ảnh xem trước có thể không theo thứ tự đọc; `trajectory.engine.path_order` = `{method, travel_mm_before, travel_mm_after, clusters, reversed_strokes}`; `SketchOut.estimated_writing_sec` đã tính theo thứ tự mới. Quỹ đạo Staff tải lên / sửa vùng (U4) **không** bị sắp lại. Với OT-1, `stroke_start` / `stroke_end` của vùng là vị trí sau khi sắp; `region_no` vẫn theo thứ tự đọc.
 
@@ -971,13 +971,13 @@ BE tự chạy mỗi 10 phút (khi bật `BACKGROUND_JOBS_ENABLED` trên server)
 | Email thông báo gửi lỗi | gửi lại trong 24 giờ |
 | Ảnh khách tải lên của đơn đã xong / đã huỷ quá 90 ngày (BR-23) | file bị xoá, `order_inputs` không còn hiện; bộ nét khách đồng ý lưu thì giữ. **Đang tắt** (chỉ đếm) cho tới khi chủ dự án bật `photo_purge_enabled` |
 
-Admin: `POST /admin/jobs/run {confirm: true, only?: ["quotation_expiry"|"deposit_deadline"|"acceptance"|"email_retry"|"photo_purge"]}` chạy ngay một lượt → `{ran, reason?, results: {việc: {...số liệu} | {error}}, started_at, seconds}` (`ran: false` khi một lượt khác đang chạy); `GET /admin/jobs/last` → kết quả lượt gần nhất (hoặc `null`).
+Admin: `POST /admin/jobs/run {confirm: true, only?: ["quotation_expiry"|"deposit_deadline"|"acceptance"|"stuck_orders"|"robot_watch"|"email_retry"|"photo_purge"|"ai_chat_purge"]}` (từ 2026-11-30 gọi tên được đủ 8 việc) chạy ngay một lượt → `{ran, reason?, results: {việc: {...số liệu} | {error}}, started_at, seconds}` (`ran: false` khi một lượt khác đang chạy); `GET /admin/jobs/last` → kết quả lượt gần nhất (hoặc `null`).
 
 ## 7l. Admin: tham số, tích hợp, dashboard hệ thống – Phase 5b (UC-49, UC-50, UC-52)
 
 | Việc | API |
 |---|---|
-| Tham số sửa được | `GET /admin/settings` → `[{key, label, value, is_default, updated_by, updated_at}]` (`is_default`: chưa có dòng trong DB, đang dùng mặc định của code) |
+| Tham số sửa được | `GET /admin/settings` → `[{key, label, value, is_default, updated_by, updated_at, type, min?, max?, options?}]` (`is_default`: chưa có dòng trong DB, đang dùng mặc định của code; `type` và khoảng / lựa chọn: xem mục 7z-12) |
 | Sửa một tham số | `PUT /admin/settings/{key} {value, reason?}` → dòng đó. Sai kiểu / ngoài khoảng: `422 INVALID_SETTING` (`message` nói rõ); khoá khác: `404 SETTING_NOT_EDITABLE`. Ghi AuditLog `SETTING_UPDATE` |
 | Tích hợp | `GET /admin/integrations` → `[{name, kind, mode, configured, toggleable, enabled}]` cho `VNPAY`, `MOMO`, `PAYOS`, `GHN`, `SMTP`, `STORAGE`, `SMS` (Phase 5e, `mode`: `MOCK` / `ESMS_SANDBOX` / `ESMS` / `SPEEDSMS`), `GOOGLE_LOGIN`. **Không** có khoá/mật khẩu nào trong kết quả |
 | Bật/tắt tích hợp | `PUT /admin/integrations/{name} {enabled, reason?}`: hiện chỉ `GHN`; còn lại `422 INTEGRATION_NOT_TOGGLEABLE` (khoá và chế độ đặt trên server) |
@@ -1575,6 +1575,96 @@ Phần dưới là bản 0036 gốc; chỗ nào nói "loại giấy" thì nay hi
 - **Trang của Staff**: lịch sử thanh toán gắn nhãn theo `refund_state` (chờ hoàn / đang hoàn / đã hoàn); bảng giao hàng báo khoản chưa hoàn bằng lời của xưởng và dẫn tới trang Hoàn tiền; chi tiết đơn nêu ảnh nào bị cảnh báo chất lượng và vì sao (`quality_result.issues`).
 - Đơn còn chờ, giao dịch cuối của bước đó `FAILED` → "thanh toán không thành công, không có tiền nào bị trừ". Giao dịch cuối đã đóng (`CANCELLED`) hoặc không có → "chưa có khoản thanh toán nào được ghi nhận" (trước đây báo "không thành công"); trang chờ 15 giây cho webhook đến trễ trước khi kết luận.
 
+## 7z-11. Đơn nhận tại xưởng không ai đến lấy (2026-11-30, không đổi DB)
+
+Quy tắc của chủ dự án. Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase; chưa gửi SMS / email thật**. Web `FE/`: đã làm (khung của Manager ở chi tiết đơn, dòng hạn chót ở trang đơn của khách).
+
+**Luồng**
+1. Giao thất bại không tự quay về `READY_TO_DELIVER`: Staff bấm chuyển sang nhận tại xưởng (`POST /workshop/orders/{id}/shipment/to-pickup`, không đổi).
+2. Đơn `READY_TO_DELIVER` nhận tại xưởng chờ quá `pickup_overdue_days` (7): tác vụ nền báo các Manager (`msg_code = PICK_LATE`), rồi **nhắc lại mỗi `pickup_overdue_remind_days` (1) ngày** cho tới khi có Manager ghi kết quả liên lạc. Chưa ghi thì đơn không tự huỷ.
+3. Manager liên lạc khách rồi ghi kết quả. `CONTACTED` (liên lạc được): đơn tự huỷ sau `pickup_cancel_after_contact_days` (7) ngày nếu vẫn không được nhận. `UNREACHABLE` (không liên lạc được): tự huỷ sau `pickup_cancel_unreachable_days` (3) ngày. **Đếm ngược tính từ lúc ghi**; ghi lại thì đếm lại từ đầu với số ngày của kết quả mới.
+4. Tới hạn mà đơn vẫn chờ nhận: tác vụ nền chuyển đơn sang `CANCELLED`, **không mở khoản hoàn nào** (quyết định của chủ dự án). Khách nhận thông báo và email (`PICK_EXP`); các Manager và Staff phụ trách được báo.
+
+**API (Manager)**
+- `GET /manager/orders/{id}/pickup-followup` → `{order_id, applies, waiting_since, waited_days, overdue_days, overdue, contacted_days, unreachable_days, mark, sms_enabled}`. `sms_enabled`: Admin đã bật công tắc gửi SMS văn bản (mục 7z-12); mặc định `false`, khi đó màn hình không nhắc gì tới SMS. `applies`: đơn đang `READY_TO_DELIVER` và nhận tại xưởng. `mark` (`null` khi chưa ghi): `{result, note, marked_at, marked_by_name, cancel_after_days, cancel_at}`.
+- `POST /manager/orders/{id}/pickup-contact {result: "CONTACTED" | "UNREACHABLE", note}` (ghi chú ít nhất 5 ký tự) → cùng dạng, thêm `sms`: `OFF` (công tắc SMS văn bản đang tắt: không thử gửi, không báo gì), `QUEUED` (đã chuyển đi gửi sau khi lưu), `NO_PHONE` (đơn không có số), `UNAVAILABLE` (công tắc bật nhưng máy chủ không gửi được SMS văn bản). Lỗi: `409 PICKUP_FOLLOWUP_UNSUPPORTED` (đơn không chờ nhận tại xưởng), `409 PICKUP_NOT_OVERDUE {waited_days, overdue_days}` (chưa quá hạn: chỉ ghi được sau khi quá hạn), `422 REASON_REQUIRED`.
+- Khi ghi, khách nhận thông báo trong ứng dụng + email (`msg_code = PICK_LAST`), nêu thời điểm hạn chót và rằng đơn sẽ bị huỷ, không hoàn tiền; khi công tắc SMS văn bản bật thì thêm một SMS tới số nhận hàng của đơn.
+- `GET /orders/{id}` (khách) thêm `pickup_cancel_at`: thời điểm đơn sẽ bị huỷ nếu chưa nhận, `null` khi chưa có kết quả liên lạc.
+
+**SMS**: **mặc định TẮT** (chủ dự án yêu cầu 2026-11-30, vì dịch vụ đang dùng chỉ gửi được mã xác minh); Admin bật bằng công tắc `sms_text_notifications_enabled` (mục 7z-12) khi nhà cung cấp gửi được tin văn bản. Khi bật: gửi sau khi lưu thành công, không chặn thao tác, lỗi chỉ ghi log và không gửi lại. Với `SMS_MODE=speedsms2fa` (chỉ gửi mã xác minh) hoặc khi chưa cấu hình, không gửi được SMS văn bản: API trả `sms = UNAVAILABLE`, khách vẫn nhận email và thông báo. Với eSMS dùng Brandname, nội dung phải khớp mẫu đã đăng ký với eSMS, nếu không nhà mạng từ chối.
+
+**Cấu hình** (trang Admin, `system_settings`): `pickup_overdue_days`, `pickup_overdue_remind_days`, `pickup_cancel_after_contact_days`, `pickup_cancel_unreachable_days`. Kết quả liên lạc được lưu bằng dòng nhật ký `PICKUP_CONTACT` (không thêm cột); tác vụ nền `stuck_orders` trả thêm `pickup_reminded` và `pickup_cancelled`.
+
+## 7z-12. Công tắc hệ thống Admin đổi được khi đang chạy; tham số nào cũng có kiểu để vẽ ô sửa (2026-11-30, không đổi DB)
+
+Chủ dự án yêu cầu: những thứ đang tắt hoặc đang ở chế độ thử phải đổi được trong vai trò Admin, không phải sửa code hay biến môi trường trên Render. Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase; chưa thử cổng thanh toán / GHN / SMS thật**. Web `FE/`: đã làm (trang Cài đặt của Admin).
+
+**Cái gì chuyển sang công tắc, cái gì không.** Công tắc chỉ là chế độ và cờ bật / tắt. **Khoá bí mật và địa chỉ của từng dịch vụ vẫn nằm ở biến môi trường của máy chủ**, không vào DB, không lên màn hình. Vì vậy chỉ chọn được chế độ mà máy chủ đã có đủ khoá: muốn chạy cổng thật lần đầu vẫn phải khai khoá và địa chỉ thật trên Render một lần, sau đó bật / tắt ở đây.
+
+| Khoá | Dạng | Cần mật khẩu | Ý nghĩa |
+|---|---|---|---|
+| `background_jobs_enabled` | bật / tắt | không | Tác vụ nền định kỳ (nhắc việc, đơn quá hạn, gửi lại email, dọn ảnh) |
+| `enable_docs` | bật / tắt | không | Trang `/docs`, `/redoc`, `/openapi.json` (tắt thì trả 404) |
+| `phone_reminders_enabled` | bật / tắt | không | Nhắc khách thêm và xác minh số điện thoại |
+| `motion_validation_required` | bật / tắt | không | Máy chủ tự kiểm quỹ đạo trước khi ghi mô phỏng đạt |
+| `sms_text_notifications_enabled` | bật / tắt | có | Gửi SMS văn bản cho khách (báo hạn chót nhận hàng). Không có biến môi trường, mặc định tắt |
+| `sms_mode` | `mock` / `esms` / `speedsms` / `speedsms2fa` | có | Nhà cung cấp SMS của máy chủ |
+| `esms_sandbox` | bật / tắt | có | eSMS ở chế độ thử (không gửi, không tính tiền) |
+| `carrier_mode` | `mock` / `sandbox` / `live` | có | Chế độ GHN |
+| `payment_mode` | `mock` / `sandbox` / `live` | có | Chế độ VNPay / MoMo |
+| `allow_test_payments` | bật / tắt | có | Thanh toán giả lập và sandbox xác nhận được đơn |
+
+**API (Admin)**
+- `GET /admin/runtime-switches` → `[{key, label, kind: "bool" | "choice", options: [{value, available, why}], value, server_value, overridden, sensitive, updated_by_name, updated_at}]`. `value`: đang áp dụng; `server_value`: giá trị trong cấu hình máy chủ (áp dụng lại khi bỏ giá trị Admin đặt); `options[].available = false` kèm `why`: máy chủ thiếu khoá, hoặc địa chỉ cổng thuộc môi trường khác (ví dụ chọn `live` khi URL còn là sandbox) → không chọn được.
+- `PUT /admin/runtime-switches/{key} {value, reason?, password?}` → dòng đó. **Có hiệu lực ngay** ở tiến trình nhận lệnh; tiến trình khác thấy sau vài giây (mỗi tiến trình đọc lại công tắc mỗi 5 giây). Công tắc `sensitive` bắt buộc `reason` (ít nhất 10 ký tự) và `password` (mật khẩu của chính Admin đang đăng nhập, nhập lại).
+- `POST /admin/runtime-switches/{key}/reset {reason?, password?}` → bỏ giá trị Admin đã đặt, công tắc theo cấu hình máy chủ. Cùng điều kiện với `PUT`.
+- Lỗi: `404 SWITCH_NOT_FOUND`, `422 INVALID_SWITCH_VALUE`, `422 REASON_REQUIRED`, `403 PASSWORD_INCORRECT` (ghi nhật ký `RUNTIME_SWITCH_DENIED`), `409 SWITCH_NOT_AVAILABLE` (`message` nêu máy chủ thiếu gì), `429 RATE_LIMITED` (20 lần / 5 phút).
+- Ghi AuditLog `RUNTIME_SWITCH_UPDATE` / `RUNTIME_SWITCH_RESET` (giá trị cũ, mới, lý do); các Admin khác nhận thông báo `msg_code = SYSTEM`.
+- `GET /admin/integrations` và `GET /admin/dashboard` phản ánh chế độ đang áp dụng (đọc qua `get_settings()`).
+
+**Tham số hệ thống có kiểu.** Mỗi dòng của `GET /admin/settings` thêm `type`: `int` (kèm `min`, `max`), `bool`, `choice` (kèm `options`), `order_types`, `fees`. Lấy từ chính hàm kiểm tra khi ghi nên không lệch nhau. Trang Admin vẽ ô sửa theo `type`, nên tham số thêm sau ở BE có ô sửa ngay (trước đây web chỉ sửa được 11 tham số biết tên, phần còn lại chỉ đọc, kể cả các số ngày của mục 7z-11 và hạn mức AI).
+
+**Lưu ở đâu.** Dòng `runtime.<khoá>` trong bảng `system_settings` (không thêm bảng, không thêm cột; chỉ có dòng khi Admin đã đổi). Mất kết nối DB thì giữ giá trị biết gần nhất; chưa từng đọc được thì theo biến môi trường như trước.
+
+## 7z-13. Admin: mở khoá đăng nhập, phiên, mật khẩu; công tắc dạng số; tắt từng cổng thanh toán; công cụ hệ thống (2026-11-30, không đổi DB)
+
+Chủ dự án yêu cầu quét project và thêm những gì Admin còn chưa chỉnh được ("ví dụ mở khoá tài khoản đang bị khoá do nhập sai mật khẩu"). Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase; chưa gửi email thật**. Web `FE/`: đã làm (trang Tài khoản và trang Cài đặt của Admin).
+
+**Tài khoản**
+- `GET /admin/accounts` mỗi dòng thêm `login_locked_until` (đang tạm khoá do nhập sai mật khẩu tới thời điểm đó, `null` = không khoá; **khác** trạng thái `LOCKED` do Admin đặt), `failed_login_count`, `active_sessions`. Tham số mới `login_locked=true|false`.
+- `POST /admin/accounts/{id}/unlock-login {reason?}` → dòng tài khoản. Xoá khoá tạm và bộ đếm lần sai. Mở được cả cho tài khoản Admin khác (Admin bị khoá không tự mở được). `409 LOGIN_NOT_LOCKED` khi không có gì để mở. Nhật ký `ACCOUNT_LOGIN_UNLOCK`.
+- `GET /admin/accounts/{id}/sessions` → `[{created_at, expires_at, ip_address, user_agent}]` (thiết bị đang đăng nhập, mới nhất trước, tối đa 50; không trả token hay mã phiên).
+- `POST /admin/accounts/{id}/sessions/revoke {reason?}` → `{revoked}`. Đăng xuất khỏi mọi thiết bị, tài khoản giữ nguyên trạng thái. Nhật ký `ACCOUNT_SESSIONS_REVOKE`.
+- `POST /admin/accounts/{id}/password-reset-email` → dòng tài khoản. Gửi đúng email đặt lại mật khẩu của nút "Quên mật khẩu"; Admin không thấy mã. `409 ACCOUNT_NOT_ACTIVE`, `429 OTP_RESEND_TOO_SOON` / `OTP_DAILY_LIMIT`. Nhật ký `ACCOUNT_PASSWORD_RESET_MAIL`.
+- `POST /admin/accounts/{id}/password {new_password, password, reason}` → dòng tài khoản. **Chỉ Staff, Technical Staff, Manager** (khách hàng: `422 ROLE_NOT_ALLOWED`, hãy gửi email đặt lại). `password` là mật khẩu của chính Admin nhập lại (`403 PASSWORD_INCORRECT`, ghi `ACCOUNT_PASSWORD_DENIED`), `reason` ít nhất 10 ký tự (`422 REASON_REQUIRED`), `422 WEAK_PASSWORD`. Tài khoản bị đăng xuất khỏi mọi thiết bị, khoá tạm được gỡ, chủ tài khoản nhận email báo mật khẩu đã đổi. Nhật ký `ACCOUNT_PASSWORD_SET` (không lưu mật khẩu).
+- `PATCH /admin/accounts/{id}` nhận thêm `full_name`, `phone` (`null` = xoá số) cho tài khoản nội bộ; số mới phải xác minh lại. Khách hàng: `422 PROFILE_NOT_EDITABLE`. Thân cũ (`status`, `role`, `reason`, `force`) không đổi.
+- Giới hạn chung: không thao tác trên chính mình (`403 SELF_CHANGE`); tài khoản Admin khác chỉ nhận mở khoá đăng nhập và email đặt lại (còn lại `403 ADMIN_PROTECTED`).
+
+**Công tắc dạng số** (cùng API mục 7z-12). Mỗi dòng của `GET /admin/runtime-switches` thêm `group` (`ops`, `security`, `otp`, `sms`, `carrier`, `payment`, `ai`) và, với `kind = "int"`, `min`, `max`, `unit` (`seconds` / `minutes` / `days` / `times`). `PUT` nhận số nguyên trong khoảng, ngoài khoảng `422 INVALID_SWITCH_VALUE`.
+
+| Khoá | Khoảng | Cần mật khẩu | Ý nghĩa |
+|---|---|---|---|
+| `max_failed_logins` | 3–20 lần | không | Sai mật khẩu liên tiếp bấy nhiêu lần thì tạm khoá đăng nhập |
+| `lockout_minutes` | 1–1440 phút | không | Thời gian tạm khoá |
+| `access_token_ttl_min` | 5–240 phút | không | Thời hạn access token (token cấp sau khi đổi) |
+| `refresh_token_ttl_days` | 1–90 ngày | không | Thời hạn một lần đăng nhập (lần đăng nhập sau khi đổi) |
+| `rate_limit_enabled` | bật / tắt | có | Giới hạn tốc độ gọi API theo IP |
+| `otp_ttl_seconds` | 60–1800 giây | không | Thời hạn mã OTP qua SMS |
+| `otp_max_attempts` | 3–10 lần | không | Số lần nhập sai một mã |
+| `otp_resend_seconds` | 30–600 giây | không | Chờ giữa hai lần gửi mã |
+| `otp_daily_limit` | 1–20 lần | không | Số mã tối đa trong 24 giờ |
+| `background_jobs_interval_seconds` | 60–86400 giây | không | Chu kỳ tác vụ nền (đọc lại mỗi lượt) |
+| `payment_expire_minutes` | 5–120 phút | không | Thời hạn link thanh toán mới |
+| `gateway_vnpay_enabled`, `gateway_momo_enabled`, `gateway_payos_enabled` | bật / tắt | có | Nhận thanh toán mới qua cổng đó. Mặc định bật |
+| `ai_max_concurrent_turns` | 1–10 | không | Số lượt trợ lý AI chạy cùng lúc trên một tiến trình |
+| `ai_turn_deadline_seconds` | 30–300 giây | không | Thời gian tối đa cho một lượt trả lời AI |
+
+**Tắt một cổng thanh toán.** `GET /payments/gateways` trả `enabled: false` cho cổng đã tắt (FE vốn chỉ hiện cổng `enabled`); tạo thanh toán mới trên cổng đó → `503 GATEWAY_DISABLED {gateway}`. **Giao dịch đã tạo không bị ảnh hưởng**: IPN / webhook, kiểm tra trạng thái và hoàn tiền vẫn chạy, tiền về vẫn được ghi nhận. `GET /admin/integrations`: `configured` = máy chủ chạy được cổng, `enabled` = đang nhận thanh toán mới.
+
+**Công cụ hệ thống**
+- `POST /admin/rate-limits/reset {reason?}` → `{cleared}`. Xoá bộ đếm giới hạn tốc độ trong bộ nhớ của tiến trình nhận lệnh (gỡ `429` cho người bị chặn nhầm); giới hạn vẫn bật. Nhật ký `RATE_LIMIT_RESET`.
+- `POST /admin/mail/test` → `{sent, mode: "LIVE" | "CONSOLE", to, error}`. Gửi một email thử tới địa chỉ của chính Admin; `CONSOLE` = máy chủ chưa cấu hình SMTP (thư chỉ ghi log); `sent: false` kèm `error` khi máy chủ thư từ chối. 5 lần / 10 phút. Nhật ký `MAIL_TEST`.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
@@ -1653,6 +1743,10 @@ Phần dưới là bản 0036 gốc; chỗ nào nói "loại giấy" thì nay hi
 | `INVALID_REWRITE_REASON`, `REWRITE_NOTE_REQUIRED` | 422 | Lý do viết lại thiếu/sai | bắt chọn lý do và mô tả |
 | `STOCK_NEGATIVE`, `NO_CHANGES`, `INVALID_PRICING`, `CODE_TAKEN` | 409/422 | Quản trị danh mục | hiện `message` |
 | `RATE_LIMITED` | 429 | Gọi quá nhanh | chờ `Retry-After` giây |
+| `PASSWORD_INCORRECT` | 403 | Admin nhập lại mật khẩu sai khi đổi công tắc liên quan tới tiền (7z-12) hoặc đặt mật khẩu cho người khác (7z-13) | báo sai mật khẩu, giữ form |
+| `LOGIN_NOT_LOCKED`, `ACCOUNT_NOT_ACTIVE`, `PROFILE_NOT_EDITABLE`, `ADMIN_PROTECTED`, `SELF_CHANGE` | 409 / 422 / 403 | Công cụ của Admin trên một tài khoản (7z-13) | hiện câu báo, tải lại danh sách |
+| `GATEWAY_DISABLED` | 503 | Admin đã tắt cổng thanh toán này (7z-13) | bảo khách chọn cổng khác, tải lại `GET /payments/gateways` |
+| `SWITCH_NOT_AVAILABLE`, `INVALID_SWITCH_VALUE`, `SWITCH_NOT_FOUND` | 409 / 422 / 404 | Công tắc hệ thống: máy chủ thiếu khoá cho chế độ đó / giá trị sai / không có công tắc | hiện `message` (nêu máy chủ thiếu gì) / tải lại trang |
 | `STORAGE_NOT_CONFIGURED`, `STORAGE_UNAVAILABLE` | 503 | Chưa/không có kho file | báo lỗi tạm thời |
 
 Danh sách đầy đủ nằm trong Swagger (mục `responses` của từng endpoint) và lệnh liệt kê trong `../PROJECT_STATUS.md` (mục 5).

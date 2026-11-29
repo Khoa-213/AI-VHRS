@@ -76,15 +76,16 @@ def test_marks_are_the_writer_s_own_and_sit_where_vietnamese_puts_them():
     src = StyleSource(synthetic_set(), seed=1)
     base_top = _box(src.char("a").base)[1]
     up = src.char("ấ")                                            # circumflex, then the acute above it
-    assert len(up.marks) >= 2 and all(_box([m])[3] < base_top for m in up.marks)
-    hat, tone = sorted(up.marks, key=lambda m: -_box([m])[3])[:2]
+    assert len(up.marks) == 1 and len(up.tones) == 1               # the hat goes with the letter, the tone after the word
+    assert all(_box([m])[3] < base_top for m in up.marks + up.tones)
+    hat, tone = up.marks[0], up.tones[0]
     assert _box([tone])[3] <= _box([hat])[1] + 0.5                # the tone sits on top of the hat, not through it
     dot = src.char("ạ")
-    assert len(dot.marks) == 1 and _box(dot.marks)[1] > 9.0      # under the baseline (y = 9)
+    assert len(dot.tones) == 1 and _box(dot.tones)[1] > 9.0      # under the baseline (y = 9)
     i_plain, i_acute = src.char("i"), src.char("í")
     assert len(i_acute.base) == len(i_plain.base) - 1              # the dot of the i gives way to the tone mark
     horn = src.char("ở")
-    assert horn is not None and len(horn.marks) == 1               # ơ comes from the sheet, the hook is added
+    assert horn is not None and len(horn.tones) == 1               # ơ comes from the sheet, the hook is added
 
 
 def test_a_letter_repeated_takes_another_sample_each_time_and_the_same_content_gives_the_same_strokes():

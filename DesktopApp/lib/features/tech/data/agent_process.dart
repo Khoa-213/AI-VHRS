@@ -174,7 +174,12 @@ class AgentController extends StateNotifier<AgentState> {
   }
 
   /// Starts the agent as [email]. The password goes to the child's environment only.
-  Future<void> start({required String email, required String password}) async {
+  ///
+  /// [refreshToken] is this app's own sign-in: the agent continues THAT login session instead of opening one of its own, so the
+  /// workstation key it takes is bound to the session that sends the REAL commands (D03 / 1a: the backend accepts REAL run, dry
+  /// run and align only from the session the agent's key was issued to). Without it the key is bound to the agent's own login
+  /// and every REAL motion command from this app is refused with REAL_ONLY_AT_WORKSTATION.
+  Future<void> start({required String email, required String password, String? refreshToken}) async {
     final info = state.info;
     if (info == null || busy) return;
     if (!File(info.python).existsSync()) {
@@ -193,6 +198,7 @@ class AgentController extends StateNotifier<AgentState> {
         {
           'VHRS_TECH_EMAIL': email,
           'VHRS_TECH_PASSWORD': password,
+          'VHRS_TECH_REFRESH_TOKEN': refreshToken ?? '',
           'VHRS_AGENT_KEY': '', // a key left in the shell must not replace this technician's session
           'VHRS_SCREEN_CODE': code, // the app's sign-in to the agent's local API as this technician (POST /api/screen-login)
           'PYTHONUNBUFFERED': '1',

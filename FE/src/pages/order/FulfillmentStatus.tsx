@@ -25,6 +25,12 @@ export default function FulfillmentStatus({ order, onChanged }: { order: Order; 
   return <section className="vh-stack" aria-label={t('sp.title')}>
     <h2 className="vh-h2">{t('sp.title')}</h2>
     <p className="vh-fine">{t(order.status === 'COMPLETED' ? 'sp.completed' : order.deliveryMethod === 'PICKUP' ? 'sp.customerPickup' : 'sp.customerDelivery')}</p>
+    {order.pickupCancelAt && (
+      <div className="vh-callout vh-callout--red" role="alert">
+        <b>{t('sp.lastCall', { when: stamp(order.pickupCancelAt) })}</b>
+        <span>{t('sp.lastCallBody')}</span>
+      </div>
+    )}
     <dl className="sp-customer-rows">
       <div><dt>{t('sp.method')}</dt><dd>{order.deliveryMethod ? t(`sp.method.${order.deliveryMethod}`) : t('sp.notChosen')}</dd></div>
       <div><dt>{t('sp.receiver')}</dt><dd>{order.deliveryAddress?.receiver || t('sp.unknown')}</dd></div>

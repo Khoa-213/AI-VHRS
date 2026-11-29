@@ -52,6 +52,13 @@ class FakeBackend:
         tok = req.headers.get("authorization", "")[7:]
         self.calls.append((req.method, path, body))
         self.tokens.append((path, tok))
+        if path == "/auth/login" and body["password"] == "bad":
+            return httpx.Response(401, json={"error": {"code": "INVALID_CREDENTIALS", "message": "x", "details": None}})
+        if path == "/auth/refresh" and body["refresh_token"].startswith("app-"):   # the desktop app's own session
+            if body["refresh_token"] == "app-ended":
+                return httpx.Response(401, json={"error": {"code": "TOKEN_INVALID", "message": "x", "details": None}})
+            return httpx.Response(200, json={"access_token": "tech-token", "refresh_token": "app-ref2",
+                                             "account": {"role": "TECHNICAL_STAFF", "full_name": "Ky Thuat"}})
         if path == "/auth/login":
             role = "CUSTOMER" if body["email"].startswith("cust") else "TECHNICAL_STAFF"
             return httpx.Response(200, json={"access_token": "tech-token", "refresh_token": "r1", "account": {"role": role, "full_name": "Ky Thuat"}})
@@ -127,7 +134,7 @@ def test_the_desktop_app_signs_the_screen_in_with_its_code_only(tmp_path):
     svc, c, be = make(tmp_path)
     code = "a" * 32
     assert c.post("/api/screen-login", json={"code": code}).json()["error"]["code"] == "SCREEN_CODE_INVALID"   # not started by the app
-    svc.screen_login = (code, "tech@x.vn", "pw")
+    svc.screen_login = (code, "tech@x.vn", "pw", None)
     assert c.post("/api/screen-login", json={"code": "b" * 32}).status_code == 401
     ok = c.post("/api/screen-login", json={"code": code})
     assert ok.status_code == 200 and ok.json()["access_token"] == "tech-token" and ok.json()["role"] == "TECHNICAL_STAFF"
@@ -593,3 +600,17 @@ def test_the_desktop_app_stops_the_agent_safely_by_a_stop_line_or_by_going_away(
         svc, c = _running(tmp_path / str(i))
         released, codes = watch(svc, **kw)
         assert released == [True] and codes == [0] and not svc._busy, kw
+
+
+def test_the_screen_sign_in_continues_the_apps_session_and_never_repeats_a_refused_password(tmp_path):
+    """2026-11-29: a wrong password kept by the app was sent on every screen sign-in and locked the account (5 refusals, 15 min).
+    With the app's refresh token no password is sent; a refused password is sent once, never again."""
+    svc, c, be = make(tmp_path)
+    code = "a" * 32
+    svc.screen_login = (code, "tech@x.vn", "bad", "app-ref1")
+    assert c.post("/api/screen-login", json={"code": code}).status_code == 200
+    assert [p for _, p, _ in be.calls] == ["/auth/refresh"]
+    svc.screen_login = (code, "tech@x.vn", "bad", "app-ended")          # the app signed out: fall back to the password, once
+    for _ in range(4):
+        assert c.post("/api/screen-login", json={"code": code}).status_code == 401
+    assert [p for _, p, _ in be.calls].count("/auth/login") == 1

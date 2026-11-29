@@ -38,6 +38,7 @@ def _int(lo: int, hi: int) -> Callable[[Any], int]:
         if not lo <= v <= hi:
             raise SettingError(f"phải từ {lo} đến {hi}")
         return v
+    check.meta = {"type": "int", "min": lo, "max": hi}      # what the Admin screen needs to draw the right editor
     return check
 
 
@@ -47,11 +48,15 @@ def _bool(v: Any) -> bool:
     return v
 
 
+_bool.meta = {"type": "bool"}
+
+
 def _choice(*options: str) -> Callable[[Any], str]:
     def check(v: Any) -> str:
         if not isinstance(v, str) or v not in options:
             raise SettingError(f"phải là một trong {list(options)}")
         return v
+    check.meta = {"type": "choice", "options": list(options)}
     return check
 
 
@@ -65,11 +70,17 @@ def _order_types(v: Any) -> list[str]:
     return sorted(set(v))
 
 
+_order_types.meta = {"type": "order_types"}
+
+
 def _fees(v: Any) -> dict[str, int]:
     keys = {"FLAT_BOX_A5", "FLAT_BOX_A4", "TUBE"}
     if not isinstance(v, dict) or set(v) != keys:
         raise SettingError(f"phải có đủ và chỉ các khoá {sorted(keys)}")
     return {k: _int(0, 1_000_000)(x) for k, x in v.items()}
+
+
+_fees.meta = {"type": "fees"}
 
 
 @dataclass(frozen=True)
@@ -87,6 +98,9 @@ SPECS: dict[str, Spec] = {
     "final_payment_remind_days": Spec(_int(1, 60), 3, "Nhắc khách thanh toán phần còn lại sau (ngày)"),
     "final_payment_overdue_days": Spec(_int(1, 180), 7, "Báo Quản lý khi đơn chờ thanh toán cuối quá (ngày)"),
     "pickup_overdue_days": Spec(_int(1, 180), 7, "Báo Quản lý khi đơn chờ khách đến nhận tại xưởng quá (ngày)"),
+    "pickup_overdue_remind_days": Spec(_int(1, 30), 1, "Nhắc lại Quản lý khi đơn quá hạn nhận chưa có kết quả liên lạc, mỗi (ngày)"),
+    "pickup_cancel_after_contact_days": Spec(_int(1, 180), 7, "Tự huỷ đơn chờ nhận sau khi đã liên lạc được với khách (ngày)"),
+    "pickup_cancel_unreachable_days": Spec(_int(1, 180), 3, "Tự huỷ đơn chờ nhận khi không liên lạc được với khách (ngày)"),
     "eta_cancel_threshold_days": Spec(_int(1, 60), 7, "Ngưỡng dời ETA cho huỷ hoàn 100% (ngày, BR-16)"),
     "max_upload_mb": Spec(_int(1, 20), 20, "Dung lượng tối đa mỗi file (MB)"),
     "max_pages_per_order": Spec(_int(1, 50), 10, "Số trang tối đa mỗi đơn"),
@@ -127,7 +141,8 @@ class AdminSystemService:
         out = []
         for key, spec in SPECS.items():
             row = rows.get(key)
-            out.append({"key": key, "label": spec.label, "value": row["value"] if row else spec.default,
+            out.append({"key": key, "label": spec.label, **getattr(spec.check, "meta", {}),
+                        "value": row["value"] if row else spec.default,
                         "is_default": row is None, "updated_by": row["updated_by"] if row else None,
                         "updated_at": row["updated_at"] if row else None})
         return out
@@ -168,8 +183,9 @@ class AdminSystemService:
         from app.integrations import payment_gateway as pg
         s = get_settings()
         flags = self._rows().get("integrations_enabled", {}).get("value") or {}
-        out = [{"name": g["gateway"], "kind": "PAYMENT", "mode": g["mode"], "configured": g["enabled"], "toggleable": False,
-                "enabled": g["enabled"]} for g in pg.gateway_status()]
+        # `enabled`: offered to customers now. The Admin's own switch of a gateway is a run-time switch (gateway_*_enabled).
+        out = [{"name": g["gateway"], "kind": "PAYMENT", "mode": g["mode"], "configured": g["available"], "toggleable": False,
+                "enabled": g["available"] and g["switched_on"]} for g in pg.gateway_availability()]
         out.append({"name": "GHN", "kind": "CARRIER", "mode": s.carrier_mode.upper(),
                     "configured": bool(s.ghn_token and s.ghn_shop_id) or s.carrier_mode == "mock", "toggleable": True,
                     "enabled": bool(flags.get("GHN")) if isinstance(flags, dict) else False})
@@ -189,6 +205,21 @@ class AdminSystemService:
         out.append({"name": "GOOGLE_LOGIN", "kind": "AUTH", "mode": "LIVE", "configured": bool(s.google_client_id),
                     "toggleable": False, "enabled": bool(s.google_client_id)})
         return out
+
+    def mail_test(self, mailer: Any) -> dict[str, Any]:
+        """One test e-mail to the Admin's own address, sent now so that the answer says whether the mail server took it."""
+        s = get_settings()
+        mode = "LIVE" if s.smtp_host and (s.smtp_from or s.smtp_user) else "CONSOLE"
+        error = None
+        try:
+            mailer.send(self.admin.email, "Email thử từ AI-VHRS",
+                        "Xin chào,\n\nĐây là email thử do Admin gửi từ trang Cài đặt để kiểm tra cấu hình gửi thư của hệ thống. "
+                        "Bạn không cần làm gì thêm.\n\nXưởng Nét Việt")
+        except Exception as exc:                # noqa: BLE001 - the mail server's refusal is the answer
+            error = f"{type(exc).__name__}: {exc}"[:300]
+        audit.record(self.session, actor_id=self.admin.id, action="MAIL_TEST", entity_type="system", entity_id=None,
+                     new={"mode": mode, "sent": error is None, "error": error}, ip=self.ip)
+        return {"sent": error is None, "mode": mode, "to": self.admin.email, "error": error}
 
     def set_integration(self, name: str, enabled: bool, reason: str | None) -> dict[str, Any]:
         name = name.upper()

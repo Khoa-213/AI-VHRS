@@ -2,14 +2,15 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import security
 from app.core.errors import AppError
 from app.integrations.locations import normalize_address
-from app.models.account import Account, AccountStatus, RoleCode
+from app.models.account import AuthSession, Account, AccountStatus, RoleCode
 from app.repositories.accounts import AccountRepository
+from app.repositories.sessions import SessionRepository
 from app.services import audit, phone_reminders
 
 # BR-01: Admin creates internal accounts; Admin itself is system-provisioned.
@@ -85,8 +86,102 @@ class AccountAdminService:
             hub.forget_robot_keys(key.robot_id)
         return n
 
+    # ------------------------------------------------------------------ tools on one account (2026-11-30, second batch)
+    def _target(self, account_id: int, *, other_admins: bool = False) -> Account:
+        """The account an action is about. Another Admin's account is touched only by the harmless actions (`other_admins`),
+        and nobody acts on their own account here (the profile page does that)."""
+        acc = self.repo.get(account_id)
+        if acc is None:
+            raise AppError(404, "ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản.")
+        if acc.role.code == RoleCode.ADMIN.value and acc.id != self.actor.id and not other_admins:
+            raise AppError(403, "ADMIN_PROTECTED", "Không thể thay đổi tài khoản Admin.")
+        if acc.id == self.actor.id:
+            raise AppError(403, "SELF_CHANGE", "Không thể tự thay đổi tài khoản của chính mình.")
+        return acc
+
+    def security_of(self, accounts: list[Account]) -> dict[int, dict[str, Any]]:
+        """Per account: whether signing in is locked for a while by wrong passwords, and how many devices are signed in."""
+        now = utcnow()
+        ids = [a.id for a in accounts]
+        counts = dict(self.session.execute(
+            select(AuthSession.account_id, func.count()).where(
+                AuthSession.account_id.in_(ids), AuthSession.revoked_at.is_(None), AuthSession.expires_at > now)
+            .group_by(AuthSession.account_id)).all()) if ids else {}
+        return {a.id: {"login_locked_until": a.locked_until if a.locked_until and a.locked_until > now else None,
+                       "failed_login_count": a.failed_login_count or 0, "active_sessions": counts.get(a.id, 0)}
+                for a in accounts}
+
+    def unlock_login(self, account_id: int, reason: str | None) -> Account:
+        """Lifts the lock that wrong passwords put on signing in (`MAX_FAILED_LOGINS`, `LOCKOUT_MINUTES`) and clears the
+        count. Not the LOCKED status, which the Admin sets and lifts with the account form. Another Admin's account may be
+        unlocked too: a locked Admin cannot do it themselves."""
+        acc = self._target(account_id, other_admins=True)
+        now = utcnow()
+        locked = bool(acc.locked_until and acc.locked_until > now)
+        if not locked and not acc.failed_login_count:
+            raise AppError(409, "LOGIN_NOT_LOCKED", "Tài khoản này không bị tạm khoá đăng nhập.")
+        old = {"locked_until": acc.locked_until.isoformat() if acc.locked_until else None,
+               "failed_login_count": acc.failed_login_count}
+        acc.failed_login_count, acc.locked_until = 0, None
+        audit.record(self.session, actor_id=self.actor.id, action="ACCOUNT_LOGIN_UNLOCK", entity_type="account",
+                     entity_id=acc.id, old=old, new={"locked_until": None, "failed_login_count": 0},
+                     reason=(reason or "").strip() or None, ip=self.ip)
+        return acc
+
+    def sessions(self, account_id: int) -> list[AuthSession]:
+        """The devices signed in now (newest first)."""
+        acc = self.repo.get(account_id)
+        if acc is None:
+            raise AppError(404, "ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản.")
+        return list(self.session.scalars(select(AuthSession).where(
+            AuthSession.account_id == acc.id, AuthSession.revoked_at.is_(None), AuthSession.expires_at > utcnow())
+            .order_by(AuthSession.created_at.desc()).limit(50)))
+
+    def revoke_sessions(self, account_id: int, reason: str | None) -> int:
+        """Signs the account out of every device (a lost phone, a password that may have leaked). The account itself stays
+        as it is: the owner signs in again."""
+        acc = self._target(account_id)
+        n = len(self.sessions(acc.id))
+        SessionRepository(self.session).revoke_all(acc.id)
+        audit.record(self.session, actor_id=self.actor.id, action="ACCOUNT_SESSIONS_REVOKE", entity_type="account",
+                     entity_id=acc.id, new={"sessions": n}, reason=(reason or "").strip() or None, ip=self.ip)
+        return n
+
+    def send_password_reset(self, account_id: int, auth: Any) -> Account:
+        """Sends the account the same reset e-mail "forgot password" sends. The Admin never sees the code."""
+        acc = self._target(account_id, other_admins=True)
+        if acc.status != AccountStatus.ACTIVE:
+            raise AppError(409, "ACCOUNT_NOT_ACTIVE", "Tài khoản đang bị khoá hoặc vô hiệu hoá: mở khoá trước khi gửi email đặt lại mật khẩu.")
+        auth.send_reset_code(acc)                 # 429 OTP_RESEND_TOO_SOON / OTP_DAILY_LIMIT reach the Admin
+        audit.record(self.session, actor_id=self.actor.id, action="ACCOUNT_PASSWORD_RESET_MAIL", entity_type="account",
+                     entity_id=acc.id, ip=self.ip)
+        return acc
+
+    def set_password(self, account_id: int, new_password: str, *, admin_password: str | None, reason: str | None,
+                     auth: Any) -> Account:
+        """A new password for an internal account (the Admin already chooses the first one when creating it). The Admin types
+        their own password again and a reason; the account is signed out everywhere and told by e-mail. A customer's password
+        is never chosen by someone else: send the reset e-mail instead."""
+        acc = self._target(account_id)
+        if acc.role.code not in INTERNAL_ROLES:
+            raise AppError(422, "ROLE_NOT_ALLOWED", "Chỉ đặt được mật khẩu cho tài khoản Staff, Technical Staff hoặc Manager. "
+                           "Với khách hàng, hãy gửi email đặt lại mật khẩu.")
+        reason = (reason or "").strip()
+        if len(reason) < 10:
+            raise AppError(422, "REASON_REQUIRED", "Đặt mật khẩu cho người khác cần ghi lý do (ít nhất 10 ký tự).")
+        if not admin_password or not security.verify_password(admin_password, self.actor.password_hash):
+            audit.record(self.session, actor_id=self.actor.id, action="ACCOUNT_PASSWORD_DENIED", entity_type="account",
+                         entity_id=acc.id, reason="sai mật khẩu xác nhận", ip=self.ip)
+            self.session.commit()                 # keep the trail although the request fails
+            raise AppError(403, "PASSWORD_INCORRECT", "Mật khẩu xác nhận không đúng.")
+        auth.set_password_for(acc, new_password)
+        audit.record(self.session, actor_id=self.actor.id, action="ACCOUNT_PASSWORD_SET", entity_type="account",
+                     entity_id=acc.id, new={"sessions_revoked": True}, reason=reason, ip=self.ip)
+        return acc
+
     def update(self, account_id: int, *, status: AccountStatus | None, role_code: str | None,
-               reason: str | None, force: bool = False) -> Account:
+               reason: str | None, force: bool = False, full_name: str | None = None, phone: str | None = None,
+               phone_given: bool = False) -> Account:
         acc = self.repo.get(account_id)
         if acc is None:
             raise AppError(404, "ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản.")
@@ -98,6 +193,18 @@ class AccountAdminService:
         old: dict[str, Any] = {}
         new: dict[str, Any] = {}
         action = "ACCOUNT_UPDATE"
+        # The name and phone of an internal account (the Admin created it and typed them). A customer's profile is the
+        # customer's own.
+        name = full_name.strip() if full_name is not None else None
+        if (name is not None and name != acc.full_name) or (phone_given and phone != acc.phone):
+            if acc.role.code not in INTERNAL_ROLES:
+                raise AppError(422, "PROFILE_NOT_EDITABLE", "Hồ sơ của khách hàng do chính khách sửa. Admin chỉ sửa tên và số "
+                               "điện thoại của tài khoản nội bộ.")
+            if name is not None and name != acc.full_name:
+                old["full_name"], new["full_name"], acc.full_name = acc.full_name, name, name
+            if phone_given and phone != acc.phone:
+                old["phone"], new["phone"] = acc.phone, phone
+                acc.phone, acc.phone_verified_at = phone, None      # a new number must be verified again (FR-53)
         # D05 (audit 2026-11-27): taking an account out of its job must not strand the work it holds. Until now locking a
         # Staff left their orders, refunds and ETA changes with nobody (only the assigned Staff may do those), and a locked
         # technician's started jobs could not be taken over by anyone.

@@ -17,6 +17,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const now = '2026-10-25T00:00:00Z'
 let actorRole = 'STAFF', mutations = 0, nextId = 100, shipmentError = false, closeBlocked = false
 const closed = []          // what the Manager's close sent
+const followup = { waited: 0, mark: null, calls: [], sms: false }      // the order's wait for collection, as the Manager's panel reads it; sms: the Admin's text-SMS switch (off by default)
 const order = { id: 42, code: 'VH-TEST-SHIPPING', customer_name: 'Test Customer', assigned_staff_id: 17, order_type: 'OT3_TEMPLATE', order_status: 'READY_TO_DELIVER', production_status: 'FINISHED', total_amount: '7400', deposit_amount: '3700', deposit_pct: '50', delivery_method: 'DELIVERY', delivery_address: { receiver: 'Test Recipient', phone: '0901234567', street: 'Test street', ward_name: 'Test ward', district_name: 'Test district', province_name: 'Test city' }, shipping_carrier: 'GHTK', shipping_service_code: 'STANDARD', quantity: 1, inputs: [], created_at: now, submitted_at: now, pickup_slot_start: now, pickup_slot_end: now, completed_at: null, received_confirmed_at: null }
 const payments = ['DEPOSIT','FINAL','SHIPPING'].map((type, i) => ({ id: i + 1, type, amount: i === 2 ? '30000' : '3700', status: 'SUCCESS', gateway: 'VNPAY', mode: 'MOCK', created_at: now }))
 // ... and money on a closed transaction that is still owed to the customer (not counted in the sums of the paid rows)
@@ -66,7 +67,7 @@ try {
     try {
       if (request.method !== 'GET') {
         mutations++
-        assert.ok(actorRole === 'STAFF' || path === '/orders/42/receipt' || (actorRole === 'MANAGER' && path === '/manager/orders/42/close'), 'Read-only role attempted a mutation')
+        assert.ok(actorRole === 'STAFF' || path === '/orders/42/receipt' || (actorRole === 'MANAGER' && ['/manager/orders/42/close', '/manager/orders/42/pickup-contact'].includes(path)), 'Read-only role attempted a mutation')
       }
       if (path === '/me') data = { id: 17, email: 'test@example.test', full_name: 'Browser Test', role: actorRole, status: 'ACTIVE', addresses: [], created_at: now }
       else if (path === '/workshop/orders/42' || path === '/orders/42') data = order
@@ -78,6 +79,15 @@ try {
       else if (path === '/manager/orders/42/close-preview') data = closeBlocked
         ? { order_id: 42, order_status: order.order_status, allowed: false, error_code: 'SHIPMENT_IN_TRANSIT', message: 'Hàng đang trên đường giao.', refundable: '37400' }
         : { order_id: 42, order_status: order.order_status, allowed: true, error_code: null, message: null, refundable: '37400' }
+      // An order nobody comes to collect: what the Manager sees, and the record of calling the customer (2026-11-30)
+      else if (path === '/manager/orders/42/pickup-followup') data = { order_id: 42, applies: order.order_status === 'READY_TO_DELIVER' && order.delivery_method === 'PICKUP', waiting_since: now, waited_days: followup.waited, overdue_days: 7, overdue: followup.waited >= 7, contacted_days: 7, unreachable_days: 3, mark: followup.mark, sms_enabled: followup.sms }
+      else if (path === '/manager/orders/42/pickup-contact') {
+        assert.ok(['CONTACTED', 'UNREACHABLE'].includes(body.result) && body.note.trim().length >= 5 && followup.waited >= 7)
+        followup.calls.push(body)
+        const days = body.result === 'CONTACTED' ? 7 : 3
+        followup.mark = { result: body.result, note: body.note, marked_at: now, marked_by_name: 'Browser Test', cancel_after_days: days, cancel_at: new Date(Date.parse(now) + days * 86400000).toISOString() }
+        data = { order_id: 42, applies: true, waiting_since: now, waited_days: followup.waited, overdue_days: 7, overdue: true, contacted_days: 7, unreachable_days: 3, mark: followup.mark, sms_enabled: followup.sms, sms: followup.sms ? 'UNAVAILABLE' : 'OFF' }
+      }
       else if (path === '/manager/orders/42/close') {
         assert.ok(body.reason.trim().length >= 10 && Number.isInteger(body.refund_amount) && body.refund_amount >= 0 && body.refund_amount <= 37400)
         closed.push(body); order.order_status = 'CANCELLED'
@@ -273,6 +283,52 @@ try {
   await wait(`document.body.textContent.includes('Order cancelled. The customer has been notified.')`, 'accepted order cancelled')
   assert.equal(order.order_status, 'CANCELLED')
   order.order_status = 'READY_TO_DELIVER'; await role('MANAGER')
+  // An order nobody comes to collect (owner's rule 2026-11-30). Within its week the Manager only sees how long it has waited;
+  // once it is overdue the Manager records what came of calling the customer, and that starts the countdown to the cancellation.
+  order.delivery_method = 'PICKUP'; followup.waited = 2; followup.mark = null; await goto()
+  await wait(`document.body.textContent.includes('Waiting to be collected') && document.body.textContent.includes('The order is within its 7 days.')`, 'pickup follow-up, in time')
+  assert.equal(await evaluate(`!!(${button('Record the outcome')})`), false, 'nothing to record while the order is in time')
+  followup.waited = 9; await goto()
+  await wait(`document.body.textContent.includes('The order is overdue for collection.') && !!(${button('Record the outcome')})`, 'pickup follow-up, overdue')
+  assert.ok(await evaluate(`document.body.textContent.includes('9 days (overdue after 7 days)') && document.body.textContent.includes('you are reminded every day')`))
+  assert.ok(await evaluate(`(${button('Record the outcome')}).disabled`), 'the outcome of the call has to be written down')
+  const pfRadio = (label) => evaluate(`[...document.querySelectorAll('.wk-check')].find(l => l.textContent.includes(${JSON.stringify(label)})).querySelector('input[type=radio]').click()`)
+  assert.ok(await evaluate(`document.body.textContent.includes('Reached: the order is cancelled after 7 days') && document.body.textContent.includes('Not reached: the order is cancelled after 3 days')`), 'both outcomes with their days')
+  await pfRadio('Not reached')
+  await field('fieldset.sp-form textarea', 'Called three times, no answer')
+  await evaluate(`window.confirm=()=>false`); await click('Record the outcome'); await sleep(200)
+  assert.equal(followup.calls.length, 0, 'nothing is recorded when the confirmation is declined')
+  await evaluate(`window.asked=[];window.confirm=(q)=>{window.asked.push(q);return true}`); await click('Record the outcome')
+  await wait(`document.body.textContent.includes('The customer could not be reached.') && document.body.textContent.includes('Record the outcome again')`, 'not reached recorded')
+  assert.deepEqual(followup.calls, [{ result: 'UNREACHABLE', note: 'Called three times, no answer' }])
+  // Text SMS is off until the Admin switches it on (2026-11-30): nothing was tried, so the panel and the question say nothing of SMS.
+  const pfPanel = `([...document.querySelectorAll('section.wk-block')].find(s => s.textContent.includes('Waiting to be collected'))?.textContent ?? '')`
+  assert.ok(await evaluate(`${pfPanel}.includes('nothing is refunded') && ${pfPanel}.includes('in the app and by e-mail') && !${pfPanel}.includes('SMS')`), 'no word of SMS while text SMS is off')
+  assert.ok(await evaluate(`window.asked.length===1 && window.asked[0].includes('in the app and by e-mail') && !window.asked[0].includes('SMS')`), 'the question does not promise an SMS')
+  // The Admin switched text SMS on, but this server cannot send free text: the Manager is told what became of it.
+  followup.sms = true; await goto()
+  await wait(`${pfPanel}.includes('in the app, by e-mail and by SMS')`, 'SMS named once it is switched on')
+  await pfRadio('Not reached')
+  await field('fieldset.sp-form textarea', 'Called again, still no answer')
+  await evaluate(`window.asked=[];window.confirm=(q)=>{window.asked.push(q);return true}`); await click('Record the outcome')
+  await wait(`${pfPanel}.includes('This server cannot send a free-text SMS at the moment')`, 'what became of the SMS')
+  assert.ok(await evaluate(`window.asked[0].includes('by SMS')`))
+  assert.equal(followup.calls.length, 2)
+  await evaluate(`document.querySelector('fieldset.sp-form').scrollIntoView({block:'center'})`)
+  await writeFile(join(scratch, 'pickup-followup.png'), Buffer.from((await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })).data, 'base64'))
+  // the customer calls back: recorded again as reached, the count starts again with 7 days
+  await pfRadio('Reached')
+  await field('fieldset.sp-form textarea', 'Customer called back, comes on Friday')
+  await click('Record the outcome')
+  await wait(`document.body.textContent.includes('The customer was reached.')`, 'reached recorded')
+  assert.equal(followup.calls[2].result, 'CONTACTED')
+  // the Staff in charge do not record it (Manager only), and the customer's own page carries the last moment
+  await role('STAFF'); await goto(); await wait(`document.querySelector('.fulfillment')!==null`, 'staff view')
+  assert.equal(await evaluate(`document.body.textContent.includes('Waiting to be collected')`), false, 'the follow-up panel is the Manager\'s')
+  order.pickup_cancel_at = followup.mark.cancel_at
+  await role('CUSTOMER'); await goto('/orders/42/review')
+  await wait(`document.body.textContent.includes('Last moment to collect:') && document.body.textContent.includes('the order is cancelled and nothing is refunded')`, 'the customer sees the last moment')
+  order.pickup_cancel_at = null; followup.mark = null; followup.waited = 0
   await role('STAFF'); order.delivery_method='PICKUP'; await goto()
   await wait(`!!(${button('Confirm workshop handover')})`,'pickup panel')
   assert.ok(await evaluate(`(${button('Confirm workshop handover')}).disabled`))
@@ -306,6 +362,6 @@ try {
   order.delivery_method='DELIVERY'; shipments.push({id:150,order_id:42,carrier:'GHTK',service_code:'STANDARD',waybill_code:'MOCK-CUSTOMER-150',status:'DELIVERED',fee:'30000',mode:'MOCK',eta:now,created_at:now,picked_up_at:now,delivered_at:now,tracking_url:null})
   await goto('/orders/42/review'); await wait(`document.body.textContent.includes('MOCK-CUSTOMER-150')`,'customer tracking')
   assert.deepEqual(errors,[])
-  console.log('PASS: create, label, cancel with reason, replacement, mock pickup, failed/returned delivery, switch to collection and retry, Manager closes a stuck order, Staff cancel an accepted order, delivery completion, real shipment controls, unpaid/error guards, Manager read-only, pickup phone mismatch and completion, customer tracking/receipt, vi/ja and mobile. All API calls used local fixtures; backend and real orders were not modified.')
+  console.log('PASS: create, label, cancel with reason, replacement, mock pickup, failed/returned delivery, switch to collection and retry, Manager closes a stuck order, Manager records the call for an order overdue for collection (in time, overdue, not reached, reached again, the last moment on the customer page), Staff cancel an accepted order, delivery completion, real shipment controls, unpaid/error guards, Manager read-only, pickup phone mismatch and completion, customer tracking/receipt, vi/ja and mobile. All API calls used local fixtures; backend and real orders were not modified.')
   console.log('Screenshots: '+scratch)
 } finally { ws?.close(); browser?.kill(); server.closeAllConnections(); server.close() }

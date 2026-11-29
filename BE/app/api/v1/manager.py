@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.deps import SessionDep, client_ip, require_roles
-from app.api.ops_schemas import CloseOrderIn, CloseOrderOut, ClosePreviewOut
+from app.api.ops_schemas import CloseOrderIn, CloseOrderOut, ClosePreviewOut, PickupContactIn, PickupFollowupOut
 from app.api.schemas import ErrorOut, Page
 from app.api.staff_schemas import AssignIn, QuotationOut, ReasonIn, StaffBrief, WorkshopOrderRow
 from app.api.v1.orders import optional_storage
@@ -61,6 +61,28 @@ def reject(quotation_id: int, body: ReasonIn, session: SessionDep, manager: Mana
 def close_order_preview(order_id: int, session: SessionDep, manager: ManagerDep) -> ClosePreviewOut:
     from app.services import order_exits as ox
     return ClosePreviewOut(**ox.close_preview(session, order_id))
+
+
+@router.get("/orders/{order_id}/pickup-followup", response_model=PickupFollowupOut,
+            summary="Đơn chờ nhận tại xưởng: đã chờ bao lâu, đã quá hạn chưa, kết quả liên lạc đã ghi và ngày đơn sẽ tự huỷ (chỉ đọc)",
+            responses={404: {"model": ErrorOut, "description": "ORDER_NOT_FOUND"}})
+def pickup_followup(order_id: int, session: SessionDep, manager: ManagerDep) -> PickupFollowupOut:
+    from app.services import order_exits as ox
+    return PickupFollowupOut(**ox.pickup_followup(session, order_id))
+
+
+@router.post("/orders/{order_id}/pickup-contact", response_model=PickupFollowupOut,
+             summary="Quản lý ghi kết quả liên lạc với khách của một đơn quá hạn nhận tại xưởng; bắt đầu đếm ngược tới ngày tự huỷ",
+             description=("Chỉ với đơn `READY_TO_DELIVER` nhận tại xưởng đã chờ quá `overdue_days`. `CONTACTED`: liên lạc được, đơn "
+                          "tự huỷ sau `contacted_days` nếu vẫn không được nhận. `UNREACHABLE`: không liên lạc được, tự huỷ sau "
+                          "`unreachable_days`. Đếm ngược tính từ lúc ghi; ghi lại thì đếm lại từ đầu. Khách nhận thông báo trong "
+                          "ứng dụng, email và SMS (nếu máy chủ gửi được SMS văn bản) báo hạn chót. Khi tự huỷ không mở khoản hoàn nào."),
+             responses={404: {"model": ErrorOut, "description": "ORDER_NOT_FOUND"},
+                        409: {"model": ErrorOut, "description": "PICKUP_FOLLOWUP_UNSUPPORTED / PICKUP_NOT_OVERDUE"},
+                        422: {"model": ErrorOut, "description": "REASON_REQUIRED"}})
+def pickup_contact(order_id: int, body: PickupContactIn, session: SessionDep, manager: ManagerDep, request: Request) -> PickupFollowupOut:
+    from app.services import order_exits as ox
+    return PickupFollowupOut(**ox.mark_pickup_contact(session, manager, order_id, body.result, body.note, client_ip(request)))
 
 
 @router.post("/orders/{order_id}/close", response_model=CloseOrderOut,

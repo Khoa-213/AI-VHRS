@@ -16,6 +16,7 @@ from app.integrations.storage import ObjectStorage, get_storage
 from app.models.account import Account, RoleCode
 from app.models.order import OrderInput, OrderInputKind, OrderStatus
 from app.repositories.orders import OrderRepository
+from app.services.order_exits import pickup_cancel_at
 from app.services.orders import OrderService
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
@@ -49,6 +50,7 @@ def _detail(svc: OrderService, order, warnings: list[str] | None = None) -> Orde
     out = OrderDetailOut.model_validate(order)
     out.inputs = [input_out(r) for r in svc.orders.inputs(order.id)]
     out.warnings = (warnings or []) + (["IMAGE_QUALITY_LOW"] if any(i.is_quality_warning for i in out.inputs) else [])
+    out.pickup_cancel_at = pickup_cancel_at(svc.session, order)
     return out
 
 

@@ -90,10 +90,12 @@ class StyleSource:
         return {"polys": polys, "dx": float(s["dx"]), "dy": float(s["dy"])} if polys else None
 
     # ---- composition (x-height units)
-    def _compose_xh(self, ch: str) -> tuple[list[Poly], list[Poly]] | None:
+    def _compose_xh(self, ch: str) -> tuple[list[Poly], list[Poly], list[Poly]] | None:
+        """(body, letter marks: hat / breve, tone mark). The tone is written after the word (S4), the hat right after
+        its letter (2026-11-29)."""
         direct = self._glyph(ch)
         if direct is not None:
-            return direct, []
+            return direct, [], []
         parts = unicodedata.normalize("NFD", ch)
         base_ch, rest = parts[0], list(parts[1:])
         if _HORN in rest:
@@ -114,6 +116,7 @@ class StyleSource:
         x0, top, x1, _ = _box(base)
         cx = (x0 + x1) / 2
         marks: list[Poly] = []
+        toned: list[Poly] = []
         for name in hats + [t for t in tones if t != "dot_below"]:
             m = self._mark(name)
             if m is None:
@@ -121,7 +124,7 @@ class StyleSource:
             mx0, mtop, mx1, _ = _box(m["polys"])
             left = cx + m["dx"] - (mx1 - mx0) / 2 - mx0
             floor = top + m["dy"]                              # the mark's bottom sits dy above the top of what is under it
-            marks.extend([(x + left, y + floor) for x, y in p] for p in m["polys"])
+            (marks if name in hats else toned).extend([(x + left, y + floor) for x, y in p] for p in m["polys"])
             top = floor + mtop
         if "dot_below" in tones:
             m = self._mark("dot_below")
@@ -130,22 +133,23 @@ class StyleSource:
             mx0, _, mx1, _ = _box(m["polys"])
             left = cx + m["dx"] - (mx1 - mx0) / 2 - mx0
             floor = m["dy"] - self.a_height             # under the baseline, as measured under the "a" of the sheet
-            marks.extend([(x + left, y + floor) for x, y in p] for p in m["polys"])
-        return base, marks
+            toned.extend([(x + left, y + floor) for x, y in p] for p in m["polys"])
+        return base, marks, toned
 
     # ---- layout-code interface
     def char(self, ch: str) -> CharGlyph | None:
         got = self._compose_xh(ch)
         if got is None:
             return None
-        base, marks = got
-        x0, _, x1, _ = _box(base + marks)
+        base, marks, toned = got
+        x0, _, x1, _ = _box(base + marks + toned)
         shift = SIDE_BEARING_XH - x0
 
         def conv(polys: list[Poly]) -> list[Poly]:
             return [[((x + shift) * self.u, BASELINE_UNITS + y * self.u) for x, y in p] for p in polys]
 
-        return CharGlyph(base=conv(base), marks=conv(marks), advance=(x1 - x0 + 2 * SIDE_BEARING_XH) * self.u)
+        return CharGlyph(base=conv(base), marks=conv(marks), advance=(x1 - x0 + 2 * SIDE_BEARING_XH) * self.u,
+                         tones=conv(toned))
 
     def missing(self, chars: str) -> list[str]:
         """The characters of `chars` this style cannot write (no sample consumed: uses a throwaway copy)."""

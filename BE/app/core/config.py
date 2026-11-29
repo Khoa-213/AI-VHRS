@@ -206,5 +206,13 @@ class Settings(BaseSettings):
 
 
 @lru_cache
-def get_settings() -> Settings:
+def env_settings() -> Settings:
+    """The settings exactly as the environment gives them (what the Admin screen shows as "the server's value")."""
     return Settings()  # type: ignore[call-arg]
+
+
+def get_settings() -> Settings:
+    """The settings every reader uses: the environment's, with the switches the Admin changed at run time on top
+    (core/runtime_switches.py). While nothing is overridden this is the environment's object itself."""
+    from app.core import runtime_switches
+    return runtime_switches.apply(env_settings())
