@@ -20,6 +20,8 @@ class SessionBackend(LinkBackend):
         self.logins = 0
         self.expire_access = False
         self.accepted_keys: set[str] = set()
+        self.refreshes = 0
+        self.key_bearers: list[str] = []                     # the access token each key was asked with (= its login session)
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path.removeprefix("/api/v1")
@@ -30,6 +32,9 @@ class SessionBackend(LinkBackend):
                 return httpx.Response(401, json={"error": {"code": "INVALID_CREDENTIALS", "message": "x", "details": None}})
             return httpx.Response(200, json={"access_token": f"acc{self.logins}", "refresh_token": "ref", "account": {"role": "TECHNICAL_STAFF"}})
         if path == "/auth/refresh":
+            if body["refresh_token"].startswith("app-ref"):                       # the desktop app's live session: same session id
+                self.refreshes += 1
+                return httpx.Response(200, json={"access_token": f"app-acc{self.refreshes}", "refresh_token": "app-ref2"})
             return httpx.Response(401, json={"error": {"code": "TOKEN_EXPIRED", "message": "x", "details": None}})
         if path.startswith("/technician/robot"):
             if self.expire_access:
@@ -41,6 +46,7 @@ class SessionBackend(LinkBackend):
                 if self.in_use:
                     return httpx.Response(409, json={"error": {"code": "ROBOT_IN_USE", "message": "Robot đang do người khác điều khiển.", "details": None}})
                 key = f"vhrs_ak_session{len(self.issued)}"
+                self.key_bearers.append(req.headers.get("authorization", "")[7:])
                 self.issued.append(key)
                 self.accepted_keys.add(key)
                 USERS[key] = USERS["tech-token"]                                # the backend would treat it as this technician on /technician/*
@@ -170,3 +176,30 @@ def test_the_link_needs_exactly_one_credential(tmp_path):
         LinkClient(svc)
     with pytest.raises(ValueError):
         LinkClient(svc, key="vhrs_ak_x", provider=object())
+
+
+def test_with_the_apps_refresh_token_the_key_belongs_to_the_apps_session():
+    """D03 / 1a: the backend takes REAL motion only from the session the key was issued to. The agent continues the app's
+    session (refresh keeps the session id) instead of logging in on its own, which bound the key to a second session."""
+    be = SessionBackend()
+    p = provider(be, refresh_token="app-ref1")
+    assert p.start() == "vhrs_ak_session0"
+    assert be.logins == 0 and be.refreshes == 1 and be.key_bearers == ["app-acc1"] and p.app_session
+
+
+def test_an_ended_app_session_falls_back_to_the_password_and_says_so():
+    be = SessionBackend()
+    p = provider(be, refresh_token="stale")
+    assert p.start() == "vhrs_ak_session0"
+    assert be.logins == 1 and be.key_bearers == ["acc1"] and not p.app_session
+
+
+def test_a_refused_password_is_never_sent_again():
+    """5 refused logins lock the account for 15 minutes: one refusal is enough to stop trying."""
+    be = SessionBackend()
+    p = provider(be, password="wrong", refresh_token="stale")
+    for _ in range(3):
+        with pytest.raises(SessionKeyError) as e:
+            p.start()
+        assert e.value.code == "LOGIN_FAILED"
+    assert be.logins == 1 and p.password_refused

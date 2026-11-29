@@ -5,6 +5,12 @@ Flow: log in with the technician's own account -> find the robot they hold a liv
 requested with the SAME instance_id; the backend lets the old key live a couple of minutes more, so the swap never looks like a lost
 link. If another app (or person) controls the robot the backend answers 409 ROBOT_IN_USE and this module refuses to start: nobody is
 pushed out. The password is kept in memory only for the day's re-logins and is never written anywhere.
+
+`refresh_token` (2026-11-29): the app's own sign-in. The agent then continues the app's login session (`/auth/refresh` keeps the
+session id) instead of opening its own, so the key is bound to the session that sends the REAL commands (D03 / 1a). Before, the
+agent always logged in with the password, its key was bound to that second session and the backend refused every REAL run, dry
+run and align from the app (REAL_ONLY_AT_WORKSTATION). The password stays as the fallback when the app's session has ended; the
+link then still works but REAL motion from the app is refused until the app signs in again and restarts the agent.
 """
 from __future__ import annotations
 
@@ -24,14 +30,17 @@ class SessionKeyError(Exception):
 
 class SessionKeyProvider:
     def __init__(self, backend_url: str, email: str, password: str, *, robot_id: int | None = None, instance_id: str | None = None,
-                 transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.monotonic):
+                 transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.monotonic,
+                 refresh_token: str | None = None):
         self.http = httpx.Client(base_url=backend_url.rstrip("/") + "/api/v1", transport=transport, timeout=15.0)
         self._email, self._password = email, password
         self.robot_id, self.instance_id = robot_id, instance_id or uuid.uuid4().hex
         self.clock = clock
         self._lock = threading.Lock()
         self._access: str | None = None
-        self._refresh: str | None = None
+        self._refresh: str | None = refresh_token or None
+        self.app_session = bool(refresh_token)                       # True while the key belongs to the app's own login session
+        self.password_refused = False                                # a refused password is never sent again (5 lock the account)
         self._key: str | None = None
         self._renew_at = 0.0
         self.expires_in = 0.0
@@ -57,7 +66,12 @@ class SessionKeyProvider:
             if r.status_code == 200:
                 self._access, self._refresh = r.json()["access_token"], r.json()["refresh_token"]
                 return
+        self.app_session = False                                      # a login of its own: a second session, see the module note
+        if self.password_refused:
+            raise SessionKeyError("LOGIN_FAILED", "Mật khẩu đã bị từ chối một lần; không thử lại để tài khoản không bị khoá.", 401)
         r = self.http.post("/auth/login", json={"email": self._email, "password": self._password})
+        if r.status_code == 401:
+            self.password_refused = True
         if r.status_code != 200:
             raise SessionKeyError("LOGIN_FAILED", "Đăng nhập thất bại (sai email/mật khẩu hoặc tài khoản bị khoá).", r.status_code)
         body = r.json()

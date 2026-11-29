@@ -13,7 +13,7 @@ class _Storage extends SecureStorageService {
   @override
   Future<String?> getAccessToken() async => access;
   @override
-  Future<String?> getRefreshToken() async => refresh;
+  Future<String?> getRefreshToken({Duration timeout = Duration.zero}) async => refresh;
   @override
   Future<void> saveAccessToken(String token) async => access = token;
   @override

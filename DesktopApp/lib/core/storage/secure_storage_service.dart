@@ -59,11 +59,13 @@ class SecureStorageService {
 
   // ─── Refresh Token ─────────────────────────────────────────────────
 
-  Future<String?> getRefreshToken() async {
+  /// [timeout]: 300 ms keeps every request fast; starting the robot agent waits longer, because an empty answer there makes the
+  /// agent open a second login session and every REAL command from this app is then refused (REAL_ONLY_AT_WORKSTATION).
+  Future<String?> getRefreshToken({Duration timeout = const Duration(milliseconds: 300)}) async {
     try {
       final val = await _storage
           .read(key: _refreshTokenKey, mOptions: _mOptions)
-          .timeout(const Duration(milliseconds: 300));
+          .timeout(timeout);
       if (val != null) {
         _memoryCache[_refreshTokenKey] = val;
         return val;
