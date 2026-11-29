@@ -147,7 +147,8 @@ def heartbeat(robot_id: int, body: HeartbeatIn, svc: TechSvc) -> dict:
 POSITION_ERRORS = {404: {"model": ErrorOut, "description": "ROBOT_NOT_FOUND / PAPER_NOT_FOUND / PAPER_POSITION_NOT_FOUND"},
                    409: {"model": ErrorOut, "description": "PAPER_POSITION_RETIRED"},
                    422: {"model": ErrorOut, "description": "INVALID_PROBE_POINTS / PROBE_CHECK_POINT_REQUIRED / PROBE_ORDER_MIRRORED / "
-                                                           "SHEET_SIZE_MISMATCH / PROBE_NOT_ON_PLANE / INVALID_CONFIG / REASON_REQUIRED"}}
+                                                           "SHEET_SIZE_MISMATCH / PROBE_NOT_ON_PLANE / INVALID_CONFIG / REASON_REQUIRED / "
+                                                           "PAPER_SIZE_REQUIRED / PAPER_SIZE_CONFLICT"}}
 
 
 def _positions(session: SessionDep, who: Account, request: Request) -> PaperPositionService:
@@ -155,7 +156,7 @@ def _positions(session: SessionDep, who: Account, request: Request) -> PaperPosi
 
 
 @technician_router.get("/robots/{robot_id}/paper-positions", response_model=PaperPositionsOut, responses=POSITION_ERRORS,
-                       summary="Toạ độ giấy đã lưu của một robot của tôi, và danh sách loại giấy kèm cờ đã đo hay chưa")
+                       summary="Toạ độ giấy đã lưu của một robot của tôi, theo khổ giấy, kèm cờ khổ nào đã đo")
 def my_paper_positions(robot_id: int, session: SessionDep, tech: TechDep, request: Request,
                        include_retired: bool = Query(False)) -> PaperPositionsOut:
     return PaperPositionsOut(**_positions(session, tech, request).list(robot_id, include_retired=include_retired))
@@ -163,13 +164,13 @@ def my_paper_positions(robot_id: int, session: SessionDep, tech: TechDep, reques
 
 @technician_router.post("/robots/{robot_id}/paper-positions", response_model=PaperPositionOut, responses=POSITION_ERRORS,
                         status_code=status.HTTP_201_CREATED,
-                        summary="Lưu toạ độ một loại giấy trên robot (4 góc đã đo + khối thông số chuyển động). Bản mới thay bản đang dùng",
+                        summary="Lưu toạ độ một khổ giấy (A4/A5/A6) trên robot (4 góc đã đo + khối thông số chuyển động). Bản mới thay bản đang dùng",
                         description=("Kiểm chặt hơn hiệu chuẩn của một job vì toạ độ này được dùng lại: ít nhất 4 điểm, không quay "
                                      "ngược chiều, và P0-P1 / P0-P2 phải khớp chiều rộng / chiều cao của khổ giấy (sai lệch tối đa "
                                      "10 mm). Robot phải là robot được giao cho kỹ thuật viên, hoặc đang có job của họ."))
 def save_paper_position(robot_id: int, body: PaperPositionIn, session: SessionDep, tech: TechDep, request: Request) -> PaperPositionOut:
     svc = _positions(session, tech, request)
-    row = svc.save(robot_id, paper_type_id=body.paper_type_id, probe_points=body.probe_points,
+    row = svc.save(robot_id, paper_size=body.paper_size, paper_type_id=body.paper_type_id, probe_points=body.probe_points,
                    frame_transform=body.frame_transform, note=body.note)
     return PaperPositionOut(**svc.out([row])[0])
 

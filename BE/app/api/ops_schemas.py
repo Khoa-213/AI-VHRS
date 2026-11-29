@@ -606,8 +606,10 @@ class CalibrationFromSavedIn(BaseModel):
 
 
 class PaperPositionIn(BaseModel):
-    """0036: the measured corners of one paper type on this robot, with the motion / workspace block of the station."""
-    paper_type_id: int = Field(ge=1)
+    """0036/0037: the measured corners of one paper size on this robot, with the motion / workspace block of the station.
+    Send `paper_size`; a `paper_type_id` (0036 clients) stands for its size."""
+    paper_size: Literal["A4", "A5", "A6"] | None = None
+    paper_type_id: int | None = Field(default=None, ge=1)
     probe_points: list[dict[str, float]] = Field(min_length=4, max_length=400, description="[{x,y,z}, ...] robot base frame, mm: "
                                                  "P0 top-left, P1 top-right, P2 bottom-left, then check points (P3 bottom-right).")
     frame_transform: dict[str, Any] | None = Field(default=None, description="The frame_transform block of calibration.json "
@@ -627,10 +629,12 @@ class PaperPositionRetireIn(BaseModel):
 class PaperPositionOut(BaseModel):
     id: int
     robot_id: int
-    paper_type_id: int
+    paper_size: str = Field(description="0037: the size these corners are for; every paper of this size uses them.")
+    width_mm: float = 0
+    height_mm: float = 0
+    paper_type_id: int | None = Field(default=None, description="The paper picked when measuring, if any (0036 rows).")
     paper_code: str = ""
     paper_name: str = ""
-    paper_size: str = ""
     probe_points: Any
     frame_transform: dict[str, Any] | None = None
     has_motion: bool = Field(default=False, description="The motion / workspace block is saved with it (needed for a REAL run).")
@@ -653,17 +657,28 @@ class PaperOfRobot(BaseModel):
     has_position: bool
 
 
+class PaperSizeOfRobot(BaseModel):
+    size: str
+    width_mm: float
+    height_mm: float
+    has_position: bool
+    papers: list[str] = Field(default_factory=list, description="Names of the papers on sale of this size.")
+
+
 class PaperPositionsOut(BaseModel):
     robot_id: int
     robot_code: str
     positions: list[PaperPositionOut]
-    papers: list[PaperOfRobot] = Field(description="Every paper on sale, with whether this robot has a position in use for it.")
+    sizes: list[PaperSizeOfRobot] = Field(default_factory=list, description="0037: A4, A5, A6, with whether this robot has a "
+                                          "position in use for that size.")
+    papers: list[PaperOfRobot] = Field(description="Every paper on sale, with whether this robot has a position in use for its size.")
     size_tolerance_mm: float = Field(default=10.0, description="P0-P1 / P0-P2 may differ from the paper's width / height by this much.")
 
 
 class SavedPositionInfo(BaseModel):
     id: int
-    paper_type_id: int
+    paper_size: str = ""
+    paper_type_id: int | None = None
     probes: int
     has_motion: bool
     measured_at: datetime

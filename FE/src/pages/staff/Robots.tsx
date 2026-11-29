@@ -391,7 +391,7 @@ export default function Robots() {
                 <tbody>
                   {papers.data.positions.map((x) => (
                     <tr key={x.id}>
-                      <td>{x.paperName} · {x.paperSize}</td>
+                      <td>{x.paperSize ? `${x.paperName} · ${x.paperSize}` : x.paperName}</td>
                       <td>{when(x.measuredAt)}</td>
                       <td>{x.measuredBy || '–'}</td>
                       <td className="num">{x.points}</td>
