@@ -4,6 +4,7 @@ import { useLocale, useT } from '../../../i18n'
 import { ApiError } from '../../../services/api'
 import { acceptAiPolicy, aiChatPolicy, type AiPolicy } from '../../../services/orderAi'
 import { errText, orderErrorKey } from '../../../services/orders'
+import { useBackdropClose } from '../../../hooks/useBackdropClose'
 
 const BULLET = '- '
 
@@ -79,11 +80,12 @@ export default function AiPolicyDialog({ onAccepted, onDecline }: Props) {
   const close = () => {
     if (!saving) onDecline()
   }
+  const backdrop = useBackdropClose(close)
 
   return (
     <dialog ref={dialog} className="oap" aria-labelledby="oap-title" aria-describedby="oap-lede" aria-busy={!policy && !loadErr}
       onCancel={(e) => { e.preventDefault(); close() }}
-      onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+      {...backdrop}>
       <div className="oap-card">
         <header className="oap-head">
           <span className="oa-avatar" aria-hidden="true"><Sparkle weight="fill" /></span>

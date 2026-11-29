@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useT } from '../../i18n'
 import type { PrivacyPolicy } from '../../services/orders'
 import BrandLogo from '../../components/ui/BrandLogo'
+import { useBackdropClose } from '../../hooks/useBackdropClose'
 import './privacy-dialog.css'
 
 /** `**bold**` inside one line. */
@@ -67,6 +68,7 @@ interface Props {
 export default function PrivacyDialog({ policy, busy, onAgree, onDecline, onClose, agreeLabel, declineLabel }: Props) {
   const t = useT()
   const dialog = useRef<HTMLDialogElement>(null)
+  const backdrop = useBackdropClose(onClose)
   const scroller = useRef<HTMLDivElement>(null)
   const [progress, setProgress] = useState(0)
   const [read, setRead] = useState(false)
@@ -106,7 +108,7 @@ export default function PrivacyDialog({ policy, busy, onAgree, onDecline, onClos
 
   return (
     <dialog ref={dialog} className="pv" aria-labelledby="pv-title" onCancel={onClose}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      {...backdrop}>
       <div className="pv-card">
         <div className="pv-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label={t('ov.privacyProgress')}>
           <span style={{ width: `${progress * 100}%` }} />

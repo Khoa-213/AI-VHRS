@@ -3,10 +3,12 @@ import { useT } from '../../i18n'
 import { navigate } from '../../router/router'
 import type { User } from '../../types'
 import SignInPanel from '../login/SignInPanel'
+import { useBackdropClose } from '../../hooks/useBackdropClose'
 
 export default function SignInDialog({ onClose, initialMode = 'login', next }: { onClose: () => void; initialMode?: 'login' | 'register'; next?: string }) {
   const t = useT()
   const dialog = useRef<HTMLDialogElement>(null)
+  const backdrop = useBackdropClose(onClose)
 
   useEffect(() => {
     const el = dialog.current!
@@ -27,7 +29,7 @@ export default function SignInDialog({ onClose, initialMode = 'login', next }: {
 
   return (
     <dialog ref={dialog} className="entry-login" aria-label={t('login.title')}
-      onCancel={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
+      onCancel={onClose} {...backdrop}>
       <SignInPanel onSuccess={finish} onClose={onClose} initialMode={initialMode} />
     </dialog>
   )
