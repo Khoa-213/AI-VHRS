@@ -1551,6 +1551,23 @@ Phần dưới là bản 0036 gốc; chỗ nào nói "loại giấy" thì nay hi
 - Email gửi lại bởi tác vụ nền (`email_retry`) đọc lại file từ kho lưu trữ; không đọc được thì email vẫn đi, chỉ không có file. File lớn hơn 5 MB bị bỏ ra khỏi email.
 - Các email khác không có file đính kèm.
 
+## 7z-10. Tiền vào giao dịch không còn hiệu lực; trang kết quả thanh toán (2026-11-29, không đổi DB)
+
+Đã có test trên Postgres cục bộ với cổng MOCK; **chưa chạy bộ test trên Supabase; chưa thử với cổng thật (payOS / VNPay / MoMo)**. Web `FE/`: đã làm (`pages/order/PaymentResult.tsx`, `check-payment-result-browser.mjs`).
+
+- `GET /orders/{id}/payments` (khách) và `GET /workshop/orders/{id}/payments` (xưởng): mỗi giao dịch có `needs_refund = true` (tiền đã về một giao dịch không còn tính: link đã đóng, đơn không còn chờ, sai số tiền, trả hai lần) thêm `refund_state`: `DUE` (xưởng chưa mở yêu cầu hoàn), `IN_PROGRESS` (đã mở), `DONE` (đã hoàn). Cờ `needs_refund` không bao giờ được gỡ, nên phải đọc `refund_state` để biết tiền còn nợ hay đã trả. Giao dịch khác: `null`.
+- Ở cả hai route đó: giao dịch `PENDING` của cổng thật có link đã quá hạn thì `pay_url`, `qr_code`, `bank` là `null` (trước đây vẫn trả link chết); `pay_url_expires_at` vẫn có để trang báo "đã hết hạn".
+- Khi tiền bị gắn cờ, khách nhận thông báo trong ứng dụng **và email** (`msg_code = PAY_BACK`: khoản tiền không tính vào đơn và sẽ được hoàn), Staff phụ trách nhận thông báo `REFUND_DUE` dẫn tới trang Hoàn tiền. Mỗi khoản tiền chỉ báo một lần.
+- Quy tắc nghiệp vụ không đổi: tiền vào link cũ khi khách đã có giao dịch mới **không** thanh toán đơn (đi theo luồng hoàn tiền), như quyết định A07.
+
+**Trang kết quả `/payment/result`** kết luận theo các giao dịch chứ không chỉ theo trạng thái đơn:
+- Đơn ở trạng thái sau thanh toán (`CONFIRMED`, `AWAITING_ACCEPTANCE`, `READY_TO_DELIVER`, `DELIVERING`, `COMPLETED`) → "đã nhận thanh toán"; nếu còn tiền nợ hoàn thì có thêm một câu.
+- Có tiền nợ hoàn (`needs_refund` và `refund_state != DONE`) mà đơn chưa được thanh toán → "đã nhận tiền, nhưng chưa tính vào đơn" (đơn còn chờ: kèm nút thanh toán lại; đơn đã huỷ: chỉ xem đơn).
+- Đơn không còn nhận thanh toán và không có tiền → "đơn không còn chờ thanh toán" (trước đây báo "đã thanh toán").
+- **Trang đơn của khách** (`/orders/{id}/review`): từ bước cọc trở đi có khung "Có một khoản tiền không được tính vào đơn" khi còn giao dịch `refund_state = DUE`; với đơn `AWAITING_DEPOSIT` và `COMPLETED` (không có khung đơn đã cọc) các dòng hoàn tiền cũng hiện ở đây để khách theo dõi và nhập tài khoản nhận hoàn.
+- **Trang của Staff**: lịch sử thanh toán gắn nhãn theo `refund_state` (chờ hoàn / đang hoàn / đã hoàn); bảng giao hàng báo khoản chưa hoàn bằng lời của xưởng và dẫn tới trang Hoàn tiền; chi tiết đơn nêu ảnh nào bị cảnh báo chất lượng và vì sao (`quality_result.issues`).
+- Đơn còn chờ, giao dịch cuối của bước đó `FAILED` → "thanh toán không thành công, không có tiền nào bị trừ". Giao dịch cuối đã đóng (`CANCELLED`) hoặc không có → "chưa có khoản thanh toán nào được ghi nhận" (trước đây báo "không thành công"); trang chờ 15 giây cho webhook đến trễ trước khi kết luận.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
