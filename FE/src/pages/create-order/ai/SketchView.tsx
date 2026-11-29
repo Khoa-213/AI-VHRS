@@ -36,18 +36,25 @@ export function BlobImage({ id, load, className }: { id: string; load: LoadUrl; 
   return <img className={className} src={src} alt={t('oa.imgAlt')} />
 }
 
-/** One page of one sketch revision. */
-export function SketchImage({ orderId, revisionId, page = 1, className }: { orderId: number; revisionId: number; page?: number; className?: string }) {
-  return <BlobImage id={`${orderId}-${revisionId}-${page}`} load={() => sketchPreviewUrl(orderId, revisionId, page)} className={className} />
+/**
+ * One page of one sketch revision. The backend draws it in the order's paper, pen and ink of the moment, so `look` (those
+ * materials) is part of what the picture is: another paper, pen or ink asks for it again, on the same revision.
+ */
+export function SketchImage({ orderId, revisionId, page = 1, look = '', className }: { orderId: number; revisionId: number; page?: number; look?: string; className?: string }) {
+  return <BlobImage id={`${orderId}-${revisionId}-${page}-${look}`} load={() => sketchPreviewUrl(orderId, revisionId, page)} className={className} />
 }
 
 /**
  * The sketch the order will be sent with, in the preview box beside the form. Follows the order's current revision (never a
  * proposal that is not applied). With `selection` the customer can pick parts of it for the assistant.
  */
-export default function SketchView({ orderId, sketch, paper, selection, onSelection, pickLocked = false, outdatedKey = 'oa.outdated' }: {
+export default function SketchView({ orderId, sketch, look, redrawing = false, paper, selection, onSelection, pickLocked = false, outdatedKey = 'oa.outdated' }: {
   orderId: number
   sketch: SketchInfo
+  /** The order's saved paper, pen and ink (`sketchLook`): the picture is asked for again when they change. */
+  look?: string
+  /** The sketch is being drawn again after a change of the words, the photos or the paper size. */
+  redrawing?: boolean
   paper?: Pick<Paper, 'name' | 'imageUrl'> | null
   /** Offered only while the assistant is on. */
   selection?: AiSelection
@@ -66,7 +73,7 @@ export default function SketchView({ orderId, sketch, paper, selection, onSelect
 
   return (
     <div className="oa-view">
-      <SketchImage orderId={orderId} revisionId={sketch.revisionId} page={at} className="oa-view-img" />
+      <SketchImage orderId={orderId} revisionId={sketch.revisionId} page={at} look={look} className="oa-view-img" />
       {sketch.pages > 1 && (
         <div className="oa-pager">
           <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={at <= 1} aria-label={t('oa.prevPage')} onClick={() => setPage(at - 1)}>‹</button>
@@ -79,7 +86,8 @@ export default function SketchView({ orderId, sketch, paper, selection, onSelect
           {picked ? t('oa.pick.openN', { n: picked }) : t('oa.pick.open')}
         </button>
       )}
-      {sketch.inputsChanged && <span className="oa-stale" role="status">{t(outdatedKey)}</span>}
+      {redrawing && <span className="co-hint" role="status" aria-busy="true">{t('oa.redrawing')}</span>}
+      {!redrawing && sketch.inputsChanged && <span className="oa-stale" role="status">{t(outdatedKey)}</span>}
       <PaperPhoto paper={paper} />
       {picking && selection && onSelection && (
         <SketchPicker sketch={sketch} selection={selection} onChange={onSelection} onClose={() => setPicking(false)} />

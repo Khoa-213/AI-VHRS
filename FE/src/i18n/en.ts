@@ -1068,6 +1068,7 @@ export const en = {
   "oa.nextPage": "Next page",
   "oa.page": "Page {n} of {total}",
   "oa.outdated": "The text or the paper changed after the sketch was drawn.",
+  "oa.redrawing": "Drawing the sketch again with your change...",
   "oa.redraw": "Redraw the sketch",
   "oa.proposalOutdated": "The sketch does not match the new text yet because you edited strokes. Ask the assistant to draw it again.",
   "oa.confirmWhy": "This answer waits for you: Undo cannot bring these back.",

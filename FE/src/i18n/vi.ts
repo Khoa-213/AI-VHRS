@@ -1053,6 +1053,7 @@ export const vi: Record<Key, string> = {
   "oa.nextPage": "Trang sau",
   "oa.page": "Trang {n}/{total}",
   "oa.outdated": "Nội dung hoặc giấy đã đổi sau khi tạo phác thảo.",
+  "oa.redrawing": "Đang vẽ lại phác thảo theo thay đổi của bạn...",
   "oa.redraw": "Tạo lại phác thảo",
   "oa.proposalOutdated": "Phác thảo chưa khớp nội dung mới vì bạn đã sửa nét. Hãy nhờ trợ lý vẽ lại.",
   "oa.confirmWhy": "Câu trả lời này chờ bạn quyết định: nút Hoàn tác không đưa lại được các mục sau.",
