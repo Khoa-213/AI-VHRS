@@ -31,15 +31,9 @@
 .pv-rule{position:relative;height:1px;margin:18px 0 22px;background:var(--pv-line)}
 .pv-rule::before{content:"";position:absolute;left:0;top:-1px;width:68px;height:3px;background:var(--pv-acc)}
 
-/* Eyebrow, title, addressee */
-.pv-eyebrow{margin:0 0 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--pv-acc)}
+/* Title, addressee */
 .pv-title{margin:0;font-size:26px;line-height:1.25;letter-spacing:-.01em;font-weight:700;color:var(--pv-ink)}
-.pv-dear{margin:6px 0 16px;font-size:14px;color:var(--pv-ink2)}
-
-/* Metadata band */
-.pv-meta{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0 0 24px;padding:10px 16px;background:var(--pv-field)}
-.pv-meta dt{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--pv-ink3)}
-.pv-meta dd{margin:2px 0 0;font-size:13px;font-weight:700;color:var(--pv-ink)}
+.pv-dear{margin:6px 0 22px;font-size:14px;color:var(--pv-ink2)}
 
 /* Body */
 .pv-body b{color:var(--pv-ink)}

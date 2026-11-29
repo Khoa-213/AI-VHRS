@@ -64,16 +64,21 @@ TAGS = [
 _settings = get_settings()
 
 
-async def _jobs_loop(interval: int) -> None:
-    """Phase 5a: run the background jobs every `interval` seconds (first run a minute after start). Errors never stop it."""
+async def _jobs_loop() -> None:
+    """Phase 5a: run the background jobs every `interval` seconds (first run a minute after start). Errors never stop it.
+
+    The loop always runs; whether it does anything is read at each turn (`background_jobs_enabled`), so the Admin switches
+    the jobs on and off without a restart. Before 2026-11-30 the loop was only started when the environment said so."""
     from app.services import background_jobs
     await asyncio.sleep(60)
     while True:
         try:
-            await run_in_threadpool(background_jobs.run_all)
+            if await run_in_threadpool(lambda: bool(get_settings().background_jobs_enabled)):
+                await run_in_threadpool(background_jobs.run_all)
         except Exception:                                   # noqa: BLE001
             logging.getLogger("app.jobs").exception("background jobs run failed")
-        await asyncio.sleep(interval)
+        # the period is read at every turn too (the Admin changes it at run time); never under a minute
+        await asyncio.sleep(max(int(await run_in_threadpool(lambda: get_settings().background_jobs_interval_seconds)), 60))
 
 
 @asynccontextmanager
@@ -81,20 +86,29 @@ async def _lifespan(_: FastAPI):
     if len(_settings.jwt_secret.encode()) < 32:             # SR-04 (audit 2026-11-27): a warning, not a refusal to start
         logging.getLogger("app").warning("JWT_SECRET is shorter than 32 bytes (HS256 wants at least 32): set a longer random "
                                          "value; changing it signs every user out once")
-    task = asyncio.create_task(_jobs_loop(max(_settings.background_jobs_interval_seconds, 60)))         if _settings.background_jobs_enabled else None
+    task = asyncio.create_task(_jobs_loop())
     yield
-    if task is not None:
-        task.cancel()
+    task.cancel()
 
 
 app = FastAPI(lifespan=_lifespan,
     title="AI-VHRS API", version="0.1.0", description=DESCRIPTION, openapi_tags=TAGS,
     swagger_ui_parameters={"persistAuthorization": True, "displayRequestDuration": True,
                            "tryItOutEnabled": True, "docExpansion": "list"},
-    docs_url="/docs" if _settings.enable_docs else None,
-    redoc_url="/redoc" if _settings.enable_docs else None,
-    openapi_url="/openapi.json" if _settings.enable_docs else None,
+    # The documentation routes are always mounted; whether they answer is decided per request (`_docs_gate` below), so the
+    # Admin opens and closes them without a restart.
+    docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json",
 )
+_DOCS_PATHS = frozenset({"/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"})
+
+
+@app.middleware("http")
+async def _docs_gate(request, call_next):                   # noqa: ANN001
+    if request.url.path in _DOCS_PATHS and not get_settings().enable_docs:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=404, content={"detail": "Not Found"})
+    return await call_next(request)
+
 if not logging.getLogger().handlers and "pytest" not in sys.modules:
     # AR-05: nothing configured logging, so every `log.info(...)` of the application was dropped and an unexpected error
     # left no trace beyond uvicorn's own line. One plain handler on stdout (the platform collects it). Not under the test

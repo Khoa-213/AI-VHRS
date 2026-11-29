@@ -10,6 +10,7 @@ import json
 import re
 from datetime import date, timedelta
 
+import pytest
 from openpyxl import load_workbook
 
 from tests.test_api_orders import API, _sql
@@ -47,6 +48,30 @@ def test_admin_reads_and_writes_system_parameters(client):
                    and new_value->>'key' = 'max_pages_per_order'""", a=admin_id) == 1
     for role in ("MANAGER", "STAFF"):
         assert client.get(f"{A}/settings", headers=_user(client, role)[0]).status_code == 403
+
+
+def test_every_setting_says_what_it_is_so_the_admin_screen_can_edit_it(client):
+    """2026-11-30: the web page only had editors for the settings it knew by name; the others (the pickup follow-up days, the
+    AI limits) showed as read-only JSON. The list now carries the kind, range and choices, taken from the very check that
+    guards the write, so the two cannot drift apart."""
+    from app.services.admin_system import SPECS
+    admin, _ = _user(client, "ADMIN")
+    s = _settings(client, admin)
+    assert set(s) == set(SPECS) and not any(k.startswith("runtime.") for k in s)
+    assert {v["type"] for v in s.values()} == {"int", "bool", "choice", "order_types", "fees"}
+    for key, item in s.items():
+        check = SPECS[key].check
+        if item["type"] == "int":
+            assert check(item["min"]) == item["min"] and check(item["max"]) == item["max"], key
+            for outside in (item["min"] - 1, item["max"] + 1):
+                with pytest.raises(ValueError):
+                    check(outside)
+        elif item["type"] == "choice":
+            assert item["options"] and all(check(o) == o for o in item["options"]), key
+            with pytest.raises(ValueError):
+                check("not-an-option")
+    assert (s["pickup_cancel_unreachable_days"]["min"], s["pickup_cancel_unreachable_days"]["max"]) == (1, 180)
+    assert s["ot1_recovery_engine"]["options"] == ["v1", "v2"]
 
 
 def test_integrations_show_status_without_secrets(client):

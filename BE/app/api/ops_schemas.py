@@ -518,6 +518,39 @@ class ToPickupIn(BaseModel):
     reason: str = Field(min_length=5, max_length=1000, description="What happened with the delivery (the carrier's reason, what was agreed).")
 
 
+class PickupContactIn(BaseModel):
+    result: Literal["CONTACTED", "UNREACHABLE"] = Field(description="CONTACTED: the customer was reached. UNREACHABLE: nobody "
+                                                                    "answered. The countdown to the cancellation starts now.")
+    note: str = Field(min_length=5, max_length=1000, description="What came of the call (when, what was agreed).")
+
+
+class PickupMarkOut(BaseModel):
+    result: str
+    note: str | None
+    marked_at: datetime
+    marked_by_name: str = ""
+    cancel_after_days: int
+    cancel_at: datetime = Field(description="When the order is cancelled if it is still not collected (marked_at + the days).")
+
+
+class PickupFollowupOut(BaseModel):
+    order_id: int
+    applies: bool = Field(description="The order waits to be collected at the workshop (READY_TO_DELIVER, PICKUP).")
+    waiting_since: datetime | None
+    waited_days: int
+    overdue_days: int = Field(description="After this many days waiting the Managers are told and the contact may be recorded.")
+    overdue: bool
+    contacted_days: int = Field(description="Days until the cancellation after a CONTACTED record.")
+    unreachable_days: int = Field(description="Days until the cancellation after an UNREACHABLE record.")
+    mark: PickupMarkOut | None = Field(description="The record in force (the latest of this wait), or null: nothing counts down.")
+    sms_enabled: bool = Field(default=False, description="The Admin switched text SMS to customers on; off by default, and "
+                                                         "then the screen says nothing about SMS.")
+    sms: Literal["OFF", "QUEUED", "NO_PHONE", "UNAVAILABLE"] | None = Field(
+        default=None, description="Only in the answer to a new record. OFF: text SMS is switched off, nothing was tried. QUEUED: "
+                                  "an SMS was handed over to be sent after the save (best effort). NO_PHONE: the order has no "
+                                  "number. UNAVAILABLE: switched on, but this server cannot send a free-text SMS.")
+
+
 class ClosePreviewOut(BaseModel):
     order_id: int
     order_status: str

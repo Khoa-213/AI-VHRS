@@ -237,6 +237,22 @@ def sms_mode_label() -> str:
     return "ESMS_SANDBOX" if s.sms_mode == "esms" and s.esms_sandbox else s.sms_mode.upper()
 
 
+def can_send_text() -> bool:
+    """May a free text (not a verification code) be sent with the SMS setup of this server? The 2FA route only sends
+    codes, and an unconfigured provider sends nothing. With eSMS a Brandname text must also match a registered template:
+    that cannot be known here, so the send itself is the judge (it is best effort and logged)."""
+    from app.core import runtime_switches
+    # Off unless the Admin switched it on (2026-11-30): until a provider that sends free texts is set up nothing is tried,
+    # and nothing is reported as failed.
+    return (bool(runtime_switches.value("sms_text_notifications_enabled")) and sms_configured()
+            and get_settings().sms_mode != "speedsms2fa")
+
+
+def text_notifications_on() -> bool:
+    from app.core import runtime_switches
+    return bool(runtime_switches.value("sms_text_notifications_enabled"))
+
+
 def get_sms_sender() -> SmsSender:
     s = get_settings()
     if s.sms_mode == "mock":

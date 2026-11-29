@@ -33,9 +33,12 @@ class SlidingWindowLimiter:
             q.append(now)
             return 0
 
-    def reset(self) -> None:
+    def reset(self) -> int:
+        """Forgets every count. Returns how many (rule, client) counters were held."""
         with self._lock:
+            n = len(self._hits)
             self._hits.clear()
+            return n
 
 
 limiter = SlidingWindowLimiter()

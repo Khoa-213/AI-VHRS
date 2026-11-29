@@ -16,6 +16,8 @@ from tests.test_api_shipments import _create, _event, _ready, carriers_on  # noq
 from tests.test_api_workshop import _err, _user, cust, policy, staff, store, wcat  # noqa: F401
 
 M = f"{API}/manager"
+# what one pass of the job answers when it had nothing to do (2026-11-30: two counters more, tests/test_pickup_overdue.py)
+QUIET = {"balance_reminded": 0, "balance_overdue": 0, "pickup_overdue": 0, "pickup_reminded": 0, "pickup_cancelled": 0}
 
 
 def _notes(account_id: int, order_id: int) -> list[str]:
@@ -129,10 +131,10 @@ def test_the_job_reminds_the_customer_then_tells_the_managers_once_each(client, 
     manager_id = client.get(f"{API}/me", headers=mgr).json()["id"]
     run = lambda: background_jobs.run_all(only=["stuck_orders"], order_ids=[oid])["results"]["stuck_orders"]   # noqa: E731
 
-    assert run() == {"balance_reminded": 0, "balance_overdue": 0, "pickup_overdue": 0}      # it has only just started waiting
+    assert run() == QUIET      # it has only just started waiting
     _back_date(oid, "AWAITING_FINAL_PAYMENT", 4)
     assert run()["balance_reminded"] == 1 and any("Nhắc thanh toán" in n for n in _notes(customer_id, oid))
-    assert run() == {"balance_reminded": 0, "balance_overdue": 0, "pickup_overdue": 0}      # once
+    assert run() == QUIET      # once
     _back_date(oid, "AWAITING_FINAL_PAYMENT", 8)
     assert run()["balance_overdue"] == 1 and any("chờ thanh toán cuối quá lâu" in n for n in _notes(manager_id, oid))
     assert run()["balance_overdue"] == 0

@@ -28,8 +28,11 @@ class AccountRepository:
         return account
 
     def search(self, *, role_id: int | None, status: AccountStatus | None, q: str | None,
-               offset: int, limit: int) -> tuple[list[Account], int]:
+               offset: int, limit: int, login_locked: bool | None = None) -> tuple[list[Account], int]:
         stmt = select(Account)
+        if login_locked is not None:        # locked for a while by wrong passwords (not the Admin's LOCKED status)
+            locked = Account.locked_until > func.now()
+            stmt = stmt.where(locked if login_locked else or_(Account.locked_until.is_(None), ~locked))
         if role_id is not None:
             stmt = stmt.where(Account.role_id == role_id)
         if status is not None:

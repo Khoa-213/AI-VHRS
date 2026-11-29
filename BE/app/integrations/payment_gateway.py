@@ -173,8 +173,32 @@ def ipn_url(gateway: str) -> str | None:
     return f"{base}/api/v1/webhooks/payments/{gateway.lower()}/ipn" if base else None
 
 
+def switched_on(gateway: Any) -> bool:
+    """The Admin's switch of one gateway (`gateway_<name>_enabled`, on unless the Admin turned it off, 2026-11-30)."""
+    from app.core import runtime_switches
+    name = str(getattr(gateway, "value", gateway)).lower()
+    key = f"gateway_{name}_enabled"
+    return bool(runtime_switches.value(key)) if key in runtime_switches.SWITCHES else True
+
+
+def require_switched_on(gateway: Any) -> None:
+    """Refuses a NEW payment on a gateway the Admin took off the checkout. Never called for a callback, a status check or a
+    refund of a payment that already exists: money on its way must still be recorded."""
+    if not switched_on(gateway):
+        name = str(getattr(gateway, "value", gateway)).upper()
+        raise AppError(503, "GATEWAY_DISABLED", f"Cổng thanh toán {name} đang tạm ngưng nhận thanh toán mới. Hãy chọn cổng khác.",
+                       {"gateway": name})
+
+
 def gateway_status() -> list[dict[str, Any]]:
     """Which gateways the customer may pick right now (for the checkout screen)."""
+    return [{"gateway": g["gateway"], "mode": g["mode"], "enabled": g["available"] and g["switched_on"]}
+            for g in gateway_availability()]
+
+
+def gateway_availability() -> list[dict[str, Any]]:
+    """Per gateway: `available` (this server can take a payment on it: keys, mode, test payments allowed) and `switched_on`
+    (the Admin did not take it off the checkout). The Admin screen shows the two apart."""
     mode = mode_label()
     out = []
     for name in ("VNPAY", "MOMO"):
@@ -184,10 +208,10 @@ def gateway_status() -> list[dict[str, Any]]:
             enabled = False
         if mode != "LIVE" and not allows_test_payments():        # D01: a test gateway is not offered where real orders are taken
             enabled = False
-        out.append({"gateway": name, "mode": mode, "enabled": enabled})
+        out.append({"gateway": name, "mode": mode, "available": enabled, "switched_on": switched_on(name)})
     try:
         payos_on = real_adapter("PAYOS") is not None
     except AppError:
         payos_on = False
-    out.append({"gateway": "PAYOS", "mode": "LIVE", "enabled": payos_on})      # a real transfer, whatever PAYMENT_MODE is
+    out.append({"gateway": "PAYOS", "mode": "LIVE", "available": payos_on, "switched_on": switched_on("PAYOS")})   # a real transfer, whatever PAYMENT_MODE is
     return out
