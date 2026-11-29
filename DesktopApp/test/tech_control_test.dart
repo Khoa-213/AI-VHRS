@@ -182,6 +182,79 @@ void main() {
       expect(robot.sent.single.$2, {'mode': 'REAL', 'authorization': 'AUTHORIZE-276-X'});
     });
 
+    testWidgets('pen change: locked before LOAD, then a corner lowers the clamp onto the paper after a confirm', (tester) async {
+      const t = T(Lang.en);
+      Finder corner(String c) => find.widgetWithText(TechButton, 'T${t('dk.ctl.corner.$c').substring(1)}');
+      await _pumpControl(tester, status: JobStatus.writing);
+      expect(find.text(t('dk.ctl.needLoad')), findsOneWidget);
+      for (final c in const ['TL', 'TR', 'BL', 'BR']) {
+        final f = find.widgetWithText(TechButton, t('dk.ctl.corner.$c').replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase()));
+        expect(tester.widget<TechButton>(f).onPressed, isNull, reason: c);
+      }
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, t('dk.ctl.home'))).onPressed, isNull);
+
+      final robot = await _pumpControl(
+        tester,
+        status: JobStatus.writing,
+        commands: [_command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'})],
+      );
+      expect(find.text(t('dk.ctl.needLoad')), findsNothing);
+      final tl = corner('TL');
+      await tester.ensureVisible(tl);
+      await tester.tap(tl);
+      await tester.pumpAndSettle();
+      expect(robot.sent, isEmpty, reason: 'asks first');
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(robot.sent.single.$1, CommandKind.alignStart);
+      expect(robot.sent.single.$2, {'mode': 'REAL', 'authorization': 'AUTHORIZE-276-X', 'corner': 'TL'});
+      expect(find.text(t('dk.ctl.penDone', {'corner': t('dk.ctl.corner.TL')})), findsOneWidget);
+    });
+
+    testWidgets('Back to the ready pose: the start pose without a corner, after a confirm', (tester) async {
+      const t = T(Lang.en);
+      final robot = await _pumpControl(
+        tester,
+        status: JobStatus.writing,
+        commands: [_command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'})],
+      );
+      final home = find.widgetWithText(TechButton, t('dk.ctl.home'));
+      await tester.ensureVisible(home);
+      await tester.tap(home);
+      await tester.pumpAndSettle();
+      expect(find.text(t('dk.ctl.homeAsk')), findsOneWidget);
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(robot.sent.single.$1, CommandKind.alignStart);
+      expect(robot.sent.single.$2, {'mode': 'REAL', 'authorization': 'AUTHORIZE-276-X'});
+      expect(find.text(t('dk.ctl.homeDone')), findsOneWidget);
+    });
+
+    testWidgets('while the robot runs: no pen change, and the ready pose stops the run first', (tester) async {
+      const t = T(Lang.en);
+      final robot = await _pumpControl(
+        tester,
+        status: JobStatus.writing,
+        live: _live(busy: true),
+        commands: [_command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'})],
+      );
+      expect(find.text(t('dk.ctl.penBusy')), findsOneWidget);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Top-left corner (P0)')).onPressed, isNull);
+      final home = find.widgetWithText(TechButton, t('dk.ctl.home'));
+      await tester.ensureVisible(home);
+      await tester.tap(home);
+      await tester.pumpAndSettle();
+      expect(find.text(t('dk.ctl.homeStopAsk')), findsOneWidget);
+      await tester.tap(find.text('Confirm'));
+      // The fake live view stays busy: after STOP the screen waits, then says the robot has not stopped, and moves nothing.
+      for (var i = 0; i < 62; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pumpAndSettle();
+      expect(robot.sent.map((s) => s.$1), [CommandKind.stop]);
+      expect(find.text(t('dk.ctl.homeStillBusy')), findsOneWidget);
+    });
+
     testWidgets('Stop works while the robot runs, and asks first', (tester) async {
       const t = T(Lang.en);
       final robot = await _pumpControl(tester, status: JobStatus.writing, live: _live(busy: true));
