@@ -79,7 +79,7 @@ def _line(text: str, cap_mm: float) -> tuple[list[list[tuple[float, float]]], fl
         glyph = source.char(ch)
         if glyph is None:                                        # pragma: no cover - the fixed text is all drawable
             raise ValueError(f"the watermark font cannot draw {ch!r}")
-        for poly in glyph.base + glyph.marks:
+        for poly in glyph.base + glyph.marks + glyph.tones:
             polys.append([((cursor + x) * k, (y - 9.0) * k) for x, y in poly])
         cursor += glyph.advance
     return polys, cursor * k

@@ -12,7 +12,7 @@ Template.font_uri has the form "hershey:<font name>".
 import math
 import random
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 from HersheyFonts import HersheyFonts
@@ -38,9 +38,12 @@ _MODIFIERS = {"̂": "circumflex", "̆": "breve", "̛": "horn"}
 
 @dataclass
 class CharGlyph:
+    """One character's pen strokes. `marks` are parts of the letter drawn apart from its body (t bar, i dot, circumflex,
+    breve): written right after the letter. `tones` are the Vietnamese tone marks: written after the whole word (S4)."""
     base: list[Poly]
     marks: list[Poly]
     advance: float
+    tones: list[Poly] = field(default_factory=list)
 
 
 def font_name_from_uri(font_uri: str) -> str:
@@ -140,8 +143,12 @@ def _compose_char(glyphs, ch: str) -> CharGlyph | None:
             stacked = modifier in ("circumflex", "breve")
             lift = (4.5 if tone == "tilde" else 4.0) if stacked else 0.0
             off = 2.6 if modifier == "circumflex" and tone in ("acute", "grave", "hook") else 0.0
-            extra.extend(_mark_polys(tone, cx, top, bottom, x1, lift, off))
-    return CharGlyph(base=base + ([extra.pop(0)] if bar else []), marks=extra, advance=float(glyph.char_width))
+            tones = _mark_polys(tone, cx, top, bottom, x1, lift, off)
+        else:
+            tones = []
+    else:
+        tones = []
+    return CharGlyph(base=base + ([extra.pop(0)] if bar else []), marks=extra, advance=float(glyph.char_width), tones=tones)
 
 
 class HersheySource:
@@ -260,24 +267,25 @@ def compose_text(text: str, *, font_name: str | None = None, paper_size: str, fo
         line_top = m.top + row * pitch_mm
         cursor = start
         for w in words:
-            bases: list[Poly] = []
-            marks: list[Poly] = []
+            # S4 (2026-11-29): each letter is finished before the next one (body, then its t bar / i dot / circumflex /
+            # breve); the word's TONE marks come after the word. Before, every mark waited for the end of the word.
+            ordered: list[tuple[str, Poly]] = []
+            tones: list[Poly] = []
             for c in w.chars:
                 s = 1.0 + rng.uniform(-variation, variation)          # S2 natural variation (seeded)
                 dy = rng.uniform(-variation, variation) * 6.0
                 cx = c.advance / 2
-                for target, polys in ((bases, c.base), (marks, c.marks)):
-                    for poly in polys:
-                        target.append([(cursor + cx + (x - cx) * s, y * s + dy + 9.0 * (1 - s)) for x, y in poly])
+
+                def place(poly, cx=cx, s=s, dy=dy, cursor=cursor):
+                    return [(cursor + cx + (x - cx) * s, y * s + dy + 9.0 * (1 - s)) for x, y in poly]
+                ordered += [("base", place(p)) for p in c.base] + [("mark", place(p)) for p in c.marks]
+                tones += [place(p) for p in c.tones]
                 cursor += c.advance
             cursor += gap
-            # S4: the word's letters first, its tone marks / modifiers after the word
             word_group = len(page.strokes)                # U7: the word's strokes stay together, in this order
-            for kind, polys in (("base", bases), ("mark", marks)):
-                for poly in polys:
-                    pts = [(m.left + ux * scale, line_top + (uy + CAP_UNITS - 9.0 + HEADROOM_UNITS) * scale)
-                           for ux, uy in poly]
-                    page.strokes.append(Stroke(pts, kind, word_group))
+            for kind, poly in ordered + [("mark", t) for t in tones]:
+                pts = [(m.left + ux * scale, line_top + (uy + CAP_UNITS - 9.0 + HEADROOM_UNITS) * scale) for ux, uy in poly]
+                page.strokes.append(Stroke(pts, kind, word_group))
     pages = [p for p in pages if p.strokes] or pages[:1]
     place_vertically(pages, vertical_align, m, height_mm)
     return pages

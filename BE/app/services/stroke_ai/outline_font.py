@@ -79,7 +79,8 @@ class OutlineSource:
         self.k = CAP_UNITS / cap                      # raster pixel -> layout unit
         self.xh_px = xh
         self.space_units = self.font.getlength(" ") * self.k * 0.7
-        self._cache: dict[str, CharGlyph | None] = {}
+        self._cache: dict[str, CharGlyph | None] = {}      # glyphs as thinned (what the stored cache holds)
+        self._final: dict[str, CharGlyph | None] = {}      # the same in writing order (pen_order), served to the layout
 
     # ---- precomputed glyph cache (built once when the font is added, so a request never thins a glyph)
     CACHE_VERSION = 1
@@ -105,10 +106,35 @@ class OutlineSource:
         return [c for c in chars if self.char(c) is None]
 
     # layout-code interface
-    def char(self, ch: str) -> CharGlyph | None:
+    def _raw(self, ch: str) -> CharGlyph | None:
         if ch not in self._cache:
             self._cache[ch] = self._build(ch)
         return self._cache[ch]
+
+    def char(self, ch: str) -> CharGlyph | None:
+        if ch not in self._final:
+            g = self._raw(ch)
+            self._final[ch] = None if g is None else self._in_writing_order(ch, g)
+        return self._final[ch]
+
+    def _in_writing_order(self, ch: str, g: CharGlyph) -> CharGlyph:
+        """2026-11-29 (owner: wrong stroke order inside letters and between letters). The thinned glyph is a set of loose
+        pieces sorted by their left end: one letter came out in several pieces in no writing order, with skeleton stubs.
+        Here the body is put in pen order (`pen_order`) and the pieces above / under the letter are split into the letter's
+        own parts (t bar, i dot, circumflex, breve: written right after the letter) and its tone mark (after the word, S4):
+        a piece is a letter part when the same letter WITHOUT its tone has a piece there."""
+        letter, tones = list(g.marks), []
+        nfd = unicodedata.normalize("NFD", ch)
+        if any(c in TONE_CHARS for c in nfd):
+            plain = unicodedata.normalize("NFC", "".join(c for c in nfd if c not in TONE_CHARS))
+            pg = self._raw(plain) if plain != ch else None
+            anchors = [_centre(m) for m in (pg.marks if pg is not None else [])]
+            letter, tones = [], []
+            for m in g.marks:
+                cx, cy = _centre(m)
+                near = any(abs(cx - ax) < MARK_MATCH_UNITS and abs(cy - ay) < MARK_MATCH_UNITS for ax, ay in anchors)
+                (letter if near else tones).append(m)
+        return CharGlyph(base=pen_order(g.base), marks=pen_order(letter), advance=g.advance, tones=pen_order(tones))
 
     def _build(self, ch: str) -> CharGlyph | None:
         if ch.isspace():
@@ -140,6 +166,117 @@ class OutlineSource:
             (marks if above or below else base).append(poly)
         return CharGlyph(base=sorted(base, key=lambda s: s[0][0]), marks=sorted(marks, key=lambda s: s[0][0]),
                          advance=adv * self.k)
+
+
+TONE_CHARS = set("̣́̀̉̃")   # sắc, huyền, hỏi, ngã, nặng
+MARK_MATCH_UNITS = 2.0     # a piece of the toned letter this close to a piece of the plain letter is the same letter part
+STUB_UNITS = 1.5           # a body piece shorter than this (about 0.6 mm at 8 mm letters) is a thinning stub, not a stroke
+JOIN_UNITS = 0.8           # pieces whose ends are closer than this (about 0.3 mm, SRS S4) are drawn as one stroke
+MERGE_UNITS = 1.6          # two ends this close with nothing else there are one line cut in two (the t-bar where the stem crossed it)
+
+
+def _centre(poly: Poly) -> tuple[float, float]:
+    return sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly)
+
+
+def _length(poly: Poly) -> float:
+    return sum(((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(poly, poly[1:]))
+
+
+def _dist(a, b) -> float:
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+
+
+def _closed(poly: Poly) -> bool:
+    return len(poly) > 3 and _dist(poly[0], poly[-1]) < JOIN_UNITS
+
+
+def _start_left(poly: Poly) -> Poly:
+    """A loose piece is written from its left end; a mostly vertical one from its top (y grows downwards)."""
+    a, b = poly[0], poly[-1]
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    flip = (dy < 0) if abs(dx) < 0.3 * abs(dy) else (dx < 0)
+    return poly[::-1] if flip else poly
+
+
+def _loop_from(poly: Poly, pen) -> Poly:
+    """A closed loop (o, a, d...) is entered at its point nearest the pen and drawn anticlockwise on the paper, the way a
+    hand writes an o."""
+    ring = poly[:-1] if _dist(poly[0], poly[-1]) < 1e-9 else list(poly)
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))
+    if area > 0:                                  # y grows downwards: a positive area is clockwise on the paper
+        ring = ring[::-1]
+    i = min(range(len(ring)), key=lambda k: _dist(ring[k], pen))
+    ring = ring[i:] + ring[:i]
+    return ring + [ring[0]]
+
+
+def _merge_pairs(polys: list[Poly]) -> list[Poly]:
+    """Two open pieces that meet end to end where no third piece meets are one line the thinning cut in two (a t-bar
+    split where the stem crossed it): join them into one stroke."""
+    polys = [list(p) for p in polys]
+    changed = True
+    while changed:
+        changed = False
+        ends = [(i, e) for i, p in enumerate(polys) if not _closed(p) for e in (0, -1)]
+        for a in range(len(ends)):
+            i, ei = ends[a]
+            near = [(j, ej) for j, ej in ends if j != i and _dist(polys[i][ei], polys[j][ej]) < MERGE_UNITS]
+            others = [k for k, p in enumerate(polys) if k != i and all(k != j for j, _ in near)
+                      and min(_dist(q, polys[i][ei]) for q in p) < MERGE_UNITS]
+            if len(near) != 1 or others:
+                continue
+            j, ej = near[0]
+            pi = polys[i] if ei == -1 else polys[i][::-1]
+            pj = polys[j] if ej == 0 else polys[j][::-1]
+            joined = pi + pj[1:]
+            polys = [p for k, p in enumerate(polys) if k not in (i, j)] + [joined]
+            changed = True
+            break
+    return polys
+
+
+def pen_order(polys: list[Poly]) -> list[Poly]:
+    """Pieces of one glyph in the order a pen would draw them: start with the piece that reaches furthest left, then always
+    the piece whose end is nearest the pen, entered from that end; pieces that touch become one stroke; thinning stubs are
+    dropped (unless nothing else is left). Deterministic, idempotent."""
+    polys = [list(p) for p in polys if len(p) >= 2]
+    if not polys:
+        return []
+    kept = [p for p in polys if _length(p) >= STUB_UNITS] or polys
+    kept = _merge_pairs(kept)
+    first = min(range(len(kept)), key=lambda k: (min(q[0] for q in kept[k]), min(q[1] for q in kept[k])))
+    todo = kept[:first] + kept[first + 1:]
+    p0 = kept[first]
+    if _closed(p0):
+        top_left = min(p0, key=lambda q: (q[0], q[1]))
+        cur = _loop_from(p0, top_left)
+    else:
+        cur = _start_left(p0)
+    out: list[Poly] = []
+    while True:
+        pen = cur[-1]
+        if not todo:
+            out.append(cur)
+            return out
+        best, best_d, best_rev = 0, float("inf"), False
+        for k, p in enumerate(todo):
+            if _closed(p):
+                d = min(_dist(q, pen) for q in p)
+                if d < best_d:
+                    best, best_d, best_rev = k, d, False
+                continue
+            for rev, end in ((False, p[0]), (True, p[-1])):
+                d = _dist(end, pen)
+                if d < best_d:
+                    best, best_d, best_rev = k, d, rev
+        p = todo.pop(best)
+        nxt = _loop_from(p, pen) if _closed(p) else (p[::-1] if best_rev else p)
+        if best_d < JOIN_UNITS:
+            cur = cur + nxt[1:]
+        else:
+            out.append(cur)
+            cur = nxt
 
 
 _SOURCES: dict[str, OutlineSource] = {}
