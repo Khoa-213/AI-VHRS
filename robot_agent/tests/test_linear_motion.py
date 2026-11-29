@@ -101,6 +101,44 @@ def test_a_straight_stroke_is_not_throttled_by_its_slow_ends():
     assert len(result) == 1 and result[0][2] == 40
 
 
+def _arc(radius, degrees, n):
+    t = np.radians(np.linspace(0, degrees, n))
+    return np.column_stack([radius * np.sin(t), radius * (1 - np.cos(t)), np.zeros(n)])
+
+
+def test_near_straight_points_merge_within_the_tolerance_and_never_leave_it():
+    points = _arc(20.0, 30, 21)                                         # a gentle 10.5 mm curve planned as 20 short steps
+    strict = list(segments(points, np.full(21, 30), 40, 12))
+    merged = list(segments(points, np.full(21, 30), 40, 12, tol=0.05))
+    assert len(strict) == 20, "tol 0 keeps the strict behaviour"
+    assert len(merged) < len(strict) / 2
+    ends = [merged[0][0]] + [b for _, b, _ in merged]
+    assert np.array_equal(ends[-1], points[-1]) and np.array_equal(ends[0], points[0])
+    for p in points:                                                    # every planned point is within tol of the chord that replaced it
+        d = min(np.linalg.norm(np.cross(b - a, a - p)) / np.linalg.norm(b - a) if
+                0 <= (p - a) @ (b - a) <= (b - a) @ (b - a) + 1e-9 else np.inf for a, b, _ in merged)
+        assert d <= 0.05 + 1e-9
+
+
+def test_a_bend_larger_than_the_tolerance_is_kept():
+    points = [[0, 0, 0], [1, 0.06, 0], [2, 0, 0]]                      # 0.06 mm off the chord: more than 0.05
+    assert len(list(segments(points, [10, 10, 10], 40, 12, tol=0.05))) == 2
+    points = [[0, 0, 0], [1, 0.04, 0], [2, 0, 0]]
+    assert len(list(segments(points, [10, 10, 10], 40, 12, tol=0.05))) == 1
+
+
+def test_a_reversal_is_never_merged_even_when_it_stays_on_the_line():
+    points = [[0, 0, 0], [2, 0, 0], [1.5, 0.01, 0], [3, 0, 0]]
+    result = list(segments(points, [10] * 4, 40, 12, tol=0.05))
+    assert [b.tolist() for _, b, _ in result][0] == [2, 0, 0]
+
+
+@pytest.mark.parametrize("tol", [-0.01, 0.2, float("nan")])
+def test_a_merge_tolerance_outside_0_to_0_1_mm_is_refused(tol):
+    with pytest.raises(RobotError, match="INVALID_LINEAR_PLAN|không hợp lệ"):
+        list(segments([[0, 0, 0], [1, 0, 0]], [10, 10], 40, 12, tol=tol))
+
+
 def test_long_line_is_bounded_without_altering_geometry():
     points = np.column_stack([np.linspace(0, 21, 106), np.zeros((106, 2))])
     result = list(segments(points, np.full(106, 30), 10, 5))
@@ -133,7 +171,7 @@ def test_slow_rpc_no_longer_requires_8ms_stream_and_next_move_waits(rig):
     robot.execute(np.array([[300, 0, 25], [300, 1, 25], [301, 1, 25]]), np.array([5, 5, 5]),
                   Control(), lambda p, t: seen.append(p.copy()))
     assert len(wire.calls) == 2
-    assert clock.now >= .6
+    assert clock.now >= .45                                            # 2 x (0.047 s answer + travel + 0.03 s standing still), one at a time
     assert np.allclose(rpc.tcp_pose[:3], [301, 1, 25])
     assert not any(name.startswith("Servo") for name, _ in rpc.calls)
     assert len(seen) > 4 and wire.calls[0][16] == 5
