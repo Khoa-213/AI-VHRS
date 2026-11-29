@@ -23,7 +23,7 @@ from app.api.staff_schemas import (AcceptIn, AdjustIn, FileLinkOut, OptionSummar
                                    RequestInfoIn, SketchDetailOut, SketchGenerateIn, SketchManualIn, SketchOut,
                                    SketchPatchIn, StaffStrokeEditIn, StaffStrokeEditOut, WorkshopInputOut,
                                    WorkshopOrderDetail, WorkshopOrderRow,
-                                   RegionEditIn, SketchCompareOut, SketchRegionOut)
+                                   RegionEditIn, SketchBackdropOut, SketchCompareOut, SketchRegionOut)
 from app.api.v1.orders import optional_storage
 from app.integrations.storage import ObjectStorage
 from app.models.account import Account, RoleCode
@@ -212,6 +212,15 @@ def list_sketches(order_id: int, svc: Sketches) -> list[SketchOut]:
 def compare_sketches(order_id: int, svc: Sketches, from_version: Annotated[int, Query(ge=1)],
                      to_version: Annotated[int, Query(ge=1)]) -> SketchCompareOut:
     return SketchCompareOut.model_validate(svc.compare(order_id, from_version, to_version))
+
+
+@router.get("/orders/{order_id}/sketch-backdrops", response_model=list[SketchBackdropOut],
+            summary="Ảnh nền cho trình sửa phác thảo: ảnh của khách đặt đúng chỗ engine OT-1 v2 đặt trên trang (ảnh n -> trang n)",
+            responses={409: {"description": "BACKDROP_NOT_AVAILABLE (không phải OT-1, hoặc engine không phải v2)"},
+                       503: {"description": "STORAGE_NOT_CONFIGURED"}})
+def sketch_backdrops(order_id: int, svc: Sketches,
+                     paper_size: Annotated[Literal["A6", "A5", "A4"], Query()]) -> list[SketchBackdropOut]:
+    return [SketchBackdropOut.model_validate(b) for b in svc.backdrops(order_id, paper_size)]
 
 
 @router.get("/orders/{order_id}/sketches/{version}", response_model=SketchDetailOut,

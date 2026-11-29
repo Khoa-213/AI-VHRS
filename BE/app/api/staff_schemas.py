@@ -206,6 +206,15 @@ class StaffStrokeEditIn(BaseModel):
     note: str = Field(min_length=1, max_length=300, description="Why (kept in the version's engine record + audit).")
 
 
+class SketchBackdropOut(BaseModel):
+    """The Staff editor's background for page `page`: the customer's photo placed on the page where the OT-1 v2 engine
+    puts it (a JPEG of the whole page, to be drawn at (0, 0)-(width_mm, height_mm)). `url` null: `error` says why."""
+    page: int
+    input_id: int
+    url: str | None = None       # signed link, 10 minutes
+    error: str | None = None     # PDF_NOT_SUPPORTED_AI / FILE_MISSING / INVALID_IMAGE / NO_STROKES_FOUND ...
+
+
 class StaffStrokeEditOut(SketchOut):
     report: dict[str, Any]               # {op, page, changed, added, removed, untouched_verified, max_point_shift_mm, limits}
 
