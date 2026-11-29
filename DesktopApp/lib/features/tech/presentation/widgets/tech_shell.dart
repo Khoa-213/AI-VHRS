@@ -21,6 +21,7 @@ void reloadTechData(WidgetRef ref) {
   ref.invalidate(techJobProvider);
   ref.invalidate(robotStatusProvider);
   ref.invalidate(myRobotsProvider);
+  ref.invalidate(paperPositionsProvider);
   ref.invalidate(jobPhotosProvider);
   ref.invalidate(jobEventsProvider);
   ref.invalidate(jobCommandsProvider);
@@ -30,6 +31,7 @@ enum TechTab {
   dashboard('/tech', 'rail.dashboard', Icons.grid_view_outlined, Icons.grid_view_rounded),
   jobs('/tech/jobs', 'dk.nav.jobs', Icons.play_circle_outline_rounded, Icons.play_circle_rounded),
   qc('/tech/qc', 'rail.qc', Icons.assignment_outlined, Icons.assignment_rounded),
+  robot('/tech/robot', 'dk.nav.robot', Icons.precision_manufacturing_outlined, Icons.precision_manufacturing_rounded),
   settings('/settings', 'dk.settings.title', Icons.settings_outlined, Icons.settings_rounded);
 
   final String path;
@@ -50,6 +52,7 @@ class TechShell extends ConsumerWidget {
   TechTab get _active {
     if (location.startsWith('/settings')) return TechTab.settings;
     if (location.startsWith('/tech/qc') || location.contains('filter=qc')) return TechTab.qc;
+    if (location.startsWith('/tech/robot')) return TechTab.robot;
     if (location.startsWith('/tech/jobs')) return TechTab.jobs;
     return TechTab.dashboard;
   }
@@ -185,6 +188,7 @@ class _Rail extends ConsumerWidget {
                         item(TechTab.dashboard),
                         item(TechTab.jobs),
                         item(TechTab.qc),
+                        item(TechTab.robot),
                       ],
                     ),
                     Column(

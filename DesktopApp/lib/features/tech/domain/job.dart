@@ -3,6 +3,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'paper_position.dart';
+
 enum JobStatus {
   scheduled('SCHEDULED'),
   preparing('PREPARING'),
@@ -154,6 +156,11 @@ class TechJobDetail {
   final Calibration? calibration;
   final List<Incident> incidents;
 
+  /// The order's paper (`paper_type_id`, `paper_size`) and the position saved for it on this job's robot (migration 0036).
+  final int? paperTypeId;
+  final String? paperSize;
+  final SavedPosition? savedPosition;
+
   const TechJobDetail({
     required this.job,
     required this.orderType,
@@ -166,6 +173,9 @@ class TechJobDetail {
     this.ink,
     this.note,
     this.calibration,
+    this.paperTypeId,
+    this.paperSize,
+    this.savedPosition,
   });
 
   factory TechJobDetail.fromJson(Map<String, dynamic> j) => TechJobDetail(
@@ -182,6 +192,9 @@ class TechJobDetail {
         incidents: [
           for (final i in (j['incidents'] as List<dynamic>? ?? const [])) Incident.fromJson(i as Map<String, dynamic>),
         ],
+        paperTypeId: j['paper_type_id'] as int?,
+        paperSize: j['paper_size'] as String?,
+        savedPosition: j['saved_position'] == null ? null : SavedPosition.fromJson(j['saved_position'] as Map<String, dynamic>),
       );
 
   /// What the technician may do now. [hash] is the SHA-256 of the package this client verified.

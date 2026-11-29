@@ -196,9 +196,10 @@ class TechnicianJobService:
         ink = self.catalog.ink(order.ink_color_id) if order.ink_color_id else None
         cal = self.calibrations.valid(job.id)
         from app.services.paper_positions import _has_motion, active_position        # late: it imports robot_ops
-        pos = active_position(self.session, job.robot_id, order.paper_type_id)
+        pos = active_position(self.session, job.robot_id, paper.size if paper else None)
         saved = None if pos is None else {
-            "id": pos.id, "paper_type_id": pos.paper_type_id, "probes": len(pos.probe_points or []),
+            "id": pos.id, "paper_size": pos.paper_size.value, "paper_type_id": pos.paper_type_id,
+            "probes": len(pos.probe_points or []),
             "has_motion": _has_motion(pos.frame_transform), "measured_at": pos.created_at,
             "measured_by_name": getattr(self.accounts.get(pos.measured_by), "full_name", "") if pos.measured_by else "",
             "note": pos.note}
@@ -396,21 +397,20 @@ class TechnicianJobService:
         return row
 
     def calibrate_from_saved(self, job_id: int, *, checklist: dict[str, bool], force_zero_offset: float) -> Calibration:
-        """0036: the job takes the saved position of its paper on its robot as its calibration, instead of being measured
+        """0036/0037: the job takes the saved position of its paper's size on its robot as its calibration, instead of being measured
         again. Only the coordinates are reused. The checklist is this job's own (the sheet is clamped, the pen is in), and
         everything after it is unchanged: simulation, rehearsal and the operator's authorisation are done again."""
         from app.services.paper_positions import active_position, check_points       # late: it imports robot_ops
         job = self._job(job_id)
         order = self.orders.get(job.order_id)
-        pos = active_position(self.session, job.robot_id, order.paper_type_id if order else None)
+        paper = self.catalog.paper(order.paper_type_id) if order and order.paper_type_id else None
+        pos = active_position(self.session, job.robot_id, paper.size if paper else None)
         if pos is None:
-            paper = self.catalog.paper(order.paper_type_id) if order and order.paper_type_id else None
-            raise AppError(409, "PAPER_POSITION_MISSING", f"Robot này chưa có toạ độ đã lưu cho giấy "
-                           f"{paper.name if paper else 'của đơn'}. Đo các góc giấy rồi lưu toạ độ, hoặc hiệu chuẩn riêng cho job.",
-                           {"robot_id": job.robot_id, "paper_type_id": order.paper_type_id if order else None})
-        paper = self.catalog.paper(pos.paper_type_id)
-        if paper is not None:
-            check_points(pos.probe_points, paper)        # the paper's size may have been edited since it was measured
+            raise AppError(409, "PAPER_POSITION_MISSING", f"Robot này chưa có toạ độ đã lưu cho khổ "
+                           f"{paper.size.value if paper else 'giấy của đơn'}. Đo các góc giấy rồi lưu toạ độ, hoặc hiệu chuẩn riêng cho job.",
+                           {"robot_id": job.robot_id, "paper_type_id": order.paper_type_id if order else None,
+                            "paper_size": paper.size.value if paper else None})
+        check_points(pos.probe_points, pos.paper_size)   # the corners still span the size they were saved for
         return self.calibrate(job_id, checklist=checklist, force_zero_offset=force_zero_offset,
                               probe_points=pos.probe_points, frame_transform=pos.frame_transform, height_map=None,
                               force_curve=None, saved_position_id=pos.id)

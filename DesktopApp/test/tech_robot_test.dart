@@ -1,0 +1,373 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:ai_vhrs_mobile/core/network/network_exceptions.dart';
+import 'package:ai_vhrs_mobile/features/tech/data/agent_process.dart';
+import 'package:ai_vhrs_mobile/features/tech/data/prefs.dart';
+import 'package:ai_vhrs_mobile/features/tech/data/providers.dart';
+import 'package:ai_vhrs_mobile/features/tech/data/tech_api.dart';
+import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
+import 'package:ai_vhrs_mobile/features/tech/domain/paper_position.dart';
+import 'package:ai_vhrs_mobile/features/tech/domain/robot.dart';
+import 'package:ai_vhrs_mobile/features/tech/i18n/tech_strings.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/screens/robot_screen.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_shell.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_ui.dart';
+
+const _motion = {
+  'schema': 'vhrs-motion/1',
+  'tool_frame': {'id': 1, 'name': 'pen'},
+  'speed_pct': 20,
+};
+
+Map<String, dynamic> _papersJson({bool measured = true, bool motion = true}) => {
+      'robot_id': 46,
+      'robot_code': 'FR3-01',
+      'size_tolerance_mm': 10,
+      // 0037: a position belongs to a size; every paper of that size takes it.
+      'sizes': [
+        {'size': 'A4', 'width_mm': 210, 'height_mm': 297, 'has_position': false, 'papers': ['Plain A4']},
+        {'size': 'A5', 'width_mm': 148, 'height_mm': 210, 'has_position': measured, 'papers': ['Art A5', 'Gloss A5']},
+        {'size': 'A6', 'width_mm': 105, 'height_mm': 148, 'has_position': false, 'papers': []},
+      ],
+      'positions': [
+        if (measured)
+          {
+            'id': 11,
+            'paper_size': 'A5',
+            'paper_type_id': null,
+            'probe_points': [
+              {'x': 0, 'y': 0, 'z': 0},
+              {'x': 148, 'y': 0, 'z': 0},
+              {'x': 0, 'y': 210, 'z': 0},
+              {'x': 148, 'y': 210, 'z': 0},
+            ],
+            'frame_transform': motion ? _motion : null,
+            'has_motion': motion,
+            'note': 'left guide',
+            'is_active': true,
+            'measured_by_name': 'Technical Staff',
+            'created_at': '2026-11-29T02:00:00Z',
+          },
+        // An earlier one, taken out of use: never the one shown.
+        {
+          'id': 9,
+          'paper_size': 'A4',
+          'paper_type_id': 4,
+          'paper_name': 'Plain A4',
+          'probe_points': [],
+          'has_motion': false,
+          'is_active': false,
+        },
+      ],
+    };
+
+class _Api implements TechApi {
+  final saved = <(int, String, List<Mm3>, Map<String, dynamic>?, String?)>[];
+  final retired = <(int, String)>[];
+  Object? saveError;
+
+  @override
+  Future<void> savePaperPosition(int robotId,
+      {required String paperSize, required List<Mm3> points, Map<String, dynamic>? frameTransform, String? note}) async {
+    if (saveError != null) throw saveError!;
+    saved.add((robotId, paperSize, points, frameTransform, note));
+  }
+
+  @override
+  Future<void> retirePaperPosition(int id, String reason) async => retired.add((id, reason));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The agent's local API with the pen tip at the points given, one per read.
+class _Agent extends AgentLocalApi {
+  final List<Mm3> tips;
+  final modes = <String>[];
+  _Agent(this.tips) : super(base: 'http://127.0.0.1:8765/', code: 'x');
+
+  @override
+  Future<Mm3> penTip(String mode) async {
+    modes.add(mode);
+    return tips[modes.length - 1];
+  }
+}
+
+const _fr3 = RobotStatus(robotId: 46, robotCode: 'FR3-01', state: RobotHealth.idle, headline: '', level: 1, connection: 'ONLINE', alerts: []);
+const _fr4 = RobotStatus(robotId: 47, robotCode: 'FR3-02', state: RobotHealth.idle, headline: '', level: 1, connection: 'ONLINE', alerts: []);
+
+Future<GoRouter> _pump(
+  WidgetTester tester,
+  String start, {
+  Map<String, dynamic> Function(int id)? papers,
+  List<RobotStatus> mine = const [_fr3],
+  _Api? api,
+  AgentLocalApi? agent,
+  String? agentDir,
+  Size size = const Size(1440, 1400),
+  String lang = 'en',
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  FlutterSecureStorage.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({'aivhrs-lang': lang});
+  final prefs = await SharedPreferences.getInstance();
+  final router = GoRouter(
+    initialLocation: start,
+    routes: [
+      ShellRoute(
+        builder: (_, s, child) => TechShell(location: s.uri.toString(), child: child),
+        routes: [
+          GoRoute(path: '/tech', builder: (_, _) => const Text('dashboard page')),
+          GoRoute(path: '/tech/jobs', builder: (_, _) => const Text('jobs page')),
+          GoRoute(path: '/tech/qc', builder: (_, _) => const Text('qc page')),
+          GoRoute(
+            path: '/tech/robot',
+            builder: (_, s) => RobotScreen(
+              robotId: int.tryParse(s.uri.queryParameters['robot'] ?? ''),
+              paperSize: s.uri.queryParameters['size'],
+            ),
+          ),
+          GoRoute(path: '/settings', builder: (_, _) => const Text('settings page')),
+        ],
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(ProviderScope(
+    overrides: [
+      prefsProvider.overrideWithValue(prefs),
+      notificationsProvider.overrideWith((ref) => Stream.value(const NotificationPage(items: [], unreadCount: 0))),
+      techJobsProvider.overrideWith((ref) => Stream.value(const [])),
+      robotStatusProvider.overrideWith((ref) => Stream.value(mine)),
+      myRobotsProvider.overrideWith((ref) => Stream.value(MyRobots(total: mine.length, online: mine.length, active: 0, robots: mine))),
+      paperPositionsProvider.overrideWith((ref, id) async => RobotPapers.fromJson(papers?.call(id) ?? _papersJson())),
+      if (api != null) techApiProvider.overrideWithValue(api),
+      if (agentDir != null) agentControllerProvider.overrideWith((ref) => AgentController(dir: agentDir)),
+      agentLocalApiProvider.overrideWithValue(agent),
+    ],
+    child: MaterialApp.router(routerConfig: router),
+  ));
+  await tester.pumpAndSettle();
+  return router;
+}
+
+Directory _agentDir({int robot = 46, List<String> modes = const ['sim', 'real'], Map<String, dynamic>? calibration}) {
+  final d = Directory.systemTemp.createTempSync('robot-screen');
+  addTearDown(() => d.deleteSync(recursive: true));
+  File('${d.path}/agent.json').writeAsStringSync(jsonEncode({'robot_id': robot, 'modes': modes}));
+  if (calibration != null) File('${d.path}/calibration.json').writeAsStringSync(jsonEncode(calibration));
+  return d;
+}
+
+const _a5 = [
+  (x: 10.0, y: 20.0, z: 1.0),
+  (x: 158.0, y: 20.0, z: 1.0),
+  (x: 10.0, y: 230.0, z: 1.0),
+  (x: 158.0, y: 230.0, z: 1.0),
+];
+
+void main() {
+  setUpAll(() async {
+    for (final l in Lang.values) {
+      await initializeDateFormatting(l.locale);
+    }
+  });
+
+  group('paper positions, the data', () {
+    test('the list reads the sizes, the position in use and a motion block to reuse', () {
+      final d = RobotPapers.fromJson(_papersJson());
+      expect(d.robotCode, 'FR3-01');
+      expect(d.sizes.map((p) => p.size), ['A4', 'A5', 'A6']);
+      expect(d.sizes[1].papers, ['Art A5', 'Gloss A5']);
+      expect(d.activeFor('A5')!.id, 11);
+      expect(d.activeFor('A5')!.paperTypeId, isNull, reason: 'measured for the size, not a paper type');
+      expect(d.activeFor('A5')!.points[3], (x: 148.0, y: 210.0, z: 0.0));
+      expect(d.activeFor('A4'), isNull, reason: 'the A4 one was taken out of use');
+      expect(d.anyMotion, _motion);
+      expect(RobotPapers.fromJson(_papersJson(motion: false)).anyMotion, isNull);
+    });
+
+    test('a backend from before 0037 (no sizes) still lists A4, A5, A6 with its papers', () {
+      final old = _papersJson()..remove('sizes');
+      old['papers'] = [
+        {'id': 3, 'name': 'Art A5', 'size': 'A5', 'width_mm': 148, 'height_mm': 210, 'has_position': true},
+        {'id': 4, 'name': 'Plain A4', 'size': 'A4', 'width_mm': 210, 'height_mm': 297, 'has_position': false},
+      ];
+      final d = RobotPapers.fromJson(old);
+      expect(d.sizes.map((p) => '${p.size} ${p.widthMm} ${p.papers.join('+')}'), ['A4 210.0 Plain A4', 'A5 148.0 Art A5', 'A6 105.0 ']);
+      expect(d.activeFor('A5')!.id, 11);
+    });
+
+    test('P0-P1 and P0-P2 are checked against the sheet with the backend tolerance', () {
+      const a5 = PaperKind(size: 'A5', widthMm: 148, heightMm: 210);
+      expect(sheetSpan([_a5[0], _a5[1], null, null], a5, 10), isNull);
+      final ok = sheetSpan(_a5, a5, 10)!;
+      expect(ok.across, closeTo(148, 1e-9));
+      expect(ok.down, closeTo(210, 1e-9));
+      expect(ok.fits, isTrue);
+      // An A4 sheet measured while A5 is chosen.
+      final wrong = sheetSpan([_a5[0], (x: 220.0, y: 20.0, z: 1.0), (x: 10.0, y: 317.0, z: 1.0), null], a5, 10)!;
+      expect(wrong.fits, isFalse);
+      expect(sheetSpan(_a5, const PaperKind(size: 'x'), 10)!.fits, isTrue, reason: 'no size to check against');
+    });
+
+    test('the motion block of calibration.json: notes dropped, placeholders and other schemas refused', () {
+      final file = {
+        '_note': 'for people',
+        'frame_transform': {
+          'schema': 'vhrs-motion/1',
+          '_how': 'measured with the jig',
+          'tool_frame': {'id': 1, '_unit': 'mm'},
+          'speed_pct': 20,
+        },
+      };
+      expect(readMotionBlock('﻿${jsonEncode(file)}'), {
+        'schema': 'vhrs-motion/1',
+        'tool_frame': {'id': 1},
+        'speed_pct': 20,
+      });
+      expect(readMotionBlock(jsonEncode({'frame_transform': {'schema': 'vhrs-motion/1', 'speed_pct': '<measure>'}})), isNull);
+      expect(readMotionBlock(jsonEncode({'frame_transform': {'schema': 'vhrs-motion/1', 'speed_pct': null}})), isNull);
+      expect(readMotionBlock(jsonEncode({'frame_transform': {'schema': 'other/2'}})), isNull);
+      expect(readMotionBlock(jsonEncode({'probe_points': []})), isNull);
+      expect(readMotionBlock('not json'), isNull);
+    });
+  });
+
+  group('Robot page', () {
+    testWidgets('the rail has Robot; the page lists every size, measured or not, with its papers', (tester) async {
+      final router = await _pump(tester, '/tech');
+      await tester.tap(find.text('Robot'));
+      await tester.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/tech/robot');
+      expect(find.text('Size A5'), findsOneWidget);
+      expect(find.text('Measured'), findsOneWidget);
+      expect(find.text('Not measured'), findsNWidgets(2));
+      expect(find.text('Used by Art A5, Gloss A5'), findsOneWidget);
+      expect(find.text('No paper of this size is on sale yet; it can be measured already.'), findsOneWidget, reason: 'A6');
+      expect(find.textContaining('Technical Staff'), findsOneWidget);
+      expect(find.textContaining('left guide'), findsOneWidget);
+      expect(find.widgetWithText(TechButton, 'Measure again'), findsOneWidget);
+      expect(find.widgetWithText(TechButton, 'Measure'), findsNWidgets(2));
+      expect(find.widgetWithText(TechButton, 'Stop using'), findsOneWidget, reason: 'only a position in use can be stopped');
+      expect(find.text('No motion settings: a REAL run will be refused'), findsNothing);
+    });
+
+    testWidgets('a position saved without motion settings says REAL will be refused', (tester) async {
+      await _pump(tester, '/tech/robot', papers: (_) => _papersJson(motion: false));
+      expect(find.text('No motion settings: a REAL run will be refused'), findsOneWidget);
+    });
+
+    testWidgets('with no robot of mine the page says so', (tester) async {
+      await _pump(tester, '/tech/robot', mine: const []);
+      expect(find.byType(PaperPositionsCard), findsNothing);
+    });
+
+    testWidgets('two robots: the chosen one is shown, and the job link picks its robot', (tester) async {
+      final asked = <int>[];
+      await _pump(tester, '/tech/robot?robot=47', mine: const [_fr3, _fr4], papers: (id) {
+        asked.add(id);
+        return {..._papersJson(), 'robot_id': id, 'robot_code': id == 47 ? 'FR3-02' : 'FR3-01'};
+      });
+      expect(asked, [47]);
+      expect(find.textContaining('FR3-02'), findsWidgets);
+      await tester.tap(find.widgetWithText(TechButton, 'FR3-01'));
+      await tester.pumpAndSettle();
+      expect(asked, [47, 46]);
+    });
+
+    testWidgets('without the agent on this robot the corners cannot be read', (tester) async {
+      await _pump(tester, '/tech/robot?size=A4');
+      expect(find.byType(MeasurePaperDialog), findsOneWidget, reason: 'the job link opens the measure dialog for its size');
+      expect(find.textContaining('The Robot Agent on this computer is not running'), findsOneWidget);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Read P0')).onPressed, isNull);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Save position')).onPressed, isNull);
+    });
+
+    testWidgets('the agent on another robot cannot read this one', (tester) async {
+      await _pump(tester, '/tech/robot?size=A4', agent: _Agent(_a5), agentDir: _agentDir(robot: 47).path);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Read P0')).onPressed, isNull);
+    });
+
+    testWidgets('four corners read from the robot are saved with the workstation motion block', (tester) async {
+      final api = _Api();
+      final agent = _Agent(_a5);
+      final dir = _agentDir(calibration: {'frame_transform': _motion});
+      await _pump(tester, '/tech/robot', api: api, agent: agent, agentDir: dir.path, size: const Size(1440, 1600));
+      await tester.tap(find.widgetWithText(TechButton, 'Measure again'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('replaces'), findsWidgets);
+      final save = find.widgetWithText(TechButton, 'Save position');
+      for (var i = 0; i < 4; i++) {
+        expect(tester.widget<TechButton>(save).onPressed, isNull);
+        await tester.tap(find.widgetWithText(TechButton, 'Read P$i'));
+        await tester.pumpAndSettle();
+      }
+      expect(agent.modes, ['real', 'real', 'real', 'real'], reason: 'read in REAL when this workstation allows it');
+      expect(find.text('10.0, 20.0, 1.0'), findsOneWidget);
+      expect(find.textContaining('Matches the sheet size'), findsOneWidget);
+      await tester.enterText(find.descendant(of: find.byType(MeasurePaperDialog), matching: find.byType(TextFormField)), ' new clamp ');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(api.saved, hasLength(1));
+      final (robot, paper, points, motion, note) = api.saved.single;
+      expect((robot, paper, note), (46, 'A5', 'new clamp'));
+      expect(points, _a5);
+      expect(motion, _motion);
+      expect(find.byType(MeasurePaperDialog), findsNothing);
+      expect(find.text('Paper position saved.'), findsOneWidget);
+    });
+
+    testWidgets('a refused save stays open with the reason', (tester) async {
+      final api = _Api()..saveError = const BadRequestException('mismatch', null, 'SHEET_SIZE_MISMATCH');
+      await _pump(tester, '/tech/robot?size=A4', api: api, agent: _Agent(_a5), agentDir: _agentDir(modes: ['sim']).path, size: const Size(1440, 1600));
+      for (var i = 0; i < 4; i++) {
+        await tester.tap(find.widgetWithText(TechButton, 'Read P$i'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('Matches the sheet size'), findsNothing, reason: 'an A5 span for an A4 sheet');
+      final save = find.widgetWithText(TechButton, 'Save position');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.byType(MeasurePaperDialog), findsOneWidget);
+      expect(find.text(const T(Lang.en)('td.flow.error.SHEET_SIZE_MISMATCH')), findsOneWidget);
+    });
+
+    testWidgets('stopping a position needs a reason of five characters', (tester) async {
+      final api = _Api();
+      await _pump(tester, '/tech/robot', api: api);
+      await tester.tap(find.widgetWithText(TechButton, 'Stop using'));
+      await tester.pumpAndSettle();
+      final stop = find.descendant(of: find.byType(RetirePositionDialog), matching: find.widgetWithText(TechButton, 'Stop using'));
+      await tester.enterText(find.byType(TextFormField), 'move');
+      await tester.pump();
+      expect(tester.widget<TechButton>(stop).onPressed, isNull);
+      await tester.enterText(find.byType(TextFormField), 'board moved');
+      await tester.pump();
+      await tester.tap(stop);
+      await tester.pumpAndSettle();
+      expect(api.retired, [(11, 'board moved')]);
+      expect(find.text('This position is no longer used.'), findsOneWidget);
+    });
+
+    for (final lang in Lang.values) {
+      testWidgets('the page and the measure dialog fit a phone in ${lang.name}', (tester) async {
+        await _pump(tester, '/tech/robot?size=A5', size: const Size(390, 844), lang: lang.name);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+}

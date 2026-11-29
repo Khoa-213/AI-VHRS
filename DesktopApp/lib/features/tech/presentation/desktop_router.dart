@@ -10,6 +10,7 @@ import 'screens/jobs_screen.dart';
 import 'screens/job_detail_screen.dart';
 import 'screens/job_photos_screen.dart';
 import 'screens/robot_control_screen.dart';
+import 'screens/robot_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/tech_dashboard_screen.dart';
 import 'screens/tech_login_screen.dart';
@@ -78,6 +79,14 @@ final desktopRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (_, s) {
               final id = int.tryParse(s.pathParameters['id']!) ?? 0;
               return NoTransitionPage(key: ValueKey('photos-$id'), child: JobPhotosScreen(key: ValueKey(id), jobId: id));
+            },
+          ),
+          GoRoute(
+            path: '/tech/robot',
+            pageBuilder: (_, s) {
+              final q = s.uri.queryParameters;
+              final robot = int.tryParse(q['robot'] ?? ''), size = q['size'];
+              return NoTransitionPage(key: ValueKey('robot-$robot-$size'), child: RobotScreen(robotId: robot, paperSize: size));
             },
           ),
           GoRoute(path: '/tech/agent', redirect: (_, _) => '/tech'), // the agent now lives in Overview

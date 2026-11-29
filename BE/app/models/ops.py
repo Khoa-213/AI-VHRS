@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, ENUM, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
+from app.models.catalog import PaperSize
 
 
 class PaymentType(str, enum.Enum):
@@ -246,12 +247,14 @@ class Calibration(Base):
 
 
 class PaperPosition(Base):
-    """0036: where one paper type lies on one robot's table (measured corners + the motion / workspace block). The row with
-    `is_active` is the one a job on that paper takes as its calibration; measuring again retires it and adds a new row."""
+    """0036/0037: where sheets of one size (A4 / A5 / A6) lie on one robot's table (measured corners + the motion / workspace
+    block). The row with `is_active` is the one a job on a paper of that size takes as its calibration; measuring again
+    retires it and adds a new row. `paper_type_id` is only the paper picked when measuring, if any."""
     __tablename__ = "paper_positions"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     robot_id: Mapped[int] = mapped_column(ForeignKey("robots.id"))
-    paper_type_id: Mapped[int] = mapped_column(ForeignKey("paper_types.id"))
+    paper_size: Mapped[PaperSize] = mapped_column(Enum(PaperSize, name="paper_size", create_type=False))
+    paper_type_id: Mapped[int | None] = mapped_column(ForeignKey("paper_types.id"))
     probe_points: Mapped[Any] = mapped_column(JSONB)
     frame_transform: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     note: Mapped[str | None] = mapped_column(Text)

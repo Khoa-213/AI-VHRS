@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0036 (alembic head), generated 2026-11-29 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0037 (alembic head), generated 2026-11-29 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0036);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0036;
+--      baseline schema and every migration up to 0037);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0037;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -23,8 +23,8 @@
 -- PostgreSQL database dump
 --
 
--- Dumped from database version 18.7 (Homebrew)
--- Dumped by pg_dump version 18.7 (Homebrew)
+-- Dumped from database version 18.1
+-- Dumped by pg_dump version 18.1
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -807,7 +807,7 @@ CREATE TABLE public.ai_proposals (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     decided_at timestamp with time zone,
     CONSTRAINT chk_ai_proposals_decided CHECK ((((status)::text = 'PENDING'::text) = (decided_at IS NULL))),
-    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('APPLIED'::character varying)::text, ('REJECTED'::character varying)::text])))
+    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPLIED'::character varying, 'REJECTED'::character varying])::text[])))
 );
 
 --
@@ -851,7 +851,7 @@ CREATE TABLE public.ai_sessions (
     title character varying(120),
     deleted_at timestamp with time zone,
     deleted_reason character varying(12),
-    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY (ARRAY[('CUSTOMER'::character varying)::text, ('RETENTION'::character varying)::text]))))),
+    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY ((ARRAY['CUSTOMER'::character varying, 'RETENTION'::character varying])::text[]))))),
     CONSTRAINT chk_ai_sessions_target CHECK ((num_nonnulls(draft_id, order_id) = 1))
 );
 
@@ -1524,7 +1524,7 @@ CREATE TABLE public.paper_pen_compats (
 CREATE TABLE public.paper_positions (
     id bigint NOT NULL,
     robot_id bigint NOT NULL,
-    paper_type_id bigint NOT NULL,
+    paper_type_id bigint,
     probe_points jsonb NOT NULL,
     frame_transform jsonb,
     note text,
@@ -1533,6 +1533,7 @@ CREATE TABLE public.paper_positions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     retired_by bigint,
     retired_at timestamp with time zone,
+    paper_size public.paper_size NOT NULL,
     CONSTRAINT chk_paper_position_points CHECK (((jsonb_typeof(probe_points) = 'array'::text) AND (jsonb_array_length(probe_points) >= 4))),
     CONSTRAINT chk_paper_position_retired CHECK ((is_active = (retired_at IS NULL)))
 );
@@ -1541,7 +1542,13 @@ CREATE TABLE public.paper_positions (
 -- Name: TABLE paper_positions; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.paper_positions IS 'Measured position of one paper type on one robot table; a job on that paper takes it as its calibration';
+COMMENT ON TABLE public.paper_positions IS 'Measured position of one paper size on one robot table; a job on a paper of that size takes it as its calibration';
+
+--
+-- Name: COLUMN paper_positions.paper_type_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_positions.paper_type_id IS 'Paper type the technician picked when measuring, if any (informational since 0037)';
 
 --
 -- Name: COLUMN paper_positions.probe_points; Type: COMMENT; Schema: public; Owner: -
@@ -1559,7 +1566,13 @@ COMMENT ON COLUMN public.paper_positions.frame_transform IS 'Motion and workspac
 -- Name: COLUMN paper_positions.is_active; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.paper_positions.is_active IS 'The row in use for this robot and paper; measuring again or retiring sets it to false';
+COMMENT ON COLUMN public.paper_positions.is_active IS 'The row in use for this robot and size; measuring again or retiring sets it to false';
+
+--
+-- Name: COLUMN paper_positions.paper_size; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_positions.paper_size IS 'Sheet size the corners were measured for (A4/A5/A6); one row in use per robot and size';
 
 --
 -- Name: paper_positions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -2640,10 +2653,10 @@ CREATE TABLE public.stock_movements (
     actor_id bigint,
     reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY (ARRAY[('ISSUE'::character varying)::text, ('RETURN'::character varying)::text])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('RETURN'::character varying)::text])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY (ARRAY[('PAPER'::character varying)::text, ('PEN'::character varying)::text, ('INK'::character varying)::text]))),
-    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('ISSUE'::character varying)::text, ('RETURN'::character varying)::text, ('ADJUST'::character varying)::text]))),
+    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY ((ARRAY['ISSUE'::character varying, 'RETURN'::character varying])::text[])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'RETURN'::character varying])::text[])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY ((ARRAY['PAPER'::character varying, 'PEN'::character varying, 'INK'::character varying])::text[]))),
+    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'ISSUE'::character varying, 'RETURN'::character varying, 'ADJUST'::character varying])::text[]))),
     CONSTRAINT stock_movements_quantity_check CHECK ((quantity <> 0)),
     CONSTRAINT stock_movements_shortfall_check CHECK ((shortfall >= 0)),
     CONSTRAINT stock_movements_stock_after_check CHECK ((stock_after >= 0))
@@ -3979,10 +3992,10 @@ CREATE INDEX ix_styles_owner ON public.handwriting_styles USING btree (owner_id)
 CREATE INDEX ix_technician_robots_technician ON public.technician_robots USING btree (technician_id);
 
 --
--- Name: uq_paper_positions_in_use; Type: INDEX; Schema: public; Owner: -
+-- Name: uq_paper_positions_size_in_use; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_paper_positions_in_use ON public.paper_positions USING btree (robot_id, paper_type_id) WHERE is_active;
+CREATE UNIQUE INDEX uq_paper_positions_size_in_use ON public.paper_positions USING btree (robot_id, paper_size) WHERE is_active;
 
 --
 -- Name: ux_accounts_email; Type: INDEX; Schema: public; Owner: -
@@ -5542,7 +5555,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0036');
+INSERT INTO alembic_version (version_num) VALUES ('0037');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

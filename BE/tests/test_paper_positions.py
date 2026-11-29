@@ -1,4 +1,5 @@
-"""Saved paper positions (owner request 2026-11-29, migration 0036) and the sheet-size check.
+"""Saved paper positions (owner request 2026-11-29, migrations 0036 and 0037: one per robot and paper SIZE) and the
+sheet-size check.
 
 Every coordinate here is a TEST FIXTURE: the corners of an imaginary sheet lying flat on an imaginary table, not a
 measurement of any robot. The test catalogue's paper is A5 (148 x 210 mm).
@@ -29,9 +30,15 @@ SAVED_BODY = {"checklist": CHECKLIST, "force_zero_offset": 0.02}
 
 
 def _save(client, who, robot_id, paper_id, points=None, **kw):
+    """A 0036 client: the paper type stands for its size."""
     return client.post(f"{T}/robots/{robot_id}/paper-positions", headers=who[0],
                        json={"paper_type_id": paper_id, "probe_points": A5 if points is None else points,
                              "frame_transform": MOTION, **kw})
+
+
+def _save_size(client, who, robot_id, size, points, **kw):
+    return client.post(f"{T}/robots/{robot_id}/paper-positions", headers=who[0],
+                       json={"paper_size": size, "probe_points": points, "frame_transform": MOTION, **kw})
 
 
 def _prepared(client, cust, staff, mgr, wcat, robot, tech):
@@ -81,7 +88,13 @@ def test_a_technician_saves_the_position_of_a_paper_on_their_robot(client, wcat,
     after = client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0]).json()
     assert [p["id"] for p in after["positions"]] == [row["id"]]
     assert next(p for p in after["papers"] if p["id"] == wcat["paper"])["has_position"] is True
-    assert next(p for p in after["papers"] if p["id"] == wcat["gloss"])["has_position"] is False   # another paper: not measured
+    assert next(p for p in after["papers"] if p["id"] == wcat["gloss"])["has_position"] is True    # 0037: the same size, A5
+    sizes = {z["size"]: z for z in after["sizes"]}
+    assert list(sizes) == ["A4", "A5", "A6"]
+    assert sizes["A5"]["has_position"] and not sizes["A4"]["has_position"] and not sizes["A6"]["has_position"]
+    assert {"Giay test A5", "Giay test bong"} <= set(sizes["A5"]["papers"])
+    assert (sizes["A4"]["width_mm"], sizes["A4"]["height_mm"]) == (210.0, 297.0)
+    assert row["paper_type_id"] == wcat["paper"] and (row["width_mm"], row["height_mm"]) == (148.0, 210.0)
     assert _sql("select count(*) from audit_logs where action='PAPER_POSITION_SAVE' and entity_id=:i", i=row["id"]) == 1
 
 
@@ -161,17 +174,54 @@ def test_a_job_takes_the_saved_position_of_its_paper_as_its_calibration(client, 
     assert run.status_code == 201 and run.json()["mode"] == "REAL", run.text
 
 
-def test_a_position_belongs_to_one_robot_and_one_paper(client, cust, staff, mgr, wcat, robot, tech):
+def test_a_position_belongs_to_one_robot_and_one_size(client, cust, staff, mgr, wcat, robot, tech):
+    """0037: measured for a size, taken by every paper of that size. The job is on 'Giay test A5'."""
     oid, jid = _prepared(client, cust, staff, mgr, wcat, robot, tech)
     elsewhere = _robot()
     _give(elsewhere, tech[1])
     try:
         assert _save(client, tech, elsewhere, wcat["paper"]).status_code == 201     # the same paper, measured on another table
-        assert _save(client, tech, robot, wcat["gloss"]).status_code == 201          # this table, another paper
+        assert _save_size(client, tech, robot, "A4", A4).status_code == 201          # this table, another size
         assert client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()["saved_position"] is None
-        assert _err(_post(client, tech, jid, "calibration/saved", SAVED_BODY)) == "PAPER_POSITION_MISSING"
+        r = _post(client, tech, jid, "calibration/saved", SAVED_BODY)
+        assert _err(r) == "PAPER_POSITION_MISSING" and r.json()["error"]["details"]["paper_size"] == "A5"
+
+        # Measured while another A5 paper was picked: the job on 'Giay test A5' takes it all the same.
+        pid = _save(client, tech, robot, wcat["gloss"]).json()["id"]
+        saved = client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()["saved_position"]
+        assert saved["id"] == pid and saved["paper_size"] == "A5" and saved["paper_type_id"] == wcat["gloss"]
+        assert _post(client, tech, jid, "calibration/saved", SAVED_BODY, status=201).json()["probe_points"] == A5
     finally:
         _sql("update robots set status='MAINTENANCE' where id=:r returning 1", r=elsewhere)
+
+
+def test_a_size_is_measured_without_a_paper_type_and_one_position_per_size_is_in_use(client, wcat, robot, tech):
+    _give(robot, tech[1])
+    r = _save_size(client, tech, robot, "A5", A5, note="cữ trái")
+    assert r.status_code == 201, r.text
+    first = r.json()
+    assert first["paper_size"] == "A5" and first["paper_type_id"] is None and first["paper_name"] == ""
+    # A 0036 client measuring an A5 paper type replaces the A5 position, whatever paper type it names.
+    second = _save(client, tech, robot, wcat["gloss"]).json()
+    rows = client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0], params={"include_retired": True}).json()["positions"]
+    assert [(p["id"], p["is_active"]) for p in rows] == [(second["id"], True), (first["id"], False)]
+    # A6 corners for A6: saved, and the A5 one stays in use.
+    assert _save_size(client, tech, robot, "A6", corners(105, 148)).status_code == 201
+    in_use = client.get(f"{T}/robots/{robot}/paper-positions", headers=tech[0]).json()["positions"]
+    assert sorted(p["paper_size"] for p in in_use) == ["A5", "A6"]
+    assert _sql("""select count(*) from paper_positions where robot_id=:r and is_active""", r=robot) == 2
+
+
+def test_the_size_must_be_named_known_and_agree_with_the_paper_type(client, wcat, robot, tech):
+    _give(robot, tech[1])
+    r = client.post(f"{T}/robots/{robot}/paper-positions", headers=tech[0], json={"probe_points": A5, "frame_transform": MOTION})
+    assert r.status_code == 422 and _err(r) == "PAPER_SIZE_REQUIRED"
+    assert _save_size(client, tech, robot, "A3", A5).status_code == 422                # not a size the system writes on
+    r = _save(client, tech, robot, wcat["paper"], paper_size="A4", points=A4)           # an A5 paper type named as A4
+    assert r.status_code == 422 and _err(r) == "PAPER_SIZE_CONFLICT"
+    r = _save_size(client, tech, robot, "A4", A5)                                        # A5 corners for A4
+    assert r.status_code == 422 and _err(r) == "SHEET_SIZE_MISMATCH"
+    assert _sql("select count(*) from paper_positions where robot_id=:r", r=robot) == 0
 
 
 def test_a_retired_position_is_no_longer_taken(client, cust, staff, mgr, wcat, robot, tech):

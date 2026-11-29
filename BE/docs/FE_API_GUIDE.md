@@ -1497,9 +1497,16 @@ Mọi thay đổi dưới đây đã có test trên Postgres cục bộ; **chưa
 - `401 INVALID_VIEW_TICKET`: vé xem 3D của tài khoản đã bị khoá.
 - `429 RATE_LIMITED` trên `GET /catalog/templates/{id}/preview`: quá 600 lượt / phút / địa chỉ.
 
-## 7z-7. Toạ độ giấy đã lưu theo robot và loại giấy; đối chiếu khổ giấy (2026-11-29, migration 0036)
+## 7z-7. Toạ độ giấy đã lưu theo robot và khổ giấy; đối chiếu khổ giấy (2026-11-29, migration 0036, theo khổ từ 0037)
 
-Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase**; **chưa thử với robot thật**. Bảng `paper_positions` đã có trên Supabase (2026-11-29); các endpoint dưới đây chỉ có sau khi code được gộp `main` và deploy. Nơi dùng: trang máy trạm của Robot Agent (`robot_agent/vhrs_agent/static/`, đã làm) và trang `/staff/robots` của Manager (đã làm). `DesktopApp/` chưa có.
+**Đổi 2026-11-29 (migration 0037, chủ dự án yêu cầu): toạ độ thuộc về một KHỔ giấy (A4, A5, A6), không còn thuộc một loại giấy.** Đo A4 một lần thì mọi loại giấy A4 dùng chung; đo được cả khổ chưa có loại giấy nào đang bán. Một robot có tối đa một toạ độ đang dùng cho mỗi khổ. Client mới gửi `paper_size`; `paper_type_id` (client 0036) vẫn nhận và được quy ra khổ của nó. Đã áp lên Supabase (0036 → 0037, bảng lúc đó trống); test `tests/test_paper_positions.py` 16 đạt trên Supabase. Nơi dùng đã sửa theo khổ: trang máy trạm của Robot Agent, `/staff/robots` của Manager, menu Robot của `DesktopApp/`.
+- `POST .../paper-positions {paper_size: "A4"|"A5"|"A6", probe_points, frame_transform?, note?}`. Gửi `paper_type_id` thay `paper_size` vẫn được; gửi cả hai mà khác khổ → `422 PAPER_SIZE_CONFLICT`; không có cả hai (hoặc khổ lạ) → `422 PAPER_SIZE_REQUIRED`. Toạ độ mới thay toạ độ đang dùng **của cùng khổ**, bất kể loại giấy nào được chọn khi đo.
+- `GET .../paper-positions` thêm `sizes[]`: `{size, width_mm, height_mm, has_position, papers: [tên loại giấy đang bán của khổ này]}`, luôn đủ A4, A5, A6 theo thứ tự đó. `papers[].has_position` nay là "khổ của giấy này đã đo". `positions[]` thêm `width_mm`, `height_mm`; `paper_size` luôn có; `paper_type_id` có thể `null` (đo theo khổ), khi đó `paper_name`/`paper_code` là chuỗi rỗng.
+- `GET /technician/jobs/{id}` → `saved_position` là toạ độ đang dùng cho (robot của job, **khổ** giấy của đơn), thêm `paper_size`; `paper_type_id` có thể `null`. `POST .../calibration/saved` lấy toạ độ theo khổ; `409 PAPER_POSITION_MISSING` có thêm `details.paper_size`.
+
+Phần dưới là bản 0036 gốc; chỗ nào nói "loại giấy" thì nay hiểu là "khổ của loại giấy đó".
+
+Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase**; **chưa thử với robot thật**. Bảng `paper_positions` đã có trên Supabase (2026-11-29); các endpoint dưới đây chỉ có sau khi code được gộp `main` và deploy. Nơi dùng: trang máy trạm của Robot Agent (`robot_agent/vhrs_agent/static/`, đã làm) và trang `/staff/robots` của Manager (đã làm). `DesktopApp/`: menu Robot và chế độ "Toạ độ đã lưu" ở bước Hiệu chuẩn (2026-11-29, theo khổ).
 
 **Vì sao.** Trước đây mỗi job phải đo lại các góc giấy (`POST /technician/jobs/{id}/calibration`), không có gì được giữ theo loại giấy. Hệ trục giấy chỉ lấy gốc và hướng từ các điểm đo, không co giãn: hiệu chuẩn đo bằng tờ A4 dùng cho job A5 vẫn qua mọi bước kiểm và chữ rơi vào chỗ tờ A4 từng nằm.
 

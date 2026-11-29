@@ -8,6 +8,7 @@ import '../../../core/constants/api_constants.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/network_exceptions.dart';
 import '../domain/job.dart';
+import '../domain/paper_position.dart';
 
 /// A failure this client found itself. [key] is a translation key (`td.flow.*`).
 class TechFlowError implements Exception {
@@ -113,6 +114,29 @@ class TechApi {
   /// `POST /technician/jobs/{id}/calibration` (`CalibrationIn`). A new calibration clears the job's earlier simulation result
   /// (on a PAUSED job it makes it stale), so preflight and simulation have to run again.
   Future<void> calibrate(int id, Map<String, dynamic> body) => _post('${_job(id)}/calibration', body);
+
+  /// The job takes the saved position of its paper on its robot (only the checklist and the force zero are the job's own).
+  Future<void> calibrateSaved(int id, {required Map<String, bool> checklist, double? forceZeroOffset}) =>
+      _post('${_job(id)}/calibration/saved', {'checklist': checklist, if (forceZeroOffset != null) 'force_zero_offset': forceZeroOffset});
+
+  // ─── Saved paper positions (migration 0036) ─────────────────────────
+
+  Future<RobotPapers> paperPositions(int robotId) async =>
+      RobotPapers.fromJson(await _get('${ApiConstants.technicianRobots}/$robotId/paper-positions'));
+
+  /// Four corners P0 to P3 (top-left, top-right, bottom-left, bottom-right) of a sheet of [paperSize] (A4 / A5 / A6, 0037). A
+  /// new one replaces the one in use for that size.
+  Future<void> savePaperPosition(int robotId,
+          {required String paperSize, required List<Mm3> points, Map<String, dynamic>? frameTransform, String? note}) =>
+      _post('${ApiConstants.technicianRobots}/$robotId/paper-positions', {
+        'paper_size': paperSize,
+        'probe_points': [for (final p in points) {'x': p.x, 'y': p.y, 'z': p.z}],
+        'frame_transform': frameTransform,
+        'note': note,
+      });
+
+  Future<void> retirePaperPosition(int id, String reason) =>
+      _post('/technician/paper-positions/$id/retire', {'reason': reason.trim()});
   Future<TechJob> start(int id) => _action(id, 'start');
   /// Writing done. [waste]: sheets spoiled at the robot; the paper the job took and did not use goes back to the stock.
   Future<TechJob> finish(int id, {int waste = 0}) => _action(id, 'finish', {'waste': waste});
