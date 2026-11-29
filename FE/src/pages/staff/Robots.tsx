@@ -7,8 +7,8 @@ import { Link } from '../../router/router'
 import type { Job } from '../../services/async'
 import {
   ackManagerAlert, alertCatalog, closeOrphanRun, failJobByManager, finishJobOverride, jobCompliance, managerAlerts, managerIncidents, managerJob,
-  managerJobEvents, managerJobQuality, managerRobotStatus, managerRuns, patchAlertCatalog, resolveIncident, resolveManagerAlert,
-  robotHealth, settleJobStock, type AlertCatalogEntry, type ManagerAlert, type ManagerJob,
+  managerJobEvents, managerJobQuality, managerPaperPositions, managerRobotStatus, managerRuns, patchAlertCatalog, resolveIncident, resolveManagerAlert,
+  retirePaperPosition, robotHealth, settleJobStock, type AlertCatalogEntry, type ManagerAlert, type ManagerJob, type PaperPosition,
 } from '../../services/managerOps'
 import { errText, orderErrorKey } from '../../services/orders'
 import { Chip, LevelChip, Panel, Period, StateChip, type Tone } from './managerKit'
@@ -21,6 +21,7 @@ const STEP_TONE: Record<string, Tone> = { PASS: 'good', FAIL: 'bad', PENDING: 'm
 const VERDICT_TONE: Record<string, Tone> = { PASS: 'good', NEEDS_REVIEW: 'warn', FAIL: 'bad' }
 type Patch = Parameters<typeof patchAlertCatalog>[1]
 const REASON_MIN = 10          // the backend's minimum for a finish override, for ending a job and for closing a run by hand
+const RETIRE_REASON_MIN = 5   // the backend's minimum for taking a saved paper position out of use
 const STARTED = ['PREPARING', 'WRITING', 'PAUSED']          // a job the Manager may end as failed (a SCHEDULED one is re-planned)
 
 const stepIcon = (status: string) => {
@@ -65,6 +66,8 @@ export default function Robots() {
   const events = useAsync(async () => (jobId ? managerJobEvents(jobId) : null), [jobId])
   const quality = useAsync(async () => (jobId ? managerJobQuality(jobId) : null), [jobId])
   const catalog = useAsync(alertCatalog, [])
+  const papers = useAsync(async () => (robotId ? managerPaperPositions(robotId) : null), [robotId])
+  const [retiring, setRetiring] = useState<number | null>(null)
 
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
@@ -115,6 +118,13 @@ export default function Robots() {
     const reason = (notes[key] ?? '').trim()
     if (reason.length < REASON_MIN || !window.confirm(t('mgr.job.failConfirm', { id: x.id, code: x.orderCode }))) return
     void act(key, () => failJobByManager(x.id, reason), reloadJob, t('mgr.job.failDone'))
+  }
+
+  const retirePosition = (x: PaperPosition, code: string) => {
+    const key = `p${x.id}`
+    const reason = (notes[key] ?? '').trim()
+    if (reason.length < RETIRE_REASON_MIN || !window.confirm(t('mgr.pp.retireAsk', { paper: x.paperName, code }))) return
+    void act(key, () => retirePaperPosition(x.id, reason), async () => { setRetiring(null); await papers.reload() }, t('mgr.pp.retired'))
   }
 
   const settlePaper = (x: ManagerJob) => {
@@ -356,6 +366,66 @@ export default function Robots() {
               )}
             </>
           )}
+        </Panel>
+      )}
+
+      {robot && (
+        <Panel title={t('mgr.pp.title', { code: robot.robotCode })} sub={t('mgr.pp.sub')}>
+          {!!papers.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(papers.error))}</p>}
+          {papers.loading && !papers.data && <p className="sub" role="status">{t('co.loading')}</p>}
+          {papers.data && !papers.data.positions.length && <p className="sub">{t('mgr.pp.none')}</p>}
+          {papers.data && papers.data.positions.length > 0 && (
+            <div className="mgr-table-wrap">
+              <table className="mgr-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t('mgr.pp.paper')}</th>
+                    <th scope="col">{t('mgr.pp.measured')}</th>
+                    <th scope="col">{t('mgr.pp.by')}</th>
+                    <th scope="col" className="num">{t('mgr.pp.points')}</th>
+                    <th scope="col">{t('mgr.pp.motion')}</th>
+                    <th scope="col">{t('mgr.pp.note')}</th>
+                    <th scope="col"><span className="staff-sr">{t('mgr.pp.retire')}</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {papers.data.positions.map((x) => (
+                    <tr key={x.id}>
+                      <td>{x.paperName} · {x.paperSize}</td>
+                      <td>{when(x.measuredAt)}</td>
+                      <td>{x.measuredBy || '–'}</td>
+                      <td className="num">{x.points}</td>
+                      <td><Chip tone={x.hasMotion ? 'good' : 'warn'}>{t(x.hasMotion ? 'mgr.pp.motionYes' : 'mgr.pp.motionNo')}</Chip></td>
+                      <td>{x.note || '–'}</td>
+                      <td><button type="button" className="vh-link" onClick={() => setRetiring(retiring === x.id ? null : x.id)}>{t('mgr.pp.retire')}</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {papers.data && papers.data.unmeasured.length > 0 && <p className="sub">{t('mgr.pp.unmeasured', { list: papers.data.unmeasured.join(', ') })}</p>}
+          {(() => {
+            const x = papers.data?.positions.find((p) => p.id === retiring)
+            if (!x) return null
+            const key = `p${x.id}`
+            const reason = notes[key] ?? ''
+            return (
+              <>
+                <h3 className="mgr-h3">{t('mgr.pp.retireTitle', { paper: x.paperName })}</h3>
+                <p className="mgr-callout">{t('mgr.pp.retireHint')}</p>
+                <div className="mgr-actions">
+                  <label className="vh-label">
+                    {t('mgr.pp.reason')}
+                    <input className="vh-input" value={reason} maxLength={500} placeholder={t('mgr.pp.reasonPh')} onChange={(e) => setNotes({ ...notes, [key]: e.target.value })} />
+                  </label>
+                  <button type="button" className="btn danger sm" disabled={!!busy || reason.trim().length < RETIRE_REASON_MIN} onClick={() => retirePosition(x, robot.robotCode)}>
+                    <XCircle size={16} aria-hidden />{t(busy === key ? 'mgr.working' : 'mgr.pp.retireDo')}
+                  </button>
+                </div>
+              </>
+            )
+          })()}
         </Panel>
       )}
 

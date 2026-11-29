@@ -886,6 +886,8 @@ const ERROR_KEYS: Record<string, string> = {
   JOB_STATE_CONFLICT: 'err.jobState',
   RUN_OPEN: 'td.flow.error.RUN_OPEN',
   RUN_STILL_ACTIVE: 'err.runStillActive',
+  PAPER_POSITION_RETIRED: 'err.paperPositionGone',
+  PAPER_POSITION_NOT_FOUND: 'err.paperPositionGone',
   FAITHFUL_NEEDS_REGIONS: 'err.faithfulNeedsRegions',
   PAPER_SIZE_MISMATCH: 'err.paperSizeMismatch',
   RUN_ALREADY_CLOSED: 'err.runAlreadyClosed',
