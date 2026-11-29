@@ -334,9 +334,16 @@ def pdf(quotation_id: int, svc: Quotes) -> FileLinkOut:
 # ---- money and schedule of an order (read-only for the workshop) ----------------------------------------
 @router.get("/orders/{order_id}/payments", response_model=list[PaymentOut], summary="Các giao dịch thanh toán của đơn")
 def order_payments(order_id: int, session: SessionDep, actor: WorkshopDep) -> list[PaymentOut]:
-    from app.api.v1.payments import payment_out
+    from app.api.v1.payments import payment_out, refund_states
     order = WorkshopAccess(session, actor).order(order_id)
-    return [payment_out(p) for p in PaymentService(session).for_workshop(order.id)]
+    rows = PaymentService(session).for_workshop(order.id)
+    states = refund_states(rows)                       # money that is not on the order: still owed, being refunded, or returned
+    out = []
+    for p in rows:
+        item = payment_out(p)
+        item.refund_state = states.get(p.id)
+        out.append(item)
+    return out
 
 
 @router.post("/orders/{order_id}/pickup/confirm", dependencies=STAFF_ONLY, response_model=OrderOut,

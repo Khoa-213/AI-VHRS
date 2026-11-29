@@ -289,6 +289,7 @@ class PaymentService:
         audit.record(self.session, actor_id=None, action="PAYMENT_ORPHAN", entity_type="payment",
                      entity_id=payment.id, new={"order_id": order.id, "order_status": order.order_status.value})
         log.warning("Deposit received for order %s in status %s: refund needed", order.code, order.order_status.value)
+        self._tell_orphan(order, received)
         return {"result": "PROCESSED", "status": "SUCCESS", "order_status": order.order_status.value,
                 "needs_refund": True}
 
@@ -319,6 +320,17 @@ class PaymentService:
         audit.record(self.session, actor_id=None, action="PAYMENT_ORPHAN", entity_type="payment", entity_id=payment.id,
                      new={"order_id": order.id, "order_status": order.order_status.value, "reason": why})
         log.warning("Money received for order %s (%s): refund needed", order.code, why)
+        self._tell_orphan(order, received)
+
+    def _tell_orphan(self, order: Order, received: int) -> None:
+        """Money that is not on the order must not sit there in silence (review 2026-11-29): until now nobody was told, and
+        the customer only learnt of it if they happened to open the payment page. The customer is told that it is not on the
+        order and comes back; the Staff in charge is sent to the refunds desk, where the money is listed."""
+        notifications.notify(self.session, account_id=order.customer_id, order_id=order.id, msg_code="PAYMENT_NOT_APPLIED",
+                             code=order.code, amount=str(received))
+        if order.assigned_staff_id:
+            notifications.notify(self.session, account_id=order.assigned_staff_id, order_id=order.id, msg_code="ORPHAN_TO_REFUND",
+                                 code=order.code, amount=str(received))
 
     # ---- real gateways: their own callbacks (IPN) ----
     def handle_vnpay_ipn(self, params: Mapping[str, str]) -> dict[str, str]:

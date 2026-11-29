@@ -22,6 +22,7 @@ from app.domain.refund_rules import mask_account
 from app.integrations.payment_gateway import SIGNATURE_HEADER, get_gateway
 from app.models.account import Account, RoleCode
 from app.models.ops import Payment, PaymentGateway, PaymentStatus, PaymentType
+from app.services import gateway_checkout as checkout
 from app.services.payments import PaymentService
 
 router = APIRouter(tags=["Payments"])
@@ -47,9 +48,12 @@ def payment_out(p: Payment, *, masked: bool = True) -> PaymentOut:
         if out.mode == "MOCK":
             out.checkout_path = get_gateway().checkout_path(p.id)
         else:
-            out.pay_url = payload.get("pay_url")
+            # A link past its time is dead at the gateway: it is not handed out any more (it used to be, with only
+            # `pay_url_expires_at` to tell the client not to use it). The expiry itself is still told, so the page can say so.
+            live = checkout.usable(p)
+            out.pay_url = payload.get("pay_url") if live else None
             meta = payload.get("gateway_meta") or {}
-            if meta.get("qr_code"):                                  # payOS: the VietQR to draw, and who gets the money
+            if live and meta.get("qr_code"):                         # payOS: the VietQR to draw, and who gets the money
                 out.qr_code = meta.get("qr_code")
                 out.bank = {"bin": meta.get("bin"), "account_number": meta.get("account_number"),
                             "account_name": meta.get("account_name"), "amount": int(meta.get("transfer_amount") or p.amount), "content": meta.get("description")}
@@ -58,10 +62,38 @@ def payment_out(p: Payment, *, masked: bool = True) -> PaymentOut:
     return out
 
 
+def refund_states(rows: list[Payment]) -> dict[int, str]:
+    """For each row flagged `needs_refund` (money that reached us on a payment that no longer counted): has the workshop
+    sent it back yet? The flag itself stays for ever, so without this a page cannot tell money still owed from money returned.
+    A refund names the first row of the gateway transaction (FINAL + SHIPPING are paid together)."""
+    refunds: dict[int, Payment] = {}
+    for r in rows:
+        if r.type == PaymentType.REFUND and r.refund_of_id is not None and r.status in (PaymentStatus.PENDING, PaymentStatus.SUCCESS):
+            if r.refund_of_id not in refunds or r.status == PaymentStatus.SUCCESS:
+                refunds[r.refund_of_id] = r
+    out: dict[int, str] = {}
+    for p in rows:
+        payload = p.gateway_payload or {}
+        if p.type == PaymentType.REFUND or not payload.get("needs_refund"):
+            continue
+        group = payload.get("group_txn")
+        first = min((x.id for x in rows if group and (x.gateway_payload or {}).get("group_txn") == group), default=p.id)
+        refund = refunds.get(first)
+        out[p.id] = "DUE" if refund is None else "DONE" if refund.status == PaymentStatus.SUCCESS else "IN_PROGRESS"
+    return out
+
+
 @router.get("/orders/{order_id}/payments", response_model=list[PaymentOut],
             summary="Các giao dịch thanh toán của đơn (chỉ chủ đơn)")
 def list_payments(order_id: int, session: SessionDep, customer: CustomerDep) -> list[PaymentOut]:
-    return [payment_out(p) for p in PaymentService(session, customer).list_for_order(order_id)]
+    rows = PaymentService(session, customer).list_for_order(order_id)
+    states = refund_states(rows)
+    out = []
+    for p in rows:
+        item = payment_out(p)
+        item.refund_state = states.get(p.id)
+        out.append(item)
+    return out
 
 
 @router.post("/orders/{order_id}/payments/deposit", response_model=PaymentOut, status_code=status.HTTP_201_CREATED,
