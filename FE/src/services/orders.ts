@@ -1,5 +1,7 @@
 import { API_BASE, ApiError, api } from './api'
 import type { PickupHours } from '../utils/pickupSlots'
+import type { Lang, TFn } from '../i18n'
+import { localizeOrderPolicy } from '../utils/privacy'
 
 /**
  * Customer side of the order API: catalog, estimate, draft editing, submit,
@@ -448,12 +450,16 @@ export const cancelOrder = async (id: number, reason: string): Promise<Order> =>
 // ---------- privacy and quotation ----------
 
 export interface PrivacyPolicy {
+  language?: Lang
   version: string
   title: string | null
   body: string
 }
 
-export const getPrivacyPolicy = () => api<PrivacyPolicy>('/privacy-policy', { auth: false })
+export const getPrivacyPolicy = async (language: Lang, t: TFn): Promise<PrivacyPolicy> => {
+  const policy = await api<PrivacyPolicy>('/privacy-policy', { auth: false })
+  return localizeOrderPolicy(policy, language, t)
+}
 
 export const decidePrivacy = async (id: number, accept: boolean): Promise<Order> =>
   toOrder(await api<RawOrder>(`/orders/${id}/privacy`, { method: 'POST', body: { accept } }))

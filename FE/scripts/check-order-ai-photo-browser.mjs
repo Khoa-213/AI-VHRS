@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { aiPolicy } from './privacy-fixture.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const edge = process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
@@ -70,7 +71,7 @@ function answer(method, host, path, postData) {
   const body = postData ? JSON.parse(postData) : {}
   if (host === 'storage.test') return ['', 200, 'text/plain']                       // the signed PUT of the photo itself
   if (path === '/me') return [{ id: 17, email: 'test@example.test', full_name: 'Browser Test', role: 'CUSTOMER', status: 'ACTIVE', addresses: [], created_at: now }]
-  if (path === '/privacy-policy/ai-chat') return [{ title: 'QUYỀN RIÊNG TƯ KHI SỬ DỤNG TRỢ LÝ AI', version: 'AI-1.0', body: 'Toàn văn', sections: [{ title: '1. Phạm vi hỗ trợ', body: 'Trợ lý hỗ trợ soạn nội dung.' }], providers: ['Anthropic (Claude)'], retention_days: 90, retention_enforced: false, is_draft: false }]
+  if (path === '/privacy-policy/ai-chat') return [aiPolicy({ providers: ['Anthropic (Claude)'] })]
   if (path === '/me/assistant/consent' && method === 'POST') { ai.consented = true; return [{ policy_version: 'AI-1.0', accepted: true, accepted_at: now }] }
   if (path === '/studio/assistant/status') return [{ enabled: true, available: true, providers: ['test'], messages_left_today: ai.left, daily_message_limit: 30, sends_photos: false }]
   if (path === '/orders/88/assistant/messages') {

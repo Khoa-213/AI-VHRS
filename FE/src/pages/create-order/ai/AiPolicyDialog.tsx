@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Clock, Info, Sparkle, X } from '@phosphor-icons/react'
-import { useLocale, useT } from '../../../i18n'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowRight, Clock, Sparkle, X } from '@phosphor-icons/react'
+import { useLang, useT } from '../../../i18n'
 import { ApiError } from '../../../services/api'
 import { acceptAiPolicy, aiChatPolicy, type AiPolicy } from '../../../services/orderAi'
 import { errText, orderErrorKey } from '../../../services/orders'
@@ -21,28 +21,39 @@ interface Props {
  */
 export default function AiPolicyDialog({ onAccepted, onDecline }: Props) {
   const t = useT()
-  const locale = useLocale()
+  const language = useLang()
   const dialog = useRef<HTMLDialogElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const sheet = useRef<HTMLElement>(null)
   const [progress, setProgress] = useState(0)
-  const [policy, setPolicy] = useState<AiPolicy | null>(null)
-  const [loadErr, setLoadErr] = useState(false)
+  const [loadedPolicy, setPolicy] = useState<AiPolicy | null>(null)
+  const policy = loadedPolicy?.language === language ? loadedPolicy : null
+  const request = useRef(0)
+  const [loadErr, setLoadErr] = useState('')
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState('')
 
-  const load = () => {
-    setLoadErr(false)
+  const load = useCallback(() => {
+    const current = ++request.current
+    setLoadErr('')
     setPolicy(null)
-    aiChatPolicy().then(setPolicy).catch(() => setLoadErr(true))
-  }
+    aiChatPolicy(language, t).then((p) => {
+      if (current === request.current) setPolicy(p)
+    }).catch((error: unknown) => {
+      if (current === request.current) setLoadErr(t(error instanceof Error && error.message === 'err.policyTranslation' ? 'err.policyTranslation' : 'oa.policy.loadErr'))
+    })
+  }, [language, t])
+
+  useEffect(() => {
+    load()
+    return () => { request.current++ }
+  }, [load])
 
   useEffect(() => {
     const el = dialog.current!
     const before = document.body.style.overflow
     el.showModal()
     document.body.style.overflow = 'hidden'
-    load()
     return () => {
       el.close()
       document.body.style.overflow = before
@@ -136,7 +147,7 @@ export default function AiPolicyDialog({ onAccepted, onDecline }: Props) {
 
             {loadErr ? (
               <div className="oap-state" role="alert">
-                <p>{t('oa.policy.loadErr')}</p>
+                <p>{loadErr}</p>
                 <button type="button" className="oa-btn oa-btn--line" onClick={load}>{t('oa.policy.retry')}</button>
               </div>
             ) : !policy ? (
@@ -146,9 +157,6 @@ export default function AiPolicyDialog({ onAccepted, onDecline }: Props) {
               </div>
             ) : (
               <>
-                {!locale.startsWith('vi') && (
-                  <p className="oap-lang"><Info aria-hidden="true" />{t('oa.policy.onlyVi')}</p>
-                )}
                 {policy.sections.length ? (
                   policy.sections.map((s, i) => {
                     const heading = /^(\d+)[.)]\s+(.+)$/.exec(s.title)

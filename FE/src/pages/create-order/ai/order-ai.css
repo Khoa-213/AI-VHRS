@@ -315,8 +315,6 @@
 .oap-sec-head{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--pv-line)}
 .oap-sec-num{flex:none;color:var(--pv-acc);font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
 .oap-sec h3{margin:0;font-size:15px;line-height:1.45;font-weight:700;color:var(--pv-ink)}
-.oap-lang{display:flex;gap:8px;align-items:flex-start;margin:0 0 18px;padding:8px 12px;border-radius:6px;background:var(--pv-field);font-size:13px;color:var(--pv-ink2)}
-.oap-lang svg{flex:none;margin-top:3px}
 .oap-state{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .oap-state p{margin:0}
 .oap-state .oa-btn{color:var(--pv-ink);border-color:var(--pv-line);background:var(--pv-field)}

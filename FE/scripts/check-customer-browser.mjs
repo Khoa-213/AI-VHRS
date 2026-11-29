@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { orderPolicy } from './privacy-fixture.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const edge = process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
@@ -65,7 +66,7 @@ try {
       else if (path === '/orders/42') data = order
       else if (path === '/orders') data = { items: [order], total: 1, page: 1, page_size: 20 }
       else if (path.startsWith('/catalog/') || path.startsWith('/locations/')) data = []
-      else if (path === '/privacy-policy') data = { version: '1', content: 'Test privacy policy' }
+      else if (path === '/privacy-policy') data = orderPolicy
       else if (path.endsWith('/quotation')) data = { id: 1, version: 1, status: 'APPROVED', line_items: [], options: [], chosen_option: null, char_count: 10, quantity: 1, final_total: '7400', min_deposit_pct: '50', eta: null, valid_until: null, pdf_url: null, note: '', sketch: null }
       else if (path.endsWith('/product-photos')) data = { photos: [], sketch_preview_url: null, acceptance_due_at: null, can_accept: true, can_request_rewrite: true }
       else if (path.endsWith('/refunds') || path.endsWith('/shipment')) data = []
@@ -101,7 +102,7 @@ try {
     ['/orders/42/payment', 'AWAITING_FINAL_PAYMENT', '.ov'],
     ['/payment/result?order_id=42', 'COMPLETED', '.vh-wrap'],
     ['/reset-password', 'COMPLETED', '.entry-reset'],
-  ]
+  ].filter(([path, status]) => !process.env.CUSTOMER_PRIVACY_ONLY || (path === '/orders/42/review' && status === 'QUOTED'))
   for (const lang of ['en', 'vi', 'ja']) {
     for (const theme of ['light', 'dark']) {
       for (const width of [1440, 390]) {
@@ -132,6 +133,23 @@ try {
             assert.equal(told, ['CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'DELIVERING', 'COMPLETED', 'CANCELLED'].includes(status), 'stray money notice: ' + context)
           }
           assert.ok(await evaluate(`[...document.querySelectorAll('.ov .vh-choice,.ov .vh-input,.ov .ov-opt')].every(el => parseFloat(getComputedStyle(el).borderRadius) >= 12)`), 'Legacy square controls: ' + context)
+          if (status === 'QUOTED') {
+            await wait(`!!document.querySelector('.ov-consent-link:not(:disabled)')`, 'privacy link')
+            await evaluate(`document.querySelector('.ov-consent-link').click()`)
+            await wait(`!!document.querySelector('.pv[open] .pv-body')`, 'order privacy dialog')
+            const body = await evaluate(`document.querySelector('.pv-body').innerText`)
+            const marker = { en: 'Data we receive', vi: 'Dữ liệu chúng tôi nhận', ja: '受け取るデータ' }[lang]
+            assert.ok(body.includes(marker), `${lang}: order privacy translated`)
+            if (lang !== 'vi') assert.doesNotMatch(body, /Dữ liệu chúng tôi nhận|Thời hạn lưu/)
+            assert.equal(await evaluate(`document.querySelectorAll('.pv-terms li').length`), 7)
+            assert.equal(await evaluate(`document.querySelector('.pv-sheet').scrollWidth > document.querySelector('.pv-sheet').clientWidth + 1`), false)
+            const shot = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+            const file = join(scratch, `privacy-order-${lang}-${theme}-${width}.png`)
+            await writeFile(file, Buffer.from(shot.data, 'base64'))
+            console.log('Screenshot: ' + file)
+            await evaluate(`document.querySelector('.pv-x').click()`)
+            await wait(`!document.querySelector('.pv[open]')`, 'close order privacy')
+          }
           if (lang === 'vi' && ((theme === 'light' && width === 1440 && status === 'QUOTED') || (theme === 'dark' && width === 390 && path.endsWith('/delivery')))) {
             const shot = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
             const file = join(scratch, `customer-${theme}-${width}.png`)

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { aiPolicy } from './privacy-fixture.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const edge = process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
@@ -92,7 +93,7 @@ const sse = (events) => events.map(([name, data]) => `event: ${name}\ndata: ${JS
 function answer(method, path, postData, search = '') {
   const body = postData ? JSON.parse(postData) : {}
   if (path === '/me') return [{ id: 17, email: 'test@example.test', full_name: 'Browser Test', role: 'CUSTOMER', status: 'ACTIVE', addresses: [], created_at: now }]
-  if (path === '/privacy-policy/ai-chat') return [{ title: 'QUYỀN RIÊNG TƯ KHI SỬ DỤNG TRỢ LÝ AI', version: 'AI-1.0', body: 'Toàn văn', sections: [{ title: '1. Phạm vi hỗ trợ', body: 'Trợ lý hỗ trợ soạn nội dung.' }, { title: '2. Dữ liệu được gửi', body: 'Hệ thống gửi:\n\n- Tin nhắn\n- Nội dung đơn' }], providers: ['Anthropic (Claude)', 'Google (Gemini)'], retention_days: 90, retention_enforced: false, is_draft: false }]
+  if (path === '/privacy-policy/ai-chat') return [aiPolicy()]
   if (path === '/me/assistant/consent' && method === 'POST') { state.consents.push(body.policy_version); state.consented = true; return [{ policy_version: 'AI-1.0', accepted: true, accepted_at: now }] }
   if (path === '/studio/assistant/status') return [{ enabled: state.available, available: state.available, providers: ['test'], messages_left_today: state.left, daily_message_limit: 30, sends_photos: false }]
   if (path === '/catalog/papers') return [[{ id: 1, code: 'P1', name: 'Paper A5', gsm: 100, surface: 'SMOOTH', size: 'A5', unit_price: '1000' }]]
@@ -221,6 +222,11 @@ try {
     await wait(`!!document.querySelector('.co-how-ai') && !document.querySelector('.co-how-ai').disabled`, 'AI choice')
     await evaluate(`document.querySelector('.co-how-ai').click()`)
     await wait(`!!document.querySelector('.oap[open] .oap-agree input:not(:disabled)')`, 'policy dialog')
+    const language = await evaluate('document.documentElement.lang')
+    const heading = { en: 'Scope of the AI assistant', vi: 'Phạm vi hỗ trợ', ja: 'AIアシスタントの支援範囲' }[language]
+    assert.ok((await text('.oap-body')).includes(heading), `${language}: full policy translated`)
+    assert.equal(await evaluate(`document.querySelectorAll('.oap-sec').length`), 7)
+    if (language !== 'vi') assert.doesNotMatch(await text('.oap-body'), /Quý khách|Nhà cung cấp AI hiện/)
     if (shotName) { await noOverflow(shotName); await shot(shotName) }
     await evaluate(`document.querySelector('.oap-agree input').click()`)
     await wait(`!document.querySelector('.oap') && !!document.querySelector('.oa')`, 'the chat opens after the tick')
@@ -246,12 +252,12 @@ try {
   assert.equal(await evaluate(`document.querySelector('.co-how-ai').getAttribute('aria-checked')`), 'false', '"By myself" is the default')
   await evaluate(`document.querySelector('.co-how-ai').click()`)
   await wait(`!!document.querySelector('.oap[open] .oap-sec')`, 'the policy dialog with the backend text')
-  assert.match(await text('.oap'), /QUYỀN RIÊNG TƯ KHI SỬ DỤNG TRỢ LÝ AI/)
+  assert.match(await text('.oap'), /PRIVACY WHEN USING THE AI ASSISTANT/)
   assert.match(await text('.oap'), /Version AI-1\.0/)
   assert.match(await text('.oap'), /Anthropic \(Claude\), Google \(Gemini\)/)
-  assert.match(await text('.oap'), /only available in Vietnamese/)
-  assert.equal(await evaluate(`document.querySelectorAll('.oap-sec').length`), 2)
-  assert.equal(await evaluate(`document.querySelectorAll('.oap-sec li').length`), 2, 'bullets of the policy are a list')
+  assert.doesNotMatch(await text('.oap'), /only available in Vietnamese|Quý khách/)
+  assert.equal(await evaluate(`document.querySelectorAll('.oap-sec').length`), 7)
+  assert.equal(await evaluate(`document.querySelectorAll('.oap-sec li').length`), 6, 'bullets of the policy are a list')
   await shot('order-ai-policy-1440.png')
   await click('Make it myself')
   await wait(`!document.querySelector('.oap')`, 'declining closes the dialog')
