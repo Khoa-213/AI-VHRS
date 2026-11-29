@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from app.services.robot_link import hub
+from tests.conftest import agent_h
 from tests.test_api_orders import API
 from tests.test_api_robot_link import key_for, sync
 from tests.test_api_robot_ops import open_run, raise_alert
@@ -35,7 +36,7 @@ def _activity(client, cust, staff, mgr, wcat, robot, tech):
     assert r.status_code == 201
     for i in (1, 2, 3):
         _post(client, tech, jid, "events", {"event_type": "PROGRESS", "stroke_index": i, "progress_pct": i * 10}, status=201)
-    assert client.patch(f"{T}/runs/{k}", headers=tech[0], json={"result": "STOPPED", "completed_strokes": 3,
+    assert client.patch(f"{T}/runs/{k}", headers=agent_h(run=k), json={"result": "STOPPED", "completed_strokes": 3,
                                                                  "total_strokes": 10}).status_code == 200
     assert open_run(client, tech, jid, mode="REAL", refused_reason="Chưa hiệu chuẩn")[0].json()["result"] == "REFUSED"
     _, ah = key_for(client, mgr, robot)

@@ -42,22 +42,33 @@ from app.services.motion.validate import Workspace, validate
 from vhrs_agent import __version__
 from vhrs_agent.bridge import BackendBridge, BridgeError
 from vhrs_agent.gripper import ForceLimits, GripperPort, SimGripper
-from vhrs_agent.ops import OpsReporter
+from vhrs_agent.ops import CloseOutbox, OpsReporter
 from vhrs_agent.port import Control, Mode, RobotError, RobotPort, StopRequested
-from vhrs_agent.runner import JobRunner, RunRefused, Watchdogs, authorization_token, plan_digest
+from vhrs_agent.runner import authorization_token, JobRunner, plan_digest, RunRefused, StationLimits, Watchdogs
 from vhrs_agent.sim import MockRobot, SimRobot
 from vhrs_agent.viewer import ViewerHub, create_app
 
 ROLE_VIEW = {"TECHNICAL_STAFF", "MANAGER"}
 ROLE_CONTROL = {"TECHNICAL_STAFF", "MANAGER"}
 ROLE_OPERATE = {"TECHNICAL_STAFF"}
-LEVEL_ROLES = {"view": ROLE_VIEW, "control": ROLE_CONTROL, "operate": ROLE_OPERATE}
+# "resume" (resume, paper changed) puts the arm back in motion: the technician only (a Manager may watch and halt, as on the
+# backend), and for a REAL run only from this computer (D03 / 1a).
+LEVEL_ROLES = {"view": ROLE_VIEW, "control": ROLE_CONTROL, "operate": ROLE_OPERATE, "resume": ROLE_OPERATE}
 REAL_ENABLE_MAX_MINUTES = 120
 # Refusals from a robot that DID answer (or from agent.json itself): wrong tool slot, work object, model, controller line, TCP,
 # missing settings. Shown as ROBOT_CONFIG_MISMATCH, not as a lost connection, so the operator fixes the setup instead of the cable.
 ROBOT_CONFIG_CODES = frozenset({"TOOL_MISMATCH", "WOBJ_MISMATCH", "WRONG_ROBOT", "CONTROLLER_UNSUPPORTED", "TCP_OFFSET_MISMATCH",
                                 "INVALID_CONFIG", "UNCONFIGURED", "SDK_MISSING"})
 REAL_ENABLE_FILE = "REAL_ENABLED.json"
+LOOPBACK = ("127.0.0.1", "::1", "localhost")       # callers on this computer (D03 / 1a)
+FORWARDED = ("x-forwarded-for", "forwarded", "x-real-ip")
+
+
+def at_workstation(conn: HTTPConnection) -> bool:
+    """The caller sits at this computer. A reverse proxy on this computer (TLS in front of the agent) makes every caller look
+    local, so a request that carries a forwarding header is never counted as local."""
+    host = conn.client.host if conn.client else ""
+    return host in LOOPBACK and not any(h in conn.headers for h in FORWARDED)
 
 
 class ApiError(Exception):
@@ -93,6 +104,7 @@ class ServerConfig:
     lan_server: bool = True                               # false: only the outbound link, no local web console / LAN API
     production_public_keys: dict[str, str] | None = None  # U1: {key_id: base64 Ed25519 public key} of the backend (scripts/production_key.py public)
     require_signed_packages: bool = False                 # U1: refuse packages without a signed snapshot (after the legacy jobs are done)
+    station_limits: dict[str, float] | None = None        # RB-02: {z_floor_mm, max_press_mm} of THIS workstation; REAL refuses without them
 
     @classmethod
     def from_file(cls, path: str | Path) -> "ServerConfig":
@@ -167,6 +179,12 @@ class DryRunIn(Body):
     speed: float | None = Field(default=None, gt=0, le=1000)
 
 
+class AlignIn(Body):
+    mode: str = Field(default="sim", pattern="^(mock|sim|real)$")
+    authorization: str | None = Field(default=None, max_length=200)
+    corner: str | None = Field(default=None, max_length=4, description="TL / TR / BL / BR: the pen-mount pose instead of the start point")
+
+
 # ---------------------------------------------------------------------------------------------- the service
 class AgentService:
     def __init__(self, cfg: ServerConfig, *, transport: httpx.BaseTransport | None = None,
@@ -194,6 +212,20 @@ class AgentService:
         self.paper_event = threading.Event()
         self.hub.paper_confirmed = self.paper_event                              # POST /api/paper-changed releases the runner's wait
         cfg.run_dir.mkdir(parents=True, exist_ok=True)
+        # A06: run results the backend has not received yet, kept across restarts. A run the previous process left open is
+        # reported as UNKNOWN the first time the link works.
+        self.closes = CloseOutbox(cfg.run_dir / "pending_closes.json")
+        self.closes.recover()
+        # L2: the backend takes a run's opening and closing from the agent's own key only, never from a person's login. The
+        # backend link sets this (a Manager key, or the session key of the app that started the agent). Without a link the
+        # agent cannot report runs: the simulator still runs, the REAL robot refuses to start (it needs the backend record).
+        self.run_key: Callable[[], str] | None = None
+
+    def flush_closes(self, token: "str | Callable[[], str]") -> int:
+        """Send the run results that are still waiting. Called by the backend link after every successful sync."""
+        if not self.closes.pending():
+            return 0
+        return self.closes.flush(self.bridge(token).close_run)
 
     # ---- backend
     def bridge(self, token: "str | Callable[[], str]") -> BackendBridge:
@@ -227,6 +259,8 @@ class AgentService:
         who = self.identify(self.token_of(conn))
         if who["role"] not in LEVEL_ROLES.get(level, ROLE_OPERATE):
             raise ApiError(403, "FORBIDDEN", f"Vai trò {who['role']} không được phép ({level}).")
+        if level == "resume" and (self.current or {}).get("mode") == "real" and not at_workstation(conn):
+            raise ApiError(403, "REAL_ONLY_AT_WORKSTATION", "Robot thật chỉ được cho chạy tiếp từ chính máy trạm nối với robot.")
         conn.state.user = who
 
     def user(self, request: Request) -> dict[str, Any]:
@@ -334,9 +368,22 @@ class AgentService:
 
         return SimGripper(depth, float(ctx.cfg.spring_k_n_per_mm or 0.4), ctx.limits.f_hard, float(ctx.cfg.max_spring_travel_mm or 6.0))
 
+    def _hold(self) -> None:
+        """RB-05: take the agent for one robot operation. Checking `_busy` without the lock let a run start between the check and
+        the work; the hub then pointed at the other operation's runner and STOP reached a robot that was not connected."""
+        with self._lock:
+            if self._busy:
+                raise ApiError(409, "AGENT_BUSY", "Agent đang chạy một job.", self.current)
+            self._busy = True
+
     def do_identify(self, mode: str) -> dict[str, Any]:
-        if self._busy:
-            raise ApiError(409, "AGENT_BUSY", "Agent đang chạy một job.", self.current)
+        self._hold()
+        try:
+            return self._identify(mode)
+        finally:
+            self._busy = False
+
+    def _identify(self, mode: str) -> dict[str, Any]:
         robot = self.make_robot(mode, None)
         try:
             info = robot.connect()                                            # read-only identification, no motion, no enable
@@ -361,8 +408,13 @@ class AgentService:
         return {"ok": True, "controller": r["info"], "tcp_mm": r["tcp_mm"], "checked_at": time.time()}
 
     def do_preflight(self, ctx: "JobCtx", mode: str, token: str) -> dict[str, Any]:
-        if self._busy:
-            raise ApiError(409, "AGENT_BUSY", "Agent đang chạy một job.", self.current)
+        self._hold()
+        try:
+            return self._preflight(ctx, mode, token)
+        finally:
+            self._busy = False
+
+    def _preflight(self, ctx: "JobCtx", mode: str, token: str) -> dict[str, Any]:
         runner, robot = self._runner(ctx, mode, None, token)
         try:
             plans, _, digest = runner.preflight(job_id=ctx.job_id, pages=ctx.pages, package_hash=ctx.package_hash, probes=ctx.probes,
@@ -418,6 +470,8 @@ class AgentService:
             self.real_gate(ctx.job_id)
             if authorization != authorization_token(ctx.job_id, ctx.summary["plan_digest"]):
                 raise ApiError(409, "AUTHORIZATION_REQUIRED", "Chưa có xác nhận của người vận hành cho job và kế hoạch này.")
+            if corner is not None:
+                self._check_pen_mount(ctx, corner)
         with self._lock:
             if self._busy:
                 raise ApiError(409, "AGENT_BUSY", "Agent đang chạy một job khác.", self.current)
@@ -447,6 +501,26 @@ class AgentService:
                 except Exception:                                        # noqa: BLE001
                     pass
             self._busy = False
+
+    def _check_pen_mount(self, ctx: "JobCtx", corner: str) -> None:
+        """The pen-mount move is the one REAL move outside a run that goes DOWN to the paper, to a height computed from the
+        hand-typed probe points. It does not pass the runner's preflight, so the same station locks are applied here
+        (cross-check 2026-11-28; the locks themselves: RB-02 and TP-09 of the 2026-11 audit)."""
+        station = self.station()
+        if not (station and station.configured()):
+            raise ApiError(409, "STATION_LIMITS_UNCONFIGURED", "Chưa đặt giới hạn cứng của máy trạm trong agent.json (station_limits: "
+                           "z_floor_mm, max_press_mm). Không hạ đầu bút xuống mặt giấy khi độ cao chỉ dựa vào điểm dò nhập tay.")
+        if len(ctx.probes) < 4:
+            raise ApiError(409, "PROBE_CHECK_POINT_REQUIRED", "Hạ bút xuống mặt giấy bằng robot thật cần ít nhất 4 điểm dò: ba điểm "
+                           "luôn nằm trên một mặt phẳng nên không phát hiện được điểm nào đo hoặc nhập sai.", {"probes": len(ctx.probes)})
+        if build_frame(ctx.probes).mirrored:
+            raise ApiError(409, "PROBE_ORDER_MIRRORED", "P0, P1, P2 quay ngược chiều: góc giấy được chọn sẽ là góc khác trên bàn. Kiểm "
+                           "tra lại P1 (góc trên-phải) và P2 (góc dưới-trái) rồi hiệu chuẩn lại.")
+        z = float(self.corner_point(ctx, corner)[2])
+        if z < station.z_floor_mm:
+            raise ApiError(409, "BELOW_Z_FLOOR", f"Mặt giấy ở góc {corner} tính ra z = {z:.2f} mm, thấp hơn sàn của máy trạm "
+                           f"{station.z_floor_mm:g} mm (station_limits.z_floor_mm). Kiểm tra lại các điểm dò.",
+                           {"target_z_mm": round(z, 3), "z_floor_mm": station.z_floor_mm})
 
     def _pen_up_lift(self, ctx: "JobCtx") -> float:
         return float(ctx.cfg.pen_up_clearance_mm or 0.0) + self.ALIGN_EXTRA_CLEARANCE_MM
@@ -597,6 +671,11 @@ class AgentService:
     # ---- jobs
     def load_job(self, job_id: int, token: str, who: dict[str, Any]) -> JobCtx:
         br = self.bridge(self.provider(token))
+        try:                                                # A06: one more moment to send a run result that is still waiting
+            if self.run_key:
+                self.flush_closes(self.run_key)
+        except Exception:                                   # noqa: BLE001 - reporting an old run must not stop this job from loading
+            pass
         try:
             job = br.fetch_job(job_id)
             detail = br.job_detail(job_id)
@@ -618,7 +697,7 @@ class AgentService:
                    "job_status": detail["status"], "pages": len(job["pages"]), "strokes": sum(len(p.strokes) for p in job["pages"]),
                    "package_hash": job["hash"], "plan_digest": digest, "pen": pen["name"],
                    "estimated_seconds": report.stats.get("estimated_seconds"), "validation": report.as_dict(),
-                   "authorization_token": authorization_token(job_id, digest)}
+                   "authorization_token": authorization_token(job_id, digest), "signed": job.get("signed") is not None}
         ctx = JobCtx(job_id, who["id"], detail["robot_id"], job["pages"], job["hash"], cal["probe_points"], cfg, ws, limits,
                      pen["name"], summary)
         self.jobs[job_id] = ctx
@@ -646,16 +725,20 @@ class AgentService:
     def watchdogs(self) -> Watchdogs | None:
         return Watchdogs(**self.cfg.watchdogs) if self.cfg.watchdogs else None
 
+    def station(self) -> StationLimits | None:
+        return StationLimits(**self.cfg.station_limits) if self.cfg.station_limits else None
+
     # ---- running
     def _runner(self, ctx: JobCtx, mode: str, speed: float | None, token: str, waive_dry_run: bool = False) -> tuple[JobRunner, RobotPort]:
         robot = self.make_robot(mode, speed)
         frame = build_frame(ctx.probes)
         gripper = self.make_gripper(mode, ctx, frame)
         br = self.bridge(self.provider(token))
-        ops = OpsReporter(br, robot_id=ctx.robot_id)
+        ops = OpsReporter(self.bridge(self.run_key) if self.run_key else br, robot_id=ctx.robot_id, outbox=self.closes)   # L2
         runner = JobRunner(robot, gripper, run_dir=self.cfg.run_dir, limits=ctx.limits, bridge=br, ops=ops,
                            watchdogs=self.watchdogs(), wait_for_paper=self._wait_for_paper,
-                           unsensed=bool(mode == "real" and gripper is None and self.cfg.unsensed_gripper), waive_dry_run=waive_dry_run)
+                           unsensed=bool(mode == "real" and gripper is None and self.cfg.unsensed_gripper), waive_dry_run=waive_dry_run,
+                           station=self.station())
         tool = float(self.cfg.sim["tool_offset_mm"]) if mode != "real" else float((self.cfg.fairino or {}).get("tcp_offset_mm") or 0) or None
         self.hub.attach(runner, ctx.pages, frame, ctx.limits, ctx.cfg.press_mm, ctx.cfg.pen_up_clearance_mm or 0.0, ctx.job_id, tool_mm=tool)
         return runner, robot
@@ -676,6 +759,10 @@ class AgentService:
         if mode == "real":
             if "real" not in self.cfg.modes:
                 raise ApiError(403, "MODE_DISABLED", "Chế độ REAL không được bật trên agent này.")
+            if not dry_run and not ctx.summary.get("signed"):
+                # A08: `require_signed_packages` (off by default, for jobs older than the signing) must not decide this for REAL
+                raise ApiError(409, "PACKAGE_NOT_SIGNED", "Gói job không có chữ ký sản xuất. Robot thật chỉ viết gói đã ký; nhờ "
+                               "Quản lý xếp lịch lại job để phát hành gói ký.")
             waive = bool(self.real_gate(ctx.job_id).get("waive_dry_run")) and not dry_run
         else:
             waive = False
@@ -705,6 +792,7 @@ class AgentService:
                 self.last = {"error": f"{type(exc).__name__}: {exc}", "job_id": ctx.job_id}
             finally:
                 try:
+                    runner.wait_stop_verified()                               # RB-05: the "did it really stop?" check still needs the connection
                     robot.disconnect()
                 except Exception:                                             # noqa: BLE001
                     pass
@@ -757,6 +845,17 @@ def create_server_app(service: AgentService) -> FastAPI:
                 # The robot this workstation drives (agent.json robot_id), so the desktop screen can mark "this machine" before a load.
                 "robot_id": service.cfg.robot_id}
 
+    # D03 / 1a (owner decision 2026-11-28): the real arm is switched on and put in motion from THIS computer only. The agent
+    # listens on 127.0.0.1 by default; these checks hold even when somebody starts it for the LAN (`host: 0.0.0.0`).
+    def require_workstation(request: Request) -> None:
+        if not at_workstation(request):
+            raise ApiError(403, "REAL_ONLY_AT_WORKSTATION", "Robot thật chỉ được bật và cho chạy từ chính máy trạm nối với robot. "
+                           "Hãy thao tác trên máy trạm (app desktop, hoặc trang này mở tại máy trạm).")
+
+    def for_caller(request: Request, summary: dict[str, Any]) -> dict[str, Any]:
+        """The confirmation code of a REAL run is shown at the workstation only."""
+        return summary if at_workstation(request) else {k: v for k, v in summary.items() if k != "authorization_token"}
+
     @app.get("/api/real")
     def real(request: Request) -> dict[str, Any]:
         service.guard("view", request)
@@ -765,6 +864,7 @@ def create_server_app(service: AgentService) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/real-enable")
     def real_enable(job_id: int, body: RealEnableIn, request: Request) -> dict[str, Any]:
+        require_workstation(request)
         who = service.user(request)
         service.ctx_for_real(job_id, who)                                     # the technician who loaded this job here
         if body.waive_dry_run and body.confirm_waive != "SKIP-DRY-RUN":
@@ -818,13 +918,14 @@ def create_server_app(service: AgentService) -> FastAPI:
     @app.post("/api/jobs/{job_id}/load")
     def load(job_id: int, request: Request) -> dict[str, Any]:
         who = service.user(request)
-        return service.load_job(job_id, service.token_of(request), who).summary
+        return for_caller(request, service.load_job(job_id, service.token_of(request), who).summary)
 
     @app.get("/api/jobs/{job_id}")
     def job_status(job_id: int, request: Request) -> dict[str, Any]:
         who = service.user(request)
         ctx = service.ctx(job_id, who)
-        return {**ctx.summary, "progress": service.progress(job_id), "busy": service._busy, "current": service.current, "last": service.last}
+        return {**for_caller(request, ctx.summary), "progress": service.progress(job_id), "busy": service._busy, "current": service.current,
+                "last": service.last}
 
     @app.post("/api/jobs/{job_id}/preflight")
     def preflight(job_id: int, body: ModeIn, request: Request) -> dict[str, Any]:
@@ -834,15 +935,29 @@ def create_server_app(service: AgentService) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/dry-run", status_code=202)
     def dry_run(job_id: int, body: DryRunIn, request: Request) -> dict[str, Any]:
+        if body.mode == "real":
+            require_workstation(request)
         who = service.user(request)
         return service.start(service.ctx(job_id, who), service.token_of(request), who["name"], mode=body.mode, dry_run=True, authorization=body.authorization,
                              resume_from=None, confirm_unknown=False, speed=body.speed)
 
     @app.post("/api/jobs/{job_id}/run", status_code=202)
     def run(job_id: int, body: RunIn, request: Request) -> dict[str, Any]:
+        if body.mode == "real":
+            require_workstation(request)
         who = service.user(request)
         return service.start(service.ctx(job_id, who), service.token_of(request), who["name"], mode=body.mode, dry_run=False, authorization=body.authorization,
                              resume_from=body.resume_from, confirm_unknown=body.confirm_unknown, speed=body.speed)
+
+    @app.post("/api/jobs/{job_id}/align-start")
+    def align_start(job_id: int, body: AlignIn, request: Request) -> dict[str, Any]:
+        """Bring the pen to the job's start point (or, with `corner`, down to that sheet corner for mounting the pen), from this
+        computer. The backend takes a REAL ALIGN_START only from the app that started the agent (D03 / 1a); an agent started by
+        hand moves the real arm through this local route instead."""
+        if body.mode == "real":
+            require_workstation(request)
+        who = service.user(request)
+        return service.do_align(service.ctx(job_id, who), body.mode, body.authorization, corner=body.corner)
 
     @app.get("/api/jobs/{job_id}/log")
     def log(job_id: int, request: Request, tail: int = 200) -> dict[str, Any]:
@@ -895,6 +1010,14 @@ def wait_for_process_exit(pid: int, poll_s: float = 1.0) -> None:
         return
     while True:
         try:
+            # RB-11: a process that has exited but was not collected by its parent yet (a zombie) still answers kill(pid, 0),
+            # so waiting for one of OUR OWN children never ended. Ask the kernel without collecting it (WNOWAIT).
+            if hasattr(os, "waitid"):
+                try:
+                    if os.waitid(os.P_PID, int(pid), os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+                        return
+                except ChildProcessError:
+                    pass                                              # not our child: the signal probe below decides
             os.kill(int(pid), 0)
         except OSError:
             return

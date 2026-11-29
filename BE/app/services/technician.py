@@ -4,8 +4,10 @@ The technician sees only the jobs assigned to them (BR-19: another technician's 
 guards the job's life: package download with hash check, preparation, calibration, simulation result, start, progress
 and safety events, the end of writing (stock is deducted then, FR-41) and incidents.
 
-Nothing here talks to a robot yet (connecting it is deferred until the project owner asks): the client reports what
-happened (simulation result, progress, safety stops) and the server records and guards it.
+This module does not move a robot. The workstation's Robot Agent (`robot_agent/`, see docs/ROBOT_INTEGRATION.md) does, and
+reports through `services/robot_ops.py` (runs, alerts) and `services/robot_link.py` (commands). What arrives here is what the
+technician or the agent reports (simulation result, progress, safety stops); the server records and guards it, and since the
+2026-11 audit "written" needs the agent's finished runs, one per copy.
 Every change of the job mirrors onto the order's production status in the same transaction (BR-17, FR-25); the database
 trigger `fn_order_state_guard` has the last word.
 """
@@ -15,6 +17,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,7 +30,7 @@ from app.integrations.storage import ObjectStorage
 from app.models.account import Account
 from app.models.catalog import InkColor, PaperType, PenType
 from app.models.ops import (Calibration, Incident, IncidentType, JobEvent, JobEventType, JobStatus, ProductionJob, Robot,
-                            RobotStatus)
+                            RobotRun, RobotStatus)
 from app.models.order import Order, OrderStatus, ProductionStatus
 from app.repositories.accounts import AccountRepository
 from app.repositories.catalog import CatalogRepository
@@ -37,7 +40,7 @@ from app.repositories.workshop import SketchRepository
 from app.services import audit, notifications
 from app.services.motion import plan as motion_plan
 from app.services.production_snapshot import SnapshotService, material_drift, materials_of
-from app.services.stock import UNIT, Ledger, list_movements
+from app.services.stock import ENDED_UNFINISHED, UNIT, Ledger, list_movements, paper_held, settle_job, stock_settled
 from app.services.motion import validate as motion_validate
 from app.services.stroke_ai import physical_mark, trajectory as tj
 
@@ -193,6 +196,8 @@ class TechnicianJobService:
         ink = self.catalog.ink(order.ink_color_id) if order.ink_color_id else None
         cal = self.calibrations.valid(job.id)
         return {"order_type": order.order_type.value, "quantity": order.quantity, "eta": order.eta,
+                "copies_written": len(self._written_runs(job.id)),
+                "open_run": self._open_run_info(job.id),
                 "paper_name": paper.name if paper else None, "pen_name": pen.name if pen else None,
                 "ink_name": ink.name if ink else None, "approach_note": sketch.approach_note if sketch else None,
                 "calibration": cal, "incidents": self.incidents.for_job(job.id),
@@ -330,6 +335,14 @@ class TechnicianJobService:
         if job.downloaded_at is None:
             raise AppError(409, "JOB_NOT_DOWNLOADED", "Hãy tải gói job và kiểm tra hash trước khi chuẩn bị (UC-32).")
         self._robot_runnable(job)
+        # TP-08 (audit 2026-11-27): nothing stopped two jobs from being prepared and written on the same robot at once. The
+        # robot row is locked by _robot_runnable, so two "prepare" calls for one robot are decided one after the other.
+        busy = self.session.scalar(select(ProductionJob.id).where(
+            ProductionJob.robot_id == job.robot_id, ProductionJob.id != job.id,
+            ProductionJob.status.in_((JobStatus.PREPARING, JobStatus.WRITING, JobStatus.PAUSED))).limit(1))
+        if busy is not None:
+            raise AppError(409, "ROBOT_HAS_ACTIVE_JOB", f"Robot đang làm job #{busy}. Hoàn tất hoặc báo sự cố job đó trước khi "
+                           "chuẩn bị job này.", {"job_id": busy})
         st = self.stock_status(job.id, job=job, order=order)
         if not st["issued"]:
             paper = next(ln for ln in st["lines"] if ln["item_kind"] == "PAPER")
@@ -493,23 +506,70 @@ class TechnicianJobService:
 
     # ------------------------------------------------------------------ UC-39: writing finished, stock deducted
     def _pages(self, job: ProductionJob) -> tuple[int, bool]:
-        """Sheets per copy from the stored trajectory. Falls back to 1 (flagged) when storage cannot answer."""
+        """Sheets per copy from the stored trajectory. When storage cannot answer: the pages of the sketch (one customer
+        picture per page), flagged as assumed (K3, stock audit 2026-11-28: it used to fall back to 1 whatever the document)."""
         try:
             raw = self._storage().read(job.package_uri or self.sketches.get_by_id(job.sketch_id).trajectory_uri)
             if raw is not None:
                 return len(tj.parse(json.loads(raw))), False
         except (AppError, ValueError, AttributeError):
             pass
-        return 1, True
+        sketch = self.sketches.get_by_id(job.sketch_id)
+        return max(len(sketch.image_urls or []) if sketch is not None else 1, 1), True
 
-    def finish(self, job_id: int, *, waste: int = 0) -> ProductionJob:
-        """Writing done. The paper the job took and did not use goes back to the stock (RETURN); more than it took is
+    def _open_run_info(self, job_id: int) -> dict[str, Any] | None:
+        return open_run_info(self.session, job_id)
+
+    def _written_runs(self, job_id: int) -> list[str]:
+        return written_runs(self.session, job_id)
+
+    def finish(self, job_id: int, *, waste: int = 0, override_by: Account | None = None,
+               override_reason: str | None = None) -> ProductionJob:
+        """UC-36 / UC-39: the job is written.
+
+        D06 (audit 2026-11-27): that needs a robot run of this job that ended DONE, one per copy of the order (A02: a run
+        writes one copy). On a real robot only a REAL run counts (L1, 2026-11-28); on a robot marked simulated every finished
+        run does (`written_runs`). Before, "start" then "finish" was enough. A Manager may record it without that evidence
+        (`override_by`, with a reason): for a station whose agent could not report.
+
+        Stock (0033): the paper the job took and did not use goes back to the stock (RETURN); more than it took is
         recorded as an extra ISSUE that never blocks the finish (stock floors at 0, the shortfall is kept). A job prepared
         before migration 0033 took nothing: its sheets are deducted here as before. Pens are not used up per job (Q1)."""
         job = self._job(job_id, lock=True)
         order = self._order(job)
         self._require_open(job, order)
         self._require_status(job, JobStatus.WRITING, what="Chỉ kết thúc viết")
+        open_run = self.session.scalar(select(RobotRun).where(RobotRun.job_id == job.id, RobotRun.ended_at.is_(None))
+                                       .with_for_update().limit(1))
+        if open_run is not None:
+            from app.services.robot_link import close_orphan, run_orphaned     # late import: robot_link pulls in the live hub
+            orphan = run_orphaned(self.session, open_run)
+            if orphan and override_by is not None:
+                # A06: the agent is gone or idle and never closed this run. The Manager's override, with its reason, closes it.
+                close_orphan(self.session, open_run, by=override_by.id, reason=override_reason or "", ip=self.ip)
+            else:
+                # TP-01: "written" while the agent still has a run open would say the job is over with the arm possibly moving
+                raise AppError(409, "RUN_OPEN", "Robot còn một lần chạy chưa kết thúc cho job này. Chờ robot viết xong (hoặc dừng "
+                               "robot) rồi mới ghi nhận viết xong. Nếu robot đã dừng mà lần chạy vẫn mở (máy trạm mất kết nối "
+                               "lúc kết thúc), hãy đóng lần chạy đó kèm lý do rồi thử lại.",
+                               {"open_run_id": open_run.run_id, "orphan": orphan})
+        done_runs = self._written_runs(job.id)
+        written_run = done_runs[-1] if done_runs else None
+        if len(done_runs) < order.quantity and override_by is None:
+            ignored = simulated_runs_not_counted(self.session, job.id)
+            sim_note = (f" Có {ignored} lần chạy mô phỏng (SIM / MOCK) đã xong nhưng không được tính: trên robot thật chỉ lần "
+                        "chạy REAL mới là một bản đã viết.") if ignored else ""
+            details = {"written": len(done_runs), "quantity": order.quantity, "simulated_runs_not_counted": ignored}
+            if not done_runs:
+                raise AppError(409, "RUN_EVIDENCE_REQUIRED",
+                               "Chưa có lần chạy robot nào của job này kết thúc thành công, nên chưa thể ghi nhận viết xong."
+                               + sim_note + " Nếu robot đã viết xong mà máy trạm không báo về được, nhờ Quản lý ghi nhận thay kèm "
+                               "lý do.", details)
+            # A02 (cross-check 2026-11-28): one run writes one copy; the agent never repeats a job by itself
+            raise AppError(409, "COPIES_MISSING",
+                           f"Đơn cần {order.quantity} bản, robot mới viết xong {len(done_runs)} bản." + sim_note + " Đặt tờ giấy "
+                           "mới, xác nhận giấy mới ở máy trạm rồi cho robot viết bản tiếp theo. Nếu đã đủ bản mà máy trạm không "
+                           "báo về được, nhờ Quản lý ghi nhận thay kèm lý do.", details)
         pages, assumed = self._pages(job)
         written = jr.stock_use(order.quantity, pages).paper
         stock: dict[str, Any] = {"pages": pages, "pages_assumed": assumed}
@@ -537,9 +597,15 @@ class TechnicianJobService:
                               "shortfall": last.shortfall if last else 0, "legacy": legacy}
         job.finished_at, job.progress_pct = _now(), 100
         self._move(job, order, JobStatus.WRITTEN, "Robot viết xong")
-        self._event(job, JobEventType.WRITTEN, payload={"stock": stock})
+        self._event(job, JobEventType.WRITTEN, payload={"stock": stock, **({"override_by": override_by.id} if override_by else {})})
         audit.record(self.session, actor_id=self.tech.id, action="JOB_WRITTEN", entity_type="production_job",
-                     entity_id=job.id, new={"order_id": order.id, "stock": stock}, ip=self.ip)
+                     entity_id=job.id, new={"order_id": order.id, "stock": stock, "run_id": written_run,
+                                            "copies_written": len(done_runs), "quantity": order.quantity}, ip=self.ip)
+        if override_by is not None:
+            audit.record(self.session, actor_id=override_by.id, action="JOB_FINISH_OVERRIDE", entity_type="production_job",
+                         entity_id=job.id, new={"order_id": order.id, "had_done_run": written_run is not None,
+                                                  "copies_written": len(done_runs), "quantity": order.quantity},
+                         reason=override_reason, ip=self.ip)
         return job
 
     # ------------------------------------------------------------------ 0033: taking materials for a job
@@ -568,8 +634,19 @@ class TechnicianJobService:
                           "issued": net["INK"].get(ink.id, 0), "stock": ink.stock_qty})
         issued = paper is None or net["PAPER"].get(paper.id, 0) >= need
         rows, _ = list_movements(self.session, job_id=job.id, page_size=200)
+        held = sum(paper_held(self.session, job.id).values())
+        settled = stock_settled(self.session, job.id)
         return {"job_id": job.id, "pages": pages, "pages_assumed": assumed, "issued": issued,
-                "can_issue": job.status in jr.OPEN_STATUSES, "lines": lines, "movements": rows}
+                "can_issue": job.status in jr.OPEN_STATUSES, "lines": lines, "movements": rows,
+                # K1: a job that ended without "written" still holds its sheets until they are settled (once)
+                "paper_held": held, "settled": settled,
+                "can_settle": job.status in ENDED_UNFINISHED and held > 0 and not settled}
+
+    def settle_stock(self, job_id: int, waste: int) -> dict[str, Any]:
+        """K1: my job failed or was cancelled after I had taken its paper. I count the spoiled sheets; the rest goes back."""
+        job = self._job(job_id, lock=True)
+        settle_job(self.session, job, actor_id=self.tech.id, waste=waste, ip=self.ip)
+        return self.stock_status(job.id, job=job)
 
     def issue(self, job_id: int, *, paper: int, new_pen: bool, seen_issued: int) -> dict[str, Any]:
         """Take materials for the job from the shelf: sheets of the order's paper, and a new pen with its ink only when
@@ -616,6 +693,8 @@ class TechnicianJobService:
             robot = self.robots.get(job.robot_id, lock=True)
             robot.status = RobotStatus(robot_status_after)
         job.finished_at = _now()
+        from app.services.robot_link import halt_job            # late import: robot_link pulls in the live hub
+        halt_job(self.session, job, by=self.tech.id, reason=f"Sự cố: {description}", ip=self.ip)   # TP-01: stop the arm too
         self._move(job, order, JobStatus.FAILED, f"Sự cố: {description}"[:200])   # order -> FAILED, back to the Manager's queue
         self._event(job, JobEventType.INCIDENT, incident_id=incident.id, payload={"type": kind.value})
         audit.record(self.session, actor_id=self.tech.id, action="INCIDENT_REPORT", entity_type="incident",
@@ -624,3 +703,67 @@ class TechnicianJobService:
         notifications.notify(self.session, account_id=job.scheduled_by, order_id=order.id, msg_code="INCIDENT_REPORTED",
                              code=order.code, robot_id=job.robot_id)
         return incident
+
+
+def fail_by_manager(session: Session, manager: Account, job_id: int, reason: str, ip: str | None = None) -> Incident:
+    """TP-06 (audit 2026-11-27): a job that was started stayed with its technician whatever happened: only that technician
+    could report the incident that sends it back to planning, so a job was stuck when they were away. A Manager ends it
+    here with a reason. The same steps as an incident (the robot is told to stop, the job fails, the order goes back to the
+    planning queue to be scheduled for somebody else), recorded under the Manager's name."""
+    reason = (reason or "").strip()
+    if len(reason) < 10:
+        raise AppError(422, "REASON_REQUIRED", "Tiếp quản job cần lý do (ít nhất 10 ký tự).")
+    job = session.get(ProductionJob, job_id)
+    tech = session.get(Account, job.technician_id) if job is not None else None
+    if job is None or tech is None:
+        raise AppError(404, "JOB_NOT_FOUND", "Không tìm thấy job.")
+    incident = TechnicianJobService(session, tech, None, ip).report_incident(
+        job_id, kind=IncidentType.OTHER, description=f"Quản lý tiếp quản: {reason}"[:1000], robot_status_after=None)
+    incident.reported_by = manager.id
+    session.flush()
+    audit.record(session, actor_id=manager.id, action="JOB_FAIL_BY_MANAGER", entity_type="production_job", entity_id=job_id,
+                 new={"incident_id": incident.id, "technician_id": tech.id}, reason=reason, ip=ip)
+    return incident
+
+
+def open_run_info(session: Session, job_id: int) -> dict[str, Any] | None:
+    """The run of this job the server still holds open, and whether anyone is executing it (A06)."""
+    run = session.scalar(select(RobotRun).where(RobotRun.job_id == job_id, RobotRun.ended_at.is_(None)).limit(1))
+    if run is None:
+        return None
+    from app.services.robot_link import run_orphaned                       # late import: robot_link pulls in the live hub
+    return {"run_id": run.run_id, "mode": run.mode, "dry_run": run.dry_run, "started_at": run.started_at,
+            "orphan": run_orphaned(session, run)}
+
+
+def written_runs(session: Session, job_id: int) -> list[str]:
+    """The robot runs of this job that wrote a whole copy, oldest first: not a rehearsal, ended DONE, and REAL.
+
+    L1 (owner decision 2026-11-28): on a real robot a SIM or MOCK run puts nothing on the paper, so it is not a written copy.
+    Before, any DONE run counted and "written" could be recorded although the real arm had never touched the sheet. A robot
+    the Manager marked as simulated (`robots.is_simulated`) has no real arm: there every finished run counts, as before."""
+    return list(session.scalars(select(RobotRun.run_id).join(Robot, Robot.id == RobotRun.robot_id).where(
+        RobotRun.job_id == job_id, RobotRun.dry_run.is_(False), RobotRun.result == "DONE",
+        or_(RobotRun.mode == "REAL", Robot.is_simulated.is_(True))).order_by(RobotRun.id)))
+
+
+def simulated_runs_not_counted(session: Session, job_id: int) -> int:
+    """Finished SIM / MOCK runs of this job on a real robot: they ended DONE but wrote nothing (shown with the refusal)."""
+    return int(session.scalar(select(func.count()).select_from(RobotRun).join(Robot, Robot.id == RobotRun.robot_id).where(
+        RobotRun.job_id == job_id, RobotRun.dry_run.is_(False), RobotRun.result == "DONE",
+        RobotRun.mode != "REAL", Robot.is_simulated.is_(False))) or 0)
+
+
+def finish_by_manager(session: Session, manager: Account, job_id: int, reason: str, ip: str | None = None,
+                      storage: ObjectStorage | None = None) -> ProductionJob:
+    """D06: a Manager records "written" for a job whose robot run was not reported. Same steps as the technician's finish
+    (stock, state, event), without the run evidence, with a reason, audited under the Manager's name."""
+    reason = (reason or "").strip()
+    if len(reason) < 10:
+        raise AppError(422, "REASON_REQUIRED", "Ghi nhận viết xong thay kỹ thuật viên cần lý do (ít nhất 10 ký tự).")
+    job = session.get(ProductionJob, job_id)
+    tech = session.get(Account, job.technician_id) if job is not None else None
+    if job is None or tech is None:
+        raise AppError(404, "JOB_NOT_FOUND", "Không tìm thấy job.")
+    # with the storage the sheets per copy are read from the package, as in the technician's own finish (without it: assumed 1)
+    return TechnicianJobService(session, tech, storage, ip).finish(job_id, override_by=manager, override_reason=reason)

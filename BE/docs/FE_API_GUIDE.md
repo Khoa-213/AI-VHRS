@@ -1369,6 +1369,134 @@ dự án bật; FE có thể làm trước theo đây.
 - Đơn OT-2 chỉ có ảnh mẫu chữ tự do (không chọn bộ nét) → `422 AI_TYPE_UNSUPPORTED` như trước; Staff tải phác thảo thủ công
   hoặc từ chối.
 
+## 7z. Thay đổi API sau đợt audit 2026-11-27 (migration 0034; chi tiết và lý do ở `docs/audit/09_APPROVAL_AND_IMPLEMENTATION_PLAN.md` mục 6)
+
+Mọi thay đổi dưới đây đã có test trên Postgres cục bộ; **chưa chạy trên Supabase**. Mục nào ghi "FE đã làm" là đã sửa trong `FE/` cùng đợt; còn lại FE chưa có màn.
+
+**Thanh toán**
+- Biến môi trường mới `ALLOW_TEST_PAYMENTS` (mặc định `false`). Khi tắt, `GET /payments/gateways` trả `enabled: false` cho cổng `MOCK` / `SANDBOX`; `POST /orders/{id}/payments/deposit`, `.../payments/final`, `POST /payments/{id}/mock-checkout` và webhook mô phỏng trả `403 TEST_PAYMENTS_DISABLED`. FE không cần đổi (đã lọc theo `enabled`). **Môi trường demo phải bật cờ này.**
+- `POST /orders/{id}/quotation/approve`: FE đã gửi `sketch_id` (lấy từ `sketch.id` của báo giá); `409 SKETCH_VERSION_STALE` thì tải lại trang. BE vẫn nhận request không có `sketch_id`.
+
+**Huỷ đơn**
+- `POST /orders/{id}/cancel` (khách): nhận thêm đơn `ACCEPTED`.
+- `POST /workshop/orders/{id}/cancel` (Staff phụ trách): ngoài đơn `CONFIRMED` (hoàn 100%) nay nhận đơn `ACCEPTED`: lý do ≥ 5 ký tự (`422 REASON_REQUIRED`), báo giá đang soạn bị huỷ theo, khách nhận thông báo. FE đã làm (2026-11-28): trang đơn của Staff phụ trách có khối "Huỷ đơn đã tiếp nhận".
+
+**Đơn kẹt sau sản xuất (D08, migration 0034)**
+- `POST /workshop/orders/{id}/shipment/to-pickup {reason}` (Staff phụ trách): vận đơn mới nhất `FAILED` / `RETURNED` → đơn về `READY_TO_DELIVER` với `delivery_method = PICKUP`, không có khung giờ; bàn giao bằng `POST /workshop/orders/{id}/pickup/confirm` như cũ (đối chiếu số điện thoại người nhận của địa chỉ giao). Lỗi: `409 ORDER_NOT_DELIVERING`, `SHIPMENT_NOT_FAILED`, `PICKUP_CONTACT_MISSING`. FE đã làm (2026-11-28): khối giao hàng hiện "Chuyển sang nhận tại xưởng" khi vận đơn mới nhất `FAILED` / `RETURNED`.
+- `POST /manager/orders/{id}/close {reason (≥ 10 ký tự), refund_amount}` (Manager): đơn `AWAITING_FINAL_PAYMENT` / `READY_TO_DELIVER` / `DELIVERING` (vận đơn đã `FAILED`, `RETURNED` hoặc `CANCELLED`) → `CANCELLED`. Trả `{order_id, order_status, refundable_before, refund_id, refund_amount}`. `refund_amount > 0` mở một yêu cầu hoàn `PENDING` (hiện ở `GET /workshop/refunds`, `refund.rule = "MANAGER_CLOSE"`; FE đã có nhãn `rf.rule.MANAGER_CLOSE`). Lỗi: `409 ORDER_CLOSE_UNSUPPORTED`, `SHIPMENT_IN_TRANSIT`; `422 REFUND_AMOUNT_INVALID {refundable}`. FE đã làm (2026-11-28): trang đơn của Manager có khối "Đóng đơn không hoàn tất được".
+- `GET /manager/orders/{id}/close-preview` (mới 2026-11-28, chỉ đọc, Manager) → `{order_id, order_status, allowed, error_code, message, refundable}`: màn hình gọi trước khi hiện form. `allowed: false` kèm `error_code` (`ORDER_CLOSE_UNSUPPORTED`, `SHIPMENT_IN_TRANSIT`); `refundable` là số tiền tối đa của `refund_amount`.
+- Tác vụ nền mới `stuck_orders` (hiện trong `GET /admin/jobs/last`): nhắc khách thanh toán phần còn lại, báo Manager khi đơn chờ thanh toán cuối hoặc chờ khách đến nhận quá hạn. Ba tham số Admin mới: `final_payment_remind_days` (3), `final_payment_overdue_days` (7), `pickup_overdue_days` (7).
+
+**Tài khoản**
+- `PATCH /admin/accounts/{id}`: thêm `force` (mặc định `false`). Khoá / vô hiệu hoá / đổi vai trò tài khoản còn giữ việc trả `409 ACCOUNT_HAS_OPEN_WORK` với `details = {orders: [...], jobs: [...], robots: [...]}`; `force: true` cần `reason` (`422 REASON_REQUIRED`). FE đã làm (2026-11-28): trang tài khoản hiện danh sách đơn / job / robot đang giữ và nút "Vẫn áp dụng" (bật khi đã ghi lý do, có bước xác nhận).
+- `POST /auth/google`: lần đầu vào một tài khoản tạo bằng mật khẩu thì mật khẩu cũ bị vô hiệu và các phiên khác bị đăng xuất (khách nhận email). Không đổi request / response.
+
+**Trợ lý AI trên đơn** (FE đã làm)
+- `ProposalOut` thêm `needs_confirmation`, `confirm_reasons` (`quantity`, `customer_note`, `physical_watermark`, `restoration_mode`, `workshop_suggest_materials`, `DISCARDS_MANUAL_EDITS`), `revertible`.
+- `POST /orders/{id}/assistant/proposals/{pid}/revert` → `ApplyOut`: đưa đơn về như trước khi áp dụng; `409 PROPOSAL_NOT_APPLIED`, `409 PROPOSAL_STALE {reason: ORDER_CHANGED}`.
+- `POST /orders/{id}/assistant/messages[/stream]`: thêm `503 AI_BUSY {retry_after_seconds}` khi quá nhiều lượt chạy cùng lúc. Tool `undo_sketch` / `redo_sketch` của trợ lý có thể trả lỗi `CANVAS_WOULD_CHANGE` (chỉ model thấy).
+
+**Kỹ thuật viên và robot** (màn máy trạm của Robot Agent và DesktopApp; web không dùng)
+- `POST /technician/robot-commands` và `POST /technician/jobs/{id}/runs`: thêm `409 RED_ALERT_OPEN {alert_id, code}` (còn cảnh báo mức 4 chưa đóng) và `409 ROBOT_UNAVAILABLE` (robot `MAINTENANCE` / `BROKEN`) cho `RUN`, `DRY_RUN`, `RESUME`, `ALIGN_START` và lần chạy không phải bản ghi từ chối. `PAUSE`, `STOP` không bị chặn.
+- `POST /manager/robots/{id}/robot-commands`: Manager chỉ còn `PAUSE`, `STOP` (`RESUME` trả 403).
+- `POST /technician/jobs/{id}/finish`: thêm `409 RUN_OPEN {open_run_id}` và `409 RUN_EVIDENCE_REQUIRED` (cần một lần chạy không phải chạy thử kết thúc `DONE`; MOCK / SIM được tính).
+- `POST /manager/jobs/{id}/finish-override {reason (≥ 10 ký tự)}` → `JobOut`: Manager ghi nhận viết xong thay khi máy trạm không báo được lần chạy.
+- Báo sự cố, huỷ đơn sau cọc, đặt robot `MAINTENANCE` / `BROKEN`: backend tự xếp lệnh `STOP` (`params.system = true`) khi còn lần chạy mở; lệnh đang chờ của job có `status = EXPIRED`, `error_code = JOB_ENDED`.
+- Khoá agent: `401 AGENT_ACCOUNT_INACTIVE` khi tài khoản kỹ thuật viên bị khoá; vẫn đóng được lần chạy của chính nó sau khi job rời trạng thái đang chạy.
+- Báo cáo kiểm chuyển động: cảnh báo `PROBE_ORDER_MIRRORED`, trường `stats.frame.mirrored`.
+
+**Chung**
+- Ảnh trên 40 triệu điểm ảnh: `422 IMAGE_TOO_LARGE {width, height, max_pixels}` ở mọi endpoint xử lý ảnh khách hoặc ảnh sản phẩm.
+- Chờ khoá dòng quá 20 giây: `409 RESOURCE_BUSY` kèm header `Retry-After: 5` (gửi lại được).
+- Route không tồn tại / sai method: `{"error": {"code": "NOT_FOUND" | "METHOD_NOT_ALLOWED", ...}, "detail": "..."}`. Lỗi không lường trước: `500 {"error": {"code": "INTERNAL_ERROR", ...}}`, có header CORS.
+- Thiếu dòng `order_types_enabled` trong `system_settings` nay nghĩa là chỉ OT-1 và OT-3.
+
+## 7z-2. Thay đổi API sau đợt đối chiếu audit 2026-11-28 (không đổi DB; lý do ở `docs/audit/09_APPROVAL_AND_IMPLEMENTATION_PLAN.md` mục 7)
+
+Đã có test trên Postgres cục bộ; **chưa chạy trên Supabase**. Trang máy trạm (`robot_agent/.../static`) đã dùng các trường và endpoint mới. Web `FE/`: màn Manager "Robot và cảnh báo" (`/staff/robots`, phần chi tiết job) đã có hai nút "Đóng lần chạy treo" và "Ghi nhận viết xong" (FE đã làm, 2026-11-28). App desktop chưa.
+
+**Số bản của đơn**
+- `GET /technician/jobs/{id}`: thêm `copies_written` (số lần chạy robot của job kết thúc `DONE`, mỗi lần là một bản; **từ 2026-11-28, trên robot thật chỉ tính lần chạy `REAL`**, lần chạy SIM / MOCK chỉ được tính trên robot Manager gắn cờ `is_simulated`) và `open_run` (`null`, hoặc `{run_id, mode, dry_run, started_at, orphan}`: lần chạy máy chủ còn giữ mở; `orphan = true` nghĩa là không ai đang thực hiện nó).
+- `POST /technician/jobs/{id}/finish`: `409 COPIES_MISSING` (hoặc `409 RUN_EVIDENCE_REQUIRED` khi chưa có bản nào) với `details: {written, quantity, simulated_runs_not_counted}` khi `copies_written < quantity`. `simulated_runs_not_counted` > 0 nghĩa là có lần chạy SIM / MOCK đã xong trên robot thật nhưng không được tính. UI nên khoá nút "Viết xong" và hiện "đã viết k/N bản". `409 RUN_OPEN` giờ có `details: {open_run_id, orphan}`.
+- `PATCH /technician/runs/{run_id}` với `result: DONE` cần `completed_strokes == total_strokes`, không thì `422 RESULT_INVALID`. Lần chạy dừng giữa chừng dùng `STOPPED`, `FAULT` hoặc `UNKNOWN`.
+- `GET /manager/jobs/{id}`: thêm `quantity`, `copies_written` và `open_run` (cùng dạng với phía kỹ thuật viên). Web dùng ba trường này để hiện "k trên N bản", khối "lần chạy còn mở" và quyết định nút nào bật. Các endpoint danh sách job không đổi.
+- `POST /manager/jobs/{id}/finish-override`: bỏ qua cả điều kiện số bản; tự đóng lần chạy mồ côi (`UNKNOWN`). Vẫn `409 RUN_OPEN` khi máy trạm còn báo robot đang chạy.
+
+**Lần chạy mồ côi**
+- `POST /technician/runs/{run_id}/close-orphan` và `POST /manager/runs/{run_id}/close-orphan`, body `{reason}` (10–500 ký tự). Trả `RunOut` với `result: UNKNOWN`. Lỗi: `409 RUN_STILL_ACTIVE` (máy trạm đang báo bận: dừng robot trước), `409 RUN_ALREADY_CLOSED`, `422`, `404 RUN_NOT_FOUND`.
+- Nếu sau đó máy trạm gửi được kết quả thật của lần chạy đó, kết quả thật thay cho `UNKNOWN`; `summary` giữ `closed_by_person` và `reason`.
+
+**Lệnh robot**
+- Một lệnh có thể kết thúc `FAILED` với `error_code: NO_ANSWER`: máy trạm đã nhận lệnh nhưng không báo kết quả trong 30 giây (PAUSE, RESUME, STOP) hoặc 300 giây (lệnh khác). UI hiện `error_message` và **không tự gửi lại lệnh chạy**.
+- Gửi lại cùng `idempotency_key` với `params` hoặc robot khác: `409 IDEMPOTENCY_KEY_REUSED`. Mỗi lần bấm nên sinh một khoá mới (trang máy trạm đã làm vậy).
+
+**Robot thật**
+- `POST /technician/jobs/{id}/runs` với `mode: REAL, dry_run: false`, và `POST /technician/robot-commands` với `kind: RUN, params.mode: REAL`: thêm `409 SERVER_VALIDATION_REQUIRED` (`details.server_validation`: `NOT_RUN` hoặc `FAIL`) và `409 PACKAGE_NOT_SIGNED`. Để qua: gửi hiệu chuẩn có `frame_transform` (`schema: vhrs-motion/1`, lấy từ `calibration.json` của máy trạm) rồi ghi lại kết quả mô phỏng. Chạy thử, SIM và MOCK không đổi.
+
+**Thanh toán**
+- Webhook báo `SUCCESS` cho giao dịch đã `FAILED`: nếu đơn còn chờ đúng khoản đó thì giao dịch thành `SUCCESS` và đơn đi tiếp như một lần thanh toán thường; ngược lại giao dịch giữ `FAILED`, có `needs_refund` và hiện trong `GET /workshop/refunds`. FE không phải đổi gì.
+
+## 7z-3. Robot thật chỉ được khởi động từ máy trạm (D03 = 1a, 2026-11-28, migration 0035)
+
+Đã có test trên Postgres cục bộ; **chưa chạy trên Supabase**. Web `FE/` không bị ảnh hưởng (không gửi lệnh chuyển động). App desktop không phải đổi, nhưng cần khởi động lại một lần sau khi máy chủ được deploy.
+
+- `POST /technician/robots/{id}/agent-session`: khoá phiên giờ ghi lại phiên đăng nhập của request (không đổi request / response).
+- `POST /technician/robot-commands`: thêm `403 REAL_ONLY_AT_WORKSTATION` cho `RUN`, `DRY_RUN`, `ALIGN_START` với `params.mode = REAL`, và cho `RESUME`, `PAPER_CHANGED` khi lần chạy đang mở của robot là REAL, nếu request không đến từ **đúng phiên đăng nhập đã xin khoá phiên mà agent đang dùng**. Cùng tài khoản đăng nhập ở máy khác bị từ chối. Agent chạy bằng khoá của Manager, hoặc khoá cấp trước migration 0035, cũng bị từ chối. `PAUSE`, `STOP`, và mọi lệnh SIM / MOCK không đổi.
+- Gặp mã này ở app trên chính máy trạm: đăng xuất, đăng nhập lại và khởi động lại agent để xin khoá mới.
+- Agent (API cục bộ, cổng 8765): `403 REAL_ONLY_AT_WORKSTATION` khi `real-enable`, `dry-run` / `run` / `align-start` ở `mode: real`, hoặc `resume` / `paper-changed` của lần chạy REAL được gọi từ máy khác. `POST /api/jobs/{id}/align-start {mode, authorization, corner?}` là route cục bộ mới. `authorization_token` chỉ có trong trả lời cho người gọi tại máy trạm. `POST /api/resume` và `/api/paper-changed` chỉ dành cho kỹ thuật viên.
+
+## 7z-4. Lần chạy robot chỉ do agent báo (L2, 2026-11-28, không đổi DB)
+
+Đã có test trên Postgres cục bộ; **chưa chạy trên Supabase**. Web `FE/` và app desktop không gọi hai endpoint này nên không phải đổi.
+
+- `POST /technician/jobs/{id}/runs` và `PATCH /technician/runs/{run_id}` chỉ nhận **khoá của Robot Agent** (`Authorization: Bearer vhrs_ak_...`) thuộc đúng robot của job / lần chạy. Token đăng nhập của người (kể cả kỹ thuật viên của job) trả `403 RUN_REPORT_AGENT_ONLY`; khoá của robot khác trả `403 RUN_REPORT_WRONG_ROBOT`.
+- Agent luôn báo được kết quả lần chạy của robot mình, kể cả khi job đã rời trạng thái hoạt động (ví dụ Manager đã ghi nhận viết xong thay): trả `200`, hoặc `409 RUN_ALREADY_CLOSED`.
+- Con người đóng lần chạy bằng `close-orphan` (mục 7z-2) và Manager ghi nhận viết xong bằng `finish-override`; hai đường này không đổi.
+- Hệ quả cho agent: phải có khoá (app desktop cấp khoá phiên, hoặc `VHRS_AGENT_KEY` do Manager cấp). Agent không có khoá không báo được lần chạy: mô phỏng vẫn chạy nhưng không có bản ghi, robot thật không khởi động.
+
+## 7z-5. Giấy của job kết thúc mà chưa viết xong; mã của thông báo (2026-11-28, không đổi DB)
+
+Đã có test trên Postgres cục bộ; **chưa chạy trên Supabase**. Web `FE/`: FE đã làm (chi tiết job ở `/staff/robots`, và đích của thông báo).
+
+**Giấy của job hỏng hoặc bị huỷ**
+- Job bị huỷ khi còn `SCHEDULED` (`POST /manager/jobs/{id}/unschedule`, `/reschedule`, huỷ đơn): giấy đã xuất tự trả về kho, không cần gọi gì. Job mới sau khi đổi lịch phải xuất giấy lại.
+- `GET /technician/jobs/{id}/stock`: thêm `paper_held` (số tờ job còn giữ), `settled`, `can_settle` (job `FAILED` / `CANCELLED`, còn giữ giấy, chưa quyết toán).
+- `POST /technician/jobs/{id}/stock/settle {waste}` → `JobStockOut`; `POST /manager/jobs/{id}/stock/settle {waste}` → `{job_id, held, waste, returned}`. `waste` là số tờ hỏng (0 tới số đang giữ); phần còn lại trả về kho. Mỗi job một lần. Lỗi: `409 STOCK_SETTLE_NOT_ALLOWED` (job còn đang làm hoặc đã viết xong), `409 STOCK_ALREADY_SETTLED`, `409 NOTHING_TO_SETTLE`, `422 WASTE_OUT_OF_RANGE {held}`.
+- `GET /manager/jobs/{id}`: thêm `paper_held`, `can_settle_stock`.
+
+**Thông báo**
+- `msg_code` mới: `REFUND_DUE` (xưởng cần hoàn tiền), `PAY_LATE` (đơn chờ thanh toán cuối quá hạn, gửi Manager), `PICK_LATE` (đơn chờ nhận quá hạn, gửi Manager). Với tài khoản xưởng, chỉ `REFUND_DUE` mở trang Hoàn tiền; các thông báo khác mở trang đơn. Thông báo cũ có `msg_code = null` mở trang đơn.
+
+## 7z-6. Dọn các mục audit còn mở (2026-11-28, không đổi DB)
+
+Đã có test trên Postgres cục bộ; **chưa chạy trên Supabase**. Phần web cần đổi đã làm trong `FE/` (chat lấy tin mới nhất, giờ nhận tại xưởng, hai mã lỗi mới có bản dịch).
+
+**Hàng đợi của Staff (SD-08)**
+- `GET /workshop/queue-counts` → `{pool, mine}`. `pool`: số đơn `SUBMITTED` chưa ai nhận. `mine`: số đơn đang giao cho người gọi, theo `order_status` (ví dụ `{"ACCEPTED": 2}`). Staff và Manager.
+- `GET /workshop/orders` thêm `mine=true` (chỉ đơn giao cho tôi), `order_ids=1&order_ids=2` (tối đa 200), và `q` nay tìm cả mã đơn lẫn tên khách (tối đa 100 ký tự). Phạm vi nhìn thấy không đổi: Staff không bao giờ thấy đơn của Staff khác.
+- Web đã có sẵn nhánh dùng các tham số này; khi endpoint trả 200 web tự dùng, không cần đổi code.
+
+**Chat (SD-03)**
+- `unread` và `POST /orders/{id}/messages/read` tính theo hai phía: khách đọc tin của xưởng, xưởng đọc tin của khách. Tin do Staff gửi không còn tính là "chưa đọc" với Manager.
+- Staff chưa nhận đơn gọi `/read` nhận `{"marked": 0}`.
+- Màn chat dùng `GET /orders/{id}/messages?latest=true&page_size=100` (web đã đổi).
+
+**Giờ nhận tại xưởng (CO-06)**
+- `GET` và `POST /orders/{id}/delivery-quote` thêm `pickup_hours: {days, start, end, utc_offset_min} | null`. `days` là thứ theo ISO (thứ Hai = 1). `null` khi cấu hình giờ làm việc hỏng.
+
+**Manager**
+- `POST /manager/jobs/{id}/fail {reason}` (lý do ít nhất 10 ký tự) → `201` sự cố. Chỉ với job đã bắt đầu (`PREPARING`, `WRITING`, `PAUSED`); job còn `SCHEDULED` trả `409` (dùng đổi lịch). Sau đó đơn về hàng chờ xếp lịch. Web `FE/`: FE đã làm (2026-11-28) ở chi tiết job trên `/staff/robots`, mục "Kết thúc job để giao cho người khác": hiện với job `PREPARING` / `WRITING` / `PAUSED`, đòi lý do và hộp xác nhận; khi máy trạm còn báo robot đang chạy thì có thêm dòng nhắc kiểm tra tại chỗ.
+- Thông báo mới: `ORDER_ASSIGNED` (Staff được giao đơn), `SNAPSHOT_FAILED` với `msg_code = SNAP_FAIL` (đã cọc nhưng chưa khoá được gói sản xuất, gửi Manager). Cả hai mở trang đơn.
+- `GET /manager/stock`: `kept_for_jobs` tính số bản nhân số trang.
+
+**Mã lỗi mới**
+- `409 FAITHFUL_NEEDS_REGIONS`: chốt phác thảo tải tay cho đơn OT-1 chế độ trung thành. Web có bản dịch.
+- `409 PAPER_SIZE_MISMATCH {sketch, papers}`: gửi báo giá khi khổ phác thảo khác khổ giấy. Web có bản dịch.
+- `409 ROBOT_HAS_ACTIVE_JOB {job_id}`: chuẩn bị job khi robot đang có job khác chạy (app của kỹ thuật viên).
+- `403 AGENT_ROUTE_NOT_ALLOWED`: dùng khoá agent cho việc của người (viết xong, sự cố, ảnh, kho).
+- `401 INVALID_VIEW_TICKET`: vé xem 3D của tài khoản đã bị khoá.
+- `429 RATE_LIMITED` trên `GET /catalog/templates/{id}/preview`: quá 600 lượt / phút / địa chỉ.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |

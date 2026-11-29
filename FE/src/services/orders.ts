@@ -1,4 +1,5 @@
 import { API_BASE, ApiError, api } from './api'
+import type { PickupHours } from '../utils/pickupSlots'
 
 /**
  * Customer side of the order API: catalog, estimate, draft editing, submit,
@@ -63,6 +64,8 @@ export interface Paper {
   surface: string
   size: string
   unitPrice: number
+  /** Public photo supplied by the workshop; absent on older catalog responses. */
+  imageUrl: string | null
 }
 
 export interface Pen {
@@ -93,13 +96,15 @@ export interface Template {
 
 export const num = (s: string | number | null | undefined): number | null => (s === null || s === undefined || s === '' ? null : Number(s))
 
-interface RawPaper { id: number; code: string; name: string; gsm: number; surface: string; size: string; unit_price: string }
+interface RawPaper { id: number; code: string; name: string; gsm: number; surface: string; size: string; unit_price: string; image_url?: string | null }
 interface RawPen { id: number; code: string; name: string; category: string; stroke_width_mm: string; surcharge: string }
 interface RawInk { id: number; pen_type_id: number; name: string; hex_code: string | null; unit_price: string }
 interface RawTemplate { id: number; code: string; name: string; kind: string; preview_url?: string | null }
 
 export const getPapers = async (): Promise<Paper[]> =>
-  (await api<RawPaper[]>('/catalog/papers', { auth: false })).map((p) => ({ ...p, unitPrice: num(p.unit_price) ?? 0 }))
+  (await api<RawPaper[]>('/catalog/papers', { auth: false })).map((p) => ({
+    ...p, unitPrice: num(p.unit_price) ?? 0, imageUrl: p.image_url ?? null,
+  }))
 
 export const getPens = async (paperId?: number | null): Promise<Pen[]> =>
   (await api<RawPen[]>(`/catalog/pens${paperId ? `?paper_id=${paperId}` : ''}`, { auth: false })).map((p) => ({
@@ -471,6 +476,8 @@ export interface Quotation {
   pdfUrl: string | null
   note: string
   sketch: {
+    /** Sent back as `sketch_id` when approving, so the server refuses an approval of a sketch that changed meanwhile. */
+    id: number | null
     version: number
     /** The sketch JPEGs the customer decides on (one per page, links last 10 minutes). */
     imageUrls: string[]
@@ -488,7 +495,7 @@ interface RawQuotation {
   final_total: string; min_deposit_pct: string; eta: string | null; valid_until: string | null
   pdf_url: string | null; note: string
   sketch: {
-    version: number; image_urls?: string[]; preview_urls: string[]; approach_note: string | null
+    id?: number | null; version: number; image_urls?: string[]; preview_urls: string[]; approach_note: string | null
     estimated_writing_sec: number | null; similarity_score: string | null
   } | null
 }
@@ -503,7 +510,7 @@ export async function getQuotation(id: number): Promise<Quotation> {
     finalTotal: num(q.final_total) ?? 0, minDepositPct: num(q.min_deposit_pct) ?? 50,
     eta: q.eta, validUntil: q.valid_until, pdfUrl: q.pdf_url, note: q.note,
     sketch: q.sketch && {
-      version: q.sketch.version, imageUrls: q.sketch.image_urls?.length ? q.sketch.image_urls : q.sketch.preview_urls, approachNote: q.sketch.approach_note,
+      id: q.sketch.id ?? null, version: q.sketch.version, imageUrls: q.sketch.image_urls?.length ? q.sketch.image_urls : q.sketch.preview_urls, approachNote: q.sketch.approach_note,
       estimatedWritingSec: q.sketch.estimated_writing_sec, similarity: num(q.sketch.similarity_score),
     },
   }
@@ -513,7 +520,7 @@ export const requestChanges = async (id: number, note: string): Promise<void> =>
   await api(`/orders/${id}/quotation/request-changes`, { method: 'POST', body: { note } })
 }
 
-export const approveQuotation = async (id: number, body: { option?: number; deposit_pct?: number }): Promise<Order> =>
+export const approveQuotation = async (id: number, body: { option?: number; deposit_pct?: number; sketch_id?: number }): Promise<Order> =>
   toOrder(await api<RawOrder>(`/orders/${id}/quotation/approve`, { method: 'POST', body }))
 
 // ---------- deposit ----------
@@ -674,6 +681,8 @@ export interface DeliveryQuote {
   chosen: DeliveryMethod | null
   services: ShippingService[]
   chosenService: ShippingService | null
+  /** The workshop's opening hours, for the pick-up slots; null from an older backend or when the setting is broken. */
+  pickupHours: PickupHours | null
 }
 
 interface RawService {
@@ -685,6 +694,7 @@ interface RawQuote {
   paper_size: string; package_type: string; balance: string; is_fallback_fee: boolean
   options: Record<DeliveryMethod, { fee: string; total_due: string }>
   chosen: DeliveryMethod | null; services: RawService[]; chosen_service: RawService | null
+  pickup_hours?: { days: number[]; start: string; end: string; utc_offset_min: number } | null
 }
 
 const toService = (s: RawService): ShippingService => ({
@@ -699,6 +709,9 @@ const toQuote = (r: RawQuote): DeliveryQuote => ({
     PICKUP: { fee: num(r.options.PICKUP.fee) ?? 0, totalDue: num(r.options.PICKUP.total_due) ?? 0 },
   },
   chosen: r.chosen, services: r.services.map(toService), chosenService: r.chosen_service && toService(r.chosen_service),
+  pickupHours: r.pickup_hours
+    ? { days: r.pickup_hours.days, start: r.pickup_hours.start, end: r.pickup_hours.end, utcOffsetMin: r.pickup_hours.utc_offset_min }
+    : null,
 })
 
 /** Both ways of receiving, for the address saved on the order (none yet: the table price only). */
@@ -871,6 +884,22 @@ const ERROR_KEYS: Record<string, string> = {
   CODE_TAKEN: 'err.codeTaken',
   JOB_NOT_FOUND: 'err.jobNotFound',
   JOB_STATE_CONFLICT: 'err.jobState',
+  RUN_OPEN: 'td.flow.error.RUN_OPEN',
+  RUN_STILL_ACTIVE: 'err.runStillActive',
+  FAITHFUL_NEEDS_REGIONS: 'err.faithfulNeedsRegions',
+  PAPER_SIZE_MISMATCH: 'err.paperSizeMismatch',
+  RUN_ALREADY_CLOSED: 'err.runAlreadyClosed',
+  ORDER_NOT_DELIVERING: 'err.orderNotDelivering',
+  SHIPMENT_NOT_FAILED: 'err.shipmentNotFailed',
+  PICKUP_CONTACT_MISSING: 'err.pickupContactMissing',
+  ORDER_CLOSE_UNSUPPORTED: 'err.orderCloseUnsupported',
+  SHIPMENT_IN_TRANSIT: 'err.shipmentInTransit',
+  REFUND_AMOUNT_INVALID: 'err.refundAmountInvalid',
+  ACCOUNT_HAS_OPEN_WORK: 'err.accountHasOpenWork',
+  STOCK_ALREADY_SETTLED: 'err.stockAlreadySettled',
+  NOTHING_TO_SETTLE: 'err.nothingToSettle',
+  WASTE_OUT_OF_RANGE: 'err.wasteOutOfRange',
+  STOCK_SETTLE_NOT_ALLOWED: 'err.stockSettleNotAllowed',
   JOB_NOT_ACTIVE: 'err.jobState',
   ORDER_NOT_ACTIVE: 'err.orderNotActive',
   JOB_NOT_DOWNLOADED: 'err.jobNotDownloaded',

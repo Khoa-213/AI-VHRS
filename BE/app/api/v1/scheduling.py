@@ -8,10 +8,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.api.deps import SessionDep, client_ip, require_roles
-from app.api.ops_schemas import (IncidentOut, JobEventOut, JobOut, ProductionQueueRow, RescheduleIn, ResolveIncidentIn,
+from app.api.ops_schemas import (FinishOverrideIn, IncidentOut, JobEventOut, JobOut, ManagerJobDetail, ProductionQueueRow,
+                                 RescheduleIn, ResolveIncidentIn, StockSettleIn, StockSettleOut,
                                  RobotAssignIn, RobotOut, ScheduleConfigOut, ScheduleIn, SuggestionOut, TechnicianOut,
                                  UnscheduleIn)
 from app.api.schemas import ErrorOut, Page
+from app.api.v1.orders import optional_storage
+from app.integrations.storage import ObjectStorage
 from app.models.account import Account, RoleCode
 from app.models.ops import JobStatus, ProductionJob
 from app.services.scheduling import SchedulingService, robot_owners
@@ -97,8 +100,63 @@ def jobs(svc: Svc, status_: Annotated[list[JobStatus] | None, Query(alias="statu
     return Page(items=_jobs_out(svc, rows), total=total, page=page, page_size=page_size)
 
 
-@router.get("/jobs/{job_id}", response_model=JobOut, summary="Chi tiết job")
-def job_detail(job_id: int, svc: Svc) -> JobOut:
+@router.get("/jobs/{job_id}", response_model=ManagerJobDetail,
+            summary="Chi tiết job, kèm số bản robot đã viết xong và lần chạy còn mở (để quyết định ghi nhận viết xong thay)")
+def job_detail(job_id: int, svc: Svc, session: SessionDep) -> ManagerJobDetail:
+    from app.models.order import Order
+    from app.services.technician import open_run_info, written_runs
+    job = svc.get(job_id)
+    order = session.get(Order, job.order_id)
+    from app.services.stock import ENDED_UNFINISHED, paper_held, stock_settled
+    held = sum(paper_held(session, job.id).values())
+    return ManagerJobDetail(**_jobs_out(svc, [job])[0].model_dump(), quantity=order.quantity if order else 1,
+                            copies_written=len(written_runs(session, job.id)), open_run=open_run_info(session, job.id),
+                            paper_held=held,
+                            can_settle_stock=job.status in ENDED_UNFINISHED and held > 0 and not stock_settled(session, job.id))
+
+
+@router.post("/jobs/{job_id}/fail", response_model=IncidentOut, status_code=status.HTTP_201_CREATED,
+             summary="TP-06 Quản lý tiếp quản một job đã bắt đầu khi kỹ thuật viên không xử lý được: job thành FAILED, đơn về hàng đợi xếp lịch",
+             description=("Job đang `PREPARING`, `WRITING` hoặc `PAUSED`. Robot được gửi lệnh dừng nếu đang chạy; job thành `FAILED`; "
+                          "đơn quay lại hàng đợi để xếp cho người khác. Giấy job đã lấy được quyết toán sau bằng "
+                          "`POST /manager/jobs/{id}/stock/settle`. Ghi sự cố và nhật ký dưới tên Quản lý."),
+             responses={404: {"model": ErrorOut, "description": "JOB_NOT_FOUND"},
+                        409: {"model": ErrorOut, "description": "JOB_STATE_CONFLICT / JOB_NOT_ACTIVE / ORDER_NOT_ACTIVE"},
+                        422: {"model": ErrorOut, "description": "REASON_REQUIRED"}})
+def fail_job(job_id: int, body: FinishOverrideIn, session: SessionDep, manager: ManagerDep, request: Request) -> IncidentOut:
+    from app.services.technician import fail_by_manager
+    return IncidentOut.model_validate(fail_by_manager(session, manager, job_id, body.reason, client_ip(request)))
+
+
+@router.post("/jobs/{job_id}/stock/settle", response_model=StockSettleOut,
+             summary="Quản lý quyết toán giấy của job đã hỏng hoặc đã huỷ: ghi số tờ hỏng, phần còn lại trả về kho (một lần)",
+             responses={404: {"model": ErrorOut, "description": "JOB_NOT_FOUND"},
+                        409: {"model": ErrorOut, "description": "STOCK_SETTLE_NOT_ALLOWED / STOCK_ALREADY_SETTLED / NOTHING_TO_SETTLE"},
+                        422: {"model": ErrorOut, "description": "WASTE_OUT_OF_RANGE"}})
+def settle_job_stock(job_id: int, body: StockSettleIn, session: SessionDep, manager: ManagerDep, request: Request) -> StockSettleOut:
+    from sqlalchemy import select
+
+    from app.core.errors import AppError
+    from app.services.stock import settle_job
+    job = session.scalar(select(ProductionJob).where(ProductionJob.id == job_id).with_for_update())
+    if job is None:
+        raise AppError(404, "JOB_NOT_FOUND", "Không tìm thấy job.")
+    return StockSettleOut(**settle_job(session, job, actor_id=manager.id, waste=body.waste, ip=client_ip(request)))
+
+
+@router.post("/jobs/{job_id}/finish-override", response_model=JobOut,
+             summary="D06 Quản lý ghi nhận job đã viết xong khi máy trạm không báo được lần chạy (bắt buộc lý do, có nhật ký)",
+             description=("Bình thường kỹ thuật viên chỉ ghi nhận viết xong được khi job có một lần chạy robot kết thúc DONE "
+                          "(`409 RUN_EVIDENCE_REQUIRED`), đủ một lần cho mỗi bản của đơn (`409 COPIES_MISSING`). Endpoint này bỏ qua "
+                          "hai điều kiện đó. Job vẫn phải đang WRITING. Một lần chạy còn mở mà không ai thực hiện (máy trạm mất "
+                          "kết nối hoặc đang rảnh) được đóng luôn với kết quả UNKNOWN; nếu máy trạm còn báo robot đang chạy thì "
+                          "vẫn `409 RUN_OPEN`. Ghi `JOB_FINISH_OVERRIDE` vào nhật ký dưới tên Quản lý."),
+             responses={409: {"model": ErrorOut, "description": "JOB_STATE_CONFLICT / RUN_OPEN"},
+                        422: {"model": ErrorOut, "description": "REASON_REQUIRED"}})
+def finish_override(job_id: int, body: FinishOverrideIn, svc: Svc, session: SessionDep, manager: ManagerDep,
+                    request: Request, store: Annotated[ObjectStorage | None, Depends(optional_storage)]) -> JobOut:
+    from app.services.technician import finish_by_manager
+    finish_by_manager(session, manager, job_id, body.reason, client_ip(request), storage=store)
     return _jobs_out(svc, [svc.get(job_id)])[0]
 
 

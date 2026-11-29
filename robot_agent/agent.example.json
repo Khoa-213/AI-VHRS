@@ -1,7 +1,8 @@
 {
   "_comment": "Copy to agent.json (git-ignored) and fill in. Every number marked MEASURE must be measured on the robot; nothing here is a default to trust.",
   "backend_url": "https://ai-vhrs.onrender.com",
-  "host": "0.0.0.0",
+  "host": "127.0.0.1",
+  "_host": "127.0.0.1 = only this computer opens the agent's page (owner decision D03 / 1a, 2026-11-28). The real robot is switched on and started from this computer only, whatever this says. Managers watch and stop robots through the web app, which goes through the backend, not through this port. Set 0.0.0.0 only to let other computers on the LAN open the page for simulation or viewing.",
   "port": 8765,
   "lan_server": true,
   "_link": "Key of this robot (Manager: POST /manager/robots/{id}/agent-key) goes in the environment variable VHRS_AGENT_KEY, never in this file. link_loss_grace_s is a policy default, not a measured value.",
@@ -24,5 +25,8 @@
   "_start_point": "Optional fixed point the pen goes back to after a run and for align-start: x, y, z (mm) in the robot base frame, read from the robot display. It must be inside the safe box and at least the pen-up height above the sheet. Omit to use a point computed from the sheet.",
   "start_point_mm": null,
   "watchdogs": null,
+  "station_limits": null,
+  "_station_limits_example": {"z_floor_mm": "MEASURE: độ cao thấp nhất (mm, hệ BASE) đầu bút được phép tới, ngay dưới mặt giấy trên bàn này", "max_press_mm": "MEASURE: độ nén lò xo lớn nhất cho phép (mm), nhỏ hơn hành trình của gripper"},
+  "_station_limits": "REAL từ chối chạy khi thiếu station_limits. Hai số này là giới hạn cứng của CHÍNH máy trạm: không lấy từ máy chủ, gói job hay file hiệu chuẩn, nên điểm dò nhập sai độ cao không thể kéo chúng theo.",
   "_watchdogs_example": {"stop_settle_s": "MEASURE", "stop_window_s": "MEASURE", "stop_tolerance_mm": "MEASURE", "tracking_tolerance_mm": "MEASURE", "tracking_grace_s": "MEASURE"}
 }

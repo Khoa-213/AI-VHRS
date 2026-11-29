@@ -300,20 +300,89 @@ export interface ManagerJob {
   id: number; orderId: number; orderCode: string; robotCode: string; technicianName: string; status: string; isRewrite: boolean
   slotStart: string; slotEnd: string; estimatedMin: number; progressPct: number | null; startedAt: string | null; finishedAt: string | null
   simulationPassed: boolean | null
+  /** Copies the order asks for, and how many the robot has finished (one run that ended DONE per copy). */
+  quantity: number
+  copiesWritten: number
+  /** The run the server still holds open for this job. `orphan`: the workstation is not running it, so a Manager may close it. */
+  openRun: { runId: string; mode: string; dryRun: boolean; startedAt: string; orphan: boolean } | null
+  /** Sheets the job still holds, and whether they can be settled: the job failed or was cancelled half-way and nobody settled yet. */
+  paperHeld: number
+  canSettleStock: boolean
 }
 
 export async function managerJob(jobId: number): Promise<ManagerJob> {
   const j = await api<{
     id: number; order_id: number; order_code: string; robot_code: string; technician_name: string; status: string; is_rewrite: boolean
     slot_start: string; slot_end: string; estimated_duration_min: number; progress_pct: number | null; started_at: string | null
-    finished_at: string | null; simulation_passed: boolean | null
+    finished_at: string | null; simulation_passed: boolean | null; quantity?: number; copies_written?: number
+    open_run?: { run_id: string; mode: string; dry_run: boolean; started_at: string; orphan: boolean } | null
+    paper_held?: number; can_settle_stock?: boolean
   }>(`/manager/jobs/${jobId}`)
   return {
     id: j.id, orderId: j.order_id, orderCode: j.order_code, robotCode: j.robot_code, technicianName: j.technician_name, status: j.status,
     isRewrite: j.is_rewrite, slotStart: j.slot_start, slotEnd: j.slot_end, estimatedMin: j.estimated_duration_min, progressPct: j.progress_pct,
     startedAt: j.started_at, finishedAt: j.finished_at, simulationPassed: j.simulation_passed,
+    quantity: j.quantity ?? 1, copiesWritten: j.copies_written ?? 0,
+    paperHeld: j.paper_held ?? 0, canSettleStock: !!j.can_settle_stock,
+    openRun: j.open_run ? { runId: j.open_run.run_id, mode: j.open_run.mode, dryRun: j.open_run.dry_run, startedAt: j.open_run.started_at, orphan: j.open_run.orphan } : null,
   }
 }
+
+/**
+ * The Manager records "writing done" in the technician's place (`POST /manager/jobs/{id}/finish-override`): for a job whose robot
+ * runs the workstation could not report. The backend skips the "one finished run per copy" check, closes a run nobody is executing,
+ * still refuses while the workstation says the robot is running (`409 RUN_OPEN`), and logs the Manager and the reason.
+ */
+export const finishJobOverride = (jobId: number, reason: string): Promise<unknown> =>
+  api(`/manager/jobs/${jobId}/finish-override`, { method: 'POST', body: { reason } })
+
+/**
+ * The Manager ends a job that was started and that its technician cannot carry on (`POST /manager/jobs/{id}/fail`, reason of 10
+ * characters or more). Only for a job that is PREPARING, WRITING or PAUSED. The backend tells the robot to stop if it is running,
+ * the job becomes FAILED for good, and the order goes back to the planning queue. The paper the job took is settled afterwards.
+ */
+export const failJobByManager = (jobId: number, reason: string): Promise<unknown> =>
+  api(`/manager/jobs/${jobId}/fail`, { method: 'POST', body: { reason } })
+
+// ---------- closing an order stuck after production (manager.py) ----------
+
+export interface ClosePreview {
+  orderStatus: string
+  /** A Manager may close the order now; otherwise `errorCode` (ORDER_CLOSE_UNSUPPORTED, SHIPMENT_IN_TRANSIT) and the backend's sentence. */
+  allowed: boolean
+  errorCode: string | null
+  message: string | null
+  /** What the customer paid and has not been refunded or promised back: the most that may be given back. */
+  refundable: number
+}
+
+export async function managerClosePreview(orderId: number): Promise<ClosePreview> {
+  const r = await api<{ order_status: string; allowed: boolean; error_code: string | null; message: string | null; refundable: string | number }>(
+    `/manager/orders/${orderId}/close-preview`)
+  return { orderStatus: r.order_status, allowed: r.allowed, errorCode: r.error_code, message: r.message, refundable: Number(r.refundable) }
+}
+
+/**
+ * A Manager ends an order that will not complete (`POST /manager/orders/{id}/close`). `refundAmount` (VND, 0 to the preview's
+ * `refundable`) only opens a refund request the Staff pay out by hand; nothing is transferred here.
+ */
+export const closeOrderByManager = (orderId: number, reason: string, refundAmount: number): Promise<unknown> =>
+  api(`/manager/orders/${orderId}/close`, { method: 'POST', body: { reason, refund_amount: refundAmount } })
+
+/**
+ * Settles the paper of a job that failed or was cancelled half-way (`POST /manager/jobs/{id}/stock/settle`): `waste` sheets
+ * were spoiled, the rest of what the job holds goes back to the shelf. Once per job. A job cancelled before it was prepared
+ * gives its paper back by itself.
+ */
+export const settleJobStock = (jobId: number, waste: number): Promise<{ held: number; waste: number; returned: number }> =>
+  api(`/manager/jobs/${jobId}/stock/settle`, { method: 'POST', body: { waste } })
+
+/**
+ * Closes a run the workstation left open (`POST /manager/runs/{run_id}/close-orphan`, result UNKNOWN, reason of 10 characters or
+ * more). Refused with `409 RUN_STILL_ACTIVE` while the workstation reports that it is still running it.
+ */
+export const closeOrphanRun = (runId: string, reason: string): Promise<unknown> =>
+  api(`/manager/runs/${encodeURIComponent(runId)}/close-orphan`, { method: 'POST', body: { reason } })
 
 export interface JobEventRow { id: number; type: string; strokeIndex: number | null; incidentId: number | null; at: string }
 

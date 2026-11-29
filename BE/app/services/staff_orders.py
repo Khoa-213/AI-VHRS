@@ -34,11 +34,15 @@ class StaffOrderService:
 
     # ---- queue (UC-23, FR-12) ----
     def list(self, *, statuses: list[OrderStatus] | None, order_type: str | None, eta_before: date | None,
-             unassigned_only: bool, q: str | None, page: int, page_size: int) -> tuple[list[tuple[Order, str]], int]:
+             unassigned_only: bool, q: str | None, page: int, page_size: int, mine: bool = False,
+             order_ids: list[int] | None = None) -> tuple[list[tuple[Order, str]], int]:
         return self.orders.search_workshop(
             staff_id=None if self.access.is_manager else self.actor.id, statuses=statuses, order_type=order_type,
             eta_before=eta_before, unassigned_only=unassigned_only, q=q, offset=(page - 1) * page_size,
-            limit=page_size)
+            limit=page_size, mine_id=self.actor.id if mine else None, order_ids=order_ids)
+
+    def queue_counts(self) -> tuple[int, dict[str, int]]:
+        return self.orders.queue_counts(actor_id=self.actor.id)
 
     def detail(self, order_id: int) -> tuple[Order, str, list[OrderInput], dict[int, str]]:
         order = self.access.order(order_id)
@@ -74,6 +78,8 @@ class StaffOrderService:
         audit.record(self.session, actor_id=self.actor.id, action="ORDER_ASSIGN", entity_type="order",
                      entity_id=order.id, old={"assigned_staff_id": old}, new={"assigned_staff_id": staff.id},
                      ip=self.ip)
+        if old != staff.id:                                       # SD-09: the Staff who now owns the order was never told
+            notifications.notify(self.session, account_id=staff.id, order_id=order.id, msg_code="ORDER_ASSIGNED", code=order.code)
         return order
 
     def staff_directory(self) -> list[dict[str, Any]]:
@@ -121,6 +127,28 @@ class StaffOrderService:
         self._move(order, OrderStatus.REJECTED, (note or reason).strip())
         notifications.notify(self.session, account_id=order.customer_id, order_id=order.id, msg_code="MSG07", code=order.code,
                              reason=note or reason)
+        return order
+
+    def cancel_accepted(self, order_id: int, reason: str) -> Order:
+        """D04 (audit 2026-11-27): the Staff in charge closes an order they had accepted and cannot do after all (missing
+        material, content that turns out not to be writable, a customer who went silent). ACCEPTED only: nothing is paid yet,
+        so no refund is involved; once a quotation is with the customer or the deposit is paid, other rules apply
+        (customer's decision, services/refunds.py). The reason is required and goes to the customer."""
+        reason = (reason or "").strip()
+        if len(reason) < 5:
+            raise AppError(422, "REASON_REQUIRED", "Vui lòng ghi rõ lý do huỷ đơn (ít nhất 5 ký tự).")
+        order = self.access.order(order_id, write=True, lock=True)
+        if order.order_status != OrderStatus.ACCEPTED:
+            raise AppError(409, "ORDER_CANCEL_UNSUPPORTED", "Xưởng chỉ huỷ được đơn đã tiếp nhận và chưa gửi báo giá.",
+                           {"order_status": order.order_status.value})
+        from app.services.orders import close_open_quotations
+        close_open_quotations(self.session, order.id)
+        order.cancel_reason = reason
+        self._move(order, OrderStatus.CANCELLED, f"Xưởng huỷ đơn: {reason}"[:500])
+        audit.record(self.session, actor_id=self.actor.id, action="ORDER_CANCEL", entity_type="order", entity_id=order.id,
+                     new={"by": "WORKSHOP", "from": "ACCEPTED"}, reason=reason)
+        notifications.notify(self.session, account_id=order.customer_id, order_id=order.id, msg_code="ORDER_CANCELLED",
+                             code=order.code)
         return order
 
     def request_info(self, order_id: int, note: str, staff_id: int | None = None) -> Order:

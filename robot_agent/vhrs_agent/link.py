@@ -44,6 +44,7 @@ class LinkClient:
         if (key is None) == (provider is None):
             raise ValueError("give exactly one of key or provider")
         self.svc, self._fixed_key, self.provider, self.clock = service, key, provider, clock
+        service.run_key = self._key                                 # L2: runs are reported with the agent's key, whoever started them
         cfg = service.cfg
         self.http = httpx.Client(base_url=cfg.backend_url.rstrip("/") + "/api/v1/agent", transport=transport, timeout=8.0)
         self.last_ok = clock()
@@ -124,6 +125,12 @@ class LinkClient:
     # ---- link state
     def _on_success(self) -> None:
         self.last_ok = self.clock()
+        try:
+            sent = self.svc.flush_closes(self._key)                 # A06: run results that could not be reported earlier
+            if sent:
+                log.info("reported %d run result(s) the backend had not received", sent)
+        except Exception as exc:                                    # noqa: BLE001 - never let reporting break the link loop
+            log.warning("could not report waiting run results: %s", exc)
         if self.link_lost and not self.lost_reported:
             self.lost_reported = True
             runner = self.svc.hub.runner
