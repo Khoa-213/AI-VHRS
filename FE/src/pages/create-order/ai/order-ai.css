@@ -177,6 +177,9 @@
 .oa-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:12px;line-height:1.45;color:var(--t3)}
 .oa-note span{flex:1 1 180px}
 .oa-note--warn{color:var(--warn)}
+.oa-note--photo{flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:2px}
+.oa-note--photo span{flex:none}
+.oa-note--photo .oa-note-tail{color:var(--t3)}
 .oa-link{padding:0;border:0;background:none;color:var(--accent-text);font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .oa-link:disabled{opacity:.5;cursor:not-allowed}
 
@@ -187,6 +190,9 @@
 .oa-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 4px 3px 10px;border-radius:999px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text);font-size:12px;font-weight:700}
 .oa-chip button{display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
 .oa-chip button:hover{background:color-mix(in srgb,var(--accent) 20%,transparent)}
+.oa-chip--plain{padding:3px 10px;background:var(--tray);color:var(--t2)}
+.oa-attach{flex:none}
+.oa-bar .oa-send{margin-left:auto}
 .oa-input{display:flex}
 .oa-input textarea{flex:1;min-width:0;max-height:160px;padding:12px 14px 4px;border:0;outline:0;background:transparent;color:var(--t1);font-family:inherit;font-size:14px;line-height:1.45;resize:none;overflow-y:auto}
 .oa-input textarea::placeholder{color:var(--t5)}
