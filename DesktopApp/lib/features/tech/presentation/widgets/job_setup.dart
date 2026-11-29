@@ -63,6 +63,9 @@ List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotComma
   ];
 }
 
+/// Steps done on the robot control page: robot control opens when one of them is the job's current step.
+const robotSteps = {'load', 'preflight', 'simulate', 'dryRun', 'write'};
+
 /// The workstation command that allows the real arm for this job: shown where the app does not run that robot's agent.
 /// On the workstation itself the REAL step is a button (`RealSwitch`, the agent's local API; still no backend API).
 String realEnableCommand(int jobId) => 'real-enable --config agent.json --job $jobId --minutes 30';

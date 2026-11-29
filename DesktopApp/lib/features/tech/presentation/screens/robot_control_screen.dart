@@ -12,6 +12,7 @@ import '../../domain/job.dart';
 import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
 import '../widgets/job_flow.dart';
+import '../widgets/job_workspace.dart';
 import '../widgets/job_widgets.dart';
 import '../widgets/robot_view_3d.dart';
 import '../widgets/tech_shell.dart';
@@ -53,6 +54,9 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
   bool _advanced = false;
   bool _showHistory = false;
   RobotCommand? _pending;
+
+  /// The LOAD whose operator code was put in the field (filled once per load, the operator can still change it).
+  String? _filledFor;
   bool _controlBusy = false;
   String? _error;
   String? _notice;
@@ -178,6 +182,15 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final loadResult = loaded?.result ?? const <String, dynamic>{};
     final validation = loadResult['validation'] as Map<String, dynamic>?;
     final pre = preflight?.status == CommandStatus.done ? preflight?.result : null;
+    // The agent hands out the operator code with the LOAD: it goes straight into the field (owner, 2026-11-27).
+    // RUN and DRY RUN still ask for a confirmation before the arm moves.
+    final token = loadResult['authorization_token'] as String?;
+    if (loaded != null && token != null && _filledFor != loaded.id) {
+      _filledFor = loaded.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _auth.text = token);
+      });
+    }
     final authValid = _authCode.hasMatch(_auth.text.trim());
     final locked = disabled || _pending != null || !online || !realEnabled;
     final canLoad = _loadable.contains(j.status) && (d.calibration?.isValid ?? false);
@@ -232,35 +245,13 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     );
     final viewer = RobotView3D(robotId: robotId, robotCode: j.robotCode, height: compact ? 220 : 420, footer: ColoredBox(color: AppColors.inkSoft, child: strip));
 
-    Widget tile(String label, String value) => TechCard(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [Label(label), const SizedBox(height: 6), Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))],
-          ),
-        );
-    final telemetry = LayoutBuilder(builder: (context, c) {
-      final cols = c.maxWidth >= 620 ? 4 : 2;
-      final width = (c.maxWidth - (cols - 1) * 12) / cols;
-      final force = frame?.forceN == null ? '–' : '${frame!.forceN!.toStringAsFixed(2)} N${frame.touching ? ' · ${t('rb.touching')}' : ''}';
-      return Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          for (final w in [
-            tile(t('rb.agentState'), agentState.isEmpty ? '–' : _label(t, 'rb.agent.$agentState', agentState)),
-            tile(t('rb.force'), force),
-            tile(t('rb.tcp'), frame?.tcp == null ? '–' : frame!.tcp!.take(3).map((v) => v.toStringAsFixed(1)).join(', ')),
-            tile(t('rb.lastSeen'), live?.ageS == null ? '–' : t('rb.secondsAgo', {'n': live!.ageS!.round()})),
-          ])
-            SizedBox(width: width, child: w),
-        ],
-      );
-    });
-
+    // RUN answered DONE for this job while it is still WRITING: the technician confirms Writing done on the job page.
+    final runCmd = latest(CommandKind.run);
+    final robotDone =
+        j.status == JobStatus.writing && !busy && runCmd?.status == CommandStatus.done && (runCmd?.result?['state'] ?? 'DONE') == 'DONE';
     final stopEnabled = online && !_controlBusy && busy;
-    final goEnabled = !locked && !busy && loaded != null && writing && authValid && !simStale;
+    // Written already: Run stays off, so the whole job is not written a second time by mistake.
+    final goEnabled = !locked && !busy && loaded != null && writing && authValid && !simStale && !robotDone;
     final runButtons = Row(
       children: [
         Expanded(
@@ -334,52 +325,50 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         );
 
     final last = live?.status.last;
-    final consoleCard = TechCard(
+    final authField = TextFormField(
+      controller: _auth,
+      autocorrect: false,
+      enableSuggestions: false,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        labelText: t('rb.authLabel'),
+        hintText: t('rb.authPlaceholder'),
+        helperText: token != null && _auth.text.trim() == token ? t('dk.ctl.authFilled') : null,
+        helperMaxLines: 2,
+      ),
+    );
+    // No console card (owner, 2026-11-27): the operator code sits at the top of the page, the link status and messages under
+    // Run / Pause / Stop, the rest in the collapsed "advanced" card.
+    final statusBar = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        badges,
+        if (live != null && !realEnabled) errorText(t('rb.realDisabled')),
+        if (liveQ.hasError && live == null) errorText(techErrorText(t, liveQ.error)),
+        if (_error != null) errorText(_error!),
+        if (_pending != null || _notice != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _pending != null
+                    ? t('rb.waiting', {'kind': t('rb.kind.${_pending!.kind.code}'), 'status': t('rb.cmd.${_pending!.status.code}')})
+                    : _notice!,
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+              ),
+            ),
+          ),
+        if (agentState == 'AWAITING_PAPER') ...[
+          const SizedBox(height: 8),
+          TechButton(t('rb.do.PAPER_CHANGED'), expand: true, onPressed: online && !_controlBusy ? () => _control(CommandKind.paperChanged) : null),
+        ],
+      ],
+    );
+    final advancedCard = TechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CardHead(t('rb.title')),
-          badges,
-          if (live != null && !realEnabled) errorText(t('rb.realDisabled')),
-          if (liveQ.hasError && live == null) errorText(techErrorText(t, liveQ.error)),
-          if (_error != null) errorText(_error!),
-          if (_pending != null || _notice != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  _pending != null
-                      ? t('rb.waiting', {'kind': t('rb.kind.${_pending!.kind.code}'), 'status': t('rb.cmd.${_pending!.status.code}')})
-                      : _notice!,
-                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
-                ),
-              ),
-            ),
-          const SizedBox(height: 14),
-          // The operator types this code each time. It is never filled in for them.
-          TextFormField(
-            controller: _auth,
-            autocorrect: false,
-            enableSuggestions: false,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: t('rb.authLabel'),
-              hintText: (loadResult['authorization_token'] as String?) ?? t('rb.authPlaceholder'),
-            ),
-          ),
-          if (frame?.jointsDeg != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              [for (final (i, v) in frame!.jointsDeg!.indexed) 'J${i + 1} ${v.toStringAsFixed(1)}°'].join('  '),
-              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontFeatures: [FontFeature.tabularFigures()]),
-            ),
-          ],
-          if (!compact) ...[const SizedBox(height: 14), runButtons],
-          if (agentState == 'AWAITING_PAPER') ...[
-            const SizedBox(height: 8),
-            TechButton(t('rb.do.PAPER_CHANGED'), expand: true, onPressed: online && !_controlBusy ? () => _control(CommandKind.paperChanged) : null),
-          ],
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -389,6 +378,14 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
             ),
           ),
           if (_advanced) ...[
+            const SizedBox(height: 8),
+            if (frame?.jointsDeg != null) ...[
+              Text(
+                [for (final (i, v) in frame!.jointsDeg!.indexed) 'J${i + 1} ${v.toStringAsFixed(1)}°'].join('  '),
+                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontFeatures: [FontFeature.tabularFigures()]),
+              ),
+              const SizedBox(height: 12),
+            ],
             CustomTextField(label: t('rb.resumeFrom'), controller: _resumeFrom, keyboardType: TextInputType.number),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
@@ -411,56 +408,22 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 ),
               ),
             ),
-          ],
-          if (last != null && !busy) ...[
-            const SizedBox(height: 8),
-            Text(t('rb.lastRun'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-            if (last['refused'] case final Map<String, dynamic> r) errorText('${r['code']}: ${r['message']}'),
-            if (last['error'] case final String e) errorText(e),
-            if (last['result'] != null)
-              SelectableText(
-                const JsonEncoder.withIndent('  ').convert(last['result']),
-                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-              ),
+            if (last != null && !busy) ...[
+              const SizedBox(height: 8),
+              Text(t('rb.lastRun'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              if (last['refused'] case final Map<String, dynamic> r) errorText('${r['code']}: ${r['message']}'),
+              if (last['error'] case final String e) errorText(e),
+              if (last['result'] != null)
+                SelectableText(
+                  const JsonEncoder.withIndent('  ').convert(last['result']),
+                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                ),
+            ],
           ],
         ],
       ),
     );
 
-    Widget stepRow(int n, String title, bool? ok, Widget button, {Widget? result}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 22,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: ok == true ? AppColors.ink : AppColors.surface,
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: ok == true ? AppColors.ink : (ok == false ? AppColors.warning : AppColors.textTertiary), width: 1.4),
-                    ),
-                    child: ok == true
-                        ? const Icon(Icons.check_rounded, size: 16, color: AppColors.onInk)
-                        : Text('$n', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
-                  if (ok != null) ...[
-                    const SizedBox(width: 8),
-                    Flexible(child: Align(alignment: Alignment.centerRight, child: StatusPill(t(ok ? 'rb.stepDone' : 'rb.stepTodo'), ok ? AppColors.success : AppColors.warning))),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 8),
-              Align(alignment: Alignment.centerLeft, child: button),
-              ?result,
-            ],
-          ),
-        );
     Widget resultText(String s, {bool bad = false}) => Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(s, style: TextStyle(fontSize: 13, height: 1.4, color: bad ? AppColors.error : AppColors.textSecondary)),
@@ -475,117 +438,111 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         ? (validation?['errors'] as List<dynamic>? ?? const []).map((e) => (e as Map)['code']).join(', ')
         : null;
 
+    bool failed(RobotCommand? c) => c != null && const [CommandStatus.failed, CommandStatus.expired, CommandStatus.cancelled].contains(c.status);
+    final dryRun = latest(CommandKind.dryRun);
+    final loadEnabled = !(locked || busy || !canLoad);
+    final preflightEnabled = !(locked || busy || loaded == null);
+    final recordEnabled =
+        !(disabled || _pending != null || !(j.status == JobStatus.preparing || j.status == JobStatus.paused) || pre == null || loaded == null);
+    // WRITING too (backend 2026-11-27): "start" may be recorded before the REAL rehearsal the agent requires
+    final dryEnabled = !(locked ||
+        busy ||
+        loaded == null ||
+        !(j.status == JobStatus.preparing || j.status == JobStatus.paused || j.status == JobStatus.writing) ||
+        !authValid);
+    final startEnabled = !(disabled || _pending != null || j.status != JobStatus.preparing || !verified || !d.canStart);
+    final prep = <_Prep>[
+      _Prep(
+        title: t('rb.kind.LOAD'),
+        help: t(canLoad ? 'rb.help.LOAD' : 'rb.help.loadBlocked'),
+        done: loaded != null,
+        failed: loaded == null && failed(load),
+        result: loaded != null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [resultText(loadSummary), if (validationErrors != null) resultText(validationErrors, bad: true)],
+              )
+            : (failed(load) ? resultText(commandError(load!, t), bad: true) : null),
+        label: t('rb.do.LOAD'),
+        onRun: loadEnabled ? () => _exec(CommandKind.load) : null,
+      ),
+      _Prep(
+        title: t('rb.kind.PREFLIGHT'),
+        help: t('rb.help.PREFLIGHT'),
+        done: pre?['ok'] == true,
+        failed: (pre != null && pre['ok'] != true) || failed(preflight),
+        result: pre != null
+            ? (pre['ok'] == true
+                ? resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode}))
+                : resultText('${pre['code']}: ${pre['message']}', bad: true))
+            : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
+        label: t('rb.do.PREFLIGHT', {'mode': _mode}),
+        onRun: preflightEnabled ? () => _exec(CommandKind.preflight, params: {'mode': _mode}) : null,
+      ),
+      _Prep(
+        title: t('rb.recordSim'),
+        help: t('rb.help.record'),
+        done: simRecorded && !simStale,
+        failed: simStale || j.simulationPassed == false,
+        result: simStale ? resultText(t('rb.simStale'), bad: true) : null,
+        label: t('rb.do.record'),
+        onRun: recordEnabled ? recordSimulation : null,
+      ),
+      _Prep(
+        title: t('rb.kind.DRY_RUN'),
+        help: t('rb.help.DRY_RUN'),
+        done: dryRun?.status == CommandStatus.done,
+        failed: failed(dryRun),
+        result: failed(dryRun) ? resultText(commandError(dryRun!, t), bad: true) : null,
+        label: t('rb.do.DRY_RUN', {'mode': _mode}),
+        onRun: dryEnabled ? () => _exec(CommandKind.dryRun, params: _modeParams(), confirm: t('rb.confirmReal')) : null,
+      ),
+      _Prep(
+        title: t('td.flow.start'),
+        done: writing,
+        result: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final (key, ok) in [
+                ('td.flow.verified', verified),
+                ('td.api.calibration', d.calibration?.isValid ?? false),
+                ('td.api.simulation', simRecorded),
+              ])
+                StatusPill(t(key), ok ? AppColors.success : AppColors.textSecondary),
+            ],
+          ),
+        ),
+        label: t('td.flow.start'),
+        onRun: startEnabled ? () => run(() => ref.read(techApiProvider).start(j.id), confirm: t('td.flow.confirmStart')) : null,
+        extra: verified
+            ? null
+            : TechButton(
+                t('dk.control.preparing'),
+                small: true,
+                style: CustomButtonStyle.outline,
+                onPressed: disabled ? null : () => run(() => downloadPackage(ref, j.id)),
+              ),
+      ),
+    ];
+    // The step to do now: the first one not done. A step done further down (a simulation recorded earlier) keeps its tick.
+    // Once writing has started there is no step left to do here; the ones not done can still be run again.
+    final active = writing ? -1 : prep.indexWhere((p) => !p.done);
     final prepareCard = TechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CardHead(t('rb.prepare')),
-          stepRow(
-            1,
-            t('rb.kind.LOAD'),
-            loaded != null ? true : (load != null && load.status != CommandStatus.done ? false : null),
-            Tooltip(
-              message: t(canLoad ? 'rb.help.LOAD' : 'rb.help.loadBlocked'),
-              child: TechButton(t('rb.do.LOAD'), small: true, onPressed: locked || busy || !canLoad ? null : () => _exec(CommandKind.load)),
+          CardHead(t('rb.prepare'), tag: t('dk.ctl.stepsDone', {'n': prep.where((p) => p.done).length, 'total': prep.length})),
+          for (final (i, p) in prep.indexed)
+            _PrepRow(
+              n: i + 1,
+              step: p,
+              state: i == active ? _PrepState.active : (active < 0 || i < active || p.done ? _PrepState.past : _PrepState.later),
+              last: i == prep.length - 1,
+              redo: t(p.failed ? 'dk.ctl.retry' : 'dk.ctl.redo'),
             ),
-            result: loaded != null
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [resultText(loadSummary), if (validationErrors != null) resultText(validationErrors, bad: true)],
-                  )
-                : (load != null ? resultText(commandError(load, t), bad: true) : null),
-          ),
-          stepRow(
-            2,
-            t('rb.kind.PREFLIGHT'),
-            pre != null ? pre['ok'] == true : (preflight != null && preflight.status != CommandStatus.done ? false : null),
-            Tooltip(
-              message: t('rb.help.PREFLIGHT'),
-              child: TechButton(
-                t('rb.do.PREFLIGHT', {'mode': _mode}),
-                small: true,
-                onPressed: locked || busy || loaded == null ? null : () => _exec(CommandKind.preflight, params: {'mode': _mode}),
-              ),
-            ),
-            result: pre != null
-                ? (pre['ok'] == true
-                    ? resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode}))
-                    : resultText('${pre['code']}: ${pre['message']}', bad: true))
-                : (preflight != null ? resultText(commandError(preflight, t), bad: true) : null),
-          ),
-          stepRow(
-            3,
-            t('rb.recordSim'),
-            j.simulationPassed == null ? null : simRecorded && !simStale,
-            Tooltip(
-              message: t('rb.help.record'),
-              child: TechButton(
-                t('rb.do.record'),
-                small: true,
-                onPressed: disabled ||
-                        _pending != null ||
-                        !(j.status == JobStatus.preparing || j.status == JobStatus.paused) ||
-                        pre == null ||
-                        loaded == null
-                    ? null
-                    : recordSimulation,
-              ),
-            ),
-            result: simStale ? resultText(t('rb.simStale'), bad: true) : null,
-          ),
-          stepRow(
-            4,
-            t('rb.kind.DRY_RUN'),
-            null,
-            Tooltip(
-              message: t('rb.help.DRY_RUN'),
-              child: TechButton(
-                t('rb.do.DRY_RUN', {'mode': _mode}),
-                small: true,
-                onPressed: locked || busy || loaded == null ||
-                        // WRITING too (backend 2026-11-27): "start" may be recorded before the REAL rehearsal the agent requires
-                        !(j.status == JobStatus.preparing || j.status == JobStatus.paused || j.status == JobStatus.writing) ||
-                        !authValid
-                    ? null
-                    : () => _exec(CommandKind.dryRun, params: _modeParams(), confirm: t('rb.confirmReal')),
-              ),
-            ),
-          ),
-          stepRow(
-            5,
-            t('td.flow.start'),
-            j.status == JobStatus.preparing ? null : writing,
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (!verified)
-                  TechButton(t('dk.control.preparing'), small: true, style: CustomButtonStyle.outline, onPressed: disabled ? null : () => run(() => downloadPackage(ref, j.id))),
-                TechButton(
-                  t('td.flow.start'),
-                  small: true,
-                  onPressed: disabled || _pending != null || j.status != JobStatus.preparing || !verified || !d.canStart
-                      ? null
-                      : () => run(() => ref.read(techApiProvider).start(j.id), confirm: t('td.flow.confirmStart')),
-                ),
-              ],
-            ),
-            result: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final (key, ok) in [
-                    ('td.flow.verified', verified),
-                    ('td.api.calibration', d.calibration?.isValid ?? false),
-                    ('td.api.simulation', simRecorded),
-                  ])
-                    StatusPill(t(key), ok ? AppColors.success : AppColors.textSecondary),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -635,6 +592,31 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
       ),
     );
 
+    final doneCard = !robotDone
+        ? null
+        : TechCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.check_circle_rounded, size: 22, color: AppColors.success),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(t('dk.ctl.doneTitle'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(t('dk.ctl.doneBody'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TechButton(t('dk.ctl.backToFinish'), icon: Icons.arrow_back_rounded, onPressed: () => context.go(jobPath(j.id))),
+                ),
+              ],
+            ),
+          );
+    final sketchCard = JobSketchCard(jobId: j.id, verifiedPages: verified ? verifiedPack.pages : null);
+
     final page = TechPage(
       title: '$code · ${t('td.api.jobId', {'id': j.id})}',
       subtitle: [j.robotCode, d.paper, d.pen, d.ink].whereType<String>().where((s) => s.isNotEmpty).map(t.tn).join(' · '),
@@ -647,20 +629,32 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         children: [
           feedback,
           FlowMessages(busy: flowBusy, error: flowError, notice: flowNotice),
+          // The operator code, at the top of the page: filled in by the LOAD, needed by Dry run and Run.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: authField),
+          ),
+          const SizedBox(height: 16),
           LayoutBuilder(builder: (context, c) {
+            // Left: what the arm does (3D view, Run / Pause / Stop and the link status under it, history, advanced).
+            // Right: the sketch being written, then the steps before writing.
             if (c.maxWidth < 980) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (doneCard != null) ...[doneCard, const SizedBox(height: 16)],
                   viewer,
+                  if (!compact) ...[const SizedBox(height: 12), runButtons],
+                  const SizedBox(height: 12),
+                  statusBar,
                   const SizedBox(height: 16),
-                  consoleCard,
-                  const SizedBox(height: 16),
-                  telemetry,
+                  sketchCard,
                   const SizedBox(height: 16),
                   prepareCard,
                   const SizedBox(height: 16),
                   historyCard,
+                  const SizedBox(height: 16),
+                  advancedCard,
                 ],
               );
             }
@@ -670,7 +664,18 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [viewer, const SizedBox(height: 16), telemetry, const SizedBox(height: 16), historyCard],
+                    children: [
+                      viewer,
+                      const SizedBox(height: 12),
+                      runButtons,
+                      const SizedBox(height: 12),
+                      statusBar,
+                      if (doneCard != null) ...[const SizedBox(height: 16), doneCard],
+                      const SizedBox(height: 16),
+                      historyCard,
+                      const SizedBox(height: 16),
+                      advancedCard,
+                    ],
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -678,7 +683,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                   width: 400,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [consoleCard, const SizedBox(height: 16), prepareCard],
+                    children: [sketchCard, const SizedBox(height: 16), prepareCard],
                   ),
                 ),
               ],
@@ -764,4 +769,118 @@ class _BigButton extends StatelessWidget {
           ),
         ),
       );
+}
+
+enum _PrepState { past, active, later }
+
+/// One step before writing: what it is, whether it is done, its result line and its action.
+class _Prep {
+  final String title;
+  final String? help;
+  final bool done, failed;
+  final Widget? result;
+  final String label;
+  final VoidCallback? onRun;
+  final Widget? extra;
+  const _Prep({required this.title, this.help, required this.done, this.failed = false, this.result, required this.label, this.onRun, this.extra});
+}
+
+/// A step of the Prepare card as a vertical stepper: a marker with a line down to the next step, then the title and result.
+/// Only the active step carries a full button; a step behind can be run again with a small one; steps ahead wait greyed.
+class _PrepRow extends StatelessWidget {
+  final int n;
+  final _Prep step;
+  final _PrepState state;
+  final bool last;
+  final String redo;
+  const _PrepRow({required this.n, required this.step, required this.state, required this.last, required this.redo});
+
+  @override
+  Widget build(BuildContext context) {
+    final active = state == _PrepState.active;
+    final later = state == _PrepState.later;
+    final Color ring = step.done ? AppColors.ink : (step.failed ? AppColors.error : (active ? AppColors.ink : AppColors.border));
+    final marker = Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: step.done ? AppColors.ink : AppColors.surface,
+        shape: BoxShape.circle,
+        border: Border.all(color: ring, width: active ? 2 : 1.4),
+      ),
+      child: step.done
+          ? const Icon(Icons.check_rounded, size: 16, color: AppColors.onInk)
+          : step.failed
+              ? const Icon(Icons.priority_high_rounded, size: 15, color: AppColors.error)
+              : Text('$n', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: later ? AppColors.textTertiary : AppColors.textPrimary)),
+    );
+    final title = Text(
+      step.title,
+      style: TextStyle(
+        fontSize: 14,
+        height: 1.3,
+        fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+        color: later ? AppColors.textTertiary : AppColors.textPrimary,
+      ),
+    );
+    final again = state == _PrepState.past && step.onRun != null
+        ? TextButton(
+            onPressed: step.onRun,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+            ),
+            child: Text(redo, style: const TextStyle(fontSize: 13)),
+          )
+        : null;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 28,
+            child: Column(
+              children: [
+                marker,
+                if (!last)
+                  Expanded(
+                    child: Center(
+                      child: Container(
+                        width: 1.4,
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        color: step.done ? AppColors.ink : AppColors.border,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: again == null ? 4 : 0, bottom: last ? 0 : 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [Expanded(child: title), ?again]),
+                  if (!later) ?step.result,
+                  if (active) ...[
+                    if (step.help != null) ...[
+                      const SizedBox(height: 4),
+                      Text(step.help!, style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.textSecondary)),
+                    ],
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 8, runSpacing: 8, children: [?step.extra, TechButton(step.label, small: true, onPressed: step.onRun)]),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -68,6 +68,16 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     final gates = d.permissions(verified?.hash);
     final disabled = flowBusy || q.hasError || q.isLoading;
     final canControl = previewJobStatuses.contains(j.status);
+    final commands = ref.watch(jobCommandsProvider(j.id)).valueOrNull ?? const <RobotCommand>[];
+    final steps = jobSteps(d, verified: current != null, commands: commands);
+    final live = !const [JobStatus.cancelled, JobStatus.failed, JobStatus.rewriteRequired].contains(j.status);
+    final now = live ? currentStepIndex(steps) : -1;
+    // One way into robot control, always in the header: it opens when the job reaches a robot step (LOAD to writing) and
+    // stays open while the arm writes or is paused, so Stop is always reachable.
+    final controlOpen = canControl &&
+        j.robotId != null &&
+        (j.status == JobStatus.writing || j.status == JobStatus.paused || (now >= 0 && robotSteps.contains(steps[now].key)));
+    final controlWhy = j.robotId == null ? t('tw.why.robot') : t('dk.ctl.locked');
     final hasPhotos = const [JobStatus.written, JobStatus.photoUploaded, JobStatus.done, JobStatus.rewriteRequired].contains(j.status);
 
     Widget fact(String label, String value) => Container(
@@ -96,8 +106,15 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
               Text(code, style: Theme.of(context).textTheme.headlineLarge),
               JobStatusPill(j.status),
               // A job without a robot yet has nothing to control: the robot is chosen below first.
-              if (canControl && j.robotId != null)
-                TechButton(t('rb.title'), small: true, onPressed: () => context.go('${jobPath(j.id)}/control')),
+              Tooltip(
+                message: controlOpen ? t('dk.ctl.open') : controlWhy,
+                child: TechButton(
+                  t('rb.title'),
+                  small: true,
+                  icon: controlOpen ? Icons.precision_manufacturing_rounded : Icons.lock_outline_rounded,
+                  onPressed: controlOpen ? () => context.go('${jobPath(j.id)}/control') : null,
+                ),
+              ),
               if (hasPhotos)
                 TechButton(t('td.flow.photos'), small: true, onPressed: () => context.go('/tech/qc/${j.id}')),
             ],
@@ -319,31 +336,26 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
           );
     final Widget finishCard = FinishStockCard(jobId: j.id, disabled: disabled, run: run);
 
-    final commands = ref.watch(jobCommandsProvider(j.id)).valueOrNull ?? const <RobotCommand>[];
-    final steps = jobSteps(d, verified: current != null, commands: commands);
-    final live = !const [JobStatus.cancelled, JobStatus.failed, JobStatus.rewriteRequired].contains(j.status);
-    final now = live ? currentStepIndex(steps) : -1;
     final picked = _pickKey == null ? -1 : steps.indexWhere((s) => s.key == _pickKey);
     final fallback = now >= 0 ? now : (steps.lastIndexWhere((s) => s.done) + 1).clamp(0, steps.length - 1);
     final sel = picked >= 0 ? picked : fallback;
     final step = steps[sel];
     void pick(int i) => setState(() => _pickKey = i == now ? null : steps[i].key);
 
-    final control = canControl && j.robotId != null
-        ? TechCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(t('dk.ws.controlHelp'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TechButton(t('dk.ws.openControl'), small: true, onPressed: () => context.go('${jobPath(j.id)}/control')),
-                ),
-              ],
-            ),
-          )
-        : null;
+    // The robot steps are done on the robot control page only (one place, no second set of buttons here).
+    final control = TechCard(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.north_rounded, size: 18, color: AppColors.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(t(controlOpen ? 'dk.ctl.here' : 'dk.ctl.hereLocked'),
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+          ),
+        ],
+      ),
+    );
     final Widget? work = switch (step.key) {
       'package' => package,
       'robot' => gates.chooseRobot ? ChooseRobotCard(job: j, disabled: disabled, run: run) : null,

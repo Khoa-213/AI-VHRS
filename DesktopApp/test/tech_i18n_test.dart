@@ -12,7 +12,7 @@ Set<String> _vars(String s) => {for (final m in _placeholder.allMatches(s)) m[1]
 void main() {
   test('generated files match the FE dictionaries', () {
     gen.generateAll().forEach((lang, text) {
-      expect(File('${gen.outDir}/$lang.dart').readAsStringSync(), text, reason: 'run: dart run tool/gen_i18n.dart');
+      expect(File('${gen.outDir}/$lang.dart').readAsStringSync().replaceAll('\r', ''), text, reason: 'run: dart run tool/gen_i18n.dart');
     });
   });
 

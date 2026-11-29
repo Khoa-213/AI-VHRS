@@ -90,6 +90,8 @@ Future<_Robot> _pumpControl(
   List<RobotCommand> commands = const [],
   Size size = const Size(1440, 1400),
 }) async {
+  // A fresh ProviderScope each call: overrides of a scope already mounted are not replaced.
+  await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -113,6 +115,8 @@ Future<_Robot> _pumpControl(
       jobEventsProvider.overrideWith((ref, id) async => const []),
       jobPhotosProvider.overrideWith((ref, id) => Stream.value(const [])),
       robotWebViewProvider.overrideWithValue((url) => Text('3D $url')),
+      // The sketch beside the console: an older server without /reference, no call to the real backend.
+      jobReferenceProvider.overrideWith((ref, id) => Stream<JobReference>.error(StateError('no /reference'))),
     ],
     child: MaterialApp.router(routerConfig: router),
   ));
@@ -151,21 +155,23 @@ void main() {
       expect(robot.sent.single.$1, CommandKind.load);
     });
 
-    testWidgets('Run needs a loaded job and the operator typing the code; it is not filled in', (tester) async {
+    testWidgets('Run needs a loaded job and the operator code; the code comes in with the LOAD, Run still asks', (tester) async {
       const t = T(Lang.en);
+      // No LOAD yet: Run stays locked and the field is empty.
+      final idle = await _pumpControl(tester, status: JobStatus.writing);
+      await tester.tap(find.text(t('rb.kind.RUN')), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(idle.sent, isEmpty);
+      expect(tester.widget<TextFormField>(find.byType(TextFormField).first).controller!.text, '');
+
       final robot = await _pumpControl(
         tester,
         status: JobStatus.writing,
         commands: [_command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'})],
       );
-      await tester.tap(find.text(t('rb.kind.RUN')), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(robot.sent, isEmpty);
-      final field = tester.widget<TextFormField>(find.byType(TextFormField).first);
-      expect(field.controller!.text, '');
-
-      await tester.enterText(find.byType(TextFormField).first, 'AUTHORIZE-276-X');
-      await tester.pumpAndSettle();
+      // Filled in from the LOAD (owner, 2026-11-27), with a line saying where it came from.
+      expect(tester.widget<TextFormField>(find.byType(TextFormField).first).controller!.text, 'AUTHORIZE-276-X');
+      expect(find.text(t('dk.ctl.authFilled')), findsOneWidget);
       await tester.tap(find.text(t('rb.kind.RUN')));
       await tester.pumpAndSettle();
       // Asks first: nothing moves until the operator confirms.
@@ -184,6 +190,49 @@ void main() {
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
       expect(robot.sent.single.$1, CommandKind.stop);
+    });
+
+    testWidgets('no telemetry boxes; the steps before writing read as a stepper with one action at a time', (tester) async {
+      const t = T(Lang.en);
+      await _pumpControl(tester, commands: [_command(CommandKind.load, CommandStatus.done, result: {'pages': 1, 'strokes': 34})]);
+      expect(find.text(t('rb.agentState')), findsNothing);
+      expect(find.text(t('rb.tcp')), findsNothing);
+      expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 5})), findsOneWidget); // LOAD, and the simulation recorded earlier
+      // LOAD is done: it can be run again with a small button; PREFLIGHT is the step to do now; the ones after wait.
+      expect(find.text(t('dk.ctl.redo')), findsOneWidget);
+      expect(find.text(t('rb.do.PREFLIGHT', {'mode': 'REAL'})), findsOneWidget);
+      expect(find.text(t('rb.do.record')), findsNothing);
+      expect(find.text(t('dk.ref.sketch')), findsOneWidget);
+      // No console card: the operator code is at the top of the page, above the 3D view; the sketch heads the right column.
+      expect(find.text(t('rb.title')), findsNothing);
+      final codeTop = tester.getTopLeft(find.byType(TextFormField).first).dy;
+      expect(codeTop, lessThan(tester.getTopLeft(find.text('3D https://x/viewer')).dy));
+      expect(tester.getTopLeft(find.text(t('dk.ref.sketch'))).dy, lessThan(tester.getTopLeft(find.text(t('rb.prepare'))).dy));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('when the robot has written the job, a button leads back to the job to confirm Writing done', (tester) async {
+      const t = T(Lang.en);
+      await _pumpControl(tester, status: JobStatus.writing);
+      expect(find.text(t('dk.ctl.backToFinish')), findsNothing);
+      await _pumpControl(
+        tester,
+        status: JobStatus.writing,
+        commands: [_command(CommandKind.run, CommandStatus.done, result: {'state': 'DONE', 'completed_strokes': 34, 'total_strokes': 34})],
+      );
+      expect(find.text(t('dk.ctl.doneTitle')), findsOneWidget);
+      expect(find.text(t('dk.ctl.backToFinish')), findsOneWidget);
+      // Run is off once written, even with a loaded job and its code.
+      final robot = await _pumpControl(tester, status: JobStatus.writing, commands: [
+        _command(CommandKind.run, CommandStatus.done, result: {'state': 'DONE'}),
+        _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'}),
+      ]);
+      await tester.tap(find.text(t('rb.kind.RUN')), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(robot.sent, isEmpty);
+      // A run that was stopped is not "written".
+      await _pumpControl(tester, status: JobStatus.writing, commands: [_command(CommandKind.run, CommandStatus.done, result: {'state': 'STOPPED'})]);
+      expect(find.text(t('dk.ctl.backToFinish')), findsNothing);
     });
 
     test('a command error reads in words', () {

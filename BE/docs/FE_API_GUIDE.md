@@ -526,6 +526,53 @@ Mã cảnh báo: mức 4 `STOP_NOT_EFFECTIVE`, `LINK_LOST_MOVING`, `TRACKING_ERR
 Lỗi riêng: `404 ROBOT_NOT_FOUND`, `404 RUN_NOT_FOUND`, `404 ALERT_NOT_FOUND`, `409 RUN_EXISTS`, `409 ROBOT_BUSY`, `409 RUN_ALREADY_CLOSED`, `422 AUTHORIZATION_REQUIRED`, `422 UNKNOWN_ALERT`, `422 RESULT_INVALID`, `403 RED_ALERT_NEEDS_MANAGER`.
 Phần mềm không bấm được E-Stop: câu chữ mức 4 luôn nói rõ điều đó. Email cần cấu hình SMTP (`SMTP_HOST`, ...); chưa cấu hình thì chỉ ghi log.
 
+### 7f.1 Biểu đồ robot (không migration, 2026-11-27)
+
+Một endpoint trả đủ số liệu cho cả trang. Không đổi DB. Số liệu đọc thẳng từ `robot_runs`, `robot_commands`, `robot_alerts` và sự kiện `PROGRESS` (mỗi nét một sự kiện), không cache. Ngày và ô 10 phút tính theo giờ `Asia/Ho_Chi_Minh`.
+
+| Ai | Endpoint | Phạm vi |
+|---|---|---|
+| Manager | `GET /manager/robot-charts?days=30&robot_id=` (`days` 1–90; mặc định 30) | Mọi robot, hoặc một robot (`robot_id` sai → `404 ROBOT_NOT_FOUND`) |
+| Technical Staff | `GET /technician/robot-charts?days=7&robot_id=` (`days` 1–31; mặc định 7) | Chỉ việc của chính mình: lần chạy và lệnh do mình tạo, nét của job mình phụ trách. Cảnh báo lấy theo robot của mình (được giao theo 0032, hoặc đang giữ job). `robot_id` không phải robot của mình → `404 ROBOT_NOT_FOUND` |
+
+Phản hồi `ChartsOut`:
+```json
+{
+  "scope": "ALL | MINE", "robot_id": null, "days": 90, "tz": "Asia/Ho_Chi_Minh",
+  "since": "2026-08-30T00:00:00+07:00", "today": "2026-11-27", "slot_minutes": 10, "now_slot": 137,
+  "runs": {"total": 51, "done": 17, "by_result": {"DONE": 14, "DRY_RUN_DONE": 3, "STOPPED": 12, "FAULT": 4, "REFUSED": 11, "UNKNOWN": 7}},
+  "strokes": {"written": 380, "completed": 728, "planned": 1129},
+  "commands": {"total": 288, "done": 239, "failed": 49,
+               "by_kind": [{"kind": "RUN", "done": 33, "failed": 18, "total": 51}, "..."]},
+  "alerts": {"total": 15, "open": 3, "resolved": 12, "by_level": {"2": 6, "3": 3, "4": 6},
+             "top_codes": [{"code": "PREFLIGHT_REFUSED", "title_vi": "...", "level": 2, "count": 6}, "..."],
+             "items": [{"id": 1, "robot_id": 46, "robot_code": "FR3-01", "code": "...", "level": 2, "title_vi": "...",
+                        "occurrences": 2, "raised_at": "...", "acknowledged": true, "resolved": false}, "..."]},
+  "daily": [{"date": "2026-10-25", "runs": {"DONE": 5, "STOPPED": 10}, "strokes": 11, "alerts": {"4": 3}}, "..."],
+  "today_slots": {"strokes": [0, "... 144 số"], "commands_done": ["..."], "commands_failed": ["..."]}
+}
+```
+(Các con số trong ví dụ là số thật trên Supabase ngày 2026-11-27, 90 ngày, mọi robot.)
+
+Ý nghĩa và cách dùng cho từng ô của thiết kế đã duyệt (canvas "Biểu đồ robot", màn theo dõi nền tối):
+- **Lần chạy:** `runs.total`. "Xong" = `runs.done` (gồm `DONE` và `DRY_RUN_DONE`). **Tỉ lệ chạy xong** = `done / total`. Muốn bỏ các lần bị từ chối trước khi chạy thì dùng `done / (total - by_result.REFUSED)`. Kết quả `OPEN` là lần chạy chưa đóng.
+- **Vạch theo ngày** (mỗi ngày một vạch, lấy từ `daily[].runs`): có `FAULT` → đỏ; có `STOPPED` hoặc `UNKNOWN` → vàng; có lần chạy → xanh; không chạy → xám. Quy tắc tô màu do FE quyết.
+- **Đường hôm nay:** `today_slots.*` có 144 ô, ô `i` là `00:00 + 10·i` phút. Ô sau `now_slot` là tương lai, vẽ nét đứt. Nét đã viết dùng `strokes`; lệnh dùng `commands_done` và `commands_failed`.
+- **5 đầu:** cảnh báo hay gặp lấy `alerts.top_codes` (đã xếp sẵn: nhiều trước, cùng số thì mức cao trước). Lệnh lỗi nhiều nhất lấy `commands.by_kind` (đã xếp sẵn: nhiều lỗi trước). Tên lệnh tiếng Việt FE tự dịch (`LOAD` Nạp job, `PREFLIGHT` Kiểm tra trước, `ALIGN_START` Căn điểm đầu, `RUN` Viết, `DRY_RUN` Chạy thử, `STOP` Dừng, `IDENTIFY` Nhận diện robot…).
+- **Đồng hồ tròn:**
+  - Lệnh chạy xong = `commands.done / commands.total`.
+  - Nét viết xong ở lần chạy thật = `strokes.completed / strokes.planned`. Lần bị từ chối cũng tính kế hoạch của nó.
+  - Cảnh báo đã xử lý = `alerts.resolved / alerts.total`.
+- **Khối 3D "Đường đi của lệnh":** 4 tầng lấy từ `commands.by_kind` với các kind `LOAD`, `PREFLIGHT`, `ALIGN_START`, `RUN`. Mỗi tầng vẽ `done` chấm xanh và `failed` chấm hồng.
+- **Dòng thời gian cảnh báo:** `alerts.items` (mới nhất trước, tối đa 200). Đặt mỗi cảnh báo theo ngày của `raised_at` (giờ VN); `resolved=false` vẽ vòng rỗng. Muốn đóng hoặc ack thì dùng route ở 7f. Thống kê theo ngày có sẵn trong `daily[].alerts`.
+- **Nét đã viết:** `strokes.written` là tổng số nét robot đã báo. Theo ngày là `daily[].strokes`.
+- **App kỹ thuật viên:**
+  - Tổng quan "Robot của tôi" gọi `/technician/robot-charts?days=7`. Ba đồng hồ hôm nay lấy từ ô cuối của `daily` (`runs`) và từ `today_slots` (lệnh).
+  - "Tiến độ lần viết" của một job vẫn lấy từ `GET /technician/jobs/{id}/events`: mỗi sự kiện `PROGRESS` có `stroke_index` và `occurred_at`, nên giây mỗi nét = hiệu thời gian giữa hai sự kiện liền nhau.
+  - **Lực bút chưa có số liệu:** 0 trên 51 lần chạy có `in_band_pct`. FE hiện trạng thái trống, không vẽ số giả.
+
+Lỗi: `404 ROBOT_NOT_FOUND`, `422 VALIDATION_ERROR` (`days` ngoài khoảng), `403` sai vai trò.
+
 ## 7g. Điều khiển robot qua BE (kiến trúc A, migration 0010, 0011)
 
 **Mọi thứ liên quan robot là API của BE đã deploy.** Máy trạm chạy Robot Agent **gọi RA** BE (không mở cổng vào xưởng); app Technical Staff chỉ nói chuyện với BE. Lệnh là bản ghi bền trong DB, agent kéo về khoảng 1 lần/giây (4 lần/giây khi đang chạy). Không lệnh nào được gửi lại sau khi hết hạn.

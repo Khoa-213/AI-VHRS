@@ -225,3 +225,89 @@ class ComplianceOut(BaseModel):
     steps: list[ComplianceStep]
     exceptions: list[str]
     followed_process: bool
+
+
+# ---------------------------------------------------------------- charts (owner request 2026-11-27)
+class ChartRuns(BaseModel):
+    total: int
+    done: int = Field(description="DONE + DRY_RUN_DONE")
+    by_result: dict[str, int]
+
+
+class ChartStrokes(BaseModel):
+    written: int = Field(description="PROGRESS events = strokes the robot reported written")
+    completed: int = Field(description="Sum of completed_strokes over real (not dry) runs")
+    planned: int = Field(description="Sum of total_strokes over real (not dry) runs")
+
+
+class ChartCommandKind(BaseModel):
+    kind: str
+    done: int
+    failed: int
+    total: int
+
+
+class ChartCommands(BaseModel):
+    total: int
+    done: int
+    failed: int
+    by_kind: list[ChartCommandKind]
+
+
+class ChartAlertCode(BaseModel):
+    code: str
+    title_vi: str
+    level: int
+    count: int
+
+
+class ChartAlertItem(BaseModel):
+    id: int
+    robot_id: int
+    robot_code: str
+    code: str
+    level: int
+    title_vi: str
+    occurrences: int
+    raised_at: datetime
+    acknowledged: bool
+    resolved: bool
+
+
+class ChartAlerts(BaseModel):
+    total: int
+    open: int
+    resolved: int
+    by_level: dict[str, int]
+    top_codes: list[ChartAlertCode]
+    items: list[ChartAlertItem] = Field(description="Newest first, at most 200")
+
+
+class ChartDay(BaseModel):
+    date: str
+    runs: dict[str, int]
+    strokes: int
+    alerts: dict[str, int]
+
+
+class ChartSlots(BaseModel):
+    strokes: list[int] = Field(description="144 ten-minute slots of today (local time), index 0 = 00:00")
+    commands_done: list[int]
+    commands_failed: list[int]
+
+
+class ChartsOut(BaseModel):
+    scope: Literal["ALL", "MINE"]
+    robot_id: int | None
+    days: int
+    tz: str
+    since: datetime
+    today: str
+    slot_minutes: int
+    now_slot: int
+    runs: ChartRuns
+    strokes: ChartStrokes
+    commands: ChartCommands
+    alerts: ChartAlerts
+    daily: list[ChartDay] = Field(description="One entry per day, oldest first")
+    today_slots: ChartSlots
