@@ -191,3 +191,32 @@ Map<String, dynamic>? readMotionBlock(String text) {
       };
   return unmeasured(block) ? null : block;
 }
+
+/// One corner of a [SheetCheck]: how far the measured corner is from the fitted sheet.
+typedef CornerDeviation = ({String corner, double deviationMm, bool ok});
+
+/// `POST /technician/robots/{id}/paper-positions/check` (migration 0038): the sheet-sized rectangle that fits the measured
+/// corners best (what saving stores) and how far each measured corner is from it. The fit shares one misplaced corner's error
+/// out over all four, so [suspect] names the corner to measure again when [ok] is false.
+class SheetCheck {
+  final List<Mm3> fitted;
+  final List<CornerDeviation> corners;
+  final double maxDeviationMm;
+  final double limitMm;
+  final bool ok;
+  final String? suspect;
+  const SheetCheck(
+      {required this.fitted, required this.corners, required this.maxDeviationMm, required this.limitMm, required this.ok, this.suspect});
+
+  factory SheetCheck.fromJson(Map<String, dynamic> j) => SheetCheck(
+        fitted: [for (final p in (j['probe_points'] as List<dynamic>? ?? const [])) _point(p)],
+        corners: [
+          for (final c in (j['corners'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+            (corner: c['corner'] as String, deviationMm: (c['deviation_mm'] as num).toDouble(), ok: c['ok'] as bool? ?? false),
+        ],
+        maxDeviationMm: (j['max_deviation_mm'] as num?)?.toDouble() ?? 0,
+        limitMm: (j['limit_mm'] as num?)?.toDouble() ?? 3,
+        ok: j['ok'] as bool? ?? false,
+        suspect: j['suspect'] as String?,
+      );
+}

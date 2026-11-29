@@ -4,6 +4,7 @@ import { authErrorKey } from '../../services/api'
 import { PHONE_RULE, cleanPhone, maskPhone } from '../../services/auth'
 import { dismissPhoneReminder, saveAccount, usePhoneReminder, useUser } from '../../store/store'
 import PhoneVerify from './PhoneVerify'
+import { useBackdropClose } from '../../hooks/useBackdropClose'
 import '../../pages/create-order/sign-in-dialog.css'
 
 type Step = 'add' | 'verify' | 'done'
@@ -26,6 +27,7 @@ function Prompt({ first }: { first: Step }) {
   const t = useT()
   const user = useUser()
   const dialog = useRef<HTMLDialogElement>(null)
+  const backdrop = useBackdropClose(dismissPhoneReminder)
   const [step, setStep] = useState<Step>(first)
   const [phone, setPhone] = useState('')
   const [busy, setBusy] = useState(false)
@@ -64,7 +66,7 @@ function Prompt({ first }: { first: Step }) {
 
   return (
     <dialog ref={dialog} className="entry-login" aria-labelledby="phone-reminder-title"
-      onCancel={dismissPhoneReminder} onClick={(event) => { if (event.target === event.currentTarget) dismissPhoneReminder() }}>
+      onCancel={dismissPhoneReminder} {...backdrop}>
       <div className="entry-login-panel">
         <span className="entry-login-brand">AI-VHRS</span>
         {step === 'add' && <>

@@ -9,6 +9,11 @@ moved and the sheet is put against the same stops.
 
 What is saved is checked harder than a job's own calibration, since it is reused: four points (three always fit a plane),
 not mirrored, and the corners must span that size (`motion.frame.sheet_mismatch`).
+
+0038 (owner 2026-11-29): corners measured by hand do not form a rectangle. What is saved as `probe_points` is the rectangle
+of the sheet's real size that fits the four measured corners best (`motion.frame.fit_sheet`); a corner further than
+`FrameChecks.max_corner_dev_mm` from it is refused (`CORNER_OFF_RECTANGLE`: measure that corner again). The measured corners
+are kept in `measured_points`. `check()` gives the same answer without saving, for the measure dialog.
 """
 from __future__ import annotations
 
@@ -24,7 +29,8 @@ from app.models.account import Account, RoleCode
 from app.models.catalog import PaperSize, PaperType
 from app.models.ops import PaperPosition
 from app.services import audit
-from app.services.motion.frame import FrameChecks, FrameError, build_frame, sheet_mismatch, sheet_mismatch_text
+from app.services.motion.frame import (FrameChecks, FrameError, SheetFit, build_frame, fit_sheet, sheet_mismatch,
+                                       sheet_mismatch_text)
 from app.services.robot_ops import RobotOpsService
 from app.services.stroke_ai.trajectory import PAPER_MM
 
@@ -54,8 +60,9 @@ def active_position(session: Session, robot_id: int | None, paper_size: Any, *, 
     return session.scalar(stmt.with_for_update() if lock else stmt)
 
 
-def check_points(probe_points: list[Any], paper_size: Any) -> None:
-    """Everything a saved position must satisfy for a sheet of `paper_size`. Raises AppError (422)."""
+def check_points(probe_points: list[Any], paper_size: Any, *, refuse_off: bool = True) -> SheetFit:
+    """Everything a saved position must satisfy for a sheet of `paper_size`, then the sheet-sized rectangle fitted to the
+    corners. Raises AppError (422); with `refuse_off` also when a corner is too far from that rectangle."""
     try:
         jr.check_probe_points(probe_points)
     except jr.JobRuleError as exc:
@@ -76,6 +83,17 @@ def check_points(probe_points: list[Any], paper_size: Any) -> None:
     wrong = sheet_mismatch(probe_points, width, height)
     if wrong is not None:
         raise AppError(422, "SHEET_SIZE_MISMATCH", sheet_mismatch_text(wrong, size), wrong)
+    try:
+        fit = fit_sheet(probe_points, width, height)
+    except FrameError as exc:
+        raise AppError(422, exc.code, exc.message, exc.details) from exc
+    if refuse_off and fit.off:
+        listed = ", ".join(f"{c['corner']} lệch {c['deviation_mm']:g} mm" for c in fit.to_dict()["corners"] if not c["ok"])
+        raise AppError(422, "CORNER_OFF_RECTANGLE", f"Góc đo chưa khớp tờ giấy {size}: {listed} so với hình chữ nhật {width:g} x "
+                       f"{height:g} mm khớp nhất (cho phép {fit.limit_mm:g} mm). Một góc đặt sai làm lệch cả các góc khác; góc "
+                       f"nghi đo sai nhất: {fit.suspect}. Đặt lại đầu bút đúng góc đó rồi đo lại.",
+                       fit.to_dict())
+    return fit
 
 
 class PaperPositionService:
@@ -99,10 +117,12 @@ class PaperPositionService:
         for r in rows:
             paper = papers.get(r.paper_type_id or 0)
             size = _size(r.paper_size)
+            fit = _fit_of(r.measured_points, size)
             out.append({"id": r.id, "robot_id": r.robot_id, "paper_size": size, "width_mm": PAPER_MM[size][0],
                         "height_mm": PAPER_MM[size][1], "paper_type_id": r.paper_type_id,
                         "paper_code": paper.code if paper else "", "paper_name": paper.name if paper else "",
-                        "probe_points": r.probe_points, "frame_transform": r.frame_transform,
+                        "probe_points": r.probe_points, "measured_points": r.measured_points, "fit": fit,
+                        "frame_transform": r.frame_transform,
                         "has_motion": _has_motion(r.frame_transform), "note": r.note, "is_active": r.is_active,
                         "measured_by": r.measured_by, "measured_by_name": names.get(r.measured_by or 0, ""),
                         "created_at": r.created_at, "retired_at": r.retired_at,
@@ -127,6 +147,16 @@ class PaperPositionService:
         return {"robot_id": robot.id, "robot_code": robot.code, "positions": self.out(rows), "sizes": sizes, "papers": papers,
                 "size_tolerance_mm": FrameChecks().max_sheet_size_dev_mm}
 
+    def check(self, robot_id: int, *, probe_points: list[Any], paper_size: str) -> dict[str, Any]:
+        """What saving these corners would store, without saving: the fitted corners and each corner's deviation. Errors
+        other than a corner too far off (mirrored, wrong size, ...) are raised as on save."""
+        self._robots._robot(robot_id, write=True)
+        if paper_size not in PAPER_MM:
+            raise AppError(422, "PAPER_SIZE_REQUIRED", f"Chọn khổ giấy cần đo ({', '.join(SIZES)}).", {"paper_size": paper_size})
+        fit = check_points(probe_points, paper_size, refuse_off=False)
+        return {"paper_size": paper_size, "width_mm": PAPER_MM[paper_size][0], "height_mm": PAPER_MM[paper_size][1],
+                "probe_points": fit.points, "measured_points": probe_points, **fit.to_dict()}
+
     # ------------------------------------------------------------------ writes
     def save(self, robot_id: int, *, probe_points: list[Any], frame_transform: dict[str, Any] | None, note: str | None,
              paper_size: str | None = None, paper_type_id: int | None = None) -> PaperPosition:
@@ -144,7 +174,7 @@ class PaperPositionService:
         if paper is not None and paper.size.value != size:
             raise AppError(422, "PAPER_SIZE_CONFLICT", f"Loại giấy {paper.name} là khổ {paper.size.value}, không phải {size}.",
                            {"paper_size": size, "paper_type_size": paper.size.value})
-        check_points(probe_points, size)
+        fit = check_points(probe_points, size)
         if frame_transform is not None and frame_transform.get("schema") != MOTION_SCHEMA:
             raise AppError(422, "INVALID_CONFIG", f"Khối thông số chuyển động phải có schema = {MOTION_SCHEMA} "
                            "(khối frame_transform của calibration.json).")
@@ -153,7 +183,8 @@ class PaperPositionService:
             old.is_active, old.retired_at, old.retired_by = False, _now(), self.actor.id
             self.session.flush()                               # before the insert: one row in use per robot and size
         row = PaperPosition(robot_id=robot.id, paper_size=PaperSize(size), paper_type_id=paper.id if paper else None,
-                            probe_points=probe_points, frame_transform=frame_transform, note=(note or "").strip() or None,
+                            probe_points=fit.points, measured_points=probe_points, frame_transform=frame_transform,
+                            note=(note or "").strip() or None,
                             is_active=True, measured_by=self.actor.id)
         self.session.add(row)
         self.session.flush()
@@ -161,6 +192,7 @@ class PaperPositionService:
         audit.record(self.session, actor_id=self.actor.id, action="PAPER_POSITION_SAVE", entity_type="paper_position",
                      entity_id=row.id, new={"robot_id": robot.id, "paper_size": size, "paper_type_id": row.paper_type_id,
                                             "probes": len(probe_points), "replaces": old.id if old else None,
+                                            "max_corner_deviation_mm": round(fit.max_mm, 2),
                                             "has_motion": _has_motion(frame_transform)},
                      ip=self.ip)
         return row
@@ -184,6 +216,16 @@ class PaperPositionService:
                                             "paper_type_id": row.paper_type_id}, reason=reason,
                      ip=self.ip)
         return row
+
+
+def _fit_of(measured: Any, size: str) -> dict[str, Any] | None:
+    """The deviations a 0038 row was saved with (recomputed from its measured corners); None for older rows."""
+    if not isinstance(measured, list) or len(measured) < 4:
+        return None
+    try:
+        return fit_sheet(measured, *PAPER_MM[size]).to_dict()
+    except FrameError:
+        return None
 
 
 def _has_motion(frame_transform: Any) -> bool:

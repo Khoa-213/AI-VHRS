@@ -296,6 +296,21 @@ function ppSpanText() {
   return `<span class="${good ? 'okt' : 'err'}">P0 đến P1: ${w.toFixed(1)} mm (khổ ${esc(paper.size)} rộng ${paper.width_mm} mm) · P0 đến P2: ${h.toFixed(1)} mm (cao ${paper.height_mm} mm)`
     + `${good ? ' · khớp khổ giấy' : ` · KHÔNG khớp khổ giấy (sai lệch tối đa ${tol} mm)`}</span>`;
 }
+// The four corners against the rectangle of the real sheet size that fits them best (BE 0038). What is saved is that
+// rectangle; a corner further off than the limit is refused, and the corner most likely set down wrong is named.
+function ppFitText() {
+  const f = S.pp && S.pp.fit;
+  if (!f) return '';
+  if (f.old) return '<span class="hint">Máy chủ này chưa khớp tờ giấy: các góc được lưu đúng như đã đo.</span>';
+  const rows = (f.corners || []).map((c) => {
+    const bad = !c.ok || c.corner === f.suspect;
+    return `<span class="${bad ? 'err' : 'okt'}">${esc(c.corner)} lệch ${c.deviation_mm.toFixed(1)} mm${c.corner === f.suspect ? ' (góc nghi đo sai nhất, đọc lại góc này)' : ''}</span>`;
+  }).join(' · ');
+  const head = f.ok
+    ? `<span class="okt">Khớp tờ giấy: các góc lệch tối đa ${f.max_deviation_mm.toFixed(1)} mm (cho phép ${f.limit_mm} mm). Toạ độ được lưu là hình chữ nhật đúng khổ giấy khớp nhất với các góc này.</span>`
+    : `<span class="err">Có góc lệch quá ${f.limit_mm} mm so với tờ giấy. Một góc đặt sai kéo lệch cả các góc khác: đọc lại ${esc(f.suspect || 'góc lệch nhất')} trước.</span>`;
+  return `${head}<br>${rows}`;
+}
 async function loadPapers() {
   const pp = S.pp;
   if (!pp) return;
@@ -332,6 +347,7 @@ function renderPapers() {
         ${btn('ppProbe', 'Lấy P' + i, { disabled: !local, extra: `data-i="${i}"` })}</div>`).join('')}</div>
       <p class="hint">P0 ${CORNERS[0]}, P1 ${CORNERS[1]}, P2 ${CORNERS[2]}, P3 ${CORNERS[3]}.</p>
       <div id="ppspan" style="margin-top:6px">${ppSpanText()}</div>
+      <div id="ppfit" style="margin-top:6px">${ppFitText()}</div>
       <div class="row" style="margin-top:10px"><label>Thông số chuyển động và vùng làm việc (calibration.json) <input type="file" accept=".json,application/json" data-change="ppFile" aria-label="File calibration.json"></label>
         ${pp.motion && pp.motion.points ? btn('ppFilePoints', 'Lấy 4 điểm từ file', { tone: 'small' }) : ''}</div>
       ${pp.fileErr ? `<p class="err">${esc(pp.fileErr)}</p>` : motion ? `<p class="okt">Thông số chuyển động: lấy từ ${esc(motion.from)}.</p>`
@@ -727,9 +743,14 @@ const ACTIONS = {
     if (!planeOk(points)) return toast('P0, P1, P2 thẳng hàng hoặc trùng nhau: không xác định được mặt giấy.', true);
     const motion = ppMotion();
     ppAct(async () => {
+      let fit = null;
+      try { fit = await tech(`robots/${pp.robotId}/paper-positions/check`, { method: 'POST', body: { paper_size: paper.size, probe_points: points } }); }
+      catch (e) { if (!(e.status === 404 && e.code === 'HTTP_404')) throw e; }                // an older server: no fit, saved as measured
+      pp.fit = fit || { old: true };
+      if (fit && !fit.ok) throw new ApiErr(422, 'CORNER_OFF_RECTANGLE', `Chưa lưu: có góc lệch quá ${fit.limit_mm} mm so với tờ giấy. Đọc lại ${fit.suspect || 'góc lệch nhất'} rồi lưu lại.`);
       await tech(`robots/${pp.robotId}/paper-positions`, { method: 'POST', body: { paper_size: paper.size, probe_points: points,
         frame_transform: motion ? motion.block : null, note: (S.f.pp_note || '').trim() || null } });
-      pp.form = false; S.f.pp_note = ''; ppClearPoints();
+      pp.form = false; pp.fit = null; S.f.pp_note = ''; ppClearPoints();
     }, { confirm: paper.has_position ? `Khổ ${paper.size} đã có toạ độ đang dùng trên robot này. Lưu bản mới sẽ thay bản cũ. Lưu?` : null, ok: `Đã lưu toạ độ khổ ${paper.size}.` });
   },
   ppRetire: (el) => {
@@ -876,6 +897,7 @@ document.addEventListener('input', (e) => {
   S.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
   if (['waive', 'newsheet', 'mode', 'robotpick'].includes(el.dataset.f)) renderDetail(true);
   if (el.dataset.pp && $('ppspan')) $('ppspan').innerHTML = ppSpanText();   // no re-render: the technician is typing
+  if (el.dataset.pp && S.pp && S.pp.fit) { S.pp.fit = null; if ($('ppfit')) $('ppfit').innerHTML = ''; }   // a corner changed: fit again on save
 });
 document.addEventListener('change', (e) => {
   const el = e.target;

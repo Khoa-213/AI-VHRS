@@ -12,6 +12,7 @@ import '../../domain/paper_position.dart';
 import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
 import '../widgets/job_widgets.dart';
+import '../widgets/station_limits_card.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
 
@@ -36,6 +37,7 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
     final mine = ref.watch(myRobotsProvider);
     final robots = mine.valueOrNull?.robots ?? const <RobotStatus>[];
     final here = ref.watch(agentControllerProvider.select((a) => a.info?.robotId));
+    final agentDir = ref.watch(agentControllerProvider.select((a) => a.info?.dir));
     final ids = robots.map((r) => r.robotId).toList();
     int? pick(int? id) => id != null && ids.contains(id) ? id : null;
     final selected = pick(_picked) ?? pick(widget.robotId) ?? pick(here) ?? (ids.isEmpty ? null : ids.first);
@@ -66,6 +68,11 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
             robotId: selected!,
             openSize: selected == widget.robotId || widget.robotId == null ? widget.paperSize : null,
           ),
+          // The hard limits live in agent.json of the computer wired to the robot: shown for that robot only.
+          if (agentDir != null && selected == here) ...[
+            const SizedBox(height: 16),
+            StationLimitsCard(key: ValueKey('sl$selected'), dir: agentDir, robotId: selected),
+          ],
         ],
       );
     }
@@ -271,6 +278,11 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
   int? _reading;
   bool _saving = false;
   String? _error;
+  // 0038: the fitted sheet for the four corners read (null while checking, before all four, or on an older server)
+  SheetCheck? _check;
+  bool _checking = false;
+  bool _checkUnavailable = false;
+  int _checkRun = 0;
   late final Map<String, dynamic>? _fileMotion = workstationMotion(ref.read(agentControllerProvider).info);
 
   @override
@@ -283,6 +295,8 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
     setState(() {
       _reading = i;
       _error = null;
+      _check = null;
+      _checkRun++;                                         // an answer for the old corners no longer counts
     });
     try {
       final p = await api.penTip(mode);
@@ -291,6 +305,27 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
       if (mounted) setState(() => _error = '${e.code}: ${e.message}');
     } finally {
       if (mounted) setState(() => _reading = null);
+    }
+    if (mounted && _points.every((p) => p != null)) await _runCheck();
+  }
+
+  /// Fits the sheet to the four corners on the server and shows how far each one is off (nothing is saved).
+  Future<void> _runCheck() async {
+    final run = ++_checkRun;
+    final t = ref.read(tProvider);
+    setState(() => _checking = true);
+    try {
+      final c = await ref.read(techApiProvider).checkPaperPosition(widget.data.robotId,
+          paperSize: widget.paper.size, points: [for (final p in _points) p!]);
+      if (!mounted || run != _checkRun) return;
+      setState(() {
+        _check = c;
+        _checkUnavailable = c == null;
+      });
+    } catch (e) {
+      if (mounted && run == _checkRun) setState(() => _error = techErrorText(t, e));
+    } finally {
+      if (mounted && run == _checkRun) setState(() => _checking = false);
     }
   }
 
@@ -330,7 +365,8 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
     final motion = _fileMotion ?? widget.data.anyMotion;
     final span = sheetSpan(_points, widget.paper, widget.data.toleranceMm);
     final replaces = widget.data.activeFor(widget.paper.size) != null;
-    final ready = _points.every((p) => p != null) && !_saving && _reading == null;
+    final fitOk = _check?.ok ?? _checkUnavailable;              // an older server: saved as measured, as before 0038
+    final ready = _points.every((p) => p != null) && !_saving && _reading == null && !_checking && fitOk;
     String mm(double v) => v.toStringAsFixed(1);
     const small = TextStyle(fontSize: 13, height: 1.45, color: AppColors.textSecondary);
 
@@ -372,6 +408,19 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
                               Text(t('dk.pp.m.empty'), style: small)
                             else
                               MonoText('${mm(_points[i]!.x)}, ${mm(_points[i]!.y)}, ${mm(_points[i]!.z)}', size: 13),
+                            if (_check != null && i < _check!.corners.length)
+                              Text(
+                                _check!.suspect == 'P$i'
+                                    ? t('dk.pp.m.devSuspect', {'d': _check!.corners[i].deviationMm.toStringAsFixed(1)})
+                                    : t('dk.pp.m.dev', {'d': _check!.corners[i].deviationMm.toStringAsFixed(1)}),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: _check!.suspect == 'P$i'
+                                      ? AppColors.error
+                                      : (_check!.corners[i].ok ? AppColors.success : AppColors.warning),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -379,7 +428,7 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
                       TechButton(
                         _reading == i ? t('td.flow.working') : (_points[i] == null ? t('dk.pp.m.read', {'n': i}) : t('dk.pp.m.readAgain')),
                         small: true,
-                        style: _points[i] == null ? CustomButtonStyle.primary : CustomButtonStyle.outline,
+                        style: _points[i] == null || _check?.suspect == 'P$i' ? CustomButtonStyle.primary : CustomButtonStyle.outline,
                         onPressed: !canRead || _reading != null || _saving ? null : () => _read(i, api, mode),
                       ),
                     ],
@@ -397,6 +446,23 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
                   style: TextStyle(fontSize: 13, height: 1.45, color: span.fits ? AppColors.success : AppColors.error),
                 ),
               ],
+              if (_checking) ...[const SizedBox(height: 6), Text(t('dk.pp.m.checking'), style: small)],
+              if (_check != null) ...[
+                const SizedBox(height: 6),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _check!.ok
+                        ? t('dk.pp.m.fitOk', {
+                            'max': _check!.maxDeviationMm.toStringAsFixed(1),
+                            'limit': _check!.limitMm.toStringAsFixed(0),
+                          })
+                        : t('dk.pp.m.fitOff', {'limit': _check!.limitMm.toStringAsFixed(0), 'corner': _check!.suspect ?? '?'}),
+                    style: TextStyle(fontSize: 13, height: 1.45, color: _check!.ok ? AppColors.success : AppColors.error),
+                  ),
+                ),
+              ],
+              if (_checkUnavailable) ...[const SizedBox(height: 6), Text(t('dk.pp.m.fitOld'), style: small)],
               const SizedBox(height: 12),
               Text(
                 _fileMotion != null ? t('dk.pp.m.motionFile') : (motion != null ? t('dk.pp.m.motionSaved') : t('dk.pp.m.motionNone')),
