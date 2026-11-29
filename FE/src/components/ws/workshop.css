@@ -179,6 +179,10 @@
 .ws .wk-paper.erase{cursor:pointer}
 .ws .wk-stroke{fill:none;stroke:#1b2a4a;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .ws .wk-stroke.keep{stroke:#3b4a6b}
+/* over the customer's photo: strokes in a colour the ink is not, so untraced ink stands out */
+.ws .wk-paper.has-bg .wk-stroke{stroke:#d9480f}
+.ws .wk-paper.has-bg .wk-stroke.keep{stroke:#1c7ed6}
+.ws .wk-editor-check{display:inline-flex;align-items:center;gap:6px;font-size:.9rem}
 .ws .wk-hit{fill:none;stroke:transparent;stroke-linecap:round;stroke-linejoin:round;cursor:pointer}
 .ws .wk-hit:hover{stroke:rgba(220,60,60,.25)}
 /* catalog (manager) */

@@ -11,6 +11,7 @@ import { useOnNotification } from '../../store/notifications'
 
 import { signOut, useUser } from '../../store/store'
 import ChatDock from '../ui/ChatDock'
+import NewOrderAlerts from './NewOrderAlerts'
 import LanguageToggle from '../ui/LanguageToggle'
 import NotificationBell from '../ui/NotificationBell'
 import SkipLink from '../ui/SkipLink'
@@ -211,6 +212,7 @@ export default function Shell({
         </main>
       </div>
       <ChatDock side="workshop" />
+      <NewOrderAlerts />
     </div>
   )
 

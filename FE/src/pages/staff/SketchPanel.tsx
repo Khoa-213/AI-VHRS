@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { PencilSimple } from '@phosphor-icons/react'
 import type { Job, Run } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
@@ -6,13 +6,21 @@ import { useT } from '../../i18n'
 import { orderErrorKey, errText } from '../../services/orders'
 import { ApiError } from '../../services/api'
 import {
-  COMPLEXITIES, finalizeSketch, generateSketch, listSketches, patchSketch, sketchTrajectory, uploadTrajectory,
+  COMPLEXITIES, editSketchStrokes, finalizeSketch, generateSketch, listSketches, patchSketch, sketchBackdrops, sketchForEdit, uploadTrajectory,
   type Complexity, type Sketch, type WorkOrder,
 } from '../../services/workshop'
 import SketchEditor from './SketchEditor'
-import { blankPage, pagesFromTrajectory, trajectoryFromPages, type EditorPage } from './sketchPages'
+import { blankPage, pagesFromDocument, pagesFromTrajectory, removedOnly, trajectoryFromPages, type EditorPage, type PaperSize } from './sketchPages'
 
 const SIZES = ['', 'A6', 'A5', 'A4'] as const
+/** The backend's limit of strokes in one edit (`MAX_SELECTION`). */
+const EDIT_BATCH = 500
+
+/** What the editor shows, and the version it opened (with its strokes as loaded) when it edits one. */
+interface Editing { pages: EditorPage[]; base: { version: number; pages: EditorPage[] } | null }
+// A call signature, not an arrow type: scripts/check-i18n.mjs reads an arrow followed by a generic as JSX text.
+interface OpenEditor { (version: number): Promise<void> }
+
 /** Preview links last 10 minutes; ask again before they run out. */
 const REFRESH_MS = 8 * 60_000
 
@@ -26,7 +34,7 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [detail, setDetail] = useState('')
-  const [editing, setEditing] = useState<EditorPage[] | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null)
   const sketches = [...(list.data ?? [])].sort((a, b) => b.version - a.version)
   const unsupported = order.type === 'OT2_LEARNED_STYLE'
 
@@ -56,13 +64,41 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
     }
   }
 
+  // Removing strokes of a version is saved as edits of that version (`POST .../edit`, op delete), so its OT-1 regions
+  // stay: a faithful restoration cannot be finalized without them (FAITHFUL_NEEDS_REGIONS). Anything drawn in the
+  // editor has no place in a region, so that is saved as an upload, as before.
+  const saveEdit = async (ed: Editing, pages: EditorPage[]) => {
+    const removed = ed.base ? removedOnly(ed.base.pages, pages) : null
+    if (!ed.base || !removed) {
+      await uploadTrajectory(order.id, trajectoryFromPages(pages), note)
+      return
+    }
+    const why = (note.trim() || t('wk.editNoteRemove')).slice(0, 300)
+    let version = ed.base.version
+    for (const { ids } of removed) {
+      for (let i = 0; i < ids.length; i += EDIT_BATCH) {
+        version = (await editSketchStrokes(order.id, version, { op: 'delete', stroke_ids: ids.slice(i, i + EDIT_BATCH), note: why })).version
+      }
+    }
+  }
+
+  // OT-1: the customer's photos under the strokes, so the Staff trace the customer's own ink.
+  const orderId = order.id
+  const backdrop = useCallback((size: PaperSize) => sketchBackdrops(orderId, size), [orderId])
+
+  const openEditor = async (version: number) => {
+    const { trajectory, document } = await sketchForEdit(order.id, version)
+    const tracked = pagesFromDocument(document)
+    setEditing(tracked ? { pages: tracked, base: { version, pages: tracked } } : { pages: pagesFromTrajectory(trajectory), base: null })
+  }
+
   return (
     <section className="wk-block" aria-label={t('wk.sketch')}>
       <h3>{t('wk.sketch')}</h3>
       <p className="sd-sub">{t(unsupported ? 'wk.sketchOt2' : 'wk.sketchLede')}</p>
 
       <div className="wk-actions">
-        <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy || !!editing} onClick={() => setEditing([blankPage()])}>
+        <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy || !!editing} onClick={() => setEditing({ pages: [blankPage()], base: null })}>
           <PencilSimple size={16} /> {t('wk.draw')}
         </button>
         <input
@@ -81,11 +117,13 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
       </div>
       {editing && (
         <SketchEditor
-          initial={editing}
+          initial={editing.pages}
+          tracked={!!editing.base}
+          backdrop={order.type === 'OT1_COPY_RESTORE' ? backdrop : undefined}
           busy={busy}
           onCancel={() => setEditing(null)}
           onSave={(pages) => void run(async () => {
-            await uploadTrajectory(order.id, trajectoryFromPages(pages), note)
+            await saveEdit(editing, pages)
             setEditing(null)
           })}
         />
@@ -116,7 +154,7 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
       {list.loading && !list.data && <p className="sd-sub" role="status">{t('co.loading')}</p>}
 
       <div className="wk-sketches">
-        {sketches.map((s) => <SketchCard key={s.id} s={s} orderId={order.id} busy={busy || !!editing} run={run} onEdit={setEditing} onExpired={refreshLinks} />)}
+        {sketches.map((s) => <SketchCard key={s.id} s={s} orderId={order.id} busy={busy || !!editing} run={run} onEdit={openEditor} onExpired={refreshLinks} />)}
       </div>
       {list.data && !sketches.length && !unsupported && <p className="sd-sub">{t('wk.noSketch')}</p>}
     </section>
@@ -124,7 +162,7 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
 }
 
 function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
-  s: Sketch; orderId: number; busy: boolean; run: Run; onEdit: (pages: EditorPage[]) => void; onExpired: () => void
+  s: Sketch; orderId: number; busy: boolean; run: Run; onEdit: OpenEditor; onExpired: () => void
 }) {
   const t = useT()
   const [note, setNote] = useState(s.note ?? '')
@@ -171,7 +209,7 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
           <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy || note === (s.note ?? '')} onClick={() => void run(() => patchSketch(orderId, s.version, { approach_note: note.trim() || null }))}>{t('wk.saveNote')}</button>
         </div>
         <div className="wk-actions wk-sketch-foot">
-          <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={() => void run(async () => onEdit(pagesFromTrajectory(await sketchTrajectory(orderId, s.version))))}>{t('wk.editVersion')}</button>
+          <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={() => void run(() => onEdit(s.version))}>{t('wk.editVersion')}</button>
           {!s.isFinal && <button className="vh-btn vh-btn--primary vh-btn--sm" disabled={busy} onClick={() => void run(() => finalizeSketch(orderId, s.version))}>{t('wk.finalize')}</button>}
         </div>
       </div>

@@ -1,7 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowCounterClockwise, Eraser, PencilSimple, Plus, Trash } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
 import { HIT_MM, MAX_PAGES, MIN_STEP_MM, PAPER_MM, PEN_MM, SIZES, blankPage, type EditorPage, type PaperSize } from './sketchPages'
+
+// A call signature, not an arrow type: scripts/check-i18n.mjs reads an arrow followed by a generic as JSX text.
+interface LoadBackdrop { (size: PaperSize): Promise<(string | null)[]> }
 
 const path = (pts: [number, number][]) => pts.map(([x, y]) => `${x},${y}`).join(' ')
 
@@ -9,8 +12,12 @@ const path = (pts: [number, number][]) => pts.map(([x, y]) => `${x},${y}`).join(
  * Draw or edit the pen path of a sketch. The paper is an SVG whose units are millimetres, so what is drawn
  * is exactly what is saved. Pen strokes are saved as `manual`; strokes that came from a version keep their kind.
  */
-export default function SketchEditor({ initial, busy, onSave, onCancel }: {
+export default function SketchEditor({ initial, tracked = false, backdrop, busy, onSave, onCancel }: {
   initial: EditorPage[]
+  /** The strokes carry their ids in the version: only removing them keeps the version's restoration regions. */
+  tracked?: boolean
+  /** OT-1: the customer's photos placed on a page of that size (photo n -> page n), drawn under the strokes to trace. */
+  backdrop?: LoadBackdrop
   busy: boolean
   onSave: (pages: EditorPage[]) => void
   onCancel: () => void
@@ -26,7 +33,39 @@ export default function SketchEditor({ initial, busy, onSave, onCancel }: {
 
   const page = pages[cur]
   const [w, h] = PAPER_MM[page.size]
+
+  // The customer's photo under the strokes, one set of links per paper size, asked for when first needed.
+  const [bg, setBg] = useState<Partial<Record<PaperSize, (string | null)[] | 'loading' | 'error'>>>({})
+  const [showBg, setShowBg] = useState(true)
+  const [bgOpacity, setBgOpacity] = useState(0.5)
+  const bgRetried = useRef<Set<PaperSize>>(new Set())
+  const bgState = bg[page.size]
+  useEffect(() => {
+    if (!backdrop || !showBg || bgState !== undefined) return
+    const size = page.size
+    setBg((b) => ({ ...b, [size]: 'loading' }))
+    backdrop(size).then(
+      (urls) => setBg((b) => ({ ...b, [size]: urls })),
+      () => setBg((b) => ({ ...b, [size]: 'error' })),
+    )
+  }, [backdrop, showBg, bgState, page.size])
+  const bgUrl = showBg && Array.isArray(bgState) ? bgState[cur] ?? null : null
+  // The links last 10 minutes: a picture that stops loading is asked for once more.
+  const bgExpired = () => {
+    if (bgRetried.current.has(page.size)) return setBg((b) => ({ ...b, [page.size]: 'error' }))
+    bgRetried.current.add(page.size)
+    setBg((b) => ({ ...b, [page.size]: undefined }))
+  }
+  let bgNote = ''
+  if (backdrop && showBg) {
+    if (bgState === 'loading' || bgState === undefined) bgNote = t('wk.bgLoading')
+    else if (bgState === 'error') bgNote = t('wk.bgError')
+    else if (!bgUrl) bgNote = t('wk.bgNone')
+  }
   const strokeCount = pages.reduce((n, p) => n + p.strokes.length, 0)
+  // Drawn strokes, a new or removed page or a new paper size make the save an upload, which has no regions.
+  const asUpload = tracked && (pages.length !== initial.length
+    || pages.some((p, i) => p.size !== initial[i]?.size || p.strokes.some((s) => !s.id)))
 
   const commit = (next: EditorPage[]) => {
     setHistory((hs) => [...hs.slice(-49), pages])
@@ -117,7 +156,22 @@ export default function SketchEditor({ initial, busy, onSave, onCancel }: {
             {SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
+        {backdrop && (
+          <>
+            <label className="wk-editor-check">
+              <input type="checkbox" checked={showBg} onChange={(e) => setShowBg(e.target.checked)} /> {t('wk.bgShow')}
+            </label>
+            <label className="wk-editor-check">
+              {t('wk.bgOpacity')}
+              <input
+                type="range" min={0.15} max={1} step={0.05} value={bgOpacity} disabled={!bgUrl}
+                onChange={(e) => setBgOpacity(Number(e.target.value))}
+              />
+            </label>
+          </>
+        )}
       </div>
+      {bgNote && <p className="sd-sub" role="status">{bgNote}</p>}
 
       <div className="wk-editor-pages" role="tablist" aria-label={t('wk.editorPages')}>
         {pages.map((p, i) => (
@@ -137,7 +191,7 @@ export default function SketchEditor({ initial, busy, onSave, onCancel }: {
 
       <svg
         ref={svg}
-        className={`wk-paper${tool === 'erase' ? ' erase' : ''}`}
+        className={`wk-paper${tool === 'erase' ? ' erase' : ''}${bgUrl ? ' has-bg' : ''}`}
         viewBox={`0 0 ${w} ${h}`}
         role="img"
         aria-label={t('wk.paperAria', { size: page.size, n: cur + 1 })}
@@ -148,6 +202,10 @@ export default function SketchEditor({ initial, busy, onSave, onCancel }: {
         onPointerCancel={up}
       >
         <rect x="0" y="0" width={w} height={h} fill="#fbfaf5" />
+        {bgUrl && (
+          // The whole page, already in page millimetres: the photo's ink lies under the strokes drawn from it.
+          <image href={bgUrl} x="0" y="0" width={w} height={h} preserveAspectRatio="none" opacity={bgOpacity} pointerEvents="none" onError={bgExpired} />
+        )}
         {page.strokes.map((s, i) => (
           <g key={i}>
             <polyline points={path(s.points)} className={`wk-stroke${s.kind === 'manual' ? '' : ' keep'}`} strokeWidth={PEN_MM} />
@@ -165,6 +223,7 @@ export default function SketchEditor({ initial, busy, onSave, onCancel }: {
         {live && <polyline points={path(live)} className="wk-stroke" strokeWidth={PEN_MM} />}
       </svg>
 
+      {asUpload && <p className="wk-warn" role="status">{t('wk.editorUploadNote')}</p>}
       <div className="wk-editor-foot">
         <span className="sd-sub" aria-live="polite">{strokeCount ? t('wk.strokeCount', { n: strokeCount }) : t('wk.editorEmpty')}</span>
         <div className="wk-actions">

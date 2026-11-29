@@ -4,6 +4,7 @@ and the job is built from). Files live in object storage; the DB keeps paths, me
 from __future__ import annotations  # methods named `list` would otherwise shadow the builtin in later annotations
 
 import copy
+import hashlib
 import json
 from typing import Any
 
@@ -23,7 +24,7 @@ from app.repositories.workshop import SketchRepository
 from app.services import audit, material_profiles, sketch_compare
 from app.services import sketch_geometry as geo
 from app.services.certificates import CertificateService
-from app.services.stroke_ai import engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
+from app.services.stroke_ai import backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
 from app.services.workshop_access import WorkshopAccess
 
 DEFAULT_V_MAX = 30.0   # mm/s, used when the order has no pen yet ("để xưởng đề xuất")
@@ -322,6 +323,48 @@ class SketchService:
         a, b = self._get(order, from_version), self._get(order, to_version)
         return sketch_compare.compare(self._storage(), a, b, self.regions_of(a), self.regions_of(b), order_id=order.id,
                                       order_code=order.code)
+
+    # ---- Staff editor: the customer's photos under the strokes ----
+    def backdrops(self, order_id: int, paper_size: str) -> list[dict[str, Any]]:
+        """One background per photo of an OT-1 order, in the order the engine reads them (photo n -> page n): the photo
+        placed on a `paper_size` page exactly where the v2 engine puts it (stroke_ai/backdrop.py), as a signed link.
+        Made once per photo / rotation / crop / paper size and kept in storage. A photo that cannot be used has `url`
+        null and the engine's error code in `error`; the others still come back."""
+        order = self.access.order(order_id)
+        if order.order_type != OrderType.OT1_COPY_RESTORE:
+            raise AppError(409, "BACKDROP_NOT_AVAILABLE", "Chỉ đơn phục dựng bản gốc (OT-1) có ảnh của khách để làm nền.")
+        if self.catalog.setting("ot1_recovery_engine", "v2") != "v2":
+            raise AppError(409, "BACKDROP_NOT_AVAILABLE",
+                           "Ảnh nền chỉ khớp với engine phục dựng v2; hệ thống đang dùng engine khác.")
+        if paper_size not in tj.PAPER_MM:
+            raise AppError(422, "INVALID_PAPER_SIZE", "Khổ giấy không hợp lệ.")
+        store = self._storage()
+        photos = [r for r in self.orders.inputs(order.id)
+                  if r.kind == OrderInputKind.ORIGINAL_IMAGE and r.quality_result is not None]   # as run_engine
+        out: list[dict[str, Any]] = []
+        for page_no, r in enumerate(photos[:engine.MAX_AI_PAGES], start=1):
+            item: dict[str, Any] = {"page": page_no, "input_id": r.id, "url": None, "error": None}
+            out.append(item)
+            if r.mime_type == "application/pdf":
+                item["error"] = "PDF_NOT_SUPPORTED_AI"
+                continue
+            crop = json.dumps(r.crop_box, sort_keys=True) if r.crop_box else ""
+            key = hashlib.sha1(f"{r.file_url}|{r.rotation_deg or 0}|{crop}|{paper_size}".encode()).hexdigest()[:16]
+            path = f"orders/{order.id}/backdrops/v{backdrop.VERSION}/{r.id}-{key}.jpg"
+            if store.read(path) is None:
+                data = store.read(r.file_url) if r.file_url else None
+                if data is None:
+                    item["error"] = "FILE_MISSING"
+                    continue
+                try:
+                    jpg = backdrop.page_backdrop(data, paper_size=paper_size, rotation_deg=r.rotation_deg or 0,
+                                                 crop_box=r.crop_box)
+                except AppError as e:
+                    item["error"] = e.code
+                    continue
+                store.write(path, jpg, "image/jpeg")
+            item["url"] = store.create_download_url(path, 600)
+        return out
 
     # ---- U4: restoration regions ----
     def regions_of(self, row: Sketch) -> list[SketchRegion]:

@@ -1,0 +1,28 @@
+/* New unclaimed order cards (NewOrderAlerts.tsx): top right under the Staff header, above the page, below dialogs.
+   Solid surfaces on purpose: the Staff glass theme makes --card translucent, and an alert must not blend into the page. */
+.nwo{
+  --nwo-bg:#fff;--nwo-ink:#1c1c28;--nwo-ink2:#4a4d5c;--nwo-line:rgba(28,28,40,.12);--nwo-acc:#d4401b;--nwo-acc-soft:#fbe7e2;
+  --nwo-warn:#a15c07;--nwo-btn:#1c1c28;--nwo-btn-ink:#fff;--nwo-shadow:0 18px 40px rgba(15,17,26,.22),0 2px 6px rgba(15,17,26,.10);
+  position:fixed;top:104px;right:clamp(16px,2.6vw,36px);z-index:70;display:flex;flex-direction:column;align-items:stretch;gap:10px;
+  width:min(360px,calc(100vw - 32px));font-family:inherit}
+:root[data-theme='dark'] .nwo{
+  --nwo-bg:#23242f;--nwo-ink:#f5f5fa;--nwo-ink2:#c4c6d6;--nwo-line:rgba(255,255,255,.12);--nwo-acc:#ff7a55;--nwo-acc-soft:rgba(255,122,85,.16);
+  --nwo-warn:#f5b454;--nwo-btn:#f5f5fa;--nwo-btn-ink:#1c1c28;--nwo-shadow:0 18px 40px rgba(0,0,0,.5)}
+.nwo-card{position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:12px 36px 12px 12px;
+  border:1px solid var(--nwo-line);border-left:4px solid var(--nwo-acc);border-radius:12px;background:var(--nwo-bg);color:var(--nwo-ink);
+  box-shadow:var(--nwo-shadow);animation:nwo-in .22s ease-out}
+.nwo-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--nwo-acc-soft);color:var(--nwo-acc)}
+.nwo-text{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.nwo-text b{font-size:14px}
+.nwo-text span{overflow:hidden;font-size:13px;color:var(--nwo-ink2);text-overflow:ellipsis;white-space:nowrap}
+.nwo-text small{margin-top:2px;font-size:11px;font-weight:700;color:var(--nwo-warn)}
+.nwo-open{padding:8px 12px;border:none;border-radius:8px;background:var(--nwo-btn);color:var(--nwo-btn-ink);font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}
+.nwo-open:hover{opacity:.88}
+.nwo-x{position:absolute;top:6px;right:6px;display:grid;place-items:center;width:26px;height:26px;border:none;border-radius:6px;background:transparent;color:var(--nwo-ink2);cursor:pointer}
+.nwo-x:hover{background:var(--nwo-line)}
+.nwo-more,.nwo-allow{padding:9px 12px;border:1px solid var(--nwo-line);border-radius:10px;background:var(--nwo-bg);color:var(--nwo-ink);font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer;box-shadow:var(--nwo-shadow)}
+.nwo-allow{color:var(--nwo-ink2);font-weight:500}
+.nwo :focus-visible{outline:2px solid var(--nwo-acc);outline-offset:2px}
+@keyframes nwo-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.nwo-card{animation:none}}
+@media(max-width:560px){.nwo{top:auto;bottom:96px}}
