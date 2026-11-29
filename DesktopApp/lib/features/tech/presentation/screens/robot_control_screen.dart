@@ -68,8 +68,9 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     super.dispose();
   }
 
-  /// A command that takes time (load, check, run). One at a time, followed until the agent answers.
-  Future<void> _exec(CommandKind kind, {Map<String, dynamic> params = const {}, String? confirm}) async {
+  /// A command that takes time (load, check, run). One at a time, followed until the agent answers. [doneText] replaces the
+  /// generic "done" line.
+  Future<void> _exec(CommandKind kind, {Map<String, dynamic> params = const {}, String? confirm, String? doneText}) async {
     if (_pending != null) return;
     final t = ref.read(tProvider);
     if (confirm != null && !await confirmAction(context, t, confirm)) return;
@@ -93,7 +94,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
       if (!mounted) return;
       setState(() {
         if (done.status == CommandStatus.done) {
-          _notice = t('rb.done', {'kind': t('rb.kind.${kind.code}')});
+          _notice = doneText ?? t('rb.done', {'kind': t('rb.kind.${kind.code}')});
         } else {
           _error = commandError(done, t);
         }
@@ -127,6 +128,41 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     if (!mounted) return;
     setState(() => _controlBusy = false);
     await refreshJob(ref, widget.jobId);
+  }
+
+  /// "Back to the ready pose" (as the workstation page's "Về điểm chờ"): the agent does not move while a run holds it, so a run
+  /// is stopped first and the pose is asked for once the agent is free.
+  Future<void> _home(int robotId, {required bool busy}) async {
+    final t = ref.read(tProvider);
+    if (!await confirmAction(context, t, t(busy ? 'dk.ctl.homeStopAsk' : 'dk.ctl.homeAsk'))) return;
+    if (!mounted) return;
+    if (busy) {
+      await _control(CommandKind.stop);
+      if (!mounted || _error != null) return;
+      var free = false;
+      for (var i = 0; i < 60 && mounted; i++) {
+        // The live view polls by itself; the run has ended once it reads not busy.
+        if (ref.read(robotLiveProvider(robotId)).valueOrNull?.live.status.busy == false) {
+          free = true;
+          break;
+        }
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      if (!mounted) return;
+      if (!free) {
+        setState(() => _error = t('dk.ctl.homeStillBusy'));
+        return;
+      }
+    }
+    await _exec(CommandKind.alignStart, params: _modeParams(), doneText: t('dk.ctl.homeDone'));
+  }
+
+  /// "Change the pen": down onto the paper at a sheet corner (ALIGN_START with `corner`, the agent's pen-mount move).
+  Future<void> _penMount(String corner) {
+    final t = ref.read(tProvider);
+    final name = t('dk.ctl.corner.$corner');
+    return _exec(CommandKind.alignStart,
+        params: _modeParams({'corner': corner}), confirm: t('dk.ctl.penAsk', {'corner': name}), doneText: t('dk.ctl.penDone', {'corner': name}));
   }
 
   Map<String, dynamic> _modeParams([Map<String, dynamic> extra = const {}]) => {'mode': _mode, 'authorization': _auth.text.trim(), ...extra};
@@ -394,20 +430,6 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
               onChanged: (v) => setState(() => _confirmUnknown = v ?? false),
               title: Text(t('rb.confirmUnknown'), style: const TextStyle(fontSize: 13)),
             ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Tooltip(
-                message: t('rb.help.ALIGN_START'),
-                child: TechButton(
-                  t('rb.do.ALIGN_START'),
-                  small: true,
-                  style: CustomButtonStyle.outline,
-                  onPressed: locked || busy || loaded == null || !authValid
-                      ? null
-                      : () => _exec(CommandKind.alignStart, params: _modeParams(), confirm: t('rb.confirmReal')),
-                ),
-              ),
-            ),
             if (last != null && !busy) ...[
               const SizedBox(height: 8),
               Text(t('rb.lastRun'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
@@ -420,6 +442,48 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 ),
             ],
           ],
+        ],
+      ),
+    );
+
+    // Tools (owner request 2026-11-29): back to the ready pose and the pen change at a sheet corner, as on the workstation page.
+    const hint = TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4);
+    const warn = TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4);
+    final toolsReady = !locked && loaded != null && authValid;
+    final homeEnabled = toolsReady && !_controlBusy;
+    final penEnabled = toolsReady && !busy;
+    final toolsCard = TechCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CardHead(t('dk.ctl.tools')),
+          if (loaded == null) ...[Text(t('dk.ctl.needLoad'), style: warn), const SizedBox(height: 8)],
+          Text(t('dk.ctl.homeHelp'), style: hint),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TechButton(
+              t('dk.ctl.home'),
+              small: true,
+              icon: Icons.vertical_align_top_rounded,
+              onPressed: homeEnabled ? () => _home(robotId, busy: busy) : null,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Label(t('dk.ctl.pen')),
+          const SizedBox(height: 4),
+          Text(t('dk.ctl.penHelp'), style: hint),
+          if (busy && loaded != null) ...[const SizedBox(height: 6), Text(t('dk.ctl.penBusy'), style: warn)],
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final c in const ['TL', 'TR', 'BL', 'BR'])
+              TechButton(
+                _capital(t('dk.ctl.corner.$c')),
+                small: true,
+                style: c == 'TL' ? CustomButtonStyle.primary : CustomButtonStyle.outline,
+                onPressed: penEnabled ? () => _penMount(c) : null,
+              ),
+          ]),
         ],
       ),
     );
@@ -648,6 +712,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                   const SizedBox(height: 12),
                   statusBar,
                   const SizedBox(height: 16),
+                  toolsCard,
+                  const SizedBox(height: 16),
                   sketchCard,
                   const SizedBox(height: 16),
                   prepareCard,
@@ -671,6 +737,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                       const SizedBox(height: 12),
                       statusBar,
                       if (doneCard != null) ...[const SizedBox(height: 16), doneCard],
+                      const SizedBox(height: 16),
+                      toolsCard,
                       const SizedBox(height: 16),
                       historyCard,
                       const SizedBox(height: 16),
@@ -884,3 +952,5 @@ class _PrepRow extends StatelessWidget {
     );
   }
 }
+
+String _capital(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
