@@ -223,6 +223,18 @@ export interface CanvasData {
   height_mm?: number
 }
 
+/** Why the backend warns about a photo (`quality_result.issues`). UNKNOWN: a warning stored before the reasons were named. */
+export type PhotoIssue = 'BLURRY' | 'TOO_DARK' | 'TOO_BRIGHT' | 'LOW_CONTRAST' | 'NO_WRITING' | 'UNKNOWN'
+const PHOTO_ISSUES: PhotoIssue[] = ['BLURRY', 'TOO_DARK', 'TOO_BRIGHT', 'LOW_CONTRAST', 'NO_WRITING']
+
+/** What is wrong with an uploaded photo, in the backend's order; empty when it raised no warning. */
+export function photoIssues(input: { quality: Record<string, unknown> | null; qualityWarning: boolean }): PhotoIssue[] {
+  if (!input.qualityWarning) return []
+  const raw = input.quality?.issues
+  const named = Array.isArray(raw) ? PHOTO_ISSUES.filter((code) => raw.includes(code)) : []
+  return named.length ? named : ['UNKNOWN']
+}
+
 export interface OrderInput {
   id: number
   kind: InputKind

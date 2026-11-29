@@ -163,6 +163,11 @@
 
 .co-font-preview{display:block;width:100%;height:56px;object-fit:contain;background:#fbfaf5;border-radius:2px}
 .co-file-ok.warn{color:var(--warn)}
+/* What is wrong with an uploaded photo and what to do about it (the backend's named quality issues). */
+.co-quality{display:flex;flex-direction:column;gap:4px;margin-top:10px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);border-radius:10px;background:color-mix(in srgb,var(--warn) 10%,transparent);font-size:13px;line-height:1.45;color:var(--t2)}
+.co-quality b{color:var(--warn)}
+.co-quality ul{margin:0;padding-left:18px}
+.co-quality span{color:var(--t3)}
 .co-switch{display:flex;align-items:flex-start;gap:14px;padding:16px;background:linear-gradient(135deg,transparent,var(--tray));cursor:pointer}
 .co-switch input{width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:none}
 .co-switch-text{display:flex;flex-direction:column;gap:4px;min-width:0}

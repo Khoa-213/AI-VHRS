@@ -9,7 +9,7 @@ import { useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
   ACCEPTED_UPLOADS, MAX_UPLOAD_MB, createOrder, deleteInput, editPhoto, estimate, getInks, getOrder, getPapers, getPens, getTemplates,
-  incompleteFields, orderErrorKey, patchOrder, provideInfo, putText, submitOrder, uploadOriginal,
+  incompleteFields, orderErrorKey, patchOrder, photoIssues, provideInfo, putText, submitOrder, uploadOriginal,
   type Alignment, type CropBox, type Estimate, type Order, type OrderPatch, type OrderType, type SheetSize, type TextLayout, errText } from '../../services/orders'
 import { useUser } from '../../store/store'
 import type { InputMode } from '../../types'
@@ -38,6 +38,8 @@ import './co-home.css'
 import './ai/order-ai.css'
 
 const MODES: InputMode[] = ['text', 'upload', 'draw']
+/** What the assistant works from: typed words (a template order) or photos of handwriting (a restoration order). It does not draw on the canvas. */
+const AI_MODES: InputMode[] = ['text', 'upload']
 const STEPS = ['co.step.0', 'co.step.1', 'co.step.2']
 const ALIGNMENTS: Alignment[] = ['LEFT', 'CENTER', 'RIGHT', 'JUSTIFY']
 const MAX_QTY = 10000
@@ -121,9 +123,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   const aiState = useAsync(aiStatus, [])
   const aiAvailable = !!aiState.data?.available
-  const aiOn = mode === 'text' && wantAi && aiAvailable
+  const aiMode = AI_MODES.includes(mode)
+  const aiOn = aiMode && wantAi && aiAvailable
   // Until the status is known the form waits, so it does not flash and then give way to the assistant.
-  const aiWait = mode === 'text' && wantAi && aiState.loading
+  const aiWait = aiMode && wantAi && aiState.loading
   // What the "AI / myself" switch shows: the assistant while it is on or still being checked.
   const aiPicked = aiOn || aiWait
 
@@ -431,14 +434,17 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     return true
   }
 
-  /** The first choice of step 1: the assistant writes from text, so choosing it moves to the text mode. */
-  /** "AI assistant" opens the data policy first; the chat opens once the customer ticks it. */
+  /**
+   * The first choice of step 1. The assistant works from typed words or from photos of handwriting, so it stays in either of
+   * those modes; from the canvas it moves to the text mode.
+   * "AI assistant" opens the data policy first; the chat opens once the customer ticks it.
+   */
   const chooseHow = async (ai: boolean, accepted = aiAccepted) => {
     if (ai && !accepted) {
       setPolicyOpen(true)
       return
     }
-    if (ai && mode !== 'text' && !(await chooseMode('text'))) return
+    if (ai && !AI_MODES.includes(mode) && !(await chooseMode('text'))) return
     pickAi(ai)
   }
 
@@ -475,9 +481,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     }
   }
 
-  const addFiles = async (files: FileList | null) => {
-    if (!files?.length) return
+  /** Uploads photos of handwriting to the draft (it becomes a restoration order); returns how many were added. */
+  const addFiles = async (files: FileList | File[] | null): Promise<number> => {
+    if (!files?.length) return 0
     setErr('')
+    let added = 0
     for (const f of Array.from(files)) {
       if (!ACCEPTED_UPLOADS.includes(f.type)) { setErr('err.fileType'); continue }
       if (f.size > MAX_UPLOAD_MB * 1024 * 1024) { setErr('err.fileTooLarge'); continue }
@@ -491,12 +499,23 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         })
         const cur = orderRef.current
         if (cur) adopt({ ...cur, inputs: [...cur.inputs, input] })
+        added += 1
       } catch (e) {
         fail(e)
       } finally {
         setUploading((n) => n - 1)
       }
     }
+    return added
+  }
+
+  /**
+   * Photos handed to the assistant in its own panel. They are the order's photos like those of the upload box, so a draft
+   * that was about typed words becomes a restoration order first (with the usual warning when content would be removed).
+   */
+  const attachForAi = async (files: File[]): Promise<number> => {
+    if (mode !== 'upload' && !(await chooseMode('upload'))) return 0
+    return addFiles(files)
   }
 
   const removeInput = (id: number) => {
@@ -595,7 +614,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const ok = valid(step) && !busy && uploading === 0 && !aiBusy
   const hints = [
     t(aiOn
-      ? 'oa.hint'
+      ? (mode === 'upload' ? 'oa.hintPhoto' : 'oa.hint')
       : mode === 'text'
       ? (!text.trim() ? 'co.hint0.textEmpty' : 'co.hint0.textStyle')
       : mode === 'upload' ? 'co.hint0.upload' : 'co.hint0.draw'),
@@ -794,6 +813,18 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     )}
                   </div>
 
+                  {aiPicked && (
+                    <div className="co-tray co-tray--2" role="radiogroup" aria-label={t('oa.from')}>
+                      {AI_MODES.map((m) => (
+                        <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
+                          disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
+                          <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
+                          <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {!aiPicked && (
                     <div className="co-tray co-tray--3">
                       {MODES.map((m) => (
@@ -976,6 +1007,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                         <span className="co-meta vh-mono">{t('co.dropMeta', { mb: MAX_UPLOAD_MB })}</span>
                       </label>
                       {uploading > 0 && <p className="co-hint" role="status">{t('co.uploading')}</p>}
+                      {aiOn && <p className="co-hint">{t('oa.photoHint')}</p>}
                       {order && photos.map((p, i) => (
                         <PhotoRow
                           key={p.id}
@@ -987,7 +1019,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           onRemove={() => removeInput(p.id)}
                         />
                       ))}
-                      {order && photos.length > 0 && (
+                      {/* With the assistant the restoration is its work: it shows in the sketch box below, where parts of it can be picked. */}
+                      {order && photos.length > 0 && !aiOn && (
                         <section className="co-restore" aria-labelledby="co-restore-h" aria-busy={restoring}>
                           <div className="co-restore-head">
                             <div className="co-restore-copy">
@@ -1205,7 +1238,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   {order && sketch ? (
                     <SketchView orderId={order.id} sketch={sketch} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy} />
                   ) : (
-                    <span className="co-hint">{t('oa.sketchEmpty')}</span>
+                    <span className="co-hint">{t(mode === 'upload' ? 'oa.sketchEmptyPhoto' : 'oa.sketchEmpty')}</span>
                   )}
                 </div>
               </section>
@@ -1235,6 +1268,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 orderId={orderId}
                 ensureOrder={ensureOrderId}
                 sketch={sketch}
+                photoMode={mode === 'upload'}
+                photoCount={photos.length}
+                photoWarnings={photos.map((p, i) => ({ n: i + 1, issues: photoIssues(p) })).filter((w) => w.issues.length > 0)}
+                uploading={uploading > 0}
+                onAttach={attachForAi}
                 selection={selection}
                 onClearSelection={() => setSelection(emptySelection())}
                 onChanged={aiChanged}
