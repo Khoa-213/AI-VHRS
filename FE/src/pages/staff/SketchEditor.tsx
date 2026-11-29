@@ -9,8 +9,10 @@ const path = (pts: [number, number][]) => pts.map(([x, y]) => `${x},${y}`).join(
  * Draw or edit the pen path of a sketch. The paper is an SVG whose units are millimetres, so what is drawn
  * is exactly what is saved. Pen strokes are saved as `manual`; strokes that came from a version keep their kind.
  */
-export default function SketchEditor({ initial, busy, onSave, onCancel }: {
+export default function SketchEditor({ initial, tracked = false, busy, onSave, onCancel }: {
   initial: EditorPage[]
+  /** The strokes carry their ids in the version: only removing them keeps the version's restoration regions. */
+  tracked?: boolean
   busy: boolean
   onSave: (pages: EditorPage[]) => void
   onCancel: () => void
@@ -27,6 +29,9 @@ export default function SketchEditor({ initial, busy, onSave, onCancel }: {
   const page = pages[cur]
   const [w, h] = PAPER_MM[page.size]
   const strokeCount = pages.reduce((n, p) => n + p.strokes.length, 0)
+  // Drawn strokes, a new or removed page or a new paper size make the save an upload, which has no regions.
+  const asUpload = tracked && (pages.length !== initial.length
+    || pages.some((p, i) => p.size !== initial[i]?.size || p.strokes.some((s) => !s.id)))
 
   const commit = (next: EditorPage[]) => {
     setHistory((hs) => [...hs.slice(-49), pages])
@@ -165,6 +170,7 @@ export default function SketchEditor({ initial, busy, onSave, onCancel }: {
         {live && <polyline points={path(live)} className="wk-stroke" strokeWidth={PEN_MM} />}
       </svg>
 
+      {asUpload && <p className="wk-warn" role="status">{t('wk.editorUploadNote')}</p>}
       <div className="wk-editor-foot">
         <span className="sd-sub" aria-live="polite">{strokeCount ? t('wk.strokeCount', { n: strokeCount }) : t('wk.editorEmpty')}</span>
         <div className="wk-actions">

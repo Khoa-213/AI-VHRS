@@ -1880,6 +1880,8 @@ export const ja: Record<Key, string> = {
   "err.fileMissing": "ジョブのファイルがストレージにありません。",
   "wk.draw": "手描きする",
   "wk.editVersion": "このバージョンを編集",
+  "wk.editNoteRemove": "余分な線を削除",
+  "wk.editorUploadNote": "描き足した線、ページの追加や削除、用紙サイズの変更は手動アップロードとして保存され、どの線がお客様の写真に由来するかの記録が残りません。忠実な復元の注文ではその下書きを確定できません。記録を残すには、線の削除だけにしてください。",
   "wk.editorTitle": "ペン軌跡エディタ",
   "wk.editorHelp": "マウス、指、ペンで描けます。保存すると新しいバージョンになり、ほかのバージョンはそのまま残ります。",
   "wk.editorTool": "ツール",

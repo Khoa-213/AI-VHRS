@@ -1896,6 +1896,8 @@ export const en = {
   "err.fileMissing": "The job file is missing from storage.",
   "wk.draw": "Draw by hand",
   "wk.editVersion": "Edit this version",
+  "wk.editNoteRemove": "Remove extra strokes",
+  "wk.editorUploadNote": "Drawn strokes, an added or removed page or a new paper size are saved as an uploaded sketch, without the record of which strokes come from the customer's photo. A faithful restoration cannot be finalized from it. To keep that record, only remove strokes.",
   "wk.editorTitle": "Pen path editor",
   "wk.editorHelp": "Draw with a mouse, finger or pen. Saving creates a new version; the others stay as they are.",
   "wk.editorTool": "Tool",

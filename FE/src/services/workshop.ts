@@ -201,6 +201,19 @@ export const patchSketch = async (orderId: number, version: number, body: { appr
 export const sketchTrajectory = async (orderId: number, version: number): Promise<unknown> =>
   (await api<{ trajectory: unknown }>(`/workshop/orders/${orderId}/sketches/${version}`)).trajectory
 
+/** A version for the editor: the pen path and, when the backend has it, the `vhrs-sketch/2` document (stroke ids). */
+export const sketchForEdit = async (orderId: number, version: number) => {
+  const r = await api<{ trajectory: unknown; document?: unknown }>(`/workshop/orders/${orderId}/sketches/${version}`)
+  return { trajectory: r.trajectory, document: r.document ?? null }
+}
+
+/**
+ * One Geometry Engine edit on the latest version (`POST .../sketches/{v}/edit`) -> a new version. Unlike an upload it
+ * keeps the OT-1 restoration regions, which a faithful order needs to be finalized (`FAITHFUL_NEEDS_REGIONS`).
+ */
+export const editSketchStrokes = async (orderId: number, version: number, body: { op: 'delete'; stroke_ids: string[]; note: string }) =>
+  toSketch(await api<RawSketch>(`/workshop/orders/${orderId}/sketches/${version}/edit`, { method: 'POST', body }))
+
 /** Saves a hand-made or edited trajectory as a new version (the only way to sketch a learned-handwriting order). */
 export const uploadTrajectory = async (orderId: number, trajectory: unknown, note?: string) =>
   toSketch(await api<RawSketch>(`/workshop/orders/${orderId}/sketches`, {

@@ -1880,6 +1880,8 @@ export const vi: Record<Key, string> = {
   "err.fileMissing": "Không thấy tệp của job trong kho lưu trữ.",
   "wk.draw": "Vẽ tay",
   "wk.editVersion": "Sửa phiên bản này",
+  "wk.editNoteRemove": "Xoá nét thừa",
+  "wk.editorUploadNote": "Nét vẽ thêm, trang thêm hoặc bớt, hay khổ giấy mới sẽ được lưu như bản tải tay, không còn ghi nét nào lấy từ ảnh của khách. Đơn phục dựng trung thành sẽ không chốt được bản đó. Muốn giữ thông tin này, chỉ xoá nét.",
   "wk.editorTitle": "Trình sửa quỹ đạo bút",
   "wk.editorHelp": "Vẽ bằng chuột, ngón tay hoặc bút cảm ứng. Khi lưu sẽ tạo một phiên bản mới, các phiên bản khác giữ nguyên.",
   "wk.editorTool": "Công cụ",
