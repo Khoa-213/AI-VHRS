@@ -30,9 +30,32 @@ def _shown(value: Any) -> str:
     return ("bật" if value else "tắt") if isinstance(value, bool) else str(value)
 
 
+_AI_KEYS = {"anthropic": "anthropic_api_key", "openai": "openai_api_key", "gemini": "gemini_api_key"}
+
+
+def _keyed(names: list[str]) -> list[str]:
+    s = env_settings()
+    return [n for n in names if getattr(s, _AI_KEYS[n], None)]
+
+
+def note(name: str) -> str | None:
+    """A line the Admin screen shows under a switch: what the server has for it (never a key itself)."""
+    if name in ("llm_provider_order", "htr_provider_order"):
+        allowed = ["gemini", "anthropic"] if name == "htr_provider_order" else list(_AI_KEYS)
+        have = _keyed(allowed)
+        lack = [n for n in allowed if n not in have]
+        return (f"Có khoá trên máy chủ: {', '.join(have) or 'chưa có nhà cung cấp nào'}."
+                + (f" Chưa có khoá: {', '.join(lack)} (bị bỏ qua dù có trong danh sách)." if lack else ""))
+    if name.endswith("_model") and name[:-6] in _AI_KEYS:
+        return None if _keyed([name[:-6]]) else "Máy chủ chưa có khoá của nhà cung cấp này: đổi mô hình chưa có tác dụng."
+    return None
+
+
 def unavailable(name: str, value: Any) -> str | None:
     """Why this server cannot run `name` = `value` (None = it can). Read from the environment, never from an override."""
     s = env_settings()
+    if name in ("llm_provider_order", "htr_provider_order") and not _keyed(str(value).split(",")):
+        return "Không nhà cung cấp nào trong danh sách có khoá trên máy chủ: trợ lý AI sẽ ngừng chạy."
     if name == "sms_mode":
         if value == "esms" and not (s.esms_api_key and s.esms_secret_key and s.esms_brandname):
             return "Chưa có khoá eSMS trong cấu hình máy chủ (ESMS_API_KEY, ESMS_SECRET_KEY, ESMS_BRANDNAME)."
@@ -89,6 +112,8 @@ class RuntimeSwitchService:
             who = acc.full_name if acc else None
         options = [{"value": o, "available": (why := unavailable(spec.name, o)) is None, "why": why} for o in spec.options]
         span = {"min": spec.span[0], "max": spec.span[1], "unit": spec.unit} if spec.span else {}
+        if spec.text is not None:
+            span = {"max_length": spec.text, "note": note(spec.name)}
         return {"key": spec.name, "label": spec.label, "group": spec.group, "kind": spec.kind, "options": options, **span,
                 "value": self._value(spec), "server_value": self._env_value(spec), "overridden": overridden,
                 "sensitive": spec.sensitive, "updated_by_name": who, "updated_at": row.get("updated_at") if row and overridden else None}

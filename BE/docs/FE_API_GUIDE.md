@@ -1665,6 +1665,26 @@ Chủ dự án yêu cầu quét project và thêm những gì Admin còn chưa c
 - `POST /admin/rate-limits/reset {reason?}` → `{cleared}`. Xoá bộ đếm giới hạn tốc độ trong bộ nhớ của tiến trình nhận lệnh (gỡ `429` cho người bị chặn nhầm); giới hạn vẫn bật. Nhật ký `RATE_LIMIT_RESET`.
 - `POST /admin/mail/test` → `{sent, mode: "LIVE" | "CONSOLE", to, error}`. Gửi một email thử tới địa chỉ của chính Admin; `CONSOLE` = máy chủ chưa cấu hình SMTP (thư chỉ ghi log); `sent: false` kèm `error` khi máy chủ thư từ chối. 5 lần / 10 phút. Nhật ký `MAIL_TEST`.
 
+## 7z-14. Chế độ bảo trì, thông báo chung, đổi nhà cung cấp và mô hình AI (2026-11-30, không đổi DB)
+
+Chủ dự án yêu cầu làm nốt ba phần còn lại của mục 7z-13 (phần Admin tạo Admin khác: bỏ qua). Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase; chưa gửi email thật; chưa gọi nhà cung cấp AI thật**. Web `FE/`: đã làm.
+
+**Chế độ bảo trì** (công tắc, cùng API mục 7z-12, nhóm `maintenance`)
+- `maintenance_mode`: `off` / `customers` / `all`, cần mật khẩu + lý do. `maintenance_message`: chữ tối đa 300 ký tự (không bắt buộc).
+- `customers`: mọi request **đã đăng nhập** của khách hàng nhận `503 MAINTENANCE`; `all`: mọi vai trò trừ Admin. `error.message` là lời nhắn của Admin hoặc câu mặc định; `error.details = {scope: "customers" | "all", note}` (`note`: lời nhắn Admin đã đặt, `null` khi dùng câu mặc định, để FE tự dịch câu mặc định).
+- **Không bao giờ bị chặn**: Admin; robot agent (khoá `vhrs_ak_...`, robot đang viết vẫn báo kết quả); mọi route không cần đăng nhập (IPN / webhook thanh toán và vận chuyển, danh mục công khai, `/health`, đăng nhập); các route `/auth/*` (đăng xuất, làm mới token). Đăng nhập vẫn thành công, request kế tiếp mới nhận `503`.
+- FE: khi bất kỳ lời gọi nào nhận `503 MAINTENANCE`, hiện màn hình bảo trì phủ toàn trang (lời nhắn, nút Thử lại, nút Đăng xuất). `GET /admin/dashboard` thêm `maintenance {mode, message}`.
+
+**Thông báo chung**
+- `GET /admin/announcements?limit=` → `{sent: [{id, sent_at, by_name, title, body, roles, email, recipients}], audience: {CUSTOMER, STAFF, TECHNICAL_STAFF, MANAGER, ADMIN: số tài khoản đang hoạt động}}`.
+- `POST /admin/announcements {title (3–150), body (5–2000), roles[] (ít nhất một), email?: bool, password}` → `201 {recipients, email, roles}`. Gửi tới mọi tài khoản `ACTIVE` của các vai trò đã chọn: thông báo trong ứng dụng (`type = SYSTEM`, `msg_code = ANNOUNCE`, tiêu đề và nội dung đúng như Admin viết), kèm email khi `email = true`. `password` là mật khẩu của chính Admin (`403 PASSWORD_INCORRECT`, ghi `ANNOUNCEMENT_DENIED`). `422 INVALID_AUDIENCE` / `ANNOUNCEMENT_EMPTY`. 5 lần / 10 phút (tính cả lần bị từ chối). Nhật ký `ANNOUNCEMENT_SEND`; danh sách đã gửi đọc từ nhật ký. Không thu hồi được.
+
+**AI: nhà cung cấp và mô hình** (công tắc dạng chữ, `kind = "text"`, thêm `max_length` và `note`; đều cần mật khẩu + lý do vì là dịch vụ tính tiền)
+- `llm_provider_order`: các tên cách nhau bằng dấu phẩy trong `anthropic`, `openai`, `gemini` (mỗi tên một lần); `htr_provider_order`: trong `gemini`, `anthropic`. BE chuẩn hoá (chữ thường, bỏ khoảng trắng). Danh sách mà không nhà cung cấp nào có khoá → `409 SWITCH_NOT_AVAILABLE`.
+- `anthropic_model`, `openai_model`, `gemini_model`: tên mô hình (chữ, số và `. _ : / -`, tối đa 100 ký tự). BE không gọi thử nhà cung cấp: tên sai thì nhà cung cấp đó lỗi khi chạy và trợ lý chuyển sang nhà cung cấp kế tiếp.
+- `note`: dòng BE cho biết máy chủ có khoá của nhà cung cấp nào (không bao giờ trả khoá). **Khoá API vẫn ở biến môi trường.**
+- `value` / `server_value` của công tắc dạng chữ có thể là `null` (chưa đặt).
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
@@ -1746,6 +1766,8 @@ Chủ dự án yêu cầu quét project và thêm những gì Admin còn chưa c
 | `PASSWORD_INCORRECT` | 403 | Admin nhập lại mật khẩu sai khi đổi công tắc liên quan tới tiền (7z-12) hoặc đặt mật khẩu cho người khác (7z-13) | báo sai mật khẩu, giữ form |
 | `LOGIN_NOT_LOCKED`, `ACCOUNT_NOT_ACTIVE`, `PROFILE_NOT_EDITABLE`, `ADMIN_PROTECTED`, `SELF_CHANGE` | 409 / 422 / 403 | Công cụ của Admin trên một tài khoản (7z-13) | hiện câu báo, tải lại danh sách |
 | `GATEWAY_DISABLED` | 503 | Admin đã tắt cổng thanh toán này (7z-13) | bảo khách chọn cổng khác, tải lại `GET /payments/gateways` |
+| `MAINTENANCE` | 503 | Admin bật chế độ bảo trì và tài khoản này bị chặn (7z-14) | hiện màn hình bảo trì phủ toàn trang; `details.note` là lời nhắn của Admin |
+| `INVALID_AUDIENCE`, `ANNOUNCEMENT_EMPTY` | 422 | Thông báo chung thiếu vai trò nhận / tiêu đề / nội dung (7z-14) | báo điền đủ |
 | `SWITCH_NOT_AVAILABLE`, `INVALID_SWITCH_VALUE`, `SWITCH_NOT_FOUND` | 409 / 422 / 404 | Công tắc hệ thống: máy chủ thiếu khoá cho chế độ đó / giá trị sai / không có công tắc | hiện `message` (nêu máy chủ thiếu gì) / tải lại trang |
 | `STORAGE_NOT_CONFIGURED`, `STORAGE_UNAVAILABLE` | 503 | Chưa/không có kho file | báo lỗi tạm thời |
 

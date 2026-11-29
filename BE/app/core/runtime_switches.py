@@ -17,8 +17,10 @@ shared one, and a test must never flip a switch of a running deployment.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -27,6 +29,33 @@ log = logging.getLogger("app.runtime")
 PREFIX = "runtime."
 TTL_S = 5.0                 # how stale another process's change may be
 RETRY_AFTER_FAILURE_S = 60.0
+
+
+def _provider_order(allowed: tuple[str, ...]) -> Callable[[str], str]:
+    """'Anthropic, gemini' -> 'anthropic,gemini': names of `allowed`, each once, at least one."""
+    def clean(value: str) -> str:
+        names = [n.strip().lower() for n in value.split(",") if n.strip()]
+        if not names or len(set(names)) != len(names) or any(n not in allowed for n in names):
+            raise ValueError(f"phải là danh sách cách nhau bằng dấu phẩy, mỗi tên một lần, trong {list(allowed)}")
+        return ",".join(names)
+    return clean
+
+
+_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
+
+
+def _model_name(value: str) -> str:
+    value = value.strip()
+    if not _MODEL_NAME.fullmatch(value):
+        raise ValueError("phải là tên mô hình của nhà cung cấp: chữ, số và . _ : / -, tối đa 100 ký tự")
+    return value
+
+
+def _sentence(value: str) -> str:
+    value = " ".join(value.split())
+    if not value:
+        raise ValueError("không được để trống (muốn bỏ thì bấm về giá trị máy chủ)")
+    return value
 
 
 @dataclass(frozen=True)
@@ -40,16 +69,22 @@ class Switch:
     group: str = "ops"              # where the Admin screen shows it: ops, security, otp, sms, carrier, payment, ai
     span: tuple[int, int] | None = None     # a whole number between these two (2026-11-30, second batch)
     unit: str | None = None         # of a number: minutes, days, seconds, times
+    text: int | None = None         # a line of text of at most this many characters (2026-11-30, third batch)
+    clean: Callable[[str], str] | None = None   # of a text: normalises it, raises ValueError when it is not acceptable
 
     @property
     def is_bool(self) -> bool:
-        return not self.options and self.span is None
+        return not self.options and self.span is None and self.text is None
 
     @property
     def kind(self) -> str:
-        return "int" if self.span is not None else "choice" if self.options else "bool"
+        return "text" if self.text is not None else "int" if self.span is not None else "choice" if self.options else "bool"
 
     def check(self, value: Any) -> Any:
+        if self.text is not None:
+            if not isinstance(value, str) or len(value) > self.text:
+                raise ValueError(f"phải là chữ, tối đa {self.text} ký tự")
+            return self.clean(value) if self.clean else value.strip()
         if self.span is not None:
             lo, hi = self.span
             if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
@@ -65,6 +100,12 @@ class Switch:
 
 
 SWITCHES: dict[str, Switch] = {s.name: s for s in (
+    # ---- maintenance (third batch): who is kept out while the system is being worked on. Read at every signed-in request
+    # (api/deps.py); robot agents, payment and carrier callbacks and signing in are never kept out.
+    Switch("maintenance_mode", "Chế độ bảo trì", ("off", "customers", "all"), sensitive=True, env=False, default="off",
+           group="maintenance"),
+    Switch("maintenance_message", "Lời nhắn hiện cho người bị chặn khi bảo trì", env=False, default=None, group="maintenance",
+           text=300, clean=_sentence),
     # ---- running the system: no money involved
     Switch("background_jobs_enabled", "Chạy tác vụ nền định kỳ (nhắc việc, đơn quá hạn, gửi lại email, dọn ảnh)"),
     Switch("background_jobs_interval_seconds", "Chu kỳ chạy tác vụ nền", span=(60, 86400), unit="seconds"),
@@ -109,6 +150,15 @@ SWITCHES: dict[str, Switch] = {s.name: s for s in (
            unit="times"),
     Switch("ai_turn_deadline_seconds", "Thời gian tối đa cho một lượt trả lời của trợ lý AI", group="ai", span=(30, 300),
            unit="seconds"),
+    # which provider answers and with which model (third batch). The keys stay in the environment: a provider without a key
+    # is skipped whatever the order says. A paid API: a dearer model costs more, hence the password.
+    Switch("llm_provider_order", "Thứ tự nhà cung cấp cho trợ lý AI (thử lần lượt)", sensitive=True, group="ai", text=60,
+           clean=_provider_order(("anthropic", "openai", "gemini"))),
+    Switch("htr_provider_order", "Thứ tự nhà cung cấp đọc chữ trên ảnh thư", sensitive=True, group="ai", text=60,
+           clean=_provider_order(("gemini", "anthropic"))),
+    Switch("anthropic_model", "Mô hình Anthropic", sensitive=True, group="ai", text=100, clean=_model_name),
+    Switch("openai_model", "Mô hình OpenAI", sensitive=True, group="ai", text=100, clean=_model_name),
+    Switch("gemini_model", "Mô hình Gemini", sensitive=True, group="ai", text=100, clean=_model_name),
 )}
 
 

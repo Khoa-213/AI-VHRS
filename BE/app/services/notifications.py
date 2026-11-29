@@ -81,6 +81,25 @@ def notify(session: Session, *, account_id: int | None, order_id: int | None, ms
         log.exception("notification not stored: account=%s code=%s", account_id, msg_code)
 
 
+ANNOUNCE_CODE = "ANNOUNCE"
+
+
+def broadcast(session: Session, account_ids: list[int], *, title: str, body: str, email: bool) -> int:
+    """An announcement written by the Admin (2026-11-30): one in-app row per account, and an e-mail row when asked. The text
+    is the Admin's own, not a template. Like `notify`, what leaves the process waits for the COMMIT; unlike it, a failure
+    here is the caller's failure (the Admin must know that nothing was sent). Returns how many accounts were written to."""
+    ids = list(dict.fromkeys(account_ids))
+    if not ids:
+        return 0
+    channels = [NotificationChannel.IN_APP] + ([NotificationChannel.EMAIL] if email else [])
+    rows = [Notification(account_id=a, order_id=None, type=NotificationType.SYSTEM, msg_code=ANNOUNCE_CODE, title=title,
+                         body=body, channel=c, is_read=False) for a in ids for c in channels]
+    session.add_all(rows)
+    session.flush()
+    _pending(session).extend(r.id for r in rows)
+    return len(ids)
+
+
 def _row(account_id: int, order_id: int | None, msg: nm.Message, channel: NotificationChannel) -> Notification:
     return Notification(account_id=account_id, order_id=order_id, type=NotificationType(msg.type), msg_code=msg.msg_code,
                         title=msg.title, body=msg.body, channel=channel, is_read=False)
