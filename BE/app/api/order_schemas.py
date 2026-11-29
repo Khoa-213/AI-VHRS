@@ -175,6 +175,9 @@ class InputOut(_ORM):
 class OrderDetailOut(OrderOut):
     inputs: list[InputOut] = []
     warnings: list[str] = []
+    pickup_cancel_at: datetime | None = Field(default=None, description=(
+        "An order waiting to be collected whose customer was called about it: after this moment it is cancelled and nothing "
+        "is given back (the workshop told the customer by notification, e-mail and SMS). Null otherwise."))
 
 
 class TextInputIn(BaseModel):

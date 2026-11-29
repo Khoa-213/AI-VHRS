@@ -178,9 +178,39 @@ class AdminAccountCreateIn(BaseModel):
     role: str
 
 
+class AdminAccountOut(AccountOut):
+    """An account as the Admin sees it: with the state of its sign-in (2026-11-30)."""
+    login_locked_until: datetime | None = Field(default=None, description=(
+        "Signing in is refused until then because of wrong passwords (423 ACCOUNT_TEMP_LOCKED). null = not locked. This is "
+        "not the LOCKED status: it ends by itself, or with POST /admin/accounts/{id}/unlock-login."))
+    failed_login_count: int = Field(default=0, description="wrong passwords in a row since the last good sign-in")
+    active_sessions: int = Field(default=0, description="devices signed in now")
+
+
+class AdminSessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    created_at: datetime
+    expires_at: datetime
+    ip_address: str | None = None
+    user_agent: str | None = None
+
+
+class AdminReasonIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class AdminSetPasswordIn(BaseModel):
+    new_password: str = Field(min_length=8, max_length=72)
+    password: str = Field(max_length=200, description="the Admin's own password, typed again")
+    reason: str = Field(max_length=500, description="10 characters or more")
+
+
 class AdminAccountUpdateIn(BaseModel):
     status: AccountStatus | None = None
     role: str | None = None
+    full_name: str | None = Field(default=None, min_length=1, max_length=150, description="internal accounts only")
+    phone: str | None = Field(default=None, pattern=_PHONE, description="internal accounts only; null clears the number. "
+                                                                         "A changed number has to be verified again.")
     reason: str | None = Field(default=None, max_length=500)
     force: bool = Field(default=False, description=(
         "D05: locking / disabling an account or changing its role is refused with 409 ACCOUNT_HAS_OPEN_WORK while it still holds "
@@ -199,6 +229,10 @@ class AuditLogOut(BaseModel):
     new_value: dict[str, Any] | None
     reason: str | None
     created_at: datetime
+
+
+def admin_account_out(acc: Any, security: dict[str, Any] | None = None) -> AdminAccountOut:
+    return AdminAccountOut(**account_out(acc).model_dump(), **(security or {}))
 
 
 def account_out(acc: Any) -> AccountOut:

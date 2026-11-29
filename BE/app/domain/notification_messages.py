@@ -114,8 +114,32 @@ CATALOG: dict[str, _T] = {
                               lambda p: f"Đơn {p['code']} đã chờ khách thanh toán phần còn lại {p.get('days')} ngày. Cần "
                                         f"Quản lý quyết định: liên hệ khách hoặc đóng đơn."),
     "PICKUP_OVERDUE": ("ORDER_STATUS_CHANGED", "PICK_LATE", False, False, lambda p: f"Đơn {p['code']} chưa được nhận tại xưởng",
-                       lambda p: f"Đơn {p['code']} đã chờ khách đến nhận {p.get('days')} ngày. Cần Quản lý quyết định: liên hệ "
-                                 f"khách hoặc đóng đơn."),
+                       lambda p: f"Đơn {p['code']} đã chờ khách đến nhận {p.get('days')} ngày. Quản lý hãy liên hệ khách để xác "
+                                 f"minh lại đơn, rồi ghi kết quả liên lạc ở trang đơn."),
+    # Told again every `pickup_overdue_remind_days` until a Manager records the contact: a new notification each time, so it
+    # comes back to the top of the list (the owner asked to be reminded, not to keep one unread row).
+    "PICKUP_OVERDUE_AGAIN": ("ORDER_STATUS_CHANGED", "PICK_LATE", False, False,
+                             lambda p: f"Nhắc lại: đơn {p['code']} chưa được nhận tại xưởng",
+                             lambda p: f"Đơn {p['code']} đã chờ khách đến nhận {p.get('days')} ngày và chưa có kết quả liên lạc. "
+                                       f"Quản lý hãy liên hệ khách rồi ghi kết quả ở trang đơn."),
+    # The last day to collect, told to the customer when the Manager records the contact (app + e-mail; an SMS goes with it).
+    "PICKUP_LAST_CALL": ("ORDER_STATUS_CHANGED", "PICK_LAST", True, False, lambda p: f"Đơn {p['code']}: hạn chót nhận hàng {moment(p.get('last_day'))}",
+                         lambda p: f"Xưởng đã liên hệ với bạn về đơn {p['code']} đang chờ nhận tại xưởng. Vui lòng đến nhận trước "
+                                   f"{moment(p.get('last_day'))}. Sau thời điểm này đơn sẽ bị huỷ và không hoàn tiền."),
+    "PICKUP_LAST_CALL_UNREACHED": ("ORDER_STATUS_CHANGED", "PICK_LAST", True, False,
+                                   lambda p: f"Đơn {p['code']}: hạn chót nhận hàng {moment(p.get('last_day'))}",
+                                   lambda p: f"Xưởng đã gọi nhưng chưa liên lạc được với bạn về đơn {p['code']} đang chờ nhận tại "
+                                             f"xưởng. Vui lòng đến nhận hoặc liên hệ xưởng trước {moment(p.get('last_day'))}. "
+                                             f"Sau thời điểm này đơn sẽ bị huỷ và không hoàn tiền."),
+    "PICKUP_EXPIRED": ("ORDER_STATUS_CHANGED", "PICK_EXP", True, False, lambda p: f"Đơn {p['code']} đã huỷ vì quá hạn nhận hàng",
+                       lambda p: f"Đơn {p['code']} đã bị huỷ vì không được nhận tại xưởng trước hạn chót xưởng đã thông báo. "
+                                 f"Khoản đã thanh toán không được hoàn. Liên hệ xưởng nếu bạn cần hỗ trợ."),
+    "PICKUP_EXPIRED_WORKSHOP": ("ORDER_STATUS_CHANGED", None, False, False, lambda p: f"Đơn {p['code']} đã tự huỷ vì quá hạn nhận",
+                                lambda p: f"Đơn {p['code']} đã tự huỷ: khách không đến nhận tại xưởng trước hạn chót. Không có khoản "
+                                          f"hoàn nào được mở; sản phẩm còn ở xưởng."),
+    # An Admin changed a run-time switch that touches real money or paid messages: the other Admins are told.
+    "SWITCH_CHANGED": ("SYSTEM", None, False, False, lambda p: f"Cấu hình hệ thống đã đổi: {p.get('label')}",
+                       lambda p: f"{p.get('by')} đã đổi \"{p.get('label')}\" thành {p.get('value')}. Lý do: {p.get('reason') or 'không ghi'}."),
     "MESSAGE": ("NEW_MESSAGE", None, False, True, lambda p: f"Tin nhắn mới về đơn {p['code']}",
                 lambda p: f"Bạn có tin nhắn mới về đơn {p['code']}."),
     # ---- workshop staff (in-app only)
