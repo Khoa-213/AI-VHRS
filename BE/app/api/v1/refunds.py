@@ -20,7 +20,9 @@ from app.domain.refund_rules import Initiator
 from app.models.account import Account, RoleCode
 from app.models.ops import Payment, PaymentStatus
 from app.models.order import Order, OrderStatus
-from app.services.refunds import CancelPreview, CancellationService, RefundService, set_refund_account
+from app.domain.refund_rules import mask_account
+from app.services.refunds import (CancelPreview, CancellationService, RefundService, last_refund_account, saved_refund_account,
+                                  set_refund_account)
 
 router = APIRouter(tags=["Refunds"])
 CustomerDep = Annotated[Account, Depends(require_roles(RoleCode.CUSTOMER.value))]
@@ -51,6 +53,23 @@ def _refund_out(p: Payment, order: Order) -> RefundOut:
             summary="UC-21 · BR-14/16 Xem trước khi huỷ: có huỷ được không, hoàn bao nhiêu, có cần tài khoản nhận tiền")
 def customer_preview(order_id: int, session: SessionDep, customer: CustomerDep) -> CancelPreviewOut:
     return _preview_out(CancellationService(session, customer, Initiator.CUSTOMER).preview(order_id))
+
+
+@router.get("/me/refund-account", response_model=RefundAccount | None,
+            summary="Tài khoản nhận hoàn tiền của lần hoàn tiền gần nhất (che số, chỉ để hiện 'dùng tài khoản lần trước')")
+def my_refund_account(session: SessionDep, customer: CustomerDep) -> RefundAccount | None:
+    acc = last_refund_account(session, customer)
+    if acc is None:
+        return None
+    return RefundAccount.model_construct(**{**acc, "account_number": mask_account(acc["account_number"])})
+
+
+@router.put("/orders/{order_id}/refunds/{refund_id}/account/last", response_model=PaymentOut, responses=_ERR,
+            summary="Khách dùng lại tài khoản của lần hoàn tiền trước cho khoản hoàn này (không gõ lại)")
+def customer_refund_account_last(order_id: int, refund_id: int, session: SessionDep, customer: CustomerDep,
+                                 request: Request) -> PaymentOut:
+    return payment_out(set_refund_account(session, customer, order_id, refund_id, saved_refund_account(session, customer),
+                                          client_ip(request)))
 
 
 @router.put("/orders/{order_id}/refunds/{refund_id}/account", response_model=PaymentOut, responses=_ERR,

@@ -1777,6 +1777,11 @@ Chủ dự án yêu cầu: Manager xếp loại giấy theo khổ, chọn **ngan
 
 `GET /manager/templates/fonts` → `[{font_uri, source, name, kind, used_by}]`: các font một nét có sẵn (`source: "hershey"`, `name` = tên ngắn, FE dịch bằng `mg.font.<name>`, `kind: "SINGLE_LINE_FONT"`), rồi các file font đã có mẫu dùng (`source: "outline"`, `name` = tên file, `kind: "TYPOGRAPHY"`). `kind` chỉ là gợi ý mặc định. Gửi `font_uri` của dòng đã chọn vào `POST /manager/templates` như trước; Manager không còn gõ `hershey:<tên>`.
 
+### 7z-16c. Khách nhập ít hơn (2026-11-30)
+
+- **Địa chỉ giao hàng được nhớ**: `PUT /orders/{id}/delivery` với `DELIVERY` lưu địa chỉ đó vào `accounts.addresses` (cùng dạng `Address`, tên tỉnh / phường lấy từ danh mục) làm `is_default: true`; không lưu trùng, tối đa 10, cũ nhất bị bỏ. `GET /me` trả `addresses`; FE điền sẵn form giao hàng của đơn sau từ địa chỉ mặc định.
+- **Tài khoản hoàn tiền lần trước**: `GET /me/refund-account` (Customer) → `{bank_name, account_number (che số, chỉ 4 số cuối), account_name}` hoặc `null`. Dùng lại mà không gõ: `POST /orders/{id}/cancel {reason, use_last_refund_account: true}` (nếu gửi cả `refund_account` thì `refund_account` được dùng), hoặc `PUT /orders/{id}/refunds/{refund_id}/account/last` (không body). Chưa có lần nào → `422 NO_SAVED_REFUND_ACCOUNT`. Số tài khoản đầy đủ không đi qua trình duyệt; Staff vẫn thấy đủ như trước.
+
 ### 7z-17. Nhật ký robot: robot thật đã làm gì (2026-11-30, không đổi DB)
 
 Chủ dự án: "ghi nhận khi robot chạy thật ... không biết được robot đã làm được những gì". Dữ liệu đã có (`robot_runs`, `robot_commands`); đây là một dòng thời gian đọc từ đó, cộng đường gửi bù cho việc chỉ máy trạm biết.
@@ -1903,6 +1908,7 @@ Chủ dự án: "ghi nhận khi robot chạy thật ... không biết được r
 | `FACE_WRONG_SHAPE` | 422 | Ảnh mặt giấy không phải cả tờ đặt đứng đúng tỉ lệ khổ giấy (7z-15) | bảo Manager cắt ảnh sát bốn mép tờ giấy |
 | `SHEET_SIZE_NOT_IN_CLASS`, `RULING_OFF_SHEET`, `PEN_PRESET_MISSING` | 422 | Số đo giấy không khớp khổ / chiều, dòng kẻ ngoài tờ, bút chưa có mẫu lực (7z-16) | gắn lỗi vào form |
 | `SAVED_POSITION_MISFIT` | 409 | Toạ độ đã lưu không khớp tờ thật của giấy trong job (7z-16) | mở bước đo 4 góc cho job (`save_position: true`) |
+| `NO_SAVED_REFUND_ACCOUNT` | 422 | Khách chọn "dùng tài khoản lần trước" nhưng chưa có lần hoàn tiền nào (7z-16c) | cho khách nhập tài khoản |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | Mật khẩu do Admin cấp, chưa đổi (7z-16) | chuyển tới màn đổi mật khẩu |
 | `SAME_PASSWORD`, `TOO_MANY_EMAIL_RECIPIENTS` | 422 | Mật khẩu mới trùng cũ; thông báo email quá nhiều người nhận (7z-16) | hiện `message` |
 | `MATERIAL_NOT_FOUND` | 404 | Xem trước mẫu chữ với giấy / bút / mực không tồn tại hoặc đã ngừng (7z-15) | bỏ lựa chọn đó, tải lại danh mục |

@@ -341,6 +341,9 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-11-30 – Khách nhập ít hơn (không đổi DB)** (chủ dự án: "Làm hết 4 mục" sau khi rà form của khách).
+  - BE: địa chỉ giao hàng khách chọn được nhớ vào `accounts.addresses` làm mặc định (`delivery.remember_address`); tài khoản hoàn tiền lần trước: `GET /me/refund-account` (che số), `use_last_refund_account` khi huỷ đơn, `PUT .../refunds/{id}/account/last` (`refunds.last_refund_account`, `NO_SAVED_REFUND_ACCOUNT`). FE_API_GUIDE 7z-16c. Test: `test_api_delivery_final.py` (+2), `test_api_refunds.py` (+1, +1 bước).
+  - Web: form giao hàng điền sẵn địa chỉ lần trước; tự chọn bút / mực khi chỉ có một lựa chọn; phần bố cục (căn lề, vị trí, lề, giãn dòng) thu gọn, tự mở khi đã đổi; "dùng tài khoản lần trước" ở hai form tài khoản hoàn tiền; câu gợi ý ô địa chỉ ở trang Tài khoản nói đúng việc đang làm. `check-text-layout-browser.mjs` qua (Chrome máy này).
 - **2026-11-30 – Rút gọn nhập liệu của Manager (không đổi DB)** (chủ dự án: "Các nhập liệu khác ở những role khác còn gì có thể đơn giản hoá không ... trừ role customer"; rà Staff / Manager / Admin, phần lớn đã gọn; chọn: chọn font từ danh sách, lý do soạn sẵn).
   - BE: `GET /manager/templates/fonts` (font một nét có sẵn + file font đang dùng, kèm loại gợi ý); FE_API_GUIDE 7z-16b. Test `test_paper_sheet_and_forms.py` (+1).
   - Web: thêm mẫu chữ chọn font từ danh sách (không gõ `hershey:<tên>`), loại mẫu tự điền theo font; các ô lý do của Manager có câu soạn sẵn bấm để điền, vẫn sửa được và vẫn bắt buộc (`ReasonPicks`, `mgr.reason.*`).
