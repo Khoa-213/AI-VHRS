@@ -106,7 +106,7 @@ try {
   await goto('/staff')
   await wait(`document.querySelector('.k-whole-link').textContent.includes('85')`, '80 pool plus 5 assigned')
   assert.match(await evaluate(`document.querySelector('.k-whole-link').textContent`), /80.*5/)
-  assert.equal(await evaluate(`(()=>{const k=document.querySelector('.k-whole-link'),r=k.getBoundingClientRect(),e=document.elementFromPoint(r.left+20,r.top+r.height-15);return e.closest('a')?.getAttribute('href')})()`), '/staff/review?scope=pool', 'Whole KPI is clickable')
+  assert.equal(await evaluate(`(()=>{const k=document.querySelector('.k-whole-link');k.scrollIntoView({block:'center'});const r=k.getBoundingClientRect(),e=document.elementFromPoint(r.left+20,r.top+r.height-15);return e.closest('a')?.getAttribute('href')})()`), '/staff/review?scope=pool', 'Whole KPI is clickable')
   await click('.k-whole-link a')
   await wait(`document.querySelectorAll('.ol-row').length===20`, '20 rows')
   assert.equal(await evaluate(`document.querySelectorAll('.ol-filter').length`), 0)
