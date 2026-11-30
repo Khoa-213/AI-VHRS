@@ -145,6 +145,8 @@ class FairinoConfig:
     # owner 2026-11-29, faster writing: points this close to a straight line become one MoveL (0 = only exactly collinear points)
     linear_merge_tol_mm: float = 0.05
     linear_settle_s: float = 0.03             # ...and has stood still this long (was a fixed 0.1 s per MoveL: ~50 s of a 34-stroke job)
+    # owner 2026-11-30, "viết liền nét": blend radius (mm) of the MoveLs of one writing stroke; 0 = off (stop at every MoveL)
+    linear_blend_mm: float = 0.0
 
 
 def _open_sdk_connection(ip: str) -> Any:
@@ -302,7 +304,7 @@ class FairinoRobot(RobotPort):
 
     # ---- RobotPort
     def connect(self) -> RobotInfo:
-        from vhrs_agent.linear_motion import MAX_MERGE_TOL_MM, SETTLE_S_RANGE
+        from vhrs_agent.linear_motion import MAX_BLEND_MM, MAX_MERGE_TOL_MM, SETTLE_S_RANGE
         if self.cfg.motion_method not in ("servo", "movel"):
             raise RobotError("INVALID_CONFIG", "motion_method phải là servo hoặc movel.")
         if self.cfg.motion_method == "movel" and (
@@ -310,6 +312,7 @@ class FairinoRobot(RobotPort):
                 or not 0 < self.cfg.linear_accel_mm_s2 <= 100
                 or not 0 < self.cfg.linear_max_segment_mm <= 12  # 12 mm: owner 2026-11-27, one MoveL per 10.3 mm plunge
                 or not 0 <= self.cfg.linear_merge_tol_mm <= MAX_MERGE_TOL_MM
+                or not 0 <= self.cfg.linear_blend_mm <= MAX_BLEND_MM
                 or not SETTLE_S_RANGE[0] <= self.cfg.linear_settle_s <= SETTLE_S_RANGE[1]):
             raise RobotError("INVALID_CONFIG", "MoveL cần giới hạn tốc độ, gia tốc, độ dài đoạn, dung sai gộp và thời gian đứng yên hợp lệ.")
         if self.cfg.servo_cmd_period_s is None or self.cfg.servo_cmd_period_s <= 0:
@@ -495,6 +498,8 @@ class FairinoRobot(RobotPort):
         """Stream Cartesian targets, one per control period, spaced by the planned speed."""
         if self.cfg.motion_method == "movel":
             from vhrs_agent.linear_motion import LinearExecutor
+            if self.cfg.linear_blend_mm > 0:                  # owner 2026-11-30: one continuous motion per stroke (off by default)
+                return LinearExecutor(self).execute_blended(points_mm, speeds_mm_s, ctl, on_tcp)
             return LinearExecutor(self).execute(points_mm, speeds_mm_s, ctl, on_tcp)
         dt = self.cfg.servo_cmd_period_s
         pts = np.asarray(points_mm, dtype=np.float64)

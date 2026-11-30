@@ -17,6 +17,12 @@ from vhrs_agent.port import CommunicationLost, RobotError, StopRequested
 SETTLE_JITTER_MM = 0.1      # reading noise allowed while "standing still": with the pen pressed on the paper the pose flickers by more than 0.02 mm
 SEGMENT_TIMEOUT_BASE_S = 5.0
 MAX_MERGE_TOL_MM = 0.1      # the most a merged MoveL may leave the planned path; a written line is ~0.5 mm wide
+# Blended writing (owner 2026-11-30, "viết liền nét"): the MoveLs of one stroke are queued with a blend radius, so the controller runs
+# them as one continuous motion instead of stopping at every point. OFF unless the station sets `linear_blend_mm` (> 0), after a REAL
+# pen-up rehearsal with an operator at the E-Stop (changing it changes the execution signature, so the rehearsal is required again).
+MAX_BLEND_MM = 0.5          # the most a corner may be rounded; a written line is ~0.5 mm wide
+BLEND_LOOKAHEAD = 6         # MoveLs queued ahead of the arm: few, so a stop or a fault leaves little queued (StopMotion clears it)
+BLEND_OFF_PATH_MM = 1.0     # the arm further than this from the planned chords during a blended stroke = stop
 SETTLE_S_RANGE = (0.02, 0.1)
 PRE_MOVE_DEADLINE_S = 2.0   # between segments the robot stands still: a slow answer from the controller is not a reason to abandon the pen mid-page
 
@@ -76,11 +82,41 @@ def segments(points, speeds, cap, max_length, tol=0.0):
         start = end
 
 
-def payload(pose, joints, tool, speed, acceleration):
-    # 32 fields, identical to vendor/fairino/Robot.py MoveL's XML-RPC list.
+def payload(pose, joints, tool, speed, acceleration, blend_r=0.0):
+    # 32 fields, identical to vendor/fairino/Robot.py MoveL's XML-RPC list. blendR: 0 = nonblocking, stop at the end;
+    # > 0 = nonblocking, the controller blends into the next queued MoveL within this radius (mm).
     return [*map(float, joints), *map(float, pose), int(tool), 0,
-            100.0, 100.0, float(speed), 0.0, 0,  # vel/acc %, ovl mm/s, blendR=0 (nonblocking)
+            100.0, 100.0, float(speed), float(blend_r), 0,  # vel/acc %, ovl mm/s, blendR, blendMode 0
             *([0.0] * 4), 0, 0, *([0.0] * 6), float(acceleration), 1]
+
+
+ADVANCE_MARGIN_MM = 0.05     # above the pose noise: a later chord must be this much nearer before the arm counts as on it
+
+
+def _chord_distances(p, a, b):
+    """Distance from p to each chord a[i]-b[i]."""
+    ab = b - a
+    t = np.clip(np.einsum("ij,ij->i", p - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0, 1)
+    return np.linalg.norm(a + ab * t[:, None] - p, axis=1)
+
+
+def _stop_after_sends(robot):
+    """StopMotion that is sure to come AFTER the last MoveL sent: a stop already in flight may have reached the controller
+    before that MoveL (and been dropped by the adapter as a duplicate), so wait for it, then send another."""
+    lock = getattr(robot, "_stop_lock", None)
+    if lock is not None and lock.acquire(timeout=float(getattr(robot.cfg, "call_deadline_s", 1.0)) + 0.5):
+        lock.release()
+    try:
+        robot.stop()
+    except Exception:                                       # noqa: BLE001
+        pass
+
+
+def _off_path_mm(p, a_pts, b_pts):
+    """Distance from point p to the nearest of the chords a_pts[i] -> b_pts[i]."""
+    ab = b_pts - a_pts
+    t = np.clip(np.einsum("ij,ij->i", p - a_pts, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0.0, 1.0)
+    return float(np.min(np.linalg.norm(a_pts + ab * t[:, None] - p, axis=1)))
 
 
 class LinearExecutor:
@@ -159,6 +195,167 @@ class LinearExecutor:
                 robot.stop()
             except Exception:                                   # noqa: BLE001
                 pass
+            raise
+
+    def execute_blended(self, points, speeds, ctl, on_tcp):
+        """One stroke as ONE continuous controller motion (blend radius `linear_blend_mm`).
+
+        Every check the stop-and-go executor makes per MoveL is made for the whole stroke BEFORE any motion: start position,
+        controller health and safety code, then the inverse kinematics of every target, chained from one to the next, refused on a
+        wrist-branch change or near a joint limit. Then at most BLEND_LOOKAHEAD MoveLs are queued ahead of the arm, each with a
+        blend radius (the last one stops: radius 0). While it runs, the same supervision as `wait`: fresh state packets, heartbeat,
+        safety code, pause / stop (StopMotion clears the controller queue), the runner's tracking watchdog through `on_tcp`, a
+        timeout, and the arm never further than BLEND_OFF_PATH_MM from the planned chords."""
+        robot = self.robot
+        blend = float(getattr(robot.cfg, "linear_blend_mm", 0.0))
+        moves = list(segments(points, speeds, robot.cfg.speed_cap_mm_s, robot.cfg.linear_max_segment_mm,
+                              float(getattr(robot.cfg, "linear_merge_tol_mm", 0.0))))
+        if len(moves) < 2 or not 0 < blend <= MAX_BLEND_MM:
+            return self.execute(points, speeds, ctl, on_tcp)              # nothing to blend: the usual stop-and-go path
+        t_begin = time.perf_counter()
+        sent = 0
+
+        def halt_check():
+            """Before anything goes to the controller: a pause becomes a stop, a stop raises (nothing more is sent)."""
+            if ctl.paused.is_set():
+                ctl.request_stop("Tạm dừng trong nét viết liền; cần kiểm tra vị trí trước khi chạy lại.")
+            ctl.checkpoint()
+
+        def send(i):
+            nonlocal sent
+            halt_check()                                    # never refill a queue a stop has just cleared
+            _, b, v, joints, radius = plan[i]
+            robot._send_linear(payload(robot._pose(b), joints, robot.cfg.tool_id, v, accel, radius))
+            sent = i + 1
+
+        try:
+            halt_check()
+            actual = robot._read_aligned_pose()
+            if np.linalg.norm(actual[:3] - moves[0][0]) > .5:
+                raise RobotError("START_POSITION_MISMATCH", "TCP lệch đầu nét quá 0.5 mm.")
+            if not robot.heartbeat(deadline=PRE_MOVE_DEADLINE_S):
+                raise RobotError("CONTROLLER_SAFETY_FAULT", "Controller báo lỗi trước nét viết liền.")
+            robot._ok(robot._call("GetSafetyCode", deadline=PRE_MOVE_DEADLINE_S), "GetSafetyCode")
+            previous = robot.read_joints()
+            if previous is None or np.asarray(previous).shape != (6,) or not np.isfinite(previous).all():
+                raise RobotError("INVALID_JOINT_FEEDBACK", "Không đọc được góc khớp trước nét viết liền.")
+            limits = robot._joint_limits
+            plan = []                                       # (start, target, speed, joints, blend radius) for every MoveL
+            lengths = [float(np.linalg.norm(b - a)) for a, b, _ in moves]
+            for i, (a, b, v) in enumerate(moves):
+                halt_check()                                # a stop during the checks is honoured before any motion
+                joints = robot._ok(robot._call("GetInverseKinRef", 0, robot._pose(b), list(previous),
+                                               deadline=PRE_MOVE_DEADLINE_S), "GetInverseKinRef")[1]
+                joints = np.asarray(joints, float)
+                if joints.shape != (6,) or not np.isfinite(joints).all():
+                    raise RobotError("INVALID_IK", "Nghiệm khớp MoveL không hợp lệ.", {"segment": i})
+                if np.max(np.abs(joints - np.asarray(previous, float))) > 30:
+                    raise RobotError("JOINT_BRANCH_CHANGE", "Nghiệm MoveL đổi nhánh khớp; không di chuyển.", {"segment": i})
+                if limits is None or len(limits) != 12 or any(
+                        q < limits[2 * j] + 5 or q > limits[2 * j + 1] - 5 for j, q in enumerate(joints)):
+                    raise RobotError("JOINT_LIMIT", "Nghiệm MoveL gần giới hạn khớp; không di chuyển.", {"segment": i})
+                last = i == len(moves) - 1
+                # a radius never larger than half of either neighbouring segment, or the controller would skip a point
+                radius = 0.0 if last else min(blend, lengths[i] / 2, lengths[i + 1] / 2)
+                plan.append((a, b, v, joints, radius))
+                previous = joints
+            a_pts = np.array([m[0] for m in plan])
+            b_pts = np.array([m[1] for m in plan])
+            total_len = float(np.sum(lengths))
+            accel = robot.cfg.linear_accel_mm_s2
+            ideal = sum(L / m[2] for L, m in zip(lengths, plan))
+            # never less time than the same stroke would get stop-and-go (each chord from rest to rest), plus the usual margin
+            timeout = SEGMENT_TIMEOUT_BASE_S + 3 * sum(L / m[2] + m[2] / max(accel, 1e-6) for L, m in zip(lengths, plan))
+            target = plan[-1][1]
+            start_pt = a_pts[0]
+            # how far the stroke ever gets from its start: a closed stroke (a dot, a small loop) ends where it starts, so being
+            # "at the target" proves nothing until the arm has been seen away from the start
+            reach = float(max(np.max(np.linalg.norm(b_pts - start_pt, axis=1)), 0.0))
+            tol = float(getattr(robot.cfg, "linear_arrival_tol_mm", 0.05))
+            stale_s = float(getattr(robot.cfg, "linear_stale_state_s", 0.2))
+            settle_s = float(getattr(robot.cfg, "linear_settle_s", 0.1))
+            packet, packet_at, fresh_seen = robot._rpc.robot_state_pkg, time.perf_counter(), False
+            reached = 0                                     # the chord the arm is on; only ever moves forward
+            while sent < min(BLEND_LOOKAHEAD, len(plan)):
+                send(sent)
+            started = time.perf_counter()
+            anchor, stable_at, worst_off = None, None, 0.0
+            moving_seen, farthest = False, 0.0
+            seen: dict = {}
+            while True:
+                halt_check()
+                now = time.perf_counter()
+                if now - started > timeout:
+                    details = {"timeout_s": round(timeout, 2), "sent": sent, "segments": len(plan), "on_segment": reached,
+                               "arrival_tolerance_mm": tol, "fresh_packet_seen": fresh_seen, **seen}
+                    try:                                    # why the robot did not arrive: its own fault codes, read once
+                        details["controller_errors"] = robot._call("GetRobotErrorCode", deadline=1.0)[1]
+                    except Exception:                       # noqa: BLE001 - the report must not hide the original timeout
+                        details["controller_errors"] = "unreadable"
+                    raise RobotError("LINEAR_MOVE_TIMEOUT", "Nét viết liền chưa hoàn tất trong thời gian cho phép.", details)
+                current = robot._rpc.robot_state_pkg
+                if current is not packet:
+                    packet, packet_at, fresh_seen = current, now, True
+                elif now - packet_at > stale_s:
+                    raise CommunicationLost("STALE_ROBOT_STATE", f"Không nhận phản hồi robot mới trong {stale_s * 1000:.0f} ms.")
+                pose = robot._read_aligned_pose()
+                if not robot.heartbeat():
+                    raise RobotError("CONTROLLER_SAFETY_FAULT", "Controller báo lỗi trong nét viết liền.")
+                robot._ok(robot._call("GetSafetyCode"), "GetSafetyCode")
+                p = pose[:3]
+                off = _off_path_mm(p, a_pts[:sent], b_pts[:sent])
+                worst_off = max(worst_off, off)
+                if off > BLEND_OFF_PATH_MM:
+                    raise RobotError("BLEND_OFF_PATH", f"Đầu bút lệch {off:.2f} mm khỏi đường nét khi viết liền.",
+                                     {"off_path_mm": round(off, 3), "limit_mm": BLEND_OFF_PATH_MM})
+                farthest = max(farthest, float(np.linalg.norm(p - start_pt)))
+                # where along the stroke the arm is. Forward only, and a later chord wins only when it is clearly nearer than
+                # the current one: a stroke that crosses or retraces itself cannot make the count jump ahead (it only lags,
+                # which queues fewer moves, never more)
+                d = _chord_distances(p, a_pts[reached:sent], b_pts[reached:sent])
+                j = int(np.argmin(d))
+                if j > 0 and d[j] < d[0] - ADVANCE_MARGIN_MM:
+                    reached += j
+                fa, fb = a_pts[reached], b_pts[reached]
+                ab = fb - fa
+                f = float(np.clip((p - fa) @ ab / max(float(ab @ ab), 1e-12), 0, 1))
+                on_tcp(fa + ab * f, now)
+                halt_check()                                # the runner's watchdog may have stopped the arm just now
+                while sent < len(plan) and sent - reached < BLEND_LOOKAHEAD:
+                    send(sent)
+                done = robot._ok(robot._call("GetRobotMotionDone"), "GetRobotMotionDone")[1]
+                if done == 0:
+                    moving_seen = True
+                now = time.perf_counter()
+                dist = float(np.linalg.norm(p - target))
+                seen = {"last_pose_mm": [round(float(v), 3) for v in p], "distance_to_target_mm": round(dist, 4),
+                        "last_motion_done_flag": done, "elapsed_s": round(now - started, 3)}
+                # arrived: everything sent, the controller idle at the end, and the arm SEEN doing the stroke (moving, or as
+                # far from the start as half the stroke's own reach)
+                left_start = moving_seen or farthest >= 0.5 * reach
+                if sent == len(plan) and fresh_seen and left_start and done == 1 and dist <= tol:
+                    if anchor is None or np.linalg.norm(p - anchor) > SETTLE_JITTER_MM:
+                        anchor, stable_at = p.copy(), now
+                    elif now - stable_at >= settle_s:
+                        break
+                else:
+                    anchor, stable_at = None, None
+                time.sleep(.02)
+            total = time.perf_counter() - t_begin
+            robot.motion_stats = {"segments": len(plan), "blended": True, "blend_mm": blend, "path_mm": round(total_len, 2),
+                                  "wall_s": round(total, 2), "ideal_s_at_commanded_speed": round(ideal, 2),
+                                  "effective_mm_s": round(total_len / total, 2) if total > 0 else None,
+                                  "slowdown_factor": round(total / ideal, 2) if ideal > 0 else None,
+                                  "off_path_max_mm": round(worst_off, 3),
+                                  "end_error_mm": round(float(np.linalg.norm(p - target)), 4)}
+        except BaseException:
+            if sent:
+                _stop_after_sends(robot)
+            else:
+                try:
+                    robot.stop()
+                except Exception:                           # noqa: BLE001
+                    pass
             raise
 
     def wait(self, start, target, speed, previous_packet, ctl, on_tcp):
