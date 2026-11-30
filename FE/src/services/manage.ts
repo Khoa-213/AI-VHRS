@@ -193,6 +193,11 @@ interface RawTemplate { id: number; code: string; name: string; kind: string; fo
 const toTemplate = (x: RawTemplate): AdminTemplate => ({ id: x.id, code: x.code, name: x.name, kind: x.kind, fontUri: x.font_uri, active: x.is_active })
 
 export const adminTemplates = async () => (await api<RawTemplate[]>('/manager/templates')).map(toTemplate)
+/** A font a new template may use (2026-11-30: picked from a list, no font_uri to type). */
+export interface FontOption { fontUri: string; source: 'hershey' | 'outline'; name: string; kind: string; usedBy: number }
+export const templateFonts = async (): Promise<FontOption[]> =>
+  (await api<{ font_uri: string; source: 'hershey' | 'outline'; name: string; kind: string; used_by: number }[]>('/manager/templates/fonts'))
+    .map((x) => ({ fontUri: x.font_uri, source: x.source, name: x.name, kind: x.kind, usedBy: x.used_by }))
 export const createTemplate = async (b: { name: string; kind: string; font_uri: string }) =>
   toTemplate(await api<RawTemplate>('/manager/templates', { method: 'POST', body: b }))
 export const patchTemplate = async (id: number, b: Partial<{ name: string; kind: string; font_uri: string; is_active: boolean }>) =>

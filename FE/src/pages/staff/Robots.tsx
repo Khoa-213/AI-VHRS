@@ -11,7 +11,7 @@ import {
   retirePaperPosition, robotHealth, settleJobStock, type ActivityItem, type AlertCatalogEntry, type ManagerAlert, type ManagerJob, type PaperPosition,
 } from '../../services/managerOps'
 import { errText, orderErrorKey } from '../../services/orders'
-import { Chip, LevelChip, Panel, Period, StateChip, type Tone } from './managerKit'
+import { Chip, LevelChip, Panel, Period, ReasonPicks, StateChip, type Tone } from './managerKit'
 import RobotAssignments from './RobotAssignments'
 
 const HEALTH_DAYS = [7, 30, 90] as const
@@ -565,6 +565,7 @@ export default function Robots() {
                         {t('mgr.job.reason')}
                         <input className="vh-input" value={reason} maxLength={500} placeholder={t('mgr.job.reasonPh')} onChange={(e) => setNotes({ ...notes, [key]: e.target.value })} />
                       </label>
+                      <ReasonPicks keys={['mgr.reason.orphan1', 'mgr.reason.orphan2']} onPick={(text) => setNotes({ ...notes, [key]: text })} />
                       <button type="button" className="btn acc sm" disabled={!!busy || reason.trim().length < REASON_MIN} onClick={() => closeRun(j)}>
                         <LockKeyOpen size={16} aria-hidden />{t(busy === key ? 'mgr.working' : 'mgr.job.closeRun')}
                       </button>
@@ -610,6 +611,7 @@ export default function Robots() {
                       {t('mgr.job.reason')}
                       <input className="vh-input" value={reason} maxLength={500} placeholder={t('mgr.job.reasonPh')} disabled={running} onChange={(e) => setNotes({ ...notes, [key]: e.target.value })} />
                     </label>
+                    <ReasonPicks keys={['mgr.reason.written1', 'mgr.reason.written2']} onPick={(text) => setNotes({ ...notes, [key]: text })} />
                     <button type="button" className="btn danger sm" disabled={!!busy || running || reason.trim().length < REASON_MIN} onClick={() => recordWritten(j)}>
                       <CheckCircle size={16} aria-hidden />{t(busy === key ? 'mgr.working' : 'mgr.job.overrideDo')}
                     </button>
@@ -631,6 +633,7 @@ export default function Robots() {
                       {t('mgr.job.reason')}
                       <input className="vh-input" value={reason} maxLength={500} placeholder={t('mgr.job.failReasonPh')} onChange={(e) => setNotes({ ...notes, [key]: e.target.value })} />
                     </label>
+                    <ReasonPicks keys={['mgr.reason.fail1', 'mgr.reason.fail2', 'mgr.reason.fail3']} onPick={(text) => setNotes({ ...notes, [key]: text })} />
                     <button type="button" className="btn danger sm" disabled={!!busy || reason.trim().length < REASON_MIN} onClick={() => failJob(j)}>
                       <WarningOctagon size={16} aria-hidden />{t(busy === key ? 'mgr.working' : 'mgr.job.failDo')}
                     </button>

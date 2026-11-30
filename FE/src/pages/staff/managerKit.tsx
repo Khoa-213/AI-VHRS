@@ -127,3 +127,21 @@ export function LineChart({ points, caption, column, locale }: { points: Point[]
     </div>
   )
 }
+
+/**
+ * Ready reasons (owner 2026-11-30): one click fills the reason box with a common sentence, which can still be edited. The reason
+ * stays required and stays the person's own: nothing is sent until they press the action's button.
+ */
+export function ReasonPicks({ keys, onPick, disabled }: { keys: string[]; onPick: (text: string) => void; disabled?: boolean }) {
+  const t = useT()
+  return (
+    <div className="mgr-reasons" role="group" aria-label={t('mgr.reason.picks')}>
+      <span className="sub">{t('mgr.reason.picks')}</span>
+      {keys.map((key) => (
+        <button key={key} type="button" className="mgr-reason" disabled={disabled} onClick={() => onPick(t(key as 'mgr.reason.picks'))}>
+          {t(key as 'mgr.reason.picks')}
+        </button>
+      ))}
+    </div>
+  )
+}
