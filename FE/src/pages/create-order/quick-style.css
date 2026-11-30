@@ -13,7 +13,7 @@
 .co-quick-reset,.co-quick-more{font-size:13px}
 .co-quick-more{align-self:flex-start}
 
-.co-quick-dialog{width:min(860px,94vw);max-height:90vh;padding:18px;border:0;border-radius:16px;background:var(--surface,#fff);color:var(--t1);box-sizing:border-box}
+.co-quick-dialog{width:min(860px,94vw);max-height:90vh;padding:18px;border:0;border-radius:16px;background:var(--pop);color:var(--t1);box-shadow:0 24px 60px var(--sh-5);box-sizing:border-box}
 .co-quick-dialog::backdrop{background:rgba(0,0,0,.45)}
 .co-quick-dialog[open]{display:flex;flex-direction:column;gap:14px}
 .co-quick-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;font-size:16px}

@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { Check } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
 import { templateCardUrl, type Template } from '../../services/orders'
+import './template-tile.css'
 
 /** What the card shows: the customer's words drawn now, the template's stored sample, or nothing. */
 type Stage = 'live' | 'stored' | 'none'
@@ -13,7 +15,7 @@ type Stage = 'live' | 'stored' | 'none'
  * draw at all cannot be sketched either.
  */
 export default function TemplateCard({
-  template, text, on, broken, onPick, onBroken,
+  template, text, on, broken, onPick, onBroken, tile = false,
 }: {
   template: Template
   text: string
@@ -21,6 +23,8 @@ export default function TemplateCard({
   broken: boolean
   onPick: () => void
   onBroken: () => void
+  /** On a shelf: a slip of paper with the words, lifted on hover and raised with a tick when chosen (`shelf.css`). */
+  tile?: boolean
 }) {
   const t = useT()
   const live = templateCardUrl(template.id, text)
@@ -35,15 +39,25 @@ export default function TemplateCard({
   }
   const src = stage === 'live' ? live : stage === 'stored' ? template.previewUrl : null
 
+  const picture = broken || !src
+    ? <span className="co-font-none">{t('co.templateNoPreview')}</span>
+    : <img key={src} src={src} alt={t('co.templateAlt', { name: template.name })} loading="lazy" onError={failed} />
+
+  if (tile) {
+    return (
+      <button type="button" className={`co-ftile${on ? ' on' : ''}${broken ? ' off' : ''}`} aria-pressed={on} disabled={broken} onClick={onPick}>
+        <span className="co-ftile-slip">
+          {picture}
+          {on && <span className="co-ftile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
+        </span>
+        <span className="co-ftile-name">{template.name}</span>
+      </button>
+    )
+  }
+
   return (
     <button className={`co-opt co-font${on ? ' on' : ''}${broken ? ' off' : ''}`} disabled={broken} onClick={onPick}>
-      <span className="co-font-frame">
-        {broken || !src ? (
-          <span className="co-font-none">{t('co.templateNoPreview')}</span>
-        ) : (
-          <img key={src} src={src} alt={t('co.templateAlt', { name: template.name })} loading="lazy" onError={failed} />
-        )}
-      </span>
+      <span className="co-font-frame">{picture}</span>
       <span className="co-font-name">{template.name}</span>
       <span className="co-opt-sub">{t(`tpl.${template.kind}`)}</span>
     </button>

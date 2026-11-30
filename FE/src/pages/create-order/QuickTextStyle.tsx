@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Minus, PencilSimpleLine, Plus, X } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
 import type { Template } from '../../services/orders'
 import TemplateCard from './TemplateCard'
 import './quick-style.css'
+import './shelf.css'
 
 /** The backend's limits for the letter height (`text_layout`), and the height its preview uses when none is chosen. */
 const MIN_MM = 4
@@ -113,9 +114,10 @@ function StylePicker({ templates, templateId, text, broken, onBroken, onPick, on
           <X size={16} aria-hidden="true" />
         </button>
       </header>
-      <div className="co-tray co-tray--3 co-tray--keep co-quick-tray" role="group" aria-label={t('co.styleLabel')}>
+      <div className="co-shelf-grid co-quick-tray" style={{ '--tile': '176px' } as CSSProperties} role="group" aria-label={t('co.styleLabel')}>
         {templates.map((s) => (
           <TemplateCard
+            tile
             key={s.id}
             template={s}
             text={text}
