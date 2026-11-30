@@ -190,6 +190,7 @@ class PaperPositionService:
         # 0040: every paper entered in the catalogue (on sale or not), so any sheet can be measured before it is sold
         entered = list(self.session.scalars(select(PaperType).order_by(PaperType.is_active.desc(), PaperType.name)))
         papers = [{"id": p.id, "code": p.code, "name": p.name, "size": p.sheet, "standard_size": p.size.value,
+                   "orientation": getattr(p.orientation, "value", p.orientation) or "PORTRAIT",
                    "width_mm": sheet_mm(p.sheet)[0], "height_mm": sheet_mm(p.sheet)[1], "has_position": p.sheet in saved,
                    "is_active": p.is_active, "writing_area": writing_area(p)} for p in entered]
         extra = {p.sheet for p in entered} - set(SIZES)

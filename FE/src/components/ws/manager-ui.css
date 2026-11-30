@@ -129,3 +129,33 @@
 .ws.ws-manager .mgr-assign-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .ws.ws-manager .mgr-assign-row .vh-select{min-width:0;flex:1 1 150px}
 @media(max-width:560px){.ws.ws-manager .mgr-assign thead{display:none}.ws.ws-manager .mgr-assign tr{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}.ws.ws-manager .mgr-assign th,.ws.ws-manager .mgr-assign td{border:0}.ws.ws-manager .mgr-assign td:last-child{grid-column:1/-1}}
+
+/* "Handle now" (ManagerDashboard banner + AttentionFlowBar): each item of the banner opens its screen, the button walks
+   through all of them; the guide stays on every Manager screen until the walk ends. Theme tokens only. */
+.ws.ws-manager .mgr-banner-items{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:6px}
+.ws.ws-manager .mgr-banner-item{padding:3px 10px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:999px;background:color-mix(in srgb,var(--card) 55%,transparent);color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
+.ws.ws-manager .mgr-banner-item:hover{background:var(--card);border-color:currentColor}
+.ws.ws-manager .mgr-banner-item:focus-visible,.ws.ws-manager .mgr-banner-go:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.ws.ws-manager .mgr-banner-go{flex:none;display:inline-flex;margin-top:12px;align-items:center;gap:8px;min-height:42px;padding:0 18px;border:0;border-radius:999px;background:var(--btn-inv-bg);color:var(--btn-inv-fg);font:inherit;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,.14)}
+.ws.ws-manager .mgr-banner-go:hover{background:var(--btn-inv-hover,var(--btn-inv-bg))}
+.ws.ws-manager .mgr-banner.bad .mgr-banner-go{background:var(--danger);color:#fff}
+
+.ws.ws-manager .mgr-flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:0 0 18px;padding:12px 14px 12px 18px;border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:16px;background:var(--card);box-shadow:0 4px 14px rgba(0,0,0,.06)}
+.ws.ws-manager .mgr-flow.bad{border-left-color:var(--danger)}
+.ws.ws-manager .mgr-flow-steps{display:flex;gap:5px;flex:none}
+.ws.ws-manager .mgr-flow-steps button{width:22px;height:6px;padding:0;border:0;border-radius:3px;background:var(--line-strong,var(--line));cursor:pointer}
+.ws.ws-manager .mgr-flow-steps button.done{background:var(--ink3)}
+.ws.ws-manager .mgr-flow-steps button.on{background:var(--ink);width:34px}
+.ws.ws-manager .mgr-flow-text{flex:1 1 260px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ws.ws-manager .mgr-flow-count{font-size:12px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--ink3)}
+.ws.ws-manager .mgr-flow-text b{font-size:15px;color:var(--ink);overflow-wrap:anywhere}
+.ws.ws-manager .mgr-flow-next{font-size:13px;color:var(--ink3);overflow-wrap:anywhere}
+.ws.ws-manager .mgr-flow-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ws.ws-manager .mgr-flow-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border:1px solid var(--line-strong,var(--line));border-radius:999px;background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.ws.ws-manager .mgr-flow-btn:disabled{opacity:.4;cursor:default}
+.ws.ws-manager .mgr-flow-btn.primary{border-color:transparent;background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+.ws.ws-manager .mgr-flow-x{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--ink3);cursor:pointer}
+.ws.ws-manager .mgr-flow-x:hover{background:var(--field);color:var(--ink)}
+.ws.ws-manager :is(.mgr-flow-btn,.mgr-flow-x,.mgr-flow-steps button):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media (max-width:640px){.ws.ws-manager .mgr-flow-actions{width:100%}.ws.ws-manager .mgr-flow-btn.primary{margin-left:auto}}
+@media (prefers-reduced-motion:reduce){.ws.ws-manager .mgr-banner-item{transition:none}}

@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-/// Checklist items of `POST /technician/jobs/{id}/calibration` (`CalibrationIn.checklist`).
-const calibrationChecklist = ['frame_mounted', 'paper_clamped', 'pen_installed', 'force_zeroed'];
+/// Checklist items of `POST /technician/jobs/{id}/calibration` (`CalibrationIn.checklist`). No pen item (owner 2026-11-30):
+/// the pen is mounted in Robot control (Change the pen), after REAL is on.
+const calibrationChecklist = ['frame_mounted', 'paper_clamped', 'force_zeroed'];
 
 /// The workstation file is not a calibration file. [key] is a translation key (`td.cal.*`).
 class CalibrationFileError implements Exception {

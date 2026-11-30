@@ -70,11 +70,15 @@ const maintenanceNote = (e: ApiError): string | null => {
   const note = (e.details as { note?: unknown } | null | undefined)?.note
   return typeof note === 'string' && note.trim() ? note : null
 }
-/** Called when the backend answers 403 PASSWORD_CHANGE_REQUIRED: the Admin chose this account's password (migration 0042). */
+/**
+ * Called when this account must set its own password before anything else (7z-16): a call answered 403
+ * PASSWORD_CHANGE_REQUIRED, or a sign-in / `GET /me` with `must_change_password`.
+ */
 let onPasswordChange: (() => void) | null = null
 export const onPasswordChangeRequired = (fn: () => void) => {
   onPasswordChange = fn
 }
+export const requirePasswordChange = () => onPasswordChange?.()
 export const onSessionExpired = (fn: () => void) => {
   onExpired = fn
 }
@@ -221,7 +225,6 @@ export function authErrorKey(e: unknown): string {
     case 'EMAIL_TAKEN': return 'auth.err.emailTaken'
     case 'WEAK_PASSWORD': return 'auth.err.weak'
     case 'WRONG_PASSWORD': return 'auth.err.wrongPassword'
-    case 'SAME_PASSWORD': return 'auth.err.samePassword'
     case 'VALIDATION_ERROR': return 'auth.err.validation'
     case 'TOKEN_EXPIRED':
     case 'TOKEN_INVALID': return 'auth.err.link'

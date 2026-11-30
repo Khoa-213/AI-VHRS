@@ -24,7 +24,7 @@ class _FakeApi extends AgentLocalApi {
   }
 
   @override
-  Future<Map<String, dynamic>> realEnable(int jobId, {int minutes = 30, bool waiveDryRun = false}) async {
+  Future<Map<String, dynamic>> realEnable(int jobId, {int minutes = realMinutes, bool waiveDryRun = false}) async {
     calls.add('enable $jobId $minutes${waiveDryRun ? ' waive' : ''}');
     if (refuse != null) throw refuse!;
     real = {'job_id': jobId, 'expires_at': DateTime.now().millisecondsSinceEpoch / 1000 + 1800, 'waive_dry_run': waiveDryRun};
@@ -72,18 +72,18 @@ void main() {
     final api = _FakeApi();
     await pump(tester, api: api);
     expect(find.text('copy the command'), findsNothing);
-    await tester.tap(find.text('Turn REAL on (30 min)'));
+    await tester.tap(find.text('Turn REAL on (120 min)'));
     await tester.pumpAndSettle();
     expect(find.text('Turn REAL on for job #276?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(api.calls, isNot(contains('enable 276 30')), reason: 'nothing without the confirmation');
+    expect(api.calls, isNot(contains('enable 276 120')), reason: 'nothing without the confirmation');
 
-    await tester.tap(find.text('Turn REAL on (30 min)'));
+    await tester.tap(find.text('Turn REAL on (120 min)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Turn REAL on (30 min)'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Turn REAL on (120 min)'));
     await tester.pumpAndSettle();
-    expect(api.calls, contains('enable 276 30'));
+    expect(api.calls, contains('enable 276 120'));
     expect(find.textContaining('REAL on until'), findsOneWidget);
     expect(find.textContaining('controller V3.8.25'), findsOneWidget);
 
@@ -96,9 +96,9 @@ void main() {
   testWidgets('a robot that does not answer keeps REAL off and says why', (tester) async {
     final api = _FakeApi()..refuse = const AgentApiError(502, 'ROBOT_UNREACHABLE', 'SDK_TIMEOUT');
     await pump(tester, api: api);
-    await tester.tap(find.text('Turn REAL on (30 min)'));
+    await tester.tap(find.text('Turn REAL on (120 min)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Turn REAL on (30 min)'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Turn REAL on (120 min)'));
     await tester.pumpAndSettle();
     expect(find.textContaining('The real robot does not answer'), findsOneWidget);
     expect(find.textContaining('REAL on until'), findsNothing);
@@ -107,15 +107,15 @@ void main() {
   testWidgets('the pen-up dry run can be skipped in the confirmation, with a warning, and the switch says so', (tester) async {
     final api = _FakeApi();
     await pump(tester, api: api);
-    await tester.tap(find.text('Turn REAL on (30 min)'));
+    await tester.tap(find.text('Turn REAL on (120 min)'));
     await tester.pumpAndSettle();
     expect(find.textContaining('touches the paper on the first stroke'), findsNothing);
     await tester.tap(find.text('Skip the pen-up dry run'));
     await tester.pumpAndSettle();
     expect(find.textContaining('touches the paper on the first stroke'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Turn REAL on (30 min)'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Turn REAL on (120 min)'));
     await tester.pumpAndSettle();
-    expect(api.calls, contains('enable 276 30 waive'));
+    expect(api.calls, contains('enable 276 120 waive'));
     expect(find.text('Dry run skipped'), findsOneWidget);
   });
 }

@@ -781,6 +781,15 @@ export const chooseDelivery = async (id: number, choice: DeliveryChoice): Promis
 
 /** Backend error codes that have their own translated text (keys live under `err.`). */
 const ERROR_KEYS: Record<string, string> = {
+  // 7z-16: paper sheet, pen preset, password, announcements
+  SHEET_SIZE_NOT_IN_CLASS: 'err.sheetNotInClass',
+  SHEET_LARGER_THAN_SIZE: 'err.sheetNotInClass',
+  MARGINS_TOO_LARGE: 'err.marginsTooLarge',
+  RULING_OFF_SHEET: 'err.rulingOffSheet',
+  PEN_PRESET_MISSING: 'err.penPresetMissing',
+  PASSWORD_CHANGE_REQUIRED: 'err.passwordChangeRequired',
+  SAME_PASSWORD: 'err.samePassword',
+  TOO_MANY_EMAIL_RECIPIENTS: 'err.tooManyEmailRecipients',
   TIMEOUT: 'auth.err.timeout',
   INVALID_PERIOD: 'err.invalidPeriod',
   PERIOD_TOO_LONG: 'err.periodTooLong',
@@ -939,6 +948,7 @@ const ERROR_KEYS: Record<string, string> = {
   PICKUP_NOT_OVERDUE: 'err.pickupNotOverdue',
   PICKUP_FOLLOWUP_UNSUPPORTED: 'err.pickupFollowupGone',
   PASSWORD_INCORRECT: 'err.passwordIncorrect',
+  TECHNICIAN_IN_APP: 'err.technicianInApp',
   LOGIN_NOT_LOCKED: 'err.loginNotLocked',
   ACCOUNT_NOT_ACTIVE: 'err.accountNotActive',
   PROFILE_NOT_EDITABLE: 'err.profileNotEditable',

@@ -349,10 +349,14 @@ Map<String, dynamic>? workstationMotion(AgentInfo? info) {
 
 /// Reads the four corners P0 to P3 from the robot through the agent on this computer (read only, the arm does not move),
 /// checks them against the sheet size and saves them with the workstation's motion settings.
+///
+/// 0041: opened from a job's calibration step with [saveForJob], the corners are sent with the job's calibration instead
+/// (`save_position: true`): the job is calibrated on the fitted sheet and the corners become the robot's position for it.
 class MeasurePaperDialog extends ConsumerStatefulWidget {
   final RobotPapers data;
   final PaperKind paper;
-  const MeasurePaperDialog({super.key, required this.data, required this.paper});
+  final Future<void> Function(List<Mm3> corners, Map<String, dynamic>? motion)? saveForJob;
+  const MeasurePaperDialog({super.key, required this.data, required this.paper, this.saveForJob});
 
   @override
   ConsumerState<MeasurePaperDialog> createState() => MeasurePaperDialogState();
@@ -422,6 +426,11 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
       _error = null;
     });
     try {
+      if (widget.saveForJob case final forJob?) {
+        await forJob([for (final p in _points) p!], motion);
+        if (mounted) Navigator.of(context).pop(true);
+        return;
+      }
       await ref.read(techApiProvider).savePaperPosition(
             widget.data.robotId,
             paperSize: widget.paper.size,
@@ -451,6 +460,7 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
     final motion = _fileMotion ?? widget.data.anyMotion;
     final span = sheetSpan(_points, widget.paper, widget.data.toleranceMm);
     final replaces = widget.data.activeFor(widget.paper.size) != null;
+    final forJob = widget.saveForJob != null;
     final fitOk = _check?.ok ?? _checkUnavailable;              // an older server: saved as measured, as before 0038
     final ready = _points.every((p) => p != null) && !_saving && _reading == null && !_checking && fitOk;
     String mm(double v) => v.toStringAsFixed(1);
@@ -470,7 +480,7 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
             children: [
               Text(t('dk.pp.m.title', {'paper': widget.paper.size}), style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 8),
-              Text(t('dk.pp.m.body'), style: small),
+              Text(t(forJob ? 'dk.cal.c.body' : 'dk.pp.m.body'), style: small),
               const SizedBox(height: 8),
               if (canRead)
                 Text(t('dk.pp.m.mode', {'mode': mode.toUpperCase()}), style: small)
@@ -555,7 +565,8 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
                 style: TextStyle(fontSize: 13, height: 1.45, color: motion != null ? AppColors.textSecondary : AppColors.warning),
               ),
               const SizedBox(height: 12),
-              CustomTextField(label: t('dk.pp.m.note'), hint: t('dk.pp.m.noteHint'), controller: _note, maxLength: 500, enabled: !_saving),
+              if (!forJob)
+                CustomTextField(label: t('dk.pp.m.note'), hint: t('dk.pp.m.noteHint'), controller: _note, maxLength: 500, enabled: !_saving),
               if (replaces) ...[
                 const SizedBox(height: 4),
                 Text(t('dk.pp.m.replace'), style: const TextStyle(fontSize: 13, height: 1.45, color: AppColors.warning)),
@@ -570,7 +581,7 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  TechButton(_saving ? t('td.flow.working') : t('dk.pp.m.save'), onPressed: ready ? () => _save(motion) : null),
+                  TechButton(_saving ? t('td.flow.working') : t(forJob ? 'dk.cal.c.save' : 'dk.pp.m.save'), onPressed: ready ? () => _save(motion) : null),
                   TechButton(t('dk.confirm.cancel'),
                       style: CustomButtonStyle.text, small: true, onPressed: _saving ? null : () => Navigator.of(context).pop(false)),
                 ],

@@ -195,7 +195,7 @@ void main() {
       } else if (r.uri.path == '/api/real') {
         r.response.write(jsonEncode({'real_enabled': null}));
       } else if (r.uri.path == '/api/jobs/276/real-enable') {
-        expect(jsonDecode(body), {'minutes': 30});
+        expect(jsonDecode(body), {'minutes': 120});
         r.response.statusCode = 502;
         r.response.write(jsonEncode({'error': {'code': 'ROBOT_UNREACHABLE', 'message': 'no answer'}}));
       }

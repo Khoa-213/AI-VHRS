@@ -109,6 +109,7 @@ export default function Reports() {
 
           <Panel title={t('mgr.rp.revenue')} sub={t('mgr.rp.revenueSub')} className="staff-performance">
             <div className="staff-chart-total"><b>{fmt(r.revenue.net)}</b><span>{t('mgr.rp.net')}</span></div>
+            {r.revenue.testPayments > 0 && <p className="sub">{t('mgr.rp.testExcluded', { n: r.revenue.testPayments, amount: fmt(r.revenue.testReceived) })}</p>}
             {series.length ? (
               <>
                 <LineChart

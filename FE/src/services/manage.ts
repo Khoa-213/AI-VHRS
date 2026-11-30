@@ -6,23 +6,6 @@ import { num } from './orders'
 export type PenCategory = 'BALLPOINT' | 'GEL' | 'FINELINER' | 'FOUNTAIN' | 'BRUSH' | 'MARKER'
 export const PEN_CATEGORIES: PenCategory[] = ['BALLPOINT', 'GEL', 'FINELINER', 'FOUNTAIN', 'BRUSH', 'MARKER']
 export const SURFACES = ['PLAIN', 'ART', 'GLOSSY', 'COATED', 'CARD', 'OTHER'] as const
-// 0041 (2026-11-30): the size classes a Manager files a paper under; nominal size upright (width × height, mm)
-export const PAPER_SIZES = ['A4', 'A5', 'A6', 'A7', 'A8', 'B5', 'B6', 'DL', 'SQ150'] as const
-export const PAPER_CLASS_MM: Record<string, [number, number]> = {
-  A4: [210, 297], A5: [148, 210], A6: [105, 148], A7: [74, 105], A8: [52, 74], B5: [176, 250], B6: [125, 176], DL: [99, 210], SQ150: [150, 150],
-}
-export type Orientation = 'PORTRAIT' | 'LANDSCAPE'
-/** The class's nominal size as the sheet lies: LANDSCAPE puts the long side across. */
-export const nominalMm = (size: string, o: Orientation): [number, number] => {
-  const [a, b] = PAPER_CLASS_MM[size] ?? [0, 0]
-  return o === 'LANDSCAPE' ? [Math.max(a, b), Math.min(a, b)] : [Math.min(a, b), Math.max(a, b)]
-}
-/** The printed sheet as measured: margins keep the text off the decoration; first line + spacing place the ruling. */
-export interface PaperWriting {
-  margin_top_mm?: number | null; margin_bottom_mm?: number | null; margin_left_mm?: number | null; margin_right_mm?: number | null
-  first_line_mm?: number | null; line_pitch_mm?: number | null
-}
-export const WRITING_KEYS = ['margin_top_mm', 'margin_bottom_mm', 'margin_left_mm', 'margin_right_mm', 'first_line_mm', 'line_pitch_mm'] as const
 export const TEMPLATE_KINDS = ['TYPOGRAPHY', 'CALLIGRAPHY', 'SINGLE_LINE_FONT'] as const
 
 export interface StockChange {
@@ -33,6 +16,25 @@ export interface StockChange {
 
 // ---------- papers ----------
 
+/** 0041: the class a paper is filed under; the sizes are the nominal sheet standing up (width × height, mm). */
+export const PAPER_SIZES = ['A4', 'A5', 'A6', 'A7', 'A8', 'B5', 'B6', 'DL', 'SQ150'] as const
+export const PAPER_SIZE_MM: Record<string, [number, number]> = {
+  A4: [210, 297], A5: [148, 210], A6: [105, 148], A7: [74, 105], A8: [52, 74], B5: [176, 250], B6: [125, 176], DL: [99, 210], SQ150: [150, 150],
+}
+export type Orientation = 'PORTRAIT' | 'LANDSCAPE'
+/** A measured side may be up to this much larger than the class (the backend's `SHEET_SIZE_NOT_IN_CLASS`). */
+export const SHEET_SLACK_MM = 10
+
+/** The printed sheet as the Manager measured it (mm): margins off the decoration and, on a ruled sheet, the lines. */
+export interface PaperWriting {
+  marginTop: number | null
+  marginBottom: number | null
+  marginLeft: number | null
+  marginRight: number | null
+  firstLine: number | null
+  linePitch: number | null
+}
+
 export interface AdminPaper {
   id: number
   code: string
@@ -40,46 +42,57 @@ export interface AdminPaper {
   gsm: number
   surface: string
   size: string
+  orientation: Orientation
+  /** Measured size as written on, null when not measured (the class's nominal size is used). */
+  sheetW: number | null
+  sheetH: number | null
+  /** The sheet the sketch and the robot use: its name and [width, height] in mm. */
+  sheet: string
+  sheetMm: [number, number] | null
+  measured: boolean
+  writing: PaperWriting
   unitPrice: number
   stock: number
   active: boolean
-  /** 0041: how the sheet lies while written on, its measured size that way round (null: not measured) and the sheet used. */
-  orientation: Orientation
-  sheetW: number | null
-  sheetH: number | null
-  sheet: string
-  sheetMm: [number, number] | null
-  writing: PaperWriting
 }
 
 interface RawPaper {
   id: number; code: string; name: string; gsm: number; surface: string; size: string; unit_price: string; stock_qty: number; is_active: boolean
-  orientation?: Orientation; sheet_width_mm?: string | number | null; sheet_height_mm?: string | number | null; sheet?: string; sheet_mm?: number[]
-  specs?: Record<string, { value?: unknown } | undefined>
+  orientation?: Orientation; sheet_width_mm?: string | null; sheet_height_mm?: string | null; sheet?: string; sheet_mm?: number[]; sheet_measured?: boolean
+  specs?: Record<string, { value?: unknown } | undefined> | null
 }
-const toPaper = (p: RawPaper): AdminPaper => {
-  const writing: PaperWriting = {}
-  for (const k of WRITING_KEYS) {
-    const v = p.specs?.[k]?.value
-    writing[k] = typeof v === 'number' ? v : null
-  }
-  return {
-    id: p.id, code: p.code, name: p.name, gsm: p.gsm, surface: p.surface, size: p.size, unitPrice: num(p.unit_price) ?? 0, stock: p.stock_qty,
-    active: p.is_active, orientation: p.orientation ?? 'PORTRAIT', sheetW: num(p.sheet_width_mm ?? null), sheetH: num(p.sheet_height_mm ?? null),
-    sheet: p.sheet ?? p.size, sheetMm: p.sheet_mm && p.sheet_mm.length === 2 ? [p.sheet_mm[0], p.sheet_mm[1]] : null, writing,
-  }
+const specNum = (p: RawPaper, key: string): number | null => {
+  const v = p.specs?.[key]?.value
+  return typeof v === 'number' ? v : typeof v === 'string' && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : null
+}
+const toPaper = (p: RawPaper): AdminPaper => ({
+  id: p.id, code: p.code, name: p.name, gsm: p.gsm, surface: p.surface, size: p.size, orientation: p.orientation ?? 'PORTRAIT',
+  sheetW: num(p.sheet_width_mm), sheetH: num(p.sheet_height_mm), sheet: p.sheet ?? p.size,
+  sheetMm: p.sheet_mm?.length === 2 ? [p.sheet_mm[0], p.sheet_mm[1]] : null, measured: !!p.sheet_measured,
+  writing: {
+    marginTop: specNum(p, 'margin_top_mm'), marginBottom: specNum(p, 'margin_bottom_mm'), marginLeft: specNum(p, 'margin_left_mm'),
+    marginRight: specNum(p, 'margin_right_mm'), firstLine: specNum(p, 'first_line_mm'), linePitch: specNum(p, 'line_pitch_mm'),
+  },
+  unitPrice: num(p.unit_price) ?? 0, stock: p.stock_qty, active: p.is_active,
+})
+
+/** `writing` of `POST` / `PATCH /manager/papers` (0041): only the values given; the ruling goes as a pair. */
+export interface WritingBody {
+  margin_top_mm?: number; margin_bottom_mm?: number; margin_left_mm?: number; margin_right_mm?: number; first_line_mm?: number; line_pitch_mm?: number
+}
+export interface SheetBody {
+  size: string
+  orientation: Orientation
+  sheet_width_mm?: number
+  sheet_height_mm?: number
+  writing?: WritingBody
 }
 
 export const adminPapers = async () => (await api<RawPaper[]>('/manager/papers')).map(toPaper)
-/** No code: the backend gives one (PAP-<size>-001). Measured size and writing area, see `BE/docs/FE_API_GUIDE.md` 7z-16. */
-export const createPaper = async (b: {
-  name: string; gsm: number; surface: string; size: string; unit_price: number; stock_qty?: number
-  orientation?: Orientation; sheet_width_mm?: number; sheet_height_mm?: number; writing?: PaperWriting
-}) => toPaper(await api<RawPaper>('/manager/papers', { method: 'POST', body: b }))
-export const patchPaper = async (id: number, b: Partial<{
-  name: string; gsm: number; surface: string; size: string; unit_price: number; is_active: boolean
-  orientation: Orientation; sheet_width_mm: number; sheet_height_mm: number; clear_measured_size: boolean; writing: PaperWriting
-}>) =>
+/** `code` is left to the backend (PAP-<size>-001). */
+export const createPaper = async (b: SheetBody & { name: string; gsm: number; surface: string; unit_price: number; stock_qty?: number }) =>
+  toPaper(await api<RawPaper>('/manager/papers', { method: 'POST', body: b }))
+export const patchPaper = async (id: number, b: Partial<SheetBody & { name: string; gsm: number; surface: string; unit_price: number; is_active: boolean; clear_measured_size: boolean }>) =>
   toPaper(await api<RawPaper>(`/manager/papers/${id}`, { method: 'PATCH', body: b }))
 export const stockPaper = async (id: number, b: StockChange) => toPaper(await api<RawPaper>(`/manager/papers/${id}/stock`, { method: 'POST', body: b }))
 
@@ -99,26 +112,29 @@ export interface AdminPen {
   fMax: number
   fHard: number
   vMax: number
-  /** The force band and speed are the category's preset, not measured on this pen (`specs.force_profile`, 2026-11-30). */
-  forcePreset: boolean
+  /** The force band is the preset of the pen's category, not measured on this pen (`specs.force_profile = PRESET`). */
+  presetForce: boolean
 }
 
 interface RawPen {
   id: number; code: string; name: string; category: PenCategory; stroke_width_mm: string; surcharge: string; stock_qty: number; is_active: boolean
   f_target_n: string; f_min_n: string; f_max_n: string; f_hard_n: string; v_max_mm_s: string
-  specs?: Record<string, { value?: unknown } | undefined>
+  specs?: Record<string, { value?: unknown } | undefined> | null
 }
 const toPen = (p: RawPen): AdminPen => ({
   id: p.id, code: p.code, name: p.name, category: p.category, widthMm: num(p.stroke_width_mm) ?? 0, surcharge: num(p.surcharge) ?? 0, stock: p.stock_qty,
   active: p.is_active, fTarget: num(p.f_target_n) ?? 0, fMin: num(p.f_min_n) ?? 0, fMax: num(p.f_max_n) ?? 0, fHard: num(p.f_hard_n) ?? 0, vMax: num(p.v_max_mm_s) ?? 0,
-  forcePreset: p.specs?.force_profile?.value === 'PRESET',
+  presetForce: p.specs?.force_profile?.value === 'PRESET',
 })
 
+/** Pens whose category has no force preset in the backend (`PEN_PRESET_MISSING`): the force band must be typed. */
+export const PEN_NO_PRESET: PenCategory[] = ['BRUSH', 'MARKER']
+
 export const adminPens = async () => (await api<RawPen[]>('/manager/pens')).map(toPen)
-/** No code: the backend gives one (PEN-<category>-001). Forces and speed left out: the category's preset (marked PRESET). */
+/** `code` is left to the backend (PEN-GEL-001...); the force band and speed too, unless all four forces are given. */
 export const createPen = async (b: {
-  name: string; category: PenCategory; stroke_width_mm: number; f_target_n?: number; f_min_n?: number; f_max_n?: number; f_hard_n?: number
-  v_max_mm_s?: number; surcharge: number; stock_qty?: number
+  name: string; category: PenCategory; stroke_width_mm: number; surcharge: number; stock_qty?: number
+  f_target_n?: number; f_min_n?: number; f_max_n?: number; f_hard_n?: number; v_max_mm_s?: number
 }) => toPen(await api<RawPen>('/manager/pens', { method: 'POST', body: b }))
 export const patchPen = async (id: number, b: Partial<{ name: string; category: PenCategory; stroke_width_mm: number; surcharge: number; is_active: boolean }>) =>
   toPen(await api<RawPen>(`/manager/pens/${id}`, { method: 'PATCH', body: b }))
@@ -177,7 +193,6 @@ interface RawTemplate { id: number; code: string; name: string; kind: string; fo
 const toTemplate = (x: RawTemplate): AdminTemplate => ({ id: x.id, code: x.code, name: x.name, kind: x.kind, fontUri: x.font_uri, active: x.is_active })
 
 export const adminTemplates = async () => (await api<RawTemplate[]>('/manager/templates')).map(toTemplate)
-/** No code: the backend gives one (TPL-001, 2026-11-30). */
 export const createTemplate = async (b: { name: string; kind: string; font_uri: string }) =>
   toTemplate(await api<RawTemplate>('/manager/templates', { method: 'POST', body: b }))
 export const patchTemplate = async (id: number, b: Partial<{ name: string; kind: string; font_uri: string; is_active: boolean }>) =>
@@ -224,8 +239,7 @@ const toRobot = (r: RawRobot): AdminRobot => ({
 })
 
 export const adminRobots = async () => (await api<RawRobot[]>('/manager/robots')).map(toRobot)
-/** No code: the backend gives one (ROB-01, 2026-11-30). */
-export const createRobot = async (b: { station?: string | null; status?: AdminRobot['status']; supported_pen_categories?: PenCategory[] | null; note?: string | null }) =>
+export const createRobot = async (b: { code?: string; station?: string | null; status?: AdminRobot['status']; supported_pen_categories?: PenCategory[] | null; note?: string | null }) =>
   toRobot(await api<RawRobot>('/manager/robots', { method: 'POST', body: b }))
 export const patchRobot = async (id: number, b: Partial<{ station: string | null; status: AdminRobot['status']; supported_pen_categories: PenCategory[] | null; note: string | null }>) =>
   toRobot(await api<RawRobot>(`/manager/robots/${id}`, { method: 'PATCH', body: b }))

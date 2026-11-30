@@ -154,6 +154,4 @@ export interface User {
   phoneVerified?: boolean
   /** Backend role code: CUSTOMER, STAFF, TECHNICAL_STAFF, MANAGER or ADMIN. */
   apiRole?: string
-  /** The Admin chose this password (`must_change_password`, migration 0042): it must be changed before anything else. */
-  mustChangePassword?: boolean
 }
