@@ -80,11 +80,13 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
 
   /// A command that takes time (load, check, run). One at a time, followed until the agent answers. [doneText] replaces the
   /// generic "done" line.
-  Future<void> _exec(CommandKind kind, {Map<String, dynamic> params = const {}, String? confirm, String? doneText}) async {
-    if (_pending != null) return;
+  /// The command as it ended (null: not sent, or no answer).
+  Future<RobotCommand?> _exec(CommandKind kind, {Map<String, dynamic> params = const {}, String? confirm, String? doneText}) async {
+    if (_pending != null) return null;
     final t = ref.read(tProvider);
-    if (confirm != null && !await confirmAction(context, t, confirm)) return;
-    if (!mounted) return;
+    if (confirm != null && !await confirmAction(context, t, confirm)) return null;
+    if (!mounted) return null;
+    RobotCommand? out;
     setState(() {
       _error = null;
       _notice = null;
@@ -92,7 +94,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final api = ref.read(robotApiProvider);
     try {
       final cmd = await api.sendCommand(kind, jobId: widget.jobId, params: params);
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() => _pending = cmd);
       final done = await api.waitCommand(
         cmd,
@@ -101,7 +103,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         },
         cancelled: () => !mounted,
       );
-      if (!mounted) return;
+      out = done;
+      if (!mounted) return out;
       setState(() {
         if (done.status == CommandStatus.done) {
           _notice = doneText ?? t('rb.done', {'kind': t('rb.kind.${kind.code}')});
@@ -112,9 +115,10 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     } catch (e) {
       if (mounted) setState(() => _error = techErrorText(t, e));
     }
-    if (!mounted) return;
+    if (!mounted) return out;
     setState(() => _pending = null);
     await refreshJob(ref, widget.jobId);
+    return out;
   }
 
   /// PAUSE, RESUME, STOP, PAPER_CHANGED: never wait behind a running command.
@@ -303,7 +307,34 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final stopEnabled = online && !_controlBusy && busy;
     // Written already: Run stays off, so the whole job is not written a second time by mistake.
     final goEnabled = !locked && !busy && loaded != null && writing && authValid && !simStale && !robotDone;
-    final runButtons = Row(
+    // owner 2026-11-30: after a stop in the middle the agent accepts only two places to go on from; two buttons say them
+    // instead of a number to type (the field stays under Advanced)
+    final runRefused = runCmd?.status == CommandStatus.failed ? runCmd : null;
+    final allowed = (runRefused?.result?['details'] as Map?)?['allowed'];
+    final partial = runRefused?.errorCode == 'PARTIAL_JOB_EXISTS' && allowed is List && allowed.length == 2 ? allowed : null;
+    final unknownOutcome = runRefused?.errorCode == 'OUTCOME_UNKNOWN';
+    void goFrom(int? from, {bool confirmUnknown = false, String? ask}) => _exec(
+          CommandKind.run,
+          params: _modeParams({
+            if (from != null) 'resume_from': from,
+            if (confirmUnknown || _confirmUnknown || (runRefused?.params['confirm_unknown'] == true)) 'confirm_unknown': true,
+          }),
+          confirm: ask ?? t('rb.confirmReal'),
+        );
+    final Widget? resumeChoice = !goEnabled
+        ? null
+        : partial != null
+            ? Wrap(spacing: 8, runSpacing: 8, children: [
+                TechButton(t('dk.ctl.redoStroke', {'n': (partial[0] as num).toInt() + 1}), small: true,
+                    onPressed: () => goFrom((partial[0] as num).toInt())),
+                TechButton(t('dk.ctl.skip', {'n': (partial[1] as num).toInt() + 1}), small: true, style: CustomButtonStyle.outline,
+                    onPressed: () => goFrom((partial[1] as num).toInt(), ask: t('dk.ctl.skipAsk'))),
+              ])
+            : unknownOutcome
+                ? TechButton(t('dk.ctl.sawPaper'), small: true,
+                    onPressed: () => goFrom(null, confirmUnknown: true, ask: t('dk.ctl.sawPaperAsk')))
+                : null;
+    final runRow = Row(
       children: [
         Expanded(
           child: _BigButton(
@@ -359,6 +390,16 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         ),
       ],
     );
+    final runButtons = resumeChoice == null
+        ? runRow
+        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            runRow,
+            const SizedBox(height: 8),
+            Text(t(partial != null ? 'dk.ctl.resumeHelp' : 'dk.ctl.unknownHelp'),
+                style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
+            const SizedBox(height: 6),
+            resumeChoice,
+          ]);
 
     final badges = Wrap(
       spacing: 8,
@@ -548,8 +589,14 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 children: [resultText(loadSummary), if (validationErrors != null) resultText(validationErrors, bad: true)],
               )
             : (failed(load) ? resultText(commandError(load!, t), bad: true) : null),
-        label: t('rb.do.LOAD'),
-        onRun: loadEnabled ? () => _exec(CommandKind.load) : null,
+        // owner 2026-11-30: one button loads the job and runs the check before writing (it needs no REAL switch)
+        label: t('dk.ctl.loadCheck'),
+        onRun: loadEnabled
+            ? () async {
+                final c = await _exec(CommandKind.load);
+                if (c?.status == CommandStatus.done && mounted) await _exec(CommandKind.preflight, params: {'mode': _mode});
+              }
+            : null,
       ),
       // Turn REAL on right after LOAD (owner 2026-11-30): the agent only takes it for a loaded job, and Dry run / Run need it.
       _Prep(

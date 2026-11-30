@@ -38,7 +38,9 @@ const _afterFinish = [JobStatus.written, JobStatus.photoUploaded, JobStatus.done
 
 /// The twelve steps of a job, in order, with what is done and why the next ones wait. A LOAD, PREFLIGHT or DRY_RUN counts
 /// only when it finished after the current calibration, since a new calibration asks for them again.
-List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotCommand> commands = const []}) {
+/// [soleRobot]: the technician's one robot in service when the job has none yet (owner 2026-11-30): it is attached by the
+/// Prepare button, so the robot step needs no click of its own. With two or more robots the technician still picks.
+List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotCommand> commands = const [], RobotStatus? soleRobot}) {
   final j = d.job;
   final s = j.status;
   final cal = d.calibration;
@@ -53,8 +55,8 @@ List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotComma
   final simulated = started || j.simulationPassed == true;
   return [
     JobStep('package', done: prepared || (j.downloadedAt != null && verified)),
-    JobStep('robot', done: j.robotId != null),
-    JobStep('prepare', done: prepared, why: j.downloadedAt == null || !verified ? 'tw.why.download' : j.robotId == null ? 'tw.why.robot' : null),
+    JobStep('robot', done: j.robotId != null || soleRobot != null),
+    JobStep('prepare', done: prepared, why: j.downloadedAt == null || !verified ? 'tw.why.download' : j.robotId == null && soleRobot == null ? 'tw.why.robot' : null),
     JobStep('calibrate', done: started || calibrated, why: prepared ? null : 'tw.why.prepare'),
     JobStep('load', done: loaded, why: calibrated ? null : 'tw.why.calibrate'),
     JobStep('real', manual: true, why: loaded ? null : 'tw.why.load'),
@@ -658,20 +660,26 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
         type: MaterialType.transparency,
         child: Column(
           children: [
-            for (final k in calibrationChecklist)
-              CheckboxListTile(
-                value: _checks[k],
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(t('td.cal.chk.$k'), style: const TextStyle(fontSize: 14)),
-                onChanged: off ? null : (v) => setState(() => _checks[k] = v ?? false),
-              ),
+            // owner 2026-11-30: one tick for the three checks (the backend still records each of them)
+            CheckboxListTile(
+              value: _checks.values.every((v) => v),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(t('dk.cal.allChecks'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              subtitle: Text([for (final k in calibrationChecklist) t('td.cal.chk.$k')].join(' · '),
+                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+              onChanged: off ? null : (v) => setState(() => _checks.updateAll((_, _) => v ?? false)),
+            ),
           ],
         ),
       ),
     ];
-    final offsetField = ConstrainedBox(
+    // owner 2026-11-30: a station without a force sensor (agent.json `unsensed_gripper`) has no force zero to type
+    final unsensed = ref.watch(agentControllerProvider.select((s) => s.info?.unsensedGripper ?? false));
+    final Widget offsetField = unsensed && (_mode == 'saved' || _mode == 'corners')
+        ? Text(t('dk.cal.noSensor'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4))
+        : ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 260),
       child: CustomTextField(
         label: t('td.cal.offset'),

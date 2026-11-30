@@ -25,7 +25,10 @@ class AgentInfo {
   final String? robotIp;
   final String? backendUrl;
   final List<String> modes;
-  const AgentInfo({required this.dir, this.robotId, this.robotIp, this.backendUrl, this.modes = const []});
+
+  /// `unsensed_gripper` in agent.json: the station writes without a force sensor, so there is no force zero to type.
+  final bool unsensedGripper;
+  const AgentInfo({required this.dir, this.robotId, this.robotIp, this.backendUrl, this.modes = const [], this.unsensedGripper = false});
 
   String get python => '$dir${Platform.pathSeparator}.simenv${Platform.pathSeparator}python.exe';
 
@@ -48,6 +51,7 @@ class AgentInfo {
         robotIp: fairino is Map ? fairino['ip'] as String? : null,
         backendUrl: j['backend_url'] as String?,
         modes: [for (final m in (j['modes'] as List? ?? const [])) '$m'],
+        unsensedGripper: j['unsensed_gripper'] == true,
       );
     } catch (_) {
       return AgentInfo(dir: dir);

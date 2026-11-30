@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:ai_vhrs_mobile/features/tech/data/prefs.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/providers.dart';
+import 'package:ai_vhrs_mobile/features/tech/domain/activity.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/robot_api.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/tech_api.dart';
@@ -48,7 +49,7 @@ TechJobDetail _detail(JobStatus status, {bool sim = true}) => TechJobDetail(
       calibration: Calibration(id: 1, isValid: true, createdAt: DateTime.utc(2026)),
     );
 
-RobotCommand _command(CommandKind kind, CommandStatus status, {Map<String, dynamic>? result}) => RobotCommand(
+RobotCommand _command(CommandKind kind, CommandStatus status, {Map<String, dynamic>? result, String? errorCode}) => RobotCommand(
       id: 'c-${kind.code}',
       robotId: 46,
       jobId: 276,
@@ -56,6 +57,7 @@ RobotCommand _command(CommandKind kind, CommandStatus status, {Map<String, dynam
       params: const {},
       status: status,
       result: result,
+      errorCode: errorCode,
       createdAt: DateTime.utc(2026, 10, 23),
       expiresAt: DateTime.utc(2026, 10, 23, 1),
     );
@@ -114,7 +116,9 @@ Future<_Robot> _pumpControl(
       robotLiveProvider.overrideWith((ref, id) => Stream.value(live ?? _live())),
       jobCommandsProvider.overrideWith((ref, id) async => commands),
       jobEventsProvider.overrideWith((ref, id) async => const []),
+      jobWritingTimeProvider.overrideWith((ref, id) => Stream.value(WritingTime.fromJson(const {'runs': [], 'total': {}}))),
       jobPhotosProvider.overrideWith((ref, id) => Stream.value(const [])),
+      jobQualityProvider.overrideWith((ref, id) async => const []),
       robotWebViewProvider.overrideWithValue((url) => Text('3D $url')),
       // The sketch beside the console: an older server without /reference, no call to the real backend.
       jobReferenceProvider.overrideWith((ref, id) => Stream<JobReference>.error(StateError('no /reference'))),
@@ -149,11 +153,12 @@ void main() {
       expect(robot.sent, isEmpty);
     });
 
-    testWidgets('LOAD goes to the backend for this job when the agent is online', (tester) async {
+    testWidgets('one button loads the job and then runs the check before writing (owner 2026-11-30)', (tester) async {
       final robot = await _pumpControl(tester);
-      await tester.tap(find.text(const T(Lang.en)('rb.do.LOAD')));
+      await tester.tap(find.text(const T(Lang.en)('dk.ctl.loadCheck')));
       await tester.pumpAndSettle();
-      expect(robot.sent.single.$1, CommandKind.load);
+      expect(robot.sent.first.$1, CommandKind.load);
+      expect(robot.sent.map((s) => s.$1), [CommandKind.load, CommandKind.preflight]);
     });
 
     testWidgets('Run needs a loaded job and the operator code; the code comes in with the LOAD, Run still asks', (tester) async {
@@ -181,6 +186,59 @@ void main() {
       await tester.pumpAndSettle();
       expect(robot.sent.single.$1, CommandKind.run);
       expect(robot.sent.single.$2, {'mode': 'REAL', 'authorization': 'AUTHORIZE-276-X'});
+    });
+
+    testWidgets('after a stop in the middle: two buttons say where to go on from, no number to type (owner 2026-11-30)', (tester) async {
+      const t = T(Lang.en);
+      final robot = await _pumpControl(
+        tester,
+        status: JobStatus.writing,
+        commands: [
+          _command(CommandKind.run, CommandStatus.failed, result: {'details': {'allowed': [3, 4], 'completed': 3}},
+              errorCode: 'PARTIAL_JOB_EXISTS'),
+          _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'}),
+        ],
+      );
+      expect(find.text(t('dk.ctl.resumeHelp')), findsOneWidget);
+      await tester.tap(find.text(t('dk.ctl.redoStroke', {'n': 4})));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(robot.sent.single.$1, CommandKind.run);
+      expect(robot.sent.single.$2['resume_from'], 3);                    // the half-written stroke is written again
+
+      final again = await _pumpControl(
+        tester,
+        status: JobStatus.writing,
+        commands: [
+          _command(CommandKind.run, CommandStatus.failed, result: {'details': {'allowed': [3, 4], 'completed': 3}},
+              errorCode: 'PARTIAL_JOB_EXISTS'),
+          _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'}),
+        ],
+      );
+      await tester.tap(find.text(t('dk.ctl.skip', {'n': 5})));
+      await tester.pumpAndSettle();
+      expect(find.text(t('dk.ctl.skipAsk')), findsOneWidget);
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(again.sent.single.$2['resume_from'], 4);
+    });
+
+    testWidgets('a run that ended without a result: one button after looking at the paper', (tester) async {
+      const t = T(Lang.en);
+      final robot = await _pumpControl(
+        tester,
+        status: JobStatus.writing,
+        commands: [
+          _command(CommandKind.run, CommandStatus.failed, result: {'details': {'completed': 3}}, errorCode: 'OUTCOME_UNKNOWN'),
+          _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'}),
+        ],
+      );
+      await tester.tap(find.text(t('dk.ctl.sawPaper')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(robot.sent.single.$2['confirm_unknown'], isTrue);
     });
 
     testWidgets('pen change: locked before LOAD, then a corner lowers the clamp onto the paper after a confirm', (tester) async {
@@ -369,6 +427,7 @@ void main() {
             jobPhotosProvider.overrideWith((ref, id) => Stream.value([
                   ProductPhoto(id: 1, kind: PhotoKind.overall, qcResult: QcResult.pass, urlExpiresIn: 0, createdAt: DateTime.utc(2026)),
                 ])),
+            jobQualityProvider.overrideWith((ref, id) async => const []),
           ],
           child: const MaterialApp(home: Scaffold(body: JobPhotosScreen(jobId: 276))),
         ));

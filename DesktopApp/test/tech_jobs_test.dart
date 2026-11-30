@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ai_vhrs_mobile/core/network/network_exceptions.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/prefs.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/providers.dart';
+import 'package:ai_vhrs_mobile/features/tech/domain/activity.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/tech_api.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/calibration.dart';
@@ -193,6 +194,7 @@ Future<GoRouter> _pump(
       if (api != null) techApiProvider.overrideWithValue(api),
       techJobProvider.overrideWith((ref, id) => detail?.call(id) ?? Stream.value(_detail(id))),
       jobEventsProvider.overrideWith((ref, id) async => const []),
+      jobWritingTimeProvider.overrideWith((ref, id) => Stream.value(WritingTime.fromJson(const {'runs': [], 'total': {}}))),
       // An older server has no /reference: the column falls back to the names of the job detail.
       jobReferenceProvider.overrideWith(
           (ref, id) => reference == null ? Stream<JobReference>.error(const NotFoundException('x', 'NOT_FOUND')) : Stream.value(reference)),
@@ -521,14 +523,25 @@ void main() {
       expect(api.chosen, [(282, 46)]);
     });
 
+    testWidgets('one robot in service: no robot to pick, Prepare attaches it (owner 2026-11-30)', (tester) async {
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/282', mine: const [_writer, _broken], api: _Api());
+      final steps = jobSteps(_detail(282), verified: true, soleRobot: _writer);
+      expect(steps.firstWhere((s) => s.key == 'robot').done, isTrue);
+      expect(jobSteps(_detail(282), verified: true).firstWhere((s) => s.key == 'robot').done, isFalse);
+    });
+
+    testWidgets('two robots in service: the technician still picks', (tester) async {
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/282', mine: const [_danger, _writer], api: _Api());
+      expect(find.textContaining('your only robot in service'), findsNothing);
+    });
+
     testWidgets('a preparing job takes a calibration typed by hand once P0 to P2 span the paper', (tester) async {
       final api = _Api();
       await _pump(tester, const Size(1440, 3000), '/tech/jobs/276', api: api);
       await tester.tap(find.text('Enter by hand'));
       await tester.pumpAndSettle();
-      for (final k in ['Frame mounted', 'Paper clamped', 'Force zeroed (pen lifted)']) {
-        await tester.tap(find.text(k));
-      }
+      // owner 2026-11-30: one tick for the three checks (each is still sent to the backend)
+      await tester.tap(find.text('Frame mounted, paper clamped, force zeroed'));
       final fields = find.descendant(of: find.byType(CalibrationCard), matching: find.byType(TextFormField));
       expect(fields, findsNWidgets(10));
       final values = ['0.1', '0', '0', '0', '100', '0', '0', '0', '100', '0'];
@@ -557,9 +570,8 @@ void main() {
       expect(find.textContaining('Technical Staff'), findsWidgets);
       final use = find.widgetWithText(TechButton, 'Use the saved position');
       expect(tester.widget<TechButton>(use).onPressed, isNull, reason: 'the checklist comes first');
-      for (final k in ['Frame mounted', 'Paper clamped', 'Force zeroed (pen lifted)']) {
-        await tester.tap(find.text(k));
-      }
+      // owner 2026-11-30: one tick for the three checks (each is still sent to the backend)
+      await tester.tap(find.text('Frame mounted, paper clamped, force zeroed'));
       final offset = find.descendant(of: find.byType(CalibrationCard), matching: find.byType(TextFormField));
       expect(offset, findsOneWidget);
       await tester.enterText(offset, 'abc');
@@ -582,9 +594,8 @@ void main() {
       // 0041: the corners of the order's real sheet are measured in the job and saved for the robot (save_position)
       final open = find.byKey(const ValueKey('cal-corners-open'));
       expect(tester.widget<TechButton>(open).onPressed, isNull, reason: 'the checklist comes first');
-      for (final k in ['Frame mounted', 'Paper clamped', 'Force zeroed (pen lifted)']) {
-        await tester.tap(find.text(k));
-      }
+      // owner 2026-11-30: one tick for the three checks (each is still sent to the backend)
+      await tester.tap(find.text('Frame mounted, paper clamped, force zeroed'));
       await tester.pumpAndSettle();
       expect(tester.widget<TechButton>(open).onPressed, isNotNull);
       await tester.tap(find.widgetWithText(TechButton, 'Calibration file'));

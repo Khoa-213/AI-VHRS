@@ -341,6 +341,15 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-11-30 – Thời gian viết trên web Manager; rút gọn nhập liệu của kỹ thuật viên ở app desktop (không đổi DB, không đổi API)** (chủ dự án: "Thêm thẻ thời gian viết vào web Manager", rồi chọn: tự chọn robot, bỏ ô lực zero, gộp 3 ô kiểm tra, nạp + kiểm tra 1 nút, 2 nút viết tiếp).
+  - Web: chi tiết job ở `/staff/robots` có khối thời gian viết (`GET /manager/jobs/{id}/writing-time`).
+  - App desktop:
+    - kỹ thuật viên chỉ có **một** robot dùng được (không phải quy tắc: mỗi robot thuộc tối đa một kỹ thuật viên, một người có thể có nhiều robot, migration 0032) thì không phải chọn, nút Chuẩn bị tự gắn robot đó; có từ 2 robot thì vẫn chọn như cũ;
+    - một ô tick thay cho 3 ô của hiệu chuẩn (backend vẫn nhận đủ 3 mục);
+    - máy trạm không có cảm biến lực (`unsensed_gripper` trong `agent.json`) thì không hiện ô lực zero ở chế độ dùng toạ độ đã lưu và đo 4 góc;
+    - "Nạp và kiểm tra" một nút (kiểm tra trước không cần bật REAL);
+    - sau khi dừng giữa tờ: 2 nút "Viết lại nét n" / "Bỏ qua, viết tiếp từ nét n+1" theo `allowed` của `PARTIAL_JOB_EXISTS`, và "Tôi đã xem giấy, viết tiếp" cho `OUTCOME_UNKNOWN` (ô gõ số vẫn ở mục nâng cao).
+  - Test Flutter 179 (thêm test cho các nút mới; các test UI không còn gọi máy chủ thật).
 - **2026-11-30 – Thời gian robot viết từng job (không đổi DB)** (chủ dự án: "Làm thời gian robot viết từng job luôn ... ghi thời gian viết thôi nha chứ đừng tính thời gian lúc bắt đầu job").
   - Agent (`runner._timed`): đo quanh từng chuyển động, mỗi lần chạy có `writing_s` (bút trên giấy), `pen_up_s` (giữa các nét), `wait_s` (kiểm tra, tạm dừng, thay giấy), giờ nét đầu / nét cuối; gửi trong `summary` khi đóng lần chạy, ghi ở `run_end`, gửi bù cũng mang theo. Chạy thử nhấc bút không có thời gian viết.
   - BE: `robot_activity.job_writing_time`, `GET /technician/jobs/{id}/writing-time`, `GET /manager/jobs/{id}/writing-time` (chỉ lần viết; lần chạy cũ chưa đo: `measured: false`); `robot-activity` có `writing_s`. FE_API_GUIDE 7z-17.

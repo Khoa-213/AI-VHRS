@@ -24,6 +24,17 @@ enum Lang {
 }
 
 const _desktopEn = {
+  'dk.auto.robot': '{code} is your only robot in service: it is attached to this job when you press Prepare.',
+  'dk.cal.allChecks': 'Frame mounted, paper clamped, force zeroed',
+  'dk.cal.noSensor': 'This workstation writes without a force sensor: there is no force zero to enter.',
+  'dk.ctl.loadCheck': 'Load and check',
+  'dk.ctl.resumeHelp': 'The robot stopped in the middle of this sheet. Look at the paper, then choose where to go on from.',
+  'dk.ctl.redoStroke': 'Write stroke {n} again',
+  'dk.ctl.skip': 'Skip it, go on from stroke {n}',
+  'dk.ctl.skipAsk': 'The half-written stroke stays as it is on the paper. Go on from the next one?',
+  'dk.ctl.unknownHelp': 'The last run ended without a result (link lost or the agent stopped). Look at the paper before going on.',
+  'dk.ctl.sawPaper': 'I looked at the paper, go on',
+  'dk.ctl.sawPaperAsk': 'You checked the sheet and it can be written on further?',
   'dk.wt.title': 'Writing time',
   'dk.wt.runs': '{n} writing runs',
   'dk.wt.sub': 'Only the time the robot spent writing this job, measured by the workstation. Not counted: the time since the job started, preparation, calibration and rehearsals.',
@@ -456,6 +467,17 @@ const _desktopEn = {
 };
 
 const _desktopJa = {
+  'dk.auto.robot': '{code} は稼働中の唯一のロボットです。「準備」を押すとこのジョブに割り当てられます。',
+  'dk.cal.allChecks': 'フレーム取付、用紙固定、力のゼロ点調整済み',
+  'dk.cal.noSensor': 'この作業端末は力センサーなしで書きます。力のゼロ点の入力は不要です。',
+  'dk.ctl.loadCheck': '読み込みと確認',
+  'dk.ctl.resumeHelp': 'ロボットはこの用紙の途中で停止しました。用紙を確認して、続きの位置を選んでください。',
+  'dk.ctl.redoStroke': 'ストローク {n} を書き直す',
+  'dk.ctl.skip': '飛ばして、ストローク {n} から続ける',
+  'dk.ctl.skipAsk': '書きかけのストロークは紙にそのまま残ります。次から続けますか？',
+  'dk.ctl.unknownHelp': '前回の実行は結果なしで終わりました（接続切れまたはエージェント停止）。続ける前に用紙を確認してください。',
+  'dk.ctl.sawPaper': '用紙を確認した、続ける',
+  'dk.ctl.sawPaperAsk': '用紙を確認し、続けて書けますか？',
   'dk.wt.title': '書き込み時間',
   'dk.wt.runs': '書き込み {n} 回',
   'dk.wt.sub': 'このジョブをロボットが書いた時間のみ（作業端末で計測）。ジョブ開始からの時間、準備、校正、試走は含みません。',
@@ -888,6 +910,17 @@ const _desktopJa = {
 };
 
 const _desktopVi = {
+  'dk.auto.robot': '{code} là robot duy nhất bạn đang dùng được: robot sẽ được gắn vào job này khi bấm Chuẩn bị.',
+  'dk.cal.allChecks': 'Đã gắn khung, kẹp giấy, đưa lực về 0',
+  'dk.cal.noSensor': 'Máy trạm này viết không có cảm biến lực: không cần nhập lực zero.',
+  'dk.ctl.loadCheck': 'Nạp và kiểm tra',
+  'dk.ctl.resumeHelp': 'Robot đã dừng giữa tờ giấy này. Xem tờ giấy rồi chọn viết tiếp từ đâu.',
+  'dk.ctl.redoStroke': 'Viết lại nét {n}',
+  'dk.ctl.skip': 'Bỏ qua, viết tiếp từ nét {n}',
+  'dk.ctl.skipAsk': 'Nét viết dở giữ nguyên trên giấy. Viết tiếp từ nét sau?',
+  'dk.ctl.unknownHelp': 'Lần chạy trước kết thúc không rõ kết quả (mất kết nối hoặc agent dừng). Xem tờ giấy trước khi viết tiếp.',
+  'dk.ctl.sawPaper': 'Tôi đã xem giấy, viết tiếp',
+  'dk.ctl.sawPaperAsk': 'Bạn đã xem tờ giấy và có thể viết tiếp trên đó?',
   'dk.wt.title': 'Thời gian viết',
   'dk.wt.runs': '{n} lần viết',
   'dk.wt.sub': 'Chỉ thời gian robot viết job này, do máy trạm đo. Không tính: thời gian từ lúc bắt đầu job, chuẩn bị, hiệu chuẩn và chạy thử.',

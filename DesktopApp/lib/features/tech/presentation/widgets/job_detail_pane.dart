@@ -69,7 +69,10 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     final disabled = flowBusy || q.hasError || q.isLoading;
     final canControl = previewJobStatuses.contains(j.status);
     final commands = ref.watch(jobCommandsProvider(j.id)).valueOrNull ?? const <RobotCommand>[];
-    final steps = jobSteps(d, verified: current != null, commands: commands);
+    // owner 2026-11-30: a technician with one robot in service does not pick it; Prepare attaches it (two or more: they pick)
+    final usable = (ref.watch(myRobotsProvider).valueOrNull?.robots ?? const <RobotStatus>[]).where((r) => !r.outOfService).toList();
+    final soleRobot = j.robotId == null && j.status == JobStatus.scheduled && usable.length == 1 ? usable.single : null;
+    final steps = jobSteps(d, verified: current != null, commands: commands, soleRobot: soleRobot);
     final live = !const [JobStatus.cancelled, JobStatus.failed, JobStatus.rewriteRequired].contains(j.status);
     final now = live ? currentStepIndex(steps) : -1;
     // One way into robot control, always in the header: it opens when the job reaches a robot step (LOAD to writing) and
@@ -264,13 +267,23 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
                   const SizedBox(height: 6),
                   Text(t('dk.st.prepareWait'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
                 ],
+                if (soleRobot != null) ...[
+                  const SizedBox(height: 6),
+                  Text(t('dk.auto.robot', {'code': soleRobot.robotCode}), style: const TextStyle(fontSize: 13, height: 1.4)),
+                ],
                 const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TechButton(
                     t('td.flow.prepare'),
                     small: true,
-                    onPressed: disabled || !gates.prepare || !stockReady ? null : () => run(() => ref.read(techApiProvider).prepare(j.id)),
+                    onPressed: disabled || !stockReady || !(gates.prepare || (soleRobot != null && current != null && j.downloadedAt != null))
+                        ? null
+                        : () => run(() async {
+                              final api = ref.read(techApiProvider);
+                              if (soleRobot != null) await api.chooseRobot(j.id, soleRobot.robotId);
+                              await api.prepare(j.id);
+                            }),
                   ),
                 ),
               ],
