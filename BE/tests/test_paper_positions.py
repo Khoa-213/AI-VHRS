@@ -77,7 +77,7 @@ def test_a_technician_saves_the_position_of_a_paper_on_their_robot(client, wcat,
     assert before["positions"] == [] and before["robot_id"] == robot
     mine = next(p for p in before["papers"] if p["id"] == wcat["paper"])
     assert mine == {"id": wcat["paper"], "code": mine["code"], "name": "Giay test A5", "size": "A5", "width_mm": 148.0,
-                    "height_mm": 210.0, "has_position": False, "standard_size": "A5", "is_active": True,
+                    "height_mm": 210.0, "has_position": False, "standard_size": "A5", "orientation": "PORTRAIT", "is_active": True,
                     "writing_area": mine["writing_area"]}
     assert mine["writing_area"]["sheet_width_mm"] is None and mine["writing_area"]["margin_top_mm"] is None
 

@@ -21,6 +21,9 @@ final _entry = RegExp(
   r'''^\s*(?:"([^"]+)"|'([^']+)')\s*:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*,?\s*(?://.*)?$''',
 );
 final _ignored = RegExp(r'''^\s*(?://.*|/\*.*|\*.*|\}.*|import\s.*|export\s.*\{\s*|export\s+type\s.*|)$''');
+/// An entry whose text is a constant imported from another file (`"oa.policy.document.title": AI_POLICY_TITLE,`, the long
+/// policy texts in FE/src/i18n/privacySource.ts): the desktop never shows those, so the line is skipped, not an error.
+final _constant = RegExp(r'''^\s*(?:"[^"]+"|'[^']+')\s*:\s*[A-Za-z_][A-Za-z0-9_.]*\s*,?\s*(?://.*)?$''');
 final _escape = RegExp(r'''\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)''');
 
 String _unescape(String s) => s.replaceAllMapped(_escape, (m) {
@@ -40,7 +43,7 @@ Map<String, String> parseDictionary(String source, String name) {
     final m = _entry.firstMatch(lines[i]);
     if (m != null) {
       out[m[1] ?? m[2]!] = _unescape(m[3] ?? m[4]!);
-    } else if (!_ignored.hasMatch(lines[i])) {
+    } else if (!_ignored.hasMatch(lines[i]) && !_constant.hasMatch(lines[i])) {
       throw FormatException('$name:${i + 1}: cannot read "${lines[i].trim()}"');
     }
   }

@@ -12,8 +12,10 @@ import '../../domain/job.dart';
 import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
 import '../widgets/job_flow.dart';
+import '../widgets/job_setup.dart';
 import '../widgets/job_workspace.dart';
 import '../widgets/job_widgets.dart';
+import '../widgets/real_switch.dart';
 import '../widgets/robot_view_3d.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
@@ -33,8 +35,8 @@ String commandError(RobotCommand c, T t) {
 }
 
 /// Robot control through the backend (FE `RobotConsole.tsx`): the app sends commands, the Robot
-/// Agent on the workstation pulls and runs them on the real arm. Order of a job: LOAD, PREFLIGHT,
-/// record the simulation, DRY_RUN (pen up), start writing, RUN, then PAUSE, RESUME, STOP. A
+/// Agent on the workstation pulls and runs them on the real arm. Order of a job: LOAD, turn REAL on, PREFLIGHT,
+/// record the simulation, mount the pen, DRY_RUN (pen up), start writing, RUN, then PAUSE, RESUME, STOP. A
 /// software Stop never replaces the physical E-Stop.
 class RobotControlScreen extends ConsumerStatefulWidget {
   final int jobId;
@@ -58,6 +60,13 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
   /// The LOAD whose operator code was put in the field (filled once per load, the operator can still change it).
   String? _filledFor;
   bool _controlBusy = false;
+
+  /// REAL is on for this job on this workstation's agent (told by [RealSwitch]); null where this computer does not run the
+  /// job's robot: the step then shows the workstation command and does not hold up the steps after it.
+  bool? _realOn;
+  /// Control commands sent and not answered yet. STOP may go out while another one waits (audit FU-13): halting the arm never
+  /// waits for the answer to an earlier PAUSE.
+  int _controlsPending = 0;
   String? _error;
   String? _notice;
 
@@ -109,10 +118,11 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
 
   /// PAUSE, RESUME, STOP, PAPER_CHANGED: never wait behind a running command.
   Future<void> _control(CommandKind kind, {String? confirm}) async {
-    if (_controlBusy) return;
+    if (_controlBusy && kind != CommandKind.stop) return;
     final t = ref.read(tProvider);
     if (confirm != null && !await confirmAction(context, t, confirm)) return;
     if (!mounted) return;
+    _controlsPending++;
     setState(() {
       _controlBusy = true;
       _error = null;
@@ -126,7 +136,11 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
       if (mounted) setState(() => _error = techErrorText(t, e));
     }
     if (!mounted) return;
-    setState(() => _controlBusy = false);
+    _controlsPending--;
+    if (_controlsPending <= 0) {
+      _controlsPending = 0;
+      setState(() => _controlBusy = false);
+    }
     await refreshJob(ref, widget.jobId);
   }
 
@@ -338,7 +352,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
             icon: Icons.stop_rounded,
             bg: AppColors.alarm,
             fg: Colors.white,
-            onTap: stopEnabled ? () => _control(CommandKind.stop, confirm: t('rb.confirmStop')) : null,
+            // FU-13: STOP stays available while another control command waits for its answer
+            onTap: online && busy ? () => _control(CommandKind.stop, confirm: t('rb.confirmStop')) : null,
           ),
         ),
       ],
@@ -469,23 +484,28 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
               onPressed: homeEnabled ? () => _home(robotId, busy: busy) : null,
             ),
           ),
-          const SizedBox(height: 16),
-          Label(t('dk.ctl.pen')),
-          const SizedBox(height: 4),
-          Text(t('dk.ctl.penHelp'), style: hint),
-          if (busy && loaded != null) ...[const SizedBox(height: 6), Text(t('dk.ctl.penBusy'), style: warn)],
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final c in const ['TL', 'TR', 'BL', 'BR'])
-              TechButton(
-                _capital(t('dk.ctl.corner.$c')),
-                small: true,
-                style: c == 'TL' ? CustomButtonStyle.primary : CustomButtonStyle.outline,
-                onPressed: penEnabled ? () => _penMount(c) : null,
-              ),
-          ]),
         ],
       ),
+    );
+    // Mount the pen (owner 2026-11-30): a step of its own after the simulation is recorded, before the dry run. The clamp
+    // comes down at a sheet corner; the pen is fitted there, then Back to the ready pose (Tools). It stays usable afterwards
+    // to change the pen.
+    final penMounted = commands.any((c) =>
+        c.jobId == j.id && c.kind == CommandKind.alignStart && c.status == CommandStatus.done && c.params['corner'] != null);
+    final penAction = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (busy && loaded != null) ...[Text(t('dk.ctl.penBusy'), style: warn), const SizedBox(height: 6)],
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final c in const ['TL', 'TR', 'BL', 'BR'])
+            TechButton(
+              _capital(t('dk.ctl.corner.$c')),
+              small: true,
+              style: c == 'TL' ? CustomButtonStyle.primary : CustomButtonStyle.outline,
+              onPressed: penEnabled ? () => _penMount(c) : null,
+            ),
+        ]),
+      ],
     );
 
     Widget resultText(String s, {bool bad = false}) => Padding(
@@ -530,6 +550,22 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         label: t('rb.do.LOAD'),
         onRun: loadEnabled ? () => _exec(CommandKind.load) : null,
       ),
+      // Turn REAL on right after LOAD (owner 2026-11-30): the agent only takes it for a loaded job, and Dry run / Run need it.
+      _Prep(
+        title: t('tw.step.real'),
+        help: t('dk.ws.desc.real'),
+        done: _realOn == true,
+        skip: _realOn == null,
+        label: t('dk.real.on'),
+        action: loaded == null
+            ? null
+            : RealSwitch(
+                jobId: j.id,
+                robotId: robotId,
+                fallback: CopyCommand(command: realEnableCommand(j.id)),
+                onChanged: (on) => setState(() => _realOn = on),
+              ),
+      ),
       _Prep(
         title: t('rb.kind.PREFLIGHT'),
         help: t('rb.help.PREFLIGHT'),
@@ -551,6 +587,13 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         result: simStale ? resultText(t('rb.simStale'), bad: true) : null,
         label: t('rb.do.record'),
         onRun: recordEnabled ? recordSimulation : null,
+      ),
+      _Prep(
+        title: t('dk.ctl.penStep'),
+        help: t('dk.ctl.penHelp'),
+        done: penMounted,
+        label: t('dk.ctl.penStep'),
+        action: penAction,
       ),
       _Prep(
         title: t('rb.kind.DRY_RUN'),
@@ -593,7 +636,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     ];
     // The step to do now: the first one not done. A step done further down (a simulation recorded earlier) keeps its tick.
     // Once writing has started there is no step left to do here; the ones not done can still be run again.
-    final active = writing ? -1 : prep.indexWhere((p) => !p.done);
+    final active = writing ? -1 : prep.indexWhere((p) => !p.done && !p.skip);
     final prepareCard = TechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -850,7 +893,24 @@ class _Prep {
   final String label;
   final VoidCallback? onRun;
   final Widget? extra;
-  const _Prep({required this.title, this.help, required this.done, this.failed = false, this.result, required this.label, this.onRun, this.extra});
+
+  /// A step whose own widget is its action (the REAL switch): shown in place of the button, also once the step is done.
+  final Widget? action;
+
+  /// Not done but not the step to do now either (REAL where this computer cannot switch it).
+  final bool skip;
+  const _Prep({
+    required this.title,
+    this.help,
+    required this.done,
+    this.failed = false,
+    this.result,
+    required this.label,
+    this.onRun,
+    this.extra,
+    this.action,
+    this.skip = false,
+  });
 }
 
 /// A step of the Prepare card as a vertical stepper: a marker with a line down to the next step, then the title and result.
@@ -935,7 +995,14 @@ class _PrepRow extends StatelessWidget {
                 children: [
                   Row(children: [Expanded(child: title), ?again]),
                   if (!later) ?step.result,
-                  if (active) ...[
+                  if (step.action != null && !later) ...[
+                    if (active && step.help != null) ...[
+                      const SizedBox(height: 4),
+                      Text(step.help!, style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.textSecondary)),
+                    ],
+                    const SizedBox(height: 8),
+                    step.action!,
+                  ] else if (active) ...[
                     if (step.help != null) ...[
                       const SizedBox(height: 4),
                       Text(step.help!, style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.textSecondary)),

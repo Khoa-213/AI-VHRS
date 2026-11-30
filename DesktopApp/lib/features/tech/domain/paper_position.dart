@@ -158,10 +158,19 @@ class WritingArea {
   }
 
   /// What the form refuses before sending (the backend checks the same and more): a [WritingAreaProblem] or null.
-  WritingAreaProblem? problem({required double standardWidthMm, required double standardHeightMm}) {
+  ///
+  /// With the Manager's [orientation] (0041) the standard size is the class lying that way and the measured sheet follows
+  /// the backend's rule (`class_mismatch`): a portrait sheet is not wider than high, a landscape one not higher than wide,
+  /// and each side is at most [classToleranceMm] over the class. Without it (an older server) the sheet fits inside the size.
+  WritingAreaProblem? problem({required double standardWidthMm, required double standardHeightMm, String? orientation}) {
     if ((sheetWidthMm == null) != (sheetHeightMm == null)) return WritingAreaProblem.sheetIncomplete;
     final w = sheetWidthMm ?? standardWidthMm, h = sheetHeightMm ?? standardHeightMm;
-    if (sheetWidthMm != null) {
+    if (sheetWidthMm != null && orientation != null) {
+      if (orientation == 'LANDSCAPE' ? w < h : w > h) return WritingAreaProblem.orientation;
+      if (w < 30 || h < 30 || w > standardWidthMm + classToleranceMm || h > standardHeightMm + classToleranceMm) {
+        return WritingAreaProblem.overClass;
+      }
+    } else if (sheetWidthMm != null) {
       final dims = [w, h]..sort(), std = [standardWidthMm, standardHeightMm]..sort();
       if (dims[0] < 30 || dims[0] > std[0] + 1e-6 || dims[1] > std[1] + 1e-6) return WritingAreaProblem.sheetTooLarge;
     }
@@ -173,7 +182,23 @@ class WritingArea {
   }
 }
 
-enum WritingAreaProblem { sheetIncomplete, sheetTooLarge, rulingIncomplete, areaTooSmall, rulingOutside }
+enum WritingAreaProblem { sheetIncomplete, sheetTooLarge, orientation, overClass, rulingIncomplete, areaTooSmall, rulingOutside }
+
+/// 0041: the size classes a Manager files a paper under, nominal and upright (backend `trajectory.CLASS_MM`).
+const paperClassMm = {
+  'A4': (210.0, 297.0), 'A5': (148.0, 210.0), 'A6': (105.0, 148.0), 'A7': (74.0, 105.0), 'A8': (52.0, 74.0),
+  'B5': (176.0, 250.0), 'B6': (125.0, 176.0), 'DL': (99.0, 210.0), 'SQ150': (150.0, 150.0),
+};
+
+/// How far a measured sheet may go beyond its class on a side (backend `CLASS_TOLERANCE_MM`).
+const classToleranceMm = 10.0;
+
+/// The class's nominal (width, height) as the sheet lies: LANDSCAPE puts the long side across (backend `nominal_mm`).
+(double, double) nominalMm(String size, String orientation) {
+  final (a, b) = paperClassMm[size] ?? paperClassMm['A4']!;
+  final lo = a < b ? a : b, hi = a < b ? b : a;
+  return orientation == 'LANDSCAPE' ? (hi, lo) : (lo, hi);
+}
 
 /// One paper entered in the catalogue (`papers[]` of the positions list), with its sheet and writing area (0040).
 class PaperOnRobot {
@@ -182,17 +207,20 @@ class PaperOnRobot {
   /// The sheet: A4 / A5 / A6 or `WxH`.
   final String size;
   final String standardSize;
+  /// 0041: PORTRAIT or LANDSCAPE as the Manager entered it; null from an older server.
+  final String? orientation;
   final bool isActive;
   final WritingArea area;
   const PaperOnRobot(
-      {required this.id, required this.name, required this.size, required this.standardSize, this.isActive = true,
-      this.area = const WritingArea()});
+      {required this.id, required this.name, required this.size, required this.standardSize, this.orientation,
+      this.isActive = true, this.area = const WritingArea()});
 
   factory PaperOnRobot.fromJson(Map<String, dynamic> j) => PaperOnRobot(
         id: j['id'] as int,
         name: j['name'] as String? ?? '',
         size: j['size'] as String? ?? '',
         standardSize: j['standard_size'] as String? ?? j['size'] as String? ?? '',
+        orientation: switch (j['orientation']) { 'PORTRAIT' => 'PORTRAIT', 'LANDSCAPE' => 'LANDSCAPE', _ => null },
         isActive: j['is_active'] as bool? ?? true,
         area: j['writing_area'] is Map<String, dynamic>
             ? WritingArea.fromJson(j['writing_area'] as Map<String, dynamic>)

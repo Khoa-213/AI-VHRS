@@ -63,6 +63,11 @@ class SettingsScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     CardHead(t('dk.settings.account')),
+                    if (auth is AuthAuthenticated && (auth.user?.mustChangePassword ?? false)) ...[
+                      // backend 0042: the Admin chose this password; nothing else works until it is changed
+                      Text(t('dk.settings.mustChange'), style: const TextStyle(color: AppColors.alarm, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 12),
+                    ],
                     if (auth is AuthAuthenticated) ...[
                       FactList([
                         (t('dk.settings.name'), valueText(auth.fullName)),
@@ -134,6 +139,7 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
     setState(() => _saving = true);
     try {
       await ref.read(authRepositoryProvider).changePassword(currentPassword: _current.text, newPassword: _next.text);
+      ref.read(authNotifierProvider.notifier).passwordChanged(_next.text);
       if (mounted) Navigator.of(context).pop(true);
     } on NetworkException catch (e) {
       if (!mounted) return;

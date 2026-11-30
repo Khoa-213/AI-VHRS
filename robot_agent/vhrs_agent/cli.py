@@ -224,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     re_ = sub.add_parser("real-enable", help="at the workstation: allow one job to run on the REAL robot for a limited time")
     re_.add_argument("--config", required=True)
     re_.add_argument("--job", type=int, default=0)
-    re_.add_argument("--minutes", type=int, default=30)
+    re_.add_argument("--minutes", type=int, default=120)        # = server.REAL_ENABLE_MAX_MINUTES
     re_.add_argument("--off", action="store_true")
     re_.add_argument("--waive-dry-run", action="store_true", dest="waive_dry_run",
                      help="skip the REAL pen-up rehearsal for this job (asks for an extra confirmation; recorded in the run log and the run record)")

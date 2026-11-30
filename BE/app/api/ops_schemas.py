@@ -817,6 +817,7 @@ class PaperOfRobot(BaseModel):
     name: str
     size: str = Field(description="0040: the sheet, A4 / A5 / A6 or WxH in mm.")
     standard_size: str | None = None
+    orientation: str = Field(default="PORTRAIT", description="0041: PORTRAIT / LANDSCAPE as the Manager entered the paper.")
     width_mm: float
     height_mm: float
     has_position: bool

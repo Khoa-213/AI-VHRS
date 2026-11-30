@@ -115,6 +115,22 @@ class TechApi {
   /// (on a PAUSED job it makes it stale), so preflight and simulation have to run again.
   Future<void> calibrate(int id, Map<String, dynamic> body) => _post('${_job(id)}/calibration', body);
 
+  /// 0041: the four corners of the order's sheet measured in the job (P0 top-left, P1 top-right, P2 bottom-left, P3
+  /// bottom-right). The backend fits the real sheet to them, calibrates the job on it and saves them as the robot's position
+  /// for that sheet (`save_position: true`).
+  Future<void> calibrateCorners(int id,
+          {required Map<String, bool> checklist,
+          required double forceZeroOffset,
+          required List<Mm3> corners,
+          Map<String, dynamic>? frameTransform}) =>
+      _post('${_job(id)}/calibration', {
+        'save_position': true,
+        'checklist': checklist,
+        'force_zero_offset': forceZeroOffset,
+        'probe_points': [for (final p in corners) {'x': p.x, 'y': p.y, 'z': p.z}],
+        if (frameTransform != null) 'frame_transform': frameTransform,
+      });
+
   /// The job takes the saved position of its paper on its robot (only the checklist and the force zero are the job's own).
   Future<void> calibrateSaved(int id, {required Map<String, bool> checklist, double? forceZeroOffset}) =>
       _post('${_job(id)}/calibration/saved', {'checklist': checklist, if (forceZeroOffset != null) 'force_zero_offset': forceZeroOffset});

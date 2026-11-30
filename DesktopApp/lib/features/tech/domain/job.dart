@@ -143,6 +143,25 @@ class Incident {
       );
 }
 
+/// One printed line of a ruled paper, where the pen tip meets its two ends on the robot (backend 0041, from this job's
+/// calibration): `y_mm` from the sheet's top edge, `start` / `end` in the robot base frame (mm).
+class RuledLine {
+  final int no;
+  final double yMm;
+  final ({double x, double y, double z}) start;
+  final ({double x, double y, double z}) end;
+  const RuledLine({required this.no, required this.yMm, required this.start, required this.end});
+
+  static ({double x, double y, double z}) _p(Object? v) {
+    final m = v is Map ? v : const {};
+    double n(Object? x) => x is num ? x.toDouble() : double.nan;
+    return (x: n(m['x']), y: n(m['y']), z: n(m['z']));
+  }
+
+  factory RuledLine.fromJson(Map<String, dynamic> j) =>
+      RuledLine(no: j['no'] as int? ?? 0, yMm: (j['y_mm'] as num?)?.toDouble() ?? 0, start: _p(j['start']), end: _p(j['end']));
+}
+
 class TechJobDetail {
   final TechJob job;
   final String orderType;
@@ -161,6 +180,11 @@ class TechJobDetail {
   final String? paperSize;
   final SavedPosition? savedPosition;
 
+  /// The sheet the job calibrates and writes on (backend 0041): `sheet` name, width and height (mm), measured or the size's
+  /// standard; and on a ruled paper with a valid calibration, every printed line on the robot.
+  final ({String sheet, double widthMm, double heightMm, bool measured})? sheet;
+  final List<RuledLine> ruledLines;
+
   const TechJobDetail({
     required this.job,
     required this.orderType,
@@ -176,6 +200,8 @@ class TechJobDetail {
     this.paperTypeId,
     this.paperSize,
     this.savedPosition,
+    this.sheet,
+    this.ruledLines = const [],
   });
 
   factory TechJobDetail.fromJson(Map<String, dynamic> j) => TechJobDetail(
@@ -195,6 +221,18 @@ class TechJobDetail {
         paperTypeId: j['paper_type_id'] as int?,
         paperSize: j['paper_size'] as String?,
         savedPosition: j['saved_position'] == null ? null : SavedPosition.fromJson(j['saved_position'] as Map<String, dynamic>),
+        sheet: j['sheet'] is Map
+            ? (
+                sheet: '${(j['sheet'] as Map)['sheet'] ?? ''}',
+                widthMm: ((j['sheet'] as Map)['width_mm'] as num?)?.toDouble() ?? 0,
+                heightMm: ((j['sheet'] as Map)['height_mm'] as num?)?.toDouble() ?? 0,
+                measured: (j['sheet'] as Map)['measured'] == true,
+              )
+            : null,
+        ruledLines: [
+          for (final l in (j['ruled_lines'] as List<dynamic>? ?? const []))
+            if (l is Map<String, dynamic>) RuledLine.fromJson(l),
+        ],
       );
 
   /// What the technician may do now. [hash] is the SHA-256 of the package this client verified.

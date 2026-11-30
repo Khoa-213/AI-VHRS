@@ -70,7 +70,7 @@ def test_checklist_needs_every_item_true():
     with pytest.raises(jr.JobRuleError):
         jr.check_checklist({})
     with pytest.raises(jr.JobRuleError):
-        jr.check_checklist({**GOOD_CHECKLIST, "pen_installed": 1})           # truthy but not True
+        jr.check_checklist({**GOOD_CHECKLIST, "paper_clamped": 1})           # truthy but not True
 
 
 def test_probe_points():
