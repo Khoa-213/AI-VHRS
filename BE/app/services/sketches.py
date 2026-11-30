@@ -62,7 +62,7 @@ class SketchService:
         if override:
             return override
         paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
-        return paper.size.value if paper else "A4"
+        return paper.sheet if paper else "A4"
 
     def _persist(self, order: Order, pages: list[tj.Page], eng: dict[str, Any], metrics: tj.Metrics,
                  similarity: float | None, complexity: str | None, note: str | None,
@@ -333,7 +333,7 @@ class SketchService:
         if self.catalog.setting("ot1_recovery_engine", "v2") != "v2":
             raise AppError(409, "BACKDROP_NOT_AVAILABLE",
                            "Ảnh nền chỉ khớp với engine phục dựng v2; hệ thống đang dùng engine khác.")
-        if paper_size not in tj.PAPER_MM:
+        if not tj.is_sheet(paper_size):
             raise AppError(422, "INVALID_PAPER_SIZE", "Khổ giấy không hợp lệ.")
         store = self._storage()
         photos = [r for r in self.orders.inputs(order.id)

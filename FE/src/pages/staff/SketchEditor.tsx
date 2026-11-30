@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowCounterClockwise, Eraser, PencilSimple, Plus, Trash } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
-import { HIT_MM, MAX_PAGES, MIN_STEP_MM, PAPER_MM, PEN_MM, SIZES, blankPage, type EditorPage, type PaperSize } from './sketchPages'
+import { HIT_MM, MAX_PAGES, MIN_STEP_MM, PEN_MM, SIZES, paperMm, blankPage, type EditorPage, type PaperSize } from './sketchPages'
 
 // A call signature, not an arrow type: scripts/check-i18n.mjs reads an arrow followed by a generic as JSX text.
 interface LoadBackdrop { (size: PaperSize): Promise<(string | null)[]> }
@@ -32,7 +32,7 @@ export default function SketchEditor({ initial, tracked = false, backdrop, busy,
   const drawing = useRef<[number, number][] | null>(null)
 
   const page = pages[cur]
-  const [w, h] = PAPER_MM[page.size]
+  const [w, h] = paperMm(page.size) ?? [210, 297]
 
   // The customer's photo under the strokes, one set of links per paper size, asked for when first needed.
   const [bg, setBg] = useState<Partial<Record<PaperSize, (string | null)[] | 'loading' | 'error'>>>({})
@@ -153,7 +153,7 @@ export default function SketchEditor({ initial, tracked = false, backdrop, busy,
             title={page.strokes.length ? t('wk.sizeLocked') : undefined}
             onChange={(e) => patchPage(cur, (p) => ({ ...p, size: e.target.value as PaperSize }))}
           >
-            {SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {(SIZES.includes(page.size) ? SIZES : [page.size, ...SIZES]).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
         {backdrop && (

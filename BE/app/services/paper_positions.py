@@ -14,6 +14,13 @@ not mirrored, and the corners must span that size (`motion.frame.sheet_mismatch`
 of the sheet's real size that fits the four measured corners best (`motion.frame.fit_sheet`); a corner further than
 `FrameChecks.max_corner_dev_mm` from it is refused (`CORNER_OFF_RECTANGLE`: measure that corner again). The measured corners
 are kept in `measured_points`. `check()` gives the same answer without saving, for the measure dialog.
+
+0040 (owner 2026-11-30): a paper may be a sheet of any size (a small letter, a card: `PaperType.sheet_width_mm` /
+`sheet_height_mm`). A position belongs to a SHEET, "A4" / "A5" / "A6" or "WxH" in mm (`trajectory.sheet_key`): two papers
+of the same real size share one. The list offers A4, A5, A6 and the sheet of every paper entered in the catalogue.
+`set_writing_area` lets the technician, who holds the sheet and a ruler, enter its real size, the margins that keep the
+pen off the printed decoration and the printed ruling; they go to the paper's `specs` with source MEASURED (the keys the
+sketch layout already reads, services/paper_look.py).
 """
 from __future__ import annotations
 
@@ -32,7 +39,8 @@ from app.services import audit
 from app.services.motion.frame import (FrameChecks, FrameError, SheetFit, build_frame, fit_sheet, sheet_mismatch,
                                        sheet_mismatch_text)
 from app.services.robot_ops import RobotOpsService
-from app.services.stroke_ai.trajectory import PAPER_MM
+from app.domain import material_specs
+from app.services.stroke_ai.trajectory import PAPER_MM, is_sheet, sheet_key, sheet_mm
 
 MIN_POINTS = 4                 # P0, P1, P2 and at least one check point: three points always lie on one plane
 MOTION_SCHEMA = "vhrs-motion/1"
@@ -44,18 +52,58 @@ def _now() -> datetime:
 
 
 def _size(value: Any) -> str | None:
-    """'A4' from a PaperSize, a string or None."""
+    """'A4' / '112x165' from a PaperSize, a string or None."""
     if value is None:
         return None
     return value.value if isinstance(value, PaperSize) else str(value)
 
 
+def holding_size(sheet: str) -> str:
+    """The smallest standard size (A6, A5, A4) that holds the sheet, either way round."""
+    dims = sorted(sheet_mm(sheet))
+    for name in ("A6", "A5", "A4"):
+        std = sorted(PAPER_MM[name])
+        if dims[0] <= std[0] + 1e-6 and dims[1] <= std[1] + 1e-6:
+            return name
+    raise KeyError(sheet)
+
+
+AREA_SPECS = ("margin_top_mm", "margin_bottom_mm", "margin_left_mm", "margin_right_mm", "line_pitch_mm", "first_line_mm")
+MIN_WRITING_MM = 10.0          # the writing area left inside the margins, each way
+AREA_NOTE = "Kỹ thuật viên đo trên tờ giấy thật (trang Vị trí giấy)"
+
+
+def writing_area(paper: PaperType) -> dict[str, Any]:
+    """The sheet's real size (null = its whole standard size), its margins and its printed ruling, each spec with its
+    source, as the technician's form shows them."""
+    specs = paper.specs or {}
+    out: dict[str, Any] = {
+        "sheet_width_mm": float(paper.sheet_width_mm) if paper.sheet_width_mm is not None else None,
+        "sheet_height_mm": float(paper.sheet_height_mm) if paper.sheet_height_mm is not None else None,
+        "sources": {}}
+    for key in AREA_SPECS:
+        item = specs.get(key)
+        out[key] = item.get("value") if isinstance(item, dict) else None
+        if isinstance(item, dict):
+            out["sources"][key] = item.get("source")
+    return out
+
+
+def _fits(sheet: str, size: str) -> bool:
+    dims, std = sorted(sheet_mm(sheet)), sorted(PAPER_MM[size])
+    return dims[0] <= std[0] + 1e-6 and dims[1] <= std[1] + 1e-6
+
+
+SHEETS_TEXT = "A4, A5, A6 hoặc RỘNGxCAO (mm, ví dụ 112x165)"
+
+
 def active_position(session: Session, robot_id: int | None, paper_size: Any, *, lock: bool = False) -> PaperPosition | None:
-    """The position in use on `robot_id` for sheets of `paper_size` (A4 / A5 / A6), or None."""
+    """The position in use on `robot_id` for the sheet `paper_size` ("A4" / "A5" / "A6" / "WxH": give `paper.sheet`), or
+    None."""
     size = _size(paper_size)
-    if robot_id is None or size not in PAPER_MM:
+    if robot_id is None or not is_sheet(size):
         return None
-    stmt = select(PaperPosition).where(PaperPosition.robot_id == robot_id, PaperPosition.paper_size == PaperSize(size),
+    stmt = select(PaperPosition).where(PaperPosition.robot_id == robot_id, PaperPosition.sheet == size,
                                        PaperPosition.is_active)
     return session.scalar(stmt.with_for_update() if lock else stmt)
 
@@ -79,7 +127,7 @@ def check_points(probe_points: list[Any], paper_size: Any, *, refuse_off: bool =
         raise AppError(422, "PROBE_ORDER_MIRRORED", "P0, P1, P2 quay ngược chiều: chữ viết ra sẽ bị soi gương. P0 là góc trên-trái, "
                        "P1 góc trên-phải, P2 góc dưới-trái, nhìn như người đọc tờ giấy.")
     size = _size(paper_size)
-    width, height = PAPER_MM[size]
+    width, height = sheet_mm(size)
     wrong = sheet_mismatch(probe_points, width, height)
     if wrong is not None:
         raise AppError(422, "SHEET_SIZE_MISMATCH", sheet_mismatch_text(wrong, size), wrong)
@@ -116,10 +164,10 @@ class PaperPositionService:
         out = []
         for r in rows:
             paper = papers.get(r.paper_type_id or 0)
-            size = _size(r.paper_size)
+            size = r.sheet or _size(r.paper_size)
             fit = _fit_of(r.measured_points, size)
-            out.append({"id": r.id, "robot_id": r.robot_id, "paper_size": size, "width_mm": PAPER_MM[size][0],
-                        "height_mm": PAPER_MM[size][1], "paper_type_id": r.paper_type_id,
+            out.append({"id": r.id, "robot_id": r.robot_id, "paper_size": size, "standard_size": _size(r.paper_size),
+                        "width_mm": sheet_mm(size)[0], "height_mm": sheet_mm(size)[1], "paper_type_id": r.paper_type_id,
                         "paper_code": paper.code if paper else "", "paper_name": paper.name if paper else "",
                         "probe_points": r.probe_points, "measured_points": r.measured_points, "fit": fit,
                         "frame_transform": r.frame_transform,
@@ -138,12 +186,18 @@ class PaperPositionService:
             stmt = stmt.where(PaperPosition.is_active)
         rows = list(self.session.scalars(stmt.order_by(PaperPosition.is_active.desc(), PaperPosition.created_at.desc(),
                                                        PaperPosition.id.desc())))
-        saved = {_size(r.paper_size) for r in rows if r.is_active}
-        on_sale = list(self.session.scalars(select(PaperType).where(PaperType.is_active).order_by(PaperType.name)))
-        papers = [{"id": p.id, "code": p.code, "name": p.name, "size": p.size.value, "width_mm": PAPER_MM[p.size.value][0],
-                   "height_mm": PAPER_MM[p.size.value][1], "has_position": p.size.value in saved} for p in on_sale]
-        sizes = [{"size": s, "width_mm": PAPER_MM[s][0], "height_mm": PAPER_MM[s][1], "has_position": s in saved,
-                  "papers": [p.name for p in on_sale if p.size.value == s]} for s in SIZES if s in PAPER_MM]
+        saved = {r.sheet for r in rows if r.is_active}
+        # 0040: every paper entered in the catalogue (on sale or not), so any sheet can be measured before it is sold
+        entered = list(self.session.scalars(select(PaperType).order_by(PaperType.is_active.desc(), PaperType.name)))
+        papers = [{"id": p.id, "code": p.code, "name": p.name, "size": p.sheet, "standard_size": p.size.value,
+                   "width_mm": sheet_mm(p.sheet)[0], "height_mm": sheet_mm(p.sheet)[1], "has_position": p.sheet in saved,
+                   "is_active": p.is_active, "writing_area": writing_area(p)} for p in entered]
+        extra = {p.sheet for p in entered} - set(SIZES)
+        sheets = list(SIZES) + sorted(extra, key=lambda k: (-sheet_mm(k)[0] * sheet_mm(k)[1], k))
+        sizes = [{"size": s, "standard_size": holding_size(s), "custom": s not in PAPER_MM, "width_mm": sheet_mm(s)[0],
+                  "height_mm": sheet_mm(s)[1], "has_position": s in saved,
+                  "papers": [p.name for p in entered if p.sheet == s and p.is_active],
+                  "paper_ids": [p.id for p in entered if p.sheet == s]} for s in sheets]
         return {"robot_id": robot.id, "robot_code": robot.code, "positions": self.out(rows), "sizes": sizes, "papers": papers,
                 "size_tolerance_mm": FrameChecks().max_sheet_size_dev_mm}
 
@@ -151,10 +205,10 @@ class PaperPositionService:
         """What saving these corners would store, without saving: the fitted corners and each corner's deviation. Errors
         other than a corner too far off (mirrored, wrong size, ...) are raised as on save."""
         self._robots._robot(robot_id, write=True)
-        if paper_size not in PAPER_MM:
-            raise AppError(422, "PAPER_SIZE_REQUIRED", f"Chọn khổ giấy cần đo ({', '.join(SIZES)}).", {"paper_size": paper_size})
+        if not is_sheet(paper_size):
+            raise AppError(422, "PAPER_SIZE_REQUIRED", f"Chọn khổ giấy cần đo ({SHEETS_TEXT}).", {"paper_size": paper_size})
         fit = check_points(probe_points, paper_size, refuse_off=False)
-        return {"paper_size": paper_size, "width_mm": PAPER_MM[paper_size][0], "height_mm": PAPER_MM[paper_size][1],
+        return {"paper_size": paper_size, "width_mm": sheet_mm(paper_size)[0], "height_mm": sheet_mm(paper_size)[1],
                 "probe_points": fit.points, "measured_points": probe_points, **fit.to_dict()}
 
     # ------------------------------------------------------------------ writes
@@ -166,14 +220,14 @@ class PaperPositionService:
         paper = None
         if paper_type_id is not None:
             paper = self.session.get(PaperType, paper_type_id)
-            if paper is None or not paper.is_active:
-                raise AppError(404, "PAPER_NOT_FOUND", "Không tìm thấy loại giấy, hoặc loại giấy đã ngừng dùng.")
-        size = paper_size or (paper.size.value if paper else None)
-        if size not in PAPER_MM:
-            raise AppError(422, "PAPER_SIZE_REQUIRED", f"Chọn khổ giấy cần đo ({', '.join(SIZES)}).", {"paper_size": paper_size})
-        if paper is not None and paper.size.value != size:
-            raise AppError(422, "PAPER_SIZE_CONFLICT", f"Loại giấy {paper.name} là khổ {paper.size.value}, không phải {size}.",
-                           {"paper_size": size, "paper_type_size": paper.size.value})
+            if paper is None:
+                raise AppError(404, "PAPER_NOT_FOUND", "Không tìm thấy loại giấy.")
+        size = paper_size or (paper.sheet if paper else None)
+        if not is_sheet(size):
+            raise AppError(422, "PAPER_SIZE_REQUIRED", f"Chọn khổ giấy cần đo ({SHEETS_TEXT}).", {"paper_size": paper_size})
+        if paper is not None and paper.sheet != size:
+            raise AppError(422, "PAPER_SIZE_CONFLICT", f"Loại giấy {paper.name} là khổ {paper.sheet}, không phải {size}.",
+                           {"paper_size": size, "paper_type_size": paper.sheet})
         fit = check_points(probe_points, size)
         if frame_transform is not None and frame_transform.get("schema") != MOTION_SCHEMA:
             raise AppError(422, "INVALID_CONFIG", f"Khối thông số chuyển động phải có schema = {MOTION_SCHEMA} "
@@ -182,7 +236,7 @@ class PaperPositionService:
         if old is not None:
             old.is_active, old.retired_at, old.retired_by = False, _now(), self.actor.id
             self.session.flush()                               # before the insert: one row in use per robot and size
-        row = PaperPosition(robot_id=robot.id, paper_size=PaperSize(size), paper_type_id=paper.id if paper else None,
+        row = PaperPosition(robot_id=robot.id, paper_size=PaperSize(holding_size(size)), sheet=size, paper_type_id=paper.id if paper else None,
                             probe_points=fit.points, measured_points=probe_points, frame_transform=frame_transform,
                             note=(note or "").strip() or None,
                             is_active=True, measured_by=self.actor.id)
@@ -196,6 +250,65 @@ class PaperPositionService:
                                             "has_motion": _has_motion(frame_transform)},
                      ip=self.ip)
         return row
+
+    def set_writing_area(self, paper_id: int, area: dict[str, Any]) -> PaperType:
+        """0040: the real sheet, its margins and its printed ruling, as the technician measured them on the sheet. The form
+        is sent whole: a field left null is removed (a margin nobody gives keeps the layout's smallest margin, no ruling
+        = a plain sheet). Values are stored in the paper's specs with source MEASURED; other specs stay as they are."""
+        paper = self.session.scalar(select(PaperType).where(PaperType.id == paper_id).with_for_update())
+        if paper is None:
+            raise AppError(404, "PAPER_NOT_FOUND", "Không tìm thấy loại giấy.")
+
+        def bad(code: str, message: str, **details: Any) -> AppError:
+            return AppError(422, code, message, details or None)
+
+        w, h = area.get("sheet_width_mm"), area.get("sheet_height_mm")
+        if (w is None) != (h is None):
+            raise bad("SHEET_SIZE_INCOMPLETE", "Nhập cả chiều rộng và chiều cao tờ giấy, hoặc bỏ trống cả hai (cả khổ "
+                      f"{paper.size.value}).")
+        if w is not None:
+            try:
+                sheet = sheet_key(w, h)
+            except ValueError as exc:
+                raise bad("SHEET_SIZE_INVALID", f"Kích thước tờ giấy không dùng được: {exc}.", sheet_width_mm=w,
+                          sheet_height_mm=h) from None
+            if not _fits(sheet, paper.size.value):
+                raise bad("SHEET_LARGER_THAN_SIZE", f"Tờ {w:g} × {h:g} mm không nằm vừa khổ {paper.size.value} của loại giấy "
+                          f"{paper.name}. Manager đổi khổ của loại giấy trước.", sheet=sheet, paper_size=paper.size.value)
+        else:
+            sheet = paper.size.value
+        width, height = sheet_mm(sheet)
+
+        vals = {k: area.get(k) for k in AREA_SPECS}
+        if (vals["line_pitch_mm"] is None) != (vals["first_line_mm"] is None):
+            raise bad("RULING_INCOMPLETE", "Dòng kẻ cần cả khoảng cách giữa hai dòng và vị trí dòng đầu tiên; giấy trơn thì "
+                      "bỏ trống cả hai.")
+        m = {s_: float(vals[f"margin_{s_}_mm"] or 0) for s_ in ("top", "bottom", "left", "right")}
+        if width - m["left"] - m["right"] < MIN_WRITING_MM or height - m["top"] - m["bottom"] < MIN_WRITING_MM:
+            raise bad("WRITING_AREA_TOO_SMALL", f"Lề quá lớn: vùng viết còn lại phải ít nhất {MIN_WRITING_MM:g} mm mỗi chiều "
+                      f"(tờ {width:g} × {height:g} mm).", margins=m, width_mm=width, height_mm=height)
+        if vals["first_line_mm"] is not None:
+            first = float(vals["first_line_mm"])
+            if not m["top"] < first <= height - m["bottom"]:
+                raise bad("RULING_OUTSIDE_AREA", f"Dòng kẻ đầu tiên ({first:g} mm từ mép trên) phải nằm dưới lề trên "
+                          f"({m['top']:g} mm) và trên lề dưới ({height - m['bottom']:g} mm).", first_line_mm=first)
+
+        specs = {k: v for k, v in (paper.specs or {}).items() if k not in AREA_SPECS}
+        for key, value in vals.items():
+            if value is not None:
+                specs[key] = {"value": value, "source": "MEASURED", "note": AREA_NOTE}
+        try:
+            specs = material_specs.validate("paper", specs)
+        except material_specs.SpecError as exc:
+            raise AppError(422, "INVALID_SPECS", exc.message, {"key": exc.key}) from None
+        old = writing_area(paper)
+        paper.sheet_width_mm, paper.sheet_height_mm = w, h
+        paper.specs = specs
+        self.session.flush()
+        new = writing_area(paper)
+        audit.record(self.session, actor_id=self.actor.id, action="PAPER_WRITING_AREA_SET", entity_type="paper_type",
+                     entity_id=paper.id, old=old, new={**new, "sheet": sheet}, ip=self.ip)
+        return paper
 
     def retire(self, position_id: int, reason: str) -> PaperPosition:
         """Takes a saved position out of use (the fixture moved, the measurement was wrong). A job on a paper of that size
@@ -212,7 +325,7 @@ class PaperPositionService:
         row.is_active, row.retired_at, row.retired_by = False, _now(), self.actor.id
         self.session.flush()
         audit.record(self.session, actor_id=self.actor.id, action="PAPER_POSITION_RETIRE", entity_type="paper_position",
-                     entity_id=row.id, new={"robot_id": row.robot_id, "paper_size": _size(row.paper_size),
+                     entity_id=row.id, new={"robot_id": row.robot_id, "paper_size": row.sheet,
                                             "paper_type_id": row.paper_type_id}, reason=reason,
                      ip=self.ip)
         return row
@@ -223,7 +336,7 @@ def _fit_of(measured: Any, size: str) -> dict[str, Any] | None:
     if not isinstance(measured, list) or len(measured) < 4:
         return None
     try:
-        return fit_sheet(measured, *PAPER_MM[size]).to_dict()
+        return fit_sheet(measured, *sheet_mm(size)).to_dict()
     except FrameError:
         return None
 

@@ -196,15 +196,15 @@ class TechnicianJobService:
         ink = self.catalog.ink(order.ink_color_id) if order.ink_color_id else None
         cal = self.calibrations.valid(job.id)
         from app.services.paper_positions import _has_motion, active_position        # late: it imports robot_ops
-        pos = active_position(self.session, job.robot_id, paper.size if paper else None)
+        pos = active_position(self.session, job.robot_id, paper.sheet if paper else None)
         saved = None if pos is None else {
-            "id": pos.id, "paper_size": pos.paper_size.value, "paper_type_id": pos.paper_type_id,
+            "id": pos.id, "paper_size": pos.sheet, "paper_type_id": pos.paper_type_id,
             "probes": len(pos.probe_points or []),
             "has_motion": _has_motion(pos.frame_transform), "measured_at": pos.created_at,
             "measured_by_name": getattr(self.accounts.get(pos.measured_by), "full_name", "") if pos.measured_by else "",
             "note": pos.note}
         return {"order_type": order.order_type.value, "quantity": order.quantity, "eta": order.eta,
-                "paper_type_id": order.paper_type_id, "paper_size": paper.size.value if paper else None,
+                "paper_type_id": order.paper_type_id, "paper_size": paper.sheet if paper else None,
                 "saved_position": saved,
                 "copies_written": len(self._written_runs(job.id)),
                 "open_run": self._open_run_info(job.id),
@@ -404,15 +404,15 @@ class TechnicianJobService:
         job = self._job(job_id)
         order = self.orders.get(job.order_id)
         paper = self.catalog.paper(order.paper_type_id) if order and order.paper_type_id else None
-        pos = active_position(self.session, job.robot_id, paper.size if paper else None)
+        pos = active_position(self.session, job.robot_id, paper.sheet if paper else None)
         if pos is None:
             raise AppError(409, "PAPER_POSITION_MISSING", f"Robot này chưa có toạ độ đã lưu cho khổ "
-                           f"{paper.size.value if paper else 'giấy của đơn'}. Đo các góc giấy rồi lưu toạ độ, hoặc hiệu chuẩn riêng cho job.",
+                           f"{paper.sheet if paper else 'giấy của đơn'}. Đo các góc giấy rồi lưu toạ độ, hoặc hiệu chuẩn riêng cho job.",
                            {"robot_id": job.robot_id, "paper_type_id": order.paper_type_id if order else None,
-                            "paper_size": paper.size.value if paper else None})
+                            "paper_size": paper.sheet if paper else None})
         # the corners still span the size they were saved for; a saved row is not refused again for a corner off its rectangle
         # (0038 rows are the fitted rectangle; rows saved before keep the corners as they were measured)
-        check_points(pos.probe_points, pos.paper_size, refuse_off=False)
+        check_points(pos.probe_points, pos.sheet, refuse_off=False)
         return self.calibrate(job_id, checklist=checklist, force_zero_offset=force_zero_offset,
                               probe_points=pos.probe_points, frame_transform=pos.frame_transform, height_map=None,
                               force_curve=None, saved_position_id=pos.id)
@@ -476,7 +476,11 @@ class TechnicianJobService:
         if pages is None:
             return {"status": "FAIL", "passed": False, "errors": [],
                     "error_texts": ["PACKAGE_UNREADABLE: không đọc được quỹ đạo để kiểm tra"]}
-        rep, _ = motion_validate.validate(pages, cal.probe_points, cfg, ws, require_box=True)
+        from app.services import paper_look
+        paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
+        grid = paper_look.grid_of(paper)                       # 0040: stay off the paper's printed decoration
+        rep, _ = motion_validate.validate(pages, cal.probe_points, cfg, ws, require_box=True,
+                                          writing_area=grid.safe if grid is not None else None)
         out = rep.as_dict()
         out.update({"status": "PASS" if rep.passed else "FAIL", "error_texts": rep.error_texts()})
         return out

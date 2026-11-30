@@ -201,7 +201,7 @@ class ManagerCatalogService:
         face = cv2.imdecode(np.frombuffer(stored, np.uint8), cv2.IMREAD_COLOR)
         if face is None:
             return {}
-        found = sheet_reading.read(face, row.size.value)
+        found = sheet_reading.read(face, row.sheet)
         specs = dict(row.specs or {})
         changed: dict[str, Any] = {}
         for key in FACE_READ_KEYS:
@@ -227,18 +227,18 @@ class ManagerCatalogService:
         With `read` (the default) the picture is also read for the paper's colour and printed ruling, so that a new paper
         needs nothing but this upload to appear in the sketch with the text on its lines (`_specs_from_face`)."""
         from app.services import paper_look
-        from app.services.stroke_ai.trajectory import PAPER_MM
+        from app.services.stroke_ai.trajectory import sheet_mm
         row = self._locked(PaperType, paper_id, "Không tìm thấy loại giấy.")
         if media is None:
             raise AppError(503, "STORAGE_NOT_CONFIGURED", "Chưa cấu hình dịch vụ lưu trữ file.")
         stored, width, height = catalog_media.normalise(data, max_side=paper_look.FACE_MAX_SIDE)
-        sheet_w, sheet_h = PAPER_MM[row.size.value]
+        sheet_w, sheet_h = sheet_mm(row.sheet)
         off = abs(width / height - sheet_w / sheet_h) / (sheet_w / sheet_h)
         if off > FACE_ASPECT_TOLERANCE:
             raise AppError(422, "FACE_WRONG_SHAPE",
-                           f"Ảnh mặt giấy phải là cả tờ {row.size.value} đặt đứng ({sheet_w:g} × {sheet_h:g} mm, tỉ lệ "
+                           f"Ảnh mặt giấy phải là cả tờ {row.sheet} đặt đứng ({sheet_w:g} × {sheet_h:g} mm, tỉ lệ "
                            f"{sheet_w / sheet_h:.3f}); ảnh này {width} × {height} (tỉ lệ {width / height:.3f}). Hãy cắt ảnh "
-                           "sát bốn mép tờ giấy.", {"width": width, "height": height, "paper_size": row.size.value})
+                           "sát bốn mép tờ giấy.", {"width": width, "height": height, "paper_size": row.sheet})
         path = catalog_media.object_path("paper", row.id, stored, prefix="face-")
         old = row.face_path
         media.write(path, stored, catalog_media.CONTENT_TYPE, max_age=IMAGE_MAX_AGE)

@@ -27,7 +27,7 @@ from app.core.errors import AppError
 from app.services import image_guard
 from app.services.handwriting_image import _apply_orientation
 from app.services.stroke_ai.regions import RegionDraft, label_for
-from app.services.stroke_ai.trajectory import PAPER_MM, Page, Stroke
+from app.services.stroke_ai.trajectory import sheet_mm, Page, Stroke
 
 MAX_SIDE_PX = 1600
 MAX_STROKES = 4000
@@ -535,7 +535,7 @@ def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_bo
     similarity = round(100.0 * inter / union, 2) if union else 0.0
 
     # fit onto the paper, centred
-    pw, ph = PAPER_MM[paper_size]
+    pw, ph = sheet_mm(paper_size)
     s = min((pw - 2 * margin_mm) / w, (ph - 2 * margin_mm) / h)
     ox, oy = (pw - w * s) / 2, (ph - h * s) / 2
     page = Page(paper_size)

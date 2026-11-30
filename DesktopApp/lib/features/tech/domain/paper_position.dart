@@ -60,19 +60,143 @@ class PaperPosition {
       );
 }
 
-/// A sheet size the robot can measure (`sizes[]`, 0037): A4, A5 or A6, with the papers on sale of that size.
+/// A sheet the robot can measure (`sizes[]`, 0037): A4, A5 or A6, with the papers on sale of that size. 0040: also the
+/// sheet of every paper entered in the catalogue that is not a whole standard size, named `WxH` in mm (e.g. `112x165`).
 class PaperKind {
   final String size;
   final double? widthMm;
   final double? heightMm;
   final List<String> papers;
-  const PaperKind({required this.size, this.widthMm, this.heightMm, this.papers = const []});
+  /// 0040: a sheet that is not a whole A4 / A5 / A6.
+  final bool custom;
+  /// 0040: the standard size that holds the sheet (A4 / A5 / A6).
+  final String? standardSize;
+  /// 0040: every paper entered with this sheet (on sale or not).
+  final List<int> paperIds;
+  const PaperKind(
+      {required this.size, this.widthMm, this.heightMm, this.papers = const [], this.custom = false, this.standardSize,
+      this.paperIds = const []});
 
   factory PaperKind.fromJson(Map<String, dynamic> j) => PaperKind(
         size: j['size'] as String? ?? '',
         widthMm: (j['width_mm'] as num?)?.toDouble(),
         heightMm: (j['height_mm'] as num?)?.toDouble(),
         papers: [for (final n in (j['papers'] as List<dynamic>? ?? const [])) n as String],
+        custom: j['custom'] as bool? ?? false,
+        standardSize: j['standard_size'] as String?,
+        paperIds: [for (final n in (j['paper_ids'] as List<dynamic>? ?? const [])) n as int],
+      );
+}
+
+/// 0040: what a paper asks of the pen, entered by the technician on the sheet itself (`writing_area` of `papers[]`,
+/// `PUT /technician/papers/{id}/writing-area`). The real sheet ([sheetWidthMm] x [sheetHeightMm], null = its whole standard
+/// size), the margins that keep the pen off the printed decoration, and the printed ruling as even lines: the first one
+/// [firstLineMm] from the top edge, then one every [linePitchMm]. Null = not given.
+class WritingArea {
+  final double? sheetWidthMm;
+  final double? sheetHeightMm;
+  final double? marginTopMm;
+  final double? marginBottomMm;
+  final double? marginLeftMm;
+  final double? marginRightMm;
+  final double? linePitchMm;
+  final double? firstLineMm;
+  /// SUPPLIER / MEASURED / ASSUMED per spec given (ASSUMED = read from a photo, not measured yet).
+  final Map<String, String> sources;
+  const WritingArea(
+      {this.sheetWidthMm,
+      this.sheetHeightMm,
+      this.marginTopMm,
+      this.marginBottomMm,
+      this.marginLeftMm,
+      this.marginRightMm,
+      this.linePitchMm,
+      this.firstLineMm,
+      this.sources = const {}});
+
+  static double? _n(Object? v) => (v as num?)?.toDouble();
+
+  factory WritingArea.fromJson(Map<String, dynamic> j) => WritingArea(
+        sheetWidthMm: _n(j['sheet_width_mm']),
+        sheetHeightMm: _n(j['sheet_height_mm']),
+        marginTopMm: _n(j['margin_top_mm']),
+        marginBottomMm: _n(j['margin_bottom_mm']),
+        marginLeftMm: _n(j['margin_left_mm']),
+        marginRightMm: _n(j['margin_right_mm']),
+        linePitchMm: _n(j['line_pitch_mm']),
+        firstLineMm: _n(j['first_line_mm']),
+        sources: {
+          if (j['sources'] case final Map<dynamic, dynamic> m)
+            for (final e in m.entries)
+              if (e.value != null) '${e.key}': '${e.value}',
+        },
+      );
+
+  /// The whole form, as the backend takes it (a null field is removed there).
+  Map<String, dynamic> toJson() => {
+        'sheet_width_mm': sheetWidthMm,
+        'sheet_height_mm': sheetHeightMm,
+        'margin_top_mm': marginTopMm,
+        'margin_bottom_mm': marginBottomMm,
+        'margin_left_mm': marginLeftMm,
+        'margin_right_mm': marginRightMm,
+        'line_pitch_mm': linePitchMm,
+        'first_line_mm': firstLineMm,
+      };
+
+  bool get hasMargins => [marginTopMm, marginBottomMm, marginLeftMm, marginRightMm].any((v) => v != null);
+  bool get ruled => linePitchMm != null && firstLineMm != null;
+  bool get isEmpty => !hasMargins && !ruled && sheetWidthMm == null;
+  bool get anyAssumed => sources.values.contains('ASSUMED');
+
+  /// How many printed lines fit between the first line and the bottom margin of a sheet [heightMm] high (0 when not ruled).
+  int lineCount(double heightMm) {
+    if (!ruled || linePitchMm! <= 0) return 0;
+    final last = heightMm - (marginBottomMm ?? 0);
+    if (firstLineMm! > last) return 0;
+    return ((last - firstLineMm!) / linePitchMm! + 1e-6).floor() + 1;
+  }
+
+  /// What the form refuses before sending (the backend checks the same and more): a [WritingAreaProblem] or null.
+  WritingAreaProblem? problem({required double standardWidthMm, required double standardHeightMm}) {
+    if ((sheetWidthMm == null) != (sheetHeightMm == null)) return WritingAreaProblem.sheetIncomplete;
+    final w = sheetWidthMm ?? standardWidthMm, h = sheetHeightMm ?? standardHeightMm;
+    if (sheetWidthMm != null) {
+      final dims = [w, h]..sort(), std = [standardWidthMm, standardHeightMm]..sort();
+      if (dims[0] < 30 || dims[0] > std[0] + 1e-6 || dims[1] > std[1] + 1e-6) return WritingAreaProblem.sheetTooLarge;
+    }
+    if ((linePitchMm == null) != (firstLineMm == null)) return WritingAreaProblem.rulingIncomplete;
+    final top = marginTopMm ?? 0, bottom = marginBottomMm ?? 0, left = marginLeftMm ?? 0, right = marginRightMm ?? 0;
+    if (w - left - right < 10 || h - top - bottom < 10) return WritingAreaProblem.areaTooSmall;
+    if (firstLineMm != null && !(firstLineMm! > top && firstLineMm! <= h - bottom)) return WritingAreaProblem.rulingOutside;
+    return null;
+  }
+}
+
+enum WritingAreaProblem { sheetIncomplete, sheetTooLarge, rulingIncomplete, areaTooSmall, rulingOutside }
+
+/// One paper entered in the catalogue (`papers[]` of the positions list), with its sheet and writing area (0040).
+class PaperOnRobot {
+  final int id;
+  final String name;
+  /// The sheet: A4 / A5 / A6 or `WxH`.
+  final String size;
+  final String standardSize;
+  final bool isActive;
+  final WritingArea area;
+  const PaperOnRobot(
+      {required this.id, required this.name, required this.size, required this.standardSize, this.isActive = true,
+      this.area = const WritingArea()});
+
+  factory PaperOnRobot.fromJson(Map<String, dynamic> j) => PaperOnRobot(
+        id: j['id'] as int,
+        name: j['name'] as String? ?? '',
+        size: j['size'] as String? ?? '',
+        standardSize: j['standard_size'] as String? ?? j['size'] as String? ?? '',
+        isActive: j['is_active'] as bool? ?? true,
+        area: j['writing_area'] is Map<String, dynamic>
+            ? WritingArea.fromJson(j['writing_area'] as Map<String, dynamic>)
+            : const WritingArea(),
       );
 }
 
@@ -96,7 +220,14 @@ class RobotPapers {
   final List<PaperKind> sizes;
   final List<PaperPosition> positions;
   final double toleranceMm;
-  const RobotPapers({required this.robotId, required this.robotCode, required this.sizes, required this.positions, this.toleranceMm = 10});
+  /// 0040: every paper entered, with its sheet and writing area (older servers: without them).
+  final List<PaperOnRobot> papers;
+  const RobotPapers(
+      {required this.robotId, required this.robotCode, required this.sizes, required this.positions, this.toleranceMm = 10,
+      this.papers = const []});
+
+  /// The papers whose sheet is [size].
+  List<PaperOnRobot> papersOf(String size) => [for (final p in papers) if (p.size == size) p];
 
   factory RobotPapers.fromJson(Map<String, dynamic> j) => RobotPapers(
         robotId: j['robot_id'] as int,
@@ -108,6 +239,10 @@ class RobotPapers {
           for (final p in (j['positions'] as List<dynamic>? ?? const [])) PaperPosition.fromJson(p as Map<String, dynamic>),
         ],
         toleranceMm: (j['size_tolerance_mm'] as num?)?.toDouble() ?? 10,
+        papers: [
+          for (final p in (j['papers'] as List<dynamic>? ?? const []))
+            if (p is Map<String, dynamic> && p['id'] is int) PaperOnRobot.fromJson(p),
+        ],
       );
 
   /// The position in use for [size], or null when that size was never measured (or was taken out of use).

@@ -8,6 +8,7 @@ robot transform, FR-37) is a later phase and consumes this format.
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -18,6 +19,8 @@ from app.core.errors import AppError
 
 FORMAT = "vhrs-trajectory/1"
 PAPER_MM = {"A6": (105.0, 148.0), "A5": (148.0, 210.0), "A4": (210.0, 297.0)}  # BR-07: up to A4
+SHEET_MIN_MM = 30.0          # 2026-11-30: a sheet of any size (paper_types.sheet_width_mm / sheet_height_mm, 0040)
+_SHEET_KEY = re.compile(r"^(\d{2,3}(?:\.5)?)x(\d{2,3}(?:\.5)?)$")
 MAX_PAGES = 10
 MAX_POINTS = 400_000
 STROKE_KINDS = {"base", "mark", "canvas", "manual", "watermark"}   # watermark: U8 physical line (physical_mark.py)
@@ -27,6 +30,46 @@ STROKE_KINDS = {"base", "mark", "canvas", "manual", "watermark"}   # watermark: 
 AVG_SPEED_FACTOR = 0.6        # average writing speed = factor x pen v_max (curvature slows the pen)
 TRAVEL_SPEED_MM_S = 100.0     # pen-up travel between strokes
 PEN_CYCLE_SEC = 0.5           # lift + lower per stroke
+
+
+def sheet_key(width_mm: float, height_mm: float) -> str:
+    """The name of a sheet of this size: "A4" / "A5" / "A6" when it is one, else "WxH" in mm (half millimetres).
+    Raises ValueError for a sheet the robot cannot write on (each side 30 mm or more, fits inside an A4)."""
+    w, h = round(float(width_mm) * 2) / 2, round(float(height_mm) * 2) / 2
+    if not (math.isfinite(w) and math.isfinite(h)) or min(w, h) < SHEET_MIN_MM:
+        raise ValueError(f"mỗi cạnh tờ giấy tối thiểu {SHEET_MIN_MM:g} mm")
+    a4 = sorted(PAPER_MM["A4"])
+    if sorted((w, h))[0] > a4[0] or sorted((w, h))[1] > a4[1]:
+        raise ValueError("tờ giấy phải nằm vừa trong khổ A4 (210 × 297 mm)")
+    for name, dims in PAPER_MM.items():
+        if dims == (w, h):
+            return name
+    return f"{w:g}x{h:g}"
+
+
+def sheet_mm(size: Any) -> tuple[float, float]:
+    """Width and height (mm) of a sheet named "A4" / "A5" / "A6" or "WxH". KeyError for anything else."""
+    size = getattr(size, "value", size)
+    if size in PAPER_MM:
+        return PAPER_MM[size]
+    m = _SHEET_KEY.match(size) if isinstance(size, str) else None
+    if m is None:
+        raise KeyError(size)
+    w, h = float(m.group(1)), float(m.group(2))
+    try:
+        if sheet_key(w, h) != size:
+            raise KeyError(size)
+    except ValueError:
+        raise KeyError(size) from None
+    return w, h
+
+
+def is_sheet(size: Any) -> bool:
+    try:
+        sheet_mm(size)
+    except KeyError:
+        return False
+    return True
 
 
 @dataclass
@@ -48,11 +91,11 @@ class Page:
 
     @property
     def width_mm(self) -> float:
-        return PAPER_MM[self.paper_size][0]
+        return sheet_mm(self.paper_size)[0]
 
     @property
     def height_mm(self) -> float:
-        return PAPER_MM[self.paper_size][1]
+        return sheet_mm(self.paper_size)[1]
 
 
 @dataclass(frozen=True)
@@ -114,8 +157,8 @@ def parse(data: Any) -> list[Page]:
     pages, n_points = [], 0
     for i, rp in enumerate(raw_pages):
         size = (rp.get("paper") or {}).get("size") if isinstance(rp, dict) else None
-        if size not in PAPER_MM:
-            raise bad(f"trang {i + 1}: khổ giấy phải là A6, A5 hoặc A4")
+        if not is_sheet(size):
+            raise bad(f"trang {i + 1}: khổ giấy phải là A6, A5, A4 hoặc RỘNGxCAO (mm)")
         page = Page(paper_size=size)
         for j, rs in enumerate(rp.get("strokes") or []):
             kind = rs.get("kind", "manual") if isinstance(rs, dict) else None

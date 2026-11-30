@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from app.core.errors import AppError
 from app.domain.text_layout import CharStyle, Margins, PaperGrid, TextLayout
 from app.services.stroke_ai import text_to_stroke as tts
-from app.services.stroke_ai.trajectory import MAX_PAGES, PAPER_MM, Page, Stroke
+from app.services.stroke_ai.trajectory import MAX_PAGES, sheet_mm, Page, Stroke
 
 SLANT = math.tan(math.radians(12.0))      # italic: x += (baseline - y) * SLANT
 BASELINE_U = 9.0                          # Hershey baseline
@@ -94,7 +94,7 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
     styles = layout.styles_for(len(unicodedata.normalize("NFC", text)))
     cells = _cells(text, styles)
     base_k = font_size_mm / tts.CAP_UNITS
-    width_mm, height_mm = PAPER_MM[paper_size]
+    width_mm, height_mm = sheet_mm(paper_size)
     chosen = margins or Margins.even(margin_mm)
     m = tts.writing_area(grid.margins(chosen) if grid else chosen, paper_size)
     ruled = grid is not None and grid.ruled

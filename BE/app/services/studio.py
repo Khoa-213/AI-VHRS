@@ -423,7 +423,7 @@ class StudioService:
 
     def _paper_size(self, c: dict[str, Any]) -> str:
         paper = self.catalog.paper(c["paper_type_id"]) if c.get("paper_type_id") else None
-        return paper.size.value if paper else "A4"                 # as the workshop's sketch when no paper is chosen
+        return paper.sheet if paper else "A4"                 # as the workshop's sketch when no paper is chosen
 
     def _pen(self, c: dict[str, Any]) -> tuple[float, str | None]:
         pen = self.catalog.pen(c["pen_type_id"]) if c.get("pen_type_id") else None
