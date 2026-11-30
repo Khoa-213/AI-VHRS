@@ -230,6 +230,8 @@
 
 /* Styles of parts of the text: a toolbar under the message box and the list of formatted parts. Theme tokens only. */
 .co-fmt{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.co-fmt-selection-hint{display:flex;flex-direction:column;gap:4px;margin:0;font-size:13px;font-weight:500;line-height:1.5;color:var(--danger)}
+.co-fmt-selection-hint strong{font-weight:600;color:var(--t2)}
 .co-fmt-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .co-fmt-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;color:var(--t1);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .co-fmt-btn:hover{background:var(--tray)}

@@ -24,6 +24,7 @@ import SketchView from './ai/SketchView'
 import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
 import TemplateCard from './TemplateCard'
+import QuickTextStyle from './QuickTextStyle'
 import TextStyleBar from './TextStyleBar'
 import { DEFAULT_PLACE, MARGIN_SIDES, VERTICAL_ALIGNS, hasParagraphs, layoutWithPlace, placeFromLayout, placeKey, type Place } from './textPlace'
 import { length as textLength, remapSpans, spansForApi, spansFromLayout, spansKey, type Span } from './textSpans'
@@ -554,7 +555,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const storedText = order?.inputs.find((i) => i.kind === 'TEXT_CONTENT')
   // Paragraph settings only fit the text they were stored with; the styles of parts are the form's own, cut to the text drawn.
   const previewLayout = JSON.stringify(layoutWithPlace(withSpans(storedText?.text === dPreview ? storedText.layout : null, spans, dPreview.slice(0, 2000)), dPlaceView))
-  const previewSrc = useStyledPreview(mode === 'text' ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet)
+  // With materials chosen the picture is drawn on that paper, in that pen and ink, as the order's sketch (BE 7z-15).
+  const previewSrc = useStyledPreview(mode === 'text' ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
   useEffect(() => {
     if (loading) return
     let live = true
@@ -825,7 +827,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
           </div>
         )}
 
-        <div className={`co-shell${aiOn ? ' co-shell--ai' : ''}`}>
+        <div className={`co-shell ${aiOn ? 'co-shell--ai' : 'co-shell--manual'}`}>
           <div className="co-main">
             <div className="co-steps">
               {STEPS.map((key, i) => {
@@ -912,9 +914,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             value={text}
                             maxLength={20000}
                             aria-label={t('co.message')}
+                            aria-describedby="co-text-format-hint"
                             placeholder={t('co.placeholder')}
                             onChange={(e) => changeText(e.target.value)}
                           />
+                          <p id="co-text-format-hint" className="co-fmt-selection-hint">
+                            <strong>{t('co.fmt.selectionPurpose')}</strong>
+                            <span>{t('co.fmt.selectionSteps')}</span>
+                          </p>
                           <div className="co-meta vh-mono">
                             <span>{t('co.chars', { n: text.length })}</span>
                             <span>{est ? t('co.charsCounted', { min: est.charsMin, max: est.charsMax }) : ''}</span>
@@ -1338,7 +1345,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 onConsentNeeded={consentNeeded}
               />
             ) : (
-              <aside className="co-rail">
+              <aside className="co-rail" aria-labelledby="co-preview-title">
+                <h2 id="co-preview-title" className="co-h3 co-preview-title">{t('oa.sketchTitle')}</h2>
                 <div className="co-preview">
                   {/* In upload mode the restoration sits under the photos; this box keeps the original for comparison. */}
                   {order && sketch && mode !== 'upload' ? (
@@ -1351,6 +1359,21 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <span className="co-hint">{t('co.previewEmpty')}</span>
                   )}
                 </div>
+                {/* After step 1 the customer sees the words on the chosen paper: letter height and style change here too. */}
+                {mode === 'text' && step > 0 && !!templates.data?.length && (
+                  <QuickTextStyle
+                    fontSize={fontSize}
+                    onFontSize={setFontSize}
+                    templates={templates.data}
+                    templateId={templateId}
+                    onTemplate={setTemplateId}
+                    text={dText || t('co.fontSample')}
+                    broken={broken}
+                    onBroken={(id) => setBroken((b) => (b.includes(id) ? b : [...b, id]))}
+                    onMore={() => openStep(0)}
+                    disabled={busy}
+                  />
+                )}
                 <PaperPhoto paper={paper} />
                 <div className="co-rail-body">
                   <span className="co-est-title">{t('co.estimate')}</span>
