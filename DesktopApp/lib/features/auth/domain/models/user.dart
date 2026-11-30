@@ -32,6 +32,10 @@ class User extends Equatable {
   final DateTime createdAt;
   final DateTime? lastLoginAt;
 
+  /// The Admin chose this password (backend migration 0042): every other call answers 403 PASSWORD_CHANGE_REQUIRED until
+  /// it is changed, so the app opens the password change first.
+  final bool mustChangePassword;
+
   const User({
     required this.id,
     required this.email,
@@ -44,6 +48,7 @@ class User extends Equatable {
     this.avatarUrl,
     required this.createdAt,
     this.lastLoginAt,
+    this.mustChangePassword = false,
   });
 
   bool get isCustomer => role == UserRole.customer;
@@ -64,6 +69,7 @@ class User extends Equatable {
       avatarUrl: json['avatar_url'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
       lastLoginAt: json['last_login_at'] != null ? DateTime.parse(json['last_login_at'] as String) : null,
+      mustChangePassword: json['must_change_password'] as bool? ?? false,
     );
   }
 
@@ -80,10 +86,11 @@ class User extends Equatable {
       'avatar_url': avatarUrl,
       'created_at': createdAt.toIso8601String(),
       'last_login_at': lastLoginAt?.toIso8601String(),
+      'must_change_password': mustChangePassword,
     };
   }
 
-  User copyWith({String? fullName, String? phoneNumber}) {
+  User copyWith({String? fullName, String? phoneNumber, bool? mustChangePassword}) {
     return User(
       id: id,
       email: email,
@@ -96,9 +103,10 @@ class User extends Equatable {
       avatarUrl: avatarUrl,
       createdAt: createdAt,
       lastLoginAt: lastLoginAt,
+      mustChangePassword: mustChangePassword ?? this.mustChangePassword,
     );
   }
 
   @override
-  List<Object?> get props => [id, email, fullName, phoneNumber, phoneVerified, role, status, addresses];
+  List<Object?> get props => [id, email, fullName, phoneNumber, phoneVerified, role, status, addresses, mustChangePassword];
 }

@@ -31,6 +31,8 @@ final desktopRouterProvider = Provider<GoRouter>((ref) {
       // Restoring the saved session: wait on the splash. A sign-in in progress stays on /login.
       if (a is AuthInitial) return at == '/splash' ? null : '/splash';
       if (a is AuthLoading) return null;
+      // backend 0042: an account whose password the Admin chose changes it before anything else
+      if (a is AuthAuthenticated && (a.user?.mustChangePassword ?? false)) return at == '/settings' ? null : '/settings';
       if (a is AuthAuthenticated) return at == '/login' || at == '/splash' ? '/tech' : null;
       return at == '/login' ? null : '/login';
     },

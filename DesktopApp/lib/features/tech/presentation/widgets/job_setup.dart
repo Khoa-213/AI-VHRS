@@ -402,6 +402,8 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
   String? _fileName;
   Map<String, dynamic>? _fileBody;
   String? _fileError;
+  /// backend 0041: the file's first four points are the sheet's corners; save them as the robot's position for this sheet
+  bool _savePosition = false;
 
   final Map<String, bool> _checks = {for (final k in calibrationChecklist) k: false};
   final _offset = TextEditingController();
@@ -598,6 +600,36 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
             t('tw.step.calibrate'),
             tag: cal == null ? null : t(cal.isValid ? 'td.api.passed' : 'td.api.notPassed'),
           ),
+          if (widget.detail.sheet != null) ...[
+            Text(
+              t(widget.detail.sheet!.measured ? 'dk.cal.sheetMeasured' : 'dk.cal.sheetStandard', {
+                'w': widget.detail.sheet!.widthMm.toStringAsFixed(1),
+                'h': widget.detail.sheet!.heightMm.toStringAsFixed(1),
+              }),
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (widget.detail.ruledLines.isNotEmpty) ...[
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(t('dk.cal.lines', {'n': widget.detail.ruledLines.length}), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              subtitle: Text(t('dk.cal.linesHint'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              children: [
+                for (final l in widget.detail.ruledLines)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: MonoText(
+                      '${l.no.toString().padLeft(2)}  y ${l.yMm.toStringAsFixed(1)} mm   '
+                      '(${l.start.x.toStringAsFixed(2)}, ${l.start.y.toStringAsFixed(2)}, ${l.start.z.toStringAsFixed(2)}) → '
+                      '(${l.end.x.toStringAsFixed(2)}, ${l.end.y.toStringAsFixed(2)}, ${l.end.z.toStringAsFixed(2)})',
+                      size: 12,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           Text(t('td.cal.clears'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -616,7 +648,7 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
               TechButton(
                 t('td.cal.send'),
                 small: true,
-                onPressed: off || _fileBody == null ? null : () => _send(_fileBody!),
+                onPressed: off || _fileBody == null ? null : () => _send({..._fileBody!, if (_savePosition) 'save_position': true}),
               ),
             ]),
             if (_fileError != null || _fileBody != null) ...[
@@ -629,6 +661,19 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
                 ),
               ),
             ],
+            if (_fileBody != null && (_fileBody!['probe_points'] as List).length >= 4)
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  value: _savePosition,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(t('dk.cal.savePosition', {'sheet': widget.detail.paperSize ?? ''}), style: const TextStyle(fontSize: 14)),
+                  subtitle: Text(t('dk.cal.savePositionHint'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  onChanged: off ? null : (v) => setState(() => _savePosition = v ?? false),
+                ),
+              ),
           ] else ...[
             ...checklist,
             const SizedBox(height: 8),

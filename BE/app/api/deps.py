@@ -124,6 +124,18 @@ _MAINTENANCE_OPEN = ("/api/v1/auth/",)        # signing out (and the token refre
 _HALT_ROUTES = (re.compile(r"^/api/v1/technician/robot-commands/?$"),
                 re.compile(r"^/api/v1/manager/robots/\d+/robot-commands/?$"))
 _HALT_READ = re.compile(r"^/api/v1/technician/robot-commands/[^/]+/?$")
+# Audit FU-11: watching the robots and answering their alerts never waits either. The desktop app's "press the E-Stop now"
+# takeover reads /technician/robot-status; the live view, the 3D scene and the alert list show what the arm is doing.
+_WATCH_ROUTES = (
+    ("GET", re.compile(r"^/api/v1/(technician|manager)/robot-status/?$")),
+    ("GET", re.compile(r"^/api/v1/technician/robots/?$")),
+    ("GET", re.compile(r"^/api/v1/(technician|manager)/robots/\d+/(live|scene)/?$")),
+    ("POST", re.compile(r"^/api/v1/(technician|manager)/robots/\d+/view-ticket/?$")),
+    ("GET", re.compile(r"^/api/v1/(technician|manager)/alerts/?$")),
+    ("POST", re.compile(r"^/api/v1/technician/alerts/?$")),
+    ("POST", re.compile(r"^/api/v1/(technician|manager)/alerts/\d+/(ack|resolve)/?$")),
+    ("GET", re.compile(r"^/api/v1/technician/jobs/\d+/robot-commands/?$")),
+)
 
 
 def _maintenance_gate(request: Request, acc: Account) -> None:
@@ -132,7 +144,7 @@ def _maintenance_gate(request: Request, acc: Account) -> None:
     Checked here, where the account is known, so it covers every signed-in route at once. Never kept out: the Admin, a robot
     agent (its key does not come through here: a robot in the middle of a page must be able to report), anything without a
     sign-in (payment and carrier callbacks, the public catalogue, signing in itself), the auth routes, and a Technical Staff
-    or Manager halting a robot (PAUSE / STOP, audit FU-01)."""
+    or Manager halting a robot (PAUSE / STOP, audit FU-01) or watching it and answering its alerts (audit FU-11)."""
     from app.core import runtime_switches
     mode = runtime_switches.value("maintenance_mode")
     if mode not in ("customers", "all"):
@@ -149,6 +161,8 @@ def _maintenance_gate(request: Request, acc: Account) -> None:
             request.state.maintenance = {"scope": mode, "note": note}       # the route lets only PAUSE / STOP through
             return
         if request.method == "GET" and _HALT_READ.match(path):
+            return
+        if any(request.method == m and r.match(path) for m, r in _WATCH_ROUTES):
             return
     raise AppError(503, "MAINTENANCE", note or MAINTENANCE_DEFAULT, {"scope": mode, "note": note})
 

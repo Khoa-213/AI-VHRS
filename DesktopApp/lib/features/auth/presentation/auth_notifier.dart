@@ -28,6 +28,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// The backend refused the kept password (typed wrong, or changed since): ask for it again next time.
   void forgetPassword() => _sessionPassword = null;
 
+  /// The password was changed in this app: the agent is started with the new one from now on (it kept the old one and
+  /// was refused before), and an account the Admin made (must_change_password, backend 0042) may now use the app.
+  void passwordChanged(String newPassword) {
+    _sessionPassword = newPassword;
+    final s = state;
+    if (s is AuthAuthenticated && s.user != null && s.user!.mustChangePassword) {
+      state = AuthAuthenticated.fromUser(s.user!.copyWith(mustChangePassword: false));
+    }
+  }
+
   AuthNotifier({
     required AuthRepository repository,
     required SecureStorageService storage,

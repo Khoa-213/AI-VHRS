@@ -58,6 +58,9 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
   /// The LOAD whose operator code was put in the field (filled once per load, the operator can still change it).
   String? _filledFor;
   bool _controlBusy = false;
+  /// Control commands sent and not answered yet. STOP may go out while another one waits (audit FU-13): halting the arm never
+  /// waits for the answer to an earlier PAUSE.
+  int _controlsPending = 0;
   String? _error;
   String? _notice;
 
@@ -109,10 +112,11 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
 
   /// PAUSE, RESUME, STOP, PAPER_CHANGED: never wait behind a running command.
   Future<void> _control(CommandKind kind, {String? confirm}) async {
-    if (_controlBusy) return;
+    if (_controlBusy && kind != CommandKind.stop) return;
     final t = ref.read(tProvider);
     if (confirm != null && !await confirmAction(context, t, confirm)) return;
     if (!mounted) return;
+    _controlsPending++;
     setState(() {
       _controlBusy = true;
       _error = null;
@@ -126,7 +130,11 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
       if (mounted) setState(() => _error = techErrorText(t, e));
     }
     if (!mounted) return;
-    setState(() => _controlBusy = false);
+    _controlsPending--;
+    if (_controlsPending <= 0) {
+      _controlsPending = 0;
+      setState(() => _controlBusy = false);
+    }
     await refreshJob(ref, widget.jobId);
   }
 
@@ -338,7 +346,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
             icon: Icons.stop_rounded,
             bg: AppColors.alarm,
             fg: Colors.white,
-            onTap: stopEnabled ? () => _control(CommandKind.stop, confirm: t('rb.confirmStop')) : null,
+            // FU-13: STOP stays available while another control command waits for its answer
+            onTap: online && busy ? () => _control(CommandKind.stop, confirm: t('rb.confirmStop')) : null,
           ),
         ),
       ],
