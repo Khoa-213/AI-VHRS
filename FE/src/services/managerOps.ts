@@ -282,6 +282,63 @@ export async function managerRuns(opts: { robotId?: number; jobId?: number; page
   }
 }
 
+// ---------- robot log (2026-11-30: everything the robots did, `GET /manager/robot-activity`) ----------
+
+export type ActivityKind = 'WRITE' | 'DRY_RUN' | 'REFUSED' | 'PEN_TO_START' | 'PEN_TO_CORNER' | 'COMMAND_REFUSED'
+export interface ActivityItem {
+  key: string; kind: ActivityKind; at: string; endedAt: string | null; durationS: number | null
+  robotId: number; robotCode: string; jobId: number | null; orderCode: string | null
+  /** REAL, SIM or MOCK: only REAL moved the arm. */
+  mode: string | null
+  result: string
+  completedStrokes: number | null; totalStrokes: number | null; reason: string | null; by: string | null
+  corner: string | null; distanceMm: number | null
+  /** Sent later from the workstation's own log: history only. */
+  backfilled: boolean
+}
+export interface ActivityTotals {
+  date?: string; writeRuns: number; strokesWritten: number; writeSeconds: number; dryRuns: number; penMoves: number; refused: number; faults: number
+}
+export interface RobotActivity { since: string; until: string; real: ActivityTotals; byDay: ActivityTotals[]; items: ActivityItem[]; total: number; page: number; pageSize: number }
+
+type RawTotals = { date?: string; write_runs: number; strokes_written: number; write_seconds: number; dry_runs: number; pen_moves: number; refused: number; faults: number }
+const totals = (x: RawTotals): ActivityTotals => ({
+  date: x.date, writeRuns: x.write_runs, strokesWritten: x.strokes_written, writeSeconds: x.write_seconds, dryRuns: x.dry_runs,
+  penMoves: x.pen_moves, refused: x.refused, faults: x.faults,
+})
+
+export async function managerActivity(opts: { robotId?: number; jobId?: number; realOnly?: boolean; days?: number; page?: number; pageSize?: number } = {}): Promise<RobotActivity> {
+  const q = new URLSearchParams({ page: String(opts.page ?? 1), page_size: String(opts.pageSize ?? 20) })
+  if (opts.robotId) q.set('robot_id', String(opts.robotId))
+  if (opts.jobId) q.set('job_id', String(opts.jobId))
+  if (opts.realOnly) q.set('real_only', 'true')
+  if (opts.days) {
+    // the workshop's day (UTC+7), as the backend counts it
+    const day = (d: Date) => new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 10)
+    const now = new Date()
+    q.set('until', day(now))
+    q.set('since', day(new Date(now.getTime() - (opts.days - 1) * 86400_000)))
+  }
+  const r = await api<{
+    since: string; until: string; summary: { real: RawTotals; by_day: RawTotals[] }
+    items: {
+      key: string; kind: ActivityKind; at: string; ended_at: string | null; duration_s: number | null; robot_id: number; robot_code: string
+      job_id: number | null; order_code: string | null; mode: string | null; result: string; completed_strokes: number | null
+      total_strokes: number | null; reason: string | null; by: string | null; corner: string | null; distance_mm: number | null; backfilled: boolean
+    }[]
+    total: number; page: number; page_size: number
+  }>(`/manager/robot-activity?${q}`)
+  return {
+    since: r.since, until: r.until, real: totals(r.summary.real), byDay: r.summary.by_day.map(totals),
+    items: r.items.map((x) => ({
+      key: x.key, kind: x.kind, at: x.at, endedAt: x.ended_at, durationS: x.duration_s, robotId: x.robot_id, robotCode: x.robot_code,
+      jobId: x.job_id, orderCode: x.order_code, mode: x.mode, result: x.result, completedStrokes: x.completed_strokes,
+      totalStrokes: x.total_strokes, reason: x.reason, by: x.by, corner: x.corner, distanceMm: x.distance_mm, backfilled: x.backfilled,
+    })),
+    total: r.total, page: r.page, pageSize: r.page_size,
+  }
+}
+
 export interface ComplianceStep { key: string; label: string; status: 'PASS' | 'FAIL' | 'PENDING' | 'NOT_APPLICABLE'; at: string | null; detail: string | null }
 export interface Compliance { jobId: number; orderCode: string; robotCode: string; jobStatus: string; steps: ComplianceStep[]; exceptions: string[]; followedProcess: boolean }
 

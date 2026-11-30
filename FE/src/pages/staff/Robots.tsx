@@ -7,8 +7,8 @@ import { Link } from '../../router/router'
 import type { Job } from '../../services/async'
 import {
   ackManagerAlert, alertCatalog, closeOrphanRun, failJobByManager, finishJobOverride, jobCompliance, managerAlerts, managerIncidents, managerJob,
-  managerJobEvents, managerJobQuality, managerPaperPositions, managerRobotStatus, managerRuns, patchAlertCatalog, resolveIncident, resolveManagerAlert,
-  retirePaperPosition, robotHealth, settleJobStock, type AlertCatalogEntry, type ManagerAlert, type ManagerJob, type PaperPosition,
+  managerJobEvents, managerJobQuality, managerActivity, managerPaperPositions, managerRobotStatus, patchAlertCatalog, resolveIncident, resolveManagerAlert,
+  retirePaperPosition, robotHealth, settleJobStock, type ActivityItem, type AlertCatalogEntry, type ManagerAlert, type ManagerJob, type PaperPosition,
 } from '../../services/managerOps'
 import { errText, orderErrorKey } from '../../services/orders'
 import { Chip, LevelChip, Panel, Period, StateChip, type Tone } from './managerKit'
@@ -16,7 +16,10 @@ import RobotAssignments from './RobotAssignments'
 
 const HEALTH_DAYS = [7, 30, 90] as const
 const ROLES = ['TECHNICAL_STAFF', 'MANAGER', 'STAFF'] as const
-const RUN_TONE: Record<string, Tone> = { DONE: 'good', DRY_RUN_DONE: 'good', STOPPED: 'warn', REFUSED: 'warn', FAULT: 'bad', UNKNOWN: 'mute' }
+const RUN_TONE: Record<string, Tone> = {
+  DONE: 'good', DRY_RUN_DONE: 'good', STOPPED: 'warn', REFUSED: 'warn', NOT_MOVED: 'warn', FAULT: 'bad', FAILED: 'bad', EXPIRED: 'mute', UNKNOWN: 'mute',
+}
+const ACT_RESULTS = new Set(['DONE', 'DRY_RUN_DONE', 'STOPPED', 'REFUSED', 'FAULT', 'UNKNOWN', 'OPEN', 'FAILED', 'NOT_MOVED', 'EXPIRED', 'PENDING', 'DELIVERED'])
 const STEP_TONE: Record<string, Tone> = { PASS: 'good', FAIL: 'bad', PENDING: 'mute', NOT_APPLICABLE: 'mute' }
 const VERDICT_TONE: Record<string, Tone> = { PASS: 'good', NEEDS_REVIEW: 'warn', FAIL: 'bad' }
 type Patch = Parameters<typeof patchAlertCatalog>[1]
@@ -59,7 +62,9 @@ export default function Robots() {
   const alerts = useAsync(() => managerAlerts({ open: !showClosed, pageSize: 50 }), [showClosed], 15000)
   const incidents = useAsync(() => managerIncidents({ resolved: false }), [], 30000)
   const [runPage, setRunPage] = useState(1)
-  const runs = useAsync(async () => (robotId ? managerRuns({ robotId, page: runPage, pageSize: 10 }) : null), [robotId, runPage], 30000)
+  const [realOnly, setRealOnly] = useState(true)
+  // 2026-11-30: the robot log (runs, pen moves, refused commands), over the same period as the health panel
+  const runs = useAsync(async () => (robotId ? managerActivity({ robotId, days, realOnly, page: runPage, pageSize: 10 }) : null), [robotId, runPage, days, realOnly], 30000)
   const [jobId, setJobId] = useState<number | null>(jobFromUrl)
   const job = useAsync(async () => (jobId ? managerJob(jobId) : null), [jobId])
   const compliance = useAsync(async () => (jobId ? jobCompliance(jobId) : null), [jobId])
@@ -140,6 +145,11 @@ export default function Robots() {
     void act(`c${c.code}`, () => patchAlertCatalog(c.code, patch), catalog.reload, t('mgr.cat.saved'))
 
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '–')
+  const duration = (sec: number) => {
+    const n = Math.round(sec), hh = Math.floor(n / 3600), mm = Math.floor((n % 3600) / 60), ss = n % 60
+    return hh ? t('mgr.act.hm', { h: hh, m: mm }) : mm ? t('mgr.act.ms', { m: mm, s: ss }) : t('mgr.act.s', { s: ss })
+  }
+  const what = (x: ActivityItem) => x.kind === 'PEN_TO_CORNER' ? t('mgr.act.k.PEN_TO_CORNER', { c: x.corner ?? '' }) : t(`mgr.act.k.${x.kind}` as 'mgr.act.k.WRITE')
   const age = (min: number | null) => {
     if (min === null) return t('mgr.rb.never')
     if (min < 60) return t('mgr.rb.minutes', { n: Math.round(min) })
@@ -325,9 +335,24 @@ export default function Robots() {
       </Panel>
 
       {robot && (
-        <Panel title={t('mgr.run.title', { code: robot.robotCode })}>
+        <Panel title={t('mgr.act.title', { code: robot.robotCode })}>
+          <p className="sub">{t('mgr.act.sub', { n: days })}</p>
+          <label className="mgr-act-real">
+            <input type="checkbox" checked={realOnly} onChange={(e) => { setRealOnly(e.target.checked); setRunPage(1) }} />
+            {t('mgr.act.realOnly')}
+          </label>
           {!!runs.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(runs.error))}</p>}
           {runs.loading && !runs.data && <p className="sub" role="status">{t('co.loading')}</p>}
+          {runs.data && (
+            <dl className="mgr-act-sum">
+              <div><dt>{t('mgr.act.strokes')}</dt><dd>{runs.data.real.strokesWritten}</dd></div>
+              <div><dt>{t('mgr.act.writes')}</dt><dd>{runs.data.real.writeRuns}</dd></div>
+              <div><dt>{t('mgr.act.writeTime')}</dt><dd>{duration(runs.data.real.writeSeconds)}</dd></div>
+              <div><dt>{t('mgr.act.dry')}</dt><dd>{runs.data.real.dryRuns}</dd></div>
+              <div><dt>{t('mgr.act.pen')}</dt><dd>{runs.data.real.penMoves}</dd></div>
+              <div><dt>{t('mgr.act.problems')}</dt><dd>{runs.data.real.refused + runs.data.real.faults}</dd></div>
+            </dl>
+          )}
           {runs.data && !runs.data.items.length && <p className="sub">{t('mgr.hl.noRuns')}</p>}
           {runs.data && runs.data.items.length > 0 && (
             <>
@@ -336,20 +361,35 @@ export default function Robots() {
                   <thead>
                     <tr>
                       <th scope="col">{t('mgr.run.started')}</th>
+                      <th scope="col">{t('mgr.act.what')}</th>
                       <th scope="col">{t('mgr.rb.job')}</th>
                       <th scope="col">{t('mgr.run.result')}</th>
                       <th scope="col" className="num">{t('mgr.run.strokes')}</th>
+                      <th scope="col" className="num">{t('mgr.act.duration')}</th>
                       <th scope="col"><span className="staff-sr">{t('mgr.run.check')}</span></th>
                     </tr>
                   </thead>
                   <tbody>
                     {runs.data.items.map((x) => (
-                      <tr key={x.id} className={x.jobId === jobId ? 'on' : undefined}>
-                        <td>{when(x.startedAt)}{x.dryRun ? ` · ${t('mgr.run.dry')}` : ''}</td>
-                        <td>#{x.jobId}</td>
-                        <td>{x.result ? <Chip tone={RUN_TONE[x.result] ?? 'mute'}>{t(`mgr.run.${x.result}`)}</Chip> : <Chip tone="navy">{t('mgr.run.running')}</Chip>}</td>
-                        <td className="num">{x.completedStrokes}/{x.totalStrokes}</td>
-                        <td><button type="button" className="vh-link" onClick={() => setJobId(x.jobId)}>{t('mgr.run.check')}</button></td>
+                      <tr key={x.key} className={x.jobId != null && x.jobId === jobId ? 'on' : undefined}>
+                        <td>{when(x.at)}</td>
+                        <td>
+                          {what(x)}
+                          {x.mode && x.mode !== 'REAL' && <> · <span className="sub">{x.mode}</span></>}
+                          {x.backfilled && <> · <span className="sub">{t('mgr.act.backfilled')}</span></>}
+                          {x.reason && <div className="sub">{x.reason}</div>}
+                        </td>
+                        <td>{x.jobId != null ? `#${x.jobId}${x.orderCode ? ` · ${x.orderCode}` : ''}` : '–'}</td>
+                        <td>
+                          <Chip tone={x.result === 'OPEN' ? 'navy' : (RUN_TONE[x.result] ?? 'mute')}>
+                            {ACT_RESULTS.has(x.result) ? t(`mgr.act.r.${x.result}` as 'mgr.act.r.DONE') : x.result}
+                          </Chip>
+                        </td>
+                        <td className="num">
+                          {x.totalStrokes ? `${x.completedStrokes ?? 0}/${x.totalStrokes}` : x.distanceMm != null ? `${x.distanceMm.toFixed(1)} mm` : '–'}
+                        </td>
+                        <td className="num">{x.durationS != null ? duration(x.durationS) : '–'}</td>
+                        <td>{x.jobId != null && <button type="button" className="vh-link" onClick={() => setJobId(x.jobId)}>{t('mgr.run.check')}</button>}</td>
                       </tr>
                     ))}
                   </tbody>
