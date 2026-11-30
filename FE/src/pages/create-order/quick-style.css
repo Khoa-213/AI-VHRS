@@ -1,0 +1,25 @@
+/* Quick text settings under the preview in the later steps (QuickTextStyle.tsx). Theme tokens only. */
+.co-quick{display:flex;flex-direction:column;gap:10px;padding:14px 20px;border-top:1px solid var(--line)}
+.co-quick-title{font-size:13px;font-weight:600;color:var(--t2)}
+.co-quick-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0}
+.co-quick-label{flex:0 0 auto;min-width:72px;font-size:13px;color:var(--t5)}
+.co-quick-name{flex:1 1 120px;min-width:0;font-size:14px;font-weight:600;color:var(--t1);overflow-wrap:anywhere}
+.co-quick-step{display:inline-flex;align-items:center;gap:4px;padding:3px;border:1px solid var(--line-strong);border-radius:999px}
+.co-quick-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--t1);cursor:pointer}
+.co-quick-btn:hover:not(:disabled){background:var(--tray)}
+.co-quick-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.co-quick-btn:disabled{opacity:.4;cursor:default}
+.co-quick-val{min-width:64px;text-align:center;font-size:13px;font-weight:700;color:var(--t1)}
+.co-quick-reset,.co-quick-more{font-size:13px}
+.co-quick-more{align-self:flex-start}
+
+.co-quick-dialog{width:min(860px,94vw);max-height:90vh;padding:18px;border:0;border-radius:16px;background:var(--surface,#fff);color:var(--t1);box-sizing:border-box}
+.co-quick-dialog::backdrop{background:rgba(0,0,0,.45)}
+.co-quick-dialog[open]{display:flex;flex-direction:column;gap:14px}
+.co-quick-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;font-size:16px}
+.co-quick-dialog-head p{margin:4px 0 0}
+.co-quick-tray{overflow:auto;min-height:0}
+@media (max-width:640px){
+  .co-quick{padding:12px 16px}
+  .co-quick-dialog{padding:14px}
+}

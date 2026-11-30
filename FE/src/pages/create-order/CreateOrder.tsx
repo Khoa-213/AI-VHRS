@@ -24,6 +24,7 @@ import SketchView from './ai/SketchView'
 import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
 import TemplateCard from './TemplateCard'
+import QuickTextStyle from './QuickTextStyle'
 import TextStyleBar from './TextStyleBar'
 import { DEFAULT_PLACE, MARGIN_SIDES, VERTICAL_ALIGNS, hasParagraphs, layoutWithPlace, placeFromLayout, placeKey, type Place } from './textPlace'
 import { length as textLength, remapSpans, spansForApi, spansFromLayout, spansKey, type Span } from './textSpans'
@@ -1358,6 +1359,21 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <span className="co-hint">{t('co.previewEmpty')}</span>
                   )}
                 </div>
+                {/* After step 1 the customer sees the words on the chosen paper: letter height and style change here too. */}
+                {mode === 'text' && step > 0 && !!templates.data?.length && (
+                  <QuickTextStyle
+                    fontSize={fontSize}
+                    onFontSize={setFontSize}
+                    templates={templates.data}
+                    templateId={templateId}
+                    onTemplate={setTemplateId}
+                    text={dText || t('co.fontSample')}
+                    broken={broken}
+                    onBroken={(id) => setBroken((b) => (b.includes(id) ? b : [...b, id]))}
+                    onMore={() => openStep(0)}
+                    disabled={busy}
+                  />
+                )}
                 <PaperPhoto paper={paper} />
                 <div className="co-rail-body">
                   <span className="co-est-title">{t('co.estimate')}</span>
