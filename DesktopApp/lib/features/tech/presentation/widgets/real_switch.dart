@@ -20,7 +20,11 @@ class RealSwitch extends ConsumerStatefulWidget {
   final int jobId;
   final int? robotId;
   final Widget fallback;
-  const RealSwitch({super.key, required this.jobId, required this.robotId, required this.fallback});
+
+  /// Told whether REAL is on for THIS job whenever that changes (the robot control page ticks its step): null when this
+  /// computer does not run the job's robot, so only [fallback] shows and nothing can be ticked here.
+  final ValueChanged<bool?>? onChanged;
+  const RealSwitch({super.key, required this.jobId, required this.robotId, required this.fallback, this.onChanged});
 
   @override
   ConsumerState<RealSwitch> createState() => _RealSwitchState();
@@ -40,11 +44,24 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
     super.dispose();
   }
 
+  /// What [RealSwitch.onChanged] was last told; a sentinel so the first build always tells.
+  Object? _told = const Object();
+
+  void _set(Map<String, dynamic>? r) => _real = r;
+
+  void _tell(bool? state) {
+    if (widget.onChanged == null || _told == state) return;
+    _told = state;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onChanged!(state);
+    });
+  }
+
   void _watch(AgentLocalApi? api) {
     if (identical(api, _api)) return;
     _api = api;
     _timer?.cancel();
-    _real = null;
+    _set(null);
     if (api == null) return;
     unawaited(_refresh());
     _timer = Timer.periodic(const Duration(seconds: 20), (_) => _refresh()); // the switch expires on its own
@@ -55,7 +72,7 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
     if (api == null) return;
     try {
       final r = await api.realState();
-      if (mounted && identical(api, _api)) setState(() => _real = r);
+      if (mounted && identical(api, _api)) setState(() => _set(r));
     } catch (_) {}
   }
 
@@ -118,7 +135,7 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
       final version = ctl is Map ? '${ctl['controller'] ?? ctl['version'] ?? ''}' : '';
       if (!mounted) return;
       setState(() {
-        _real = r['real_enabled'] as Map<String, dynamic>?;
+        _set(r['real_enabled'] as Map<String, dynamic>?);
         _msg = t('dk.real.ok', {'v': version.isEmpty ? '—' : version});
       });
     } on AgentApiError catch (e) {
@@ -139,7 +156,7 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
       await api.realDisable();
       if (mounted)
         setState(() {
-          _real = null;
+          _set(null);
           _msg = t('dk.real.offDone');
           _msgBad = false;
         });
@@ -162,10 +179,11 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
     final here =
         api != null && info != null && info.modes.contains('real') && widget.robotId != null && info.robotId == widget.robotId;
     _watch(here ? api : null);
-    if (!here) return widget.fallback;
-
     final real = _real;
     final mine = real != null && real['job_id'] == widget.jobId;
+    _tell(here ? mine : null);
+    if (!here) return widget.fallback;
+
     final until = real == null
         ? ''
         : DateFormat(

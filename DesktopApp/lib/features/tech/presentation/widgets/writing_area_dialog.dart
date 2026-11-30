@@ -51,7 +51,12 @@ class WritingAreaDialogState extends ConsumerState<WritingAreaDialog> {
 
   static String mmString(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
-  (double, double) get _standard => paperSizesMm[widget.paper.standardSize] ?? paperSizesMm['A4']!;
+  /// The class's size lying the way the Manager chose (0041); an older server sends no orientation: upright A4 / A5 / A6.
+  (double, double) get _standard => widget.paper.orientation != null
+      ? nominalMm(widget.paper.standardSize, widget.paper.orientation!)
+      : paperSizesMm[widget.paper.standardSize] ?? paperSizesMm['A4']!;
+
+  String _orientText(T t) => t(widget.paper.orientation == 'LANDSCAPE' ? 'dk.pp.a.landscape' : 'dk.pp.a.portrait');
 
   @override
   void dispose() {
@@ -90,11 +95,18 @@ class WritingAreaDialogState extends ConsumerState<WritingAreaDialog> {
 
   String? _problemText(T t, WritingArea? a) {
     if (a == null) return t('dk.pp.a.err.number');
-    final p = a.problem(standardWidthMm: _standard.$1, standardHeightMm: _standard.$2);
+    final p = a.problem(standardWidthMm: _standard.$1, standardHeightMm: _standard.$2, orientation: widget.paper.orientation);
     return switch (p) {
       null => null,
       WritingAreaProblem.sheetIncomplete => t('dk.pp.a.err.sheetIncomplete'),
       WritingAreaProblem.sheetTooLarge => t('dk.pp.a.err.sheetTooLarge', {'size': widget.paper.standardSize}),
+      WritingAreaProblem.orientation => t('dk.pp.a.err.orientation', {'orient': _orientText(t)}),
+      WritingAreaProblem.overClass => t('dk.pp.a.err.overClass', {
+          'size': widget.paper.standardSize,
+          'w': mmString(_standard.$1),
+          'h': mmString(_standard.$2),
+          'tol': mmString(classToleranceMm),
+        }),
       WritingAreaProblem.rulingIncomplete => t('dk.pp.a.err.rulingIncomplete'),
       WritingAreaProblem.areaTooSmall => t('dk.pp.a.err.areaTooSmall'),
       WritingAreaProblem.rulingOutside => t('dk.pp.a.err.rulingOutside'),
@@ -109,7 +121,11 @@ class WritingAreaDialogState extends ConsumerState<WritingAreaDialog> {
     });
     try {
       await ref.read(techApiProvider).setWritingArea(widget.paper.id, a);
-      final sheet = a.sheetWidthMm != null ? sheetKeyOf(a.sheetWidthMm!, a.sheetHeightMm!) : widget.paper.standardSize;
+      final sheet = a.sheetWidthMm != null
+          ? sheetKeyOf(a.sheetWidthMm!, a.sheetHeightMm!)
+          : widget.paper.orientation != null
+              ? sheetKeyOf(_standard.$1, _standard.$2)        // the backend names the class's sheet the same way
+              : widget.paper.standardSize;
       if (mounted) Navigator.of(context).pop(sheet);
     } catch (e) {
       if (mounted) {
@@ -158,6 +174,19 @@ class WritingAreaDialogState extends ConsumerState<WritingAreaDialog> {
               Text(t('dk.pp.a.title', {'paper': t.tn(widget.paper.name)}), style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 8),
               Text(t('dk.pp.a.body'), style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.textSecondary)),
+              if (widget.paper.orientation != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  t('dk.pp.a.class', {
+                    'size': widget.paper.standardSize,
+                    'orient': _orientText(t),
+                    'w': mmString(_standard.$1),
+                    'h': mmString(_standard.$2),
+                  }),
+                  key: const ValueKey('wa-class'),
+                  style: const TextStyle(fontSize: 14, height: 1.5),
+                ),
+              ],
               const SizedBox(height: 16),
               LayoutBuilder(builder: (context, c) {
                 final fields = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

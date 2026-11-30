@@ -181,7 +181,7 @@ Bật REAL **không** bỏ qua hai lớp khoá còn lại. Chạy REAL vẫn c�
 ### 2.6 Hiệu chuẩn
 Body của `POST /api/technician/jobs/{id}/calibration`:
 ```
-{checklist: {frame_mounted, paper_clamped, pen_installed, force_zeroed: true},
+{checklist: {frame_mounted, paper_clamped, force_zeroed: true},
  force_zero_offset,
  probe_points: [{x,y,z} ≥ 3: P0 P1 P2, không thẳng hàng],
  frame_transform?, height_map?, force_curve?}

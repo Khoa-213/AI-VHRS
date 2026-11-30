@@ -341,6 +341,50 @@ void main() {
       expect(find.text('Paper position saved.'), findsOneWidget);
     });
 
+    testWidgets('0041: opened from a job, the four corners go with the job calibration, not to the position list', (tester) async {
+      final api = _Api();
+      final agent = _Agent(_a5);
+      final dir = _agentDir(calibration: {'frame_transform': _motion});
+      tester.view.physicalSize = const Size(1440, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({'aivhrs-lang': 'en'});
+      final prefs = await SharedPreferences.getInstance();
+      final sent = <(List<Mm3>, Map<String, dynamic>?)>[];
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          techApiProvider.overrideWithValue(api),
+          agentControllerProvider.overrideWith((ref) => AgentController(dir: dir.path)),
+          agentLocalApiProvider.overrideWithValue(agent),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: MeasurePaperDialog(
+              data: RobotPapers.fromJson(_papersJson()),
+              paper: const PaperKind(size: 'A5', widthMm: 148, heightMm: 210),
+              saveForJob: (corners, motion) async => sent.add((corners, motion)),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextFormField), findsNothing, reason: 'no note: the job keeps its own record');
+      final save = find.widgetWithText(TechButton, 'Calibrate the job and save the corners');
+      for (var i = 0; i < 4; i++) {
+        expect(tester.widget<TechButton>(save).onPressed, isNull);
+        await tester.tap(find.widgetWithText(TechButton, 'Read P$i'));
+        await tester.pumpAndSettle();
+      }
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(sent, hasLength(1));
+      expect(sent.single.$1, _a5);
+      expect(sent.single.$2, _motion);
+      expect(api.saved, isEmpty, reason: 'the backend saves the position with the job calibration (save_position)');
+    });
+
     SheetCheck sheet({required bool ok, String? suspect}) => SheetCheck.fromJson({
           'probe_points': [for (final p in _a5) {'x': p.x, 'y': p.y, 'z': p.z}],
           'corners': [

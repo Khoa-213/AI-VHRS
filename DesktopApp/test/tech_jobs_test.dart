@@ -367,14 +367,15 @@ void main() {
       await _pump(tester, const Size(1440, 2000), '/tech/jobs/276');
       expect(control().onPressed, isNull);
       expect(find.byTooltip(t('dk.ctl.locked')), findsOneWidget);
-      // Calibrated: the job is on LOAD, robot control opens; the step itself only points to it (no second button).
+      // Calibrated: the job is on LOAD, robot control opens; the step has its own button there too.
       await tester.pumpWidget(const SizedBox());
       await _pump(tester, const Size(1440, 2000), '/tech/jobs/276',
           detail: (id) => Stream.value(_detail(id, calibration: Calibration(id: 9, isValid: true, createdAt: DateTime.utc(2026)))));
       expect(find.text('Step 5 of 12'), findsOneWidget);
       expect(control().onPressed, isNotNull);
       expect(find.text(t('dk.ctl.here')), findsOneWidget);
-      expect(find.text(t('dk.ws.openControl')), findsNothing);
+      final open = tester.widget<TechButton>(find.widgetWithText(TechButton, t('dk.ws.openControl')));
+      expect(open.onPressed, isNotNull);
       // A job without a robot shows the button too, locked.
       await tester.pumpWidget(const SizedBox());
       await _pump(tester, const Size(1440, 2000), '/tech/jobs/282');
@@ -525,7 +526,7 @@ void main() {
       await _pump(tester, const Size(1440, 3000), '/tech/jobs/276', api: api);
       await tester.tap(find.text('Enter by hand'));
       await tester.pumpAndSettle();
-      for (final k in ['Frame mounted', 'Paper clamped', 'Pen installed', 'Force zeroed (pen lifted)']) {
+      for (final k in ['Frame mounted', 'Paper clamped', 'Force zeroed (pen lifted)']) {
         await tester.tap(find.text(k));
       }
       final fields = find.descendant(of: find.byType(CalibrationCard), matching: find.byType(TextFormField));
@@ -556,7 +557,7 @@ void main() {
       expect(find.textContaining('Technical Staff'), findsWidgets);
       final use = find.widgetWithText(TechButton, 'Use the saved position');
       expect(tester.widget<TechButton>(use).onPressed, isNull, reason: 'the checklist comes first');
-      for (final k in ['Frame mounted', 'Paper clamped', 'Pen installed', 'Force zeroed (pen lifted)']) {
+      for (final k in ['Frame mounted', 'Paper clamped', 'Force zeroed (pen lifted)']) {
         await tester.tap(find.text(k));
       }
       final offset = find.descendant(of: find.byType(CalibrationCard), matching: find.byType(TextFormField));
@@ -576,8 +577,18 @@ void main() {
       expect(api.calibrations, isEmpty);
     });
 
-    testWidgets('no saved position: the file mode is the default, and the saved tab leads to the Robot page for its size', (tester) async {
+    testWidgets('no saved position: measuring the 4 corners is the default, and the saved tab leads to the Robot page', (tester) async {
       final router = await _pump(tester, const Size(1440, 3000), '/tech/jobs/276');
+      // 0041: the corners of the order's real sheet are measured in the job and saved for the robot (save_position)
+      final open = find.byKey(const ValueKey('cal-corners-open'));
+      expect(tester.widget<TechButton>(open).onPressed, isNull, reason: 'the checklist comes first');
+      for (final k in ['Frame mounted', 'Paper clamped', 'Force zeroed (pen lifted)']) {
+        await tester.tap(find.text(k));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.widget<TechButton>(open).onPressed, isNotNull);
+      await tester.tap(find.widgetWithText(TechButton, 'Calibration file'));
+      await tester.pumpAndSettle();
       expect(find.text('Choose calibration.json'), findsOneWidget);
       await tester.tap(find.text('Saved position'));
       await tester.pumpAndSettle();
@@ -637,7 +648,7 @@ void main() {
     expect(preparing.firstWhere((s) => s.key == 'real').manual, isTrue);
     expect(preparing.firstWhere((s) => s.key == 'dryRun').why, 'tw.why.simulate');
     expect(preparing.firstWhere((s) => s.key == 'finish').why, 'tw.why.finish');
-    expect(realEnableCommand(276), 'real-enable --config agent.json --job 276 --minutes 30');
+    expect(realEnableCommand(276), 'real-enable --config agent.json --job 276 --minutes 120');
   });
 
   test('calibration.json is read like robot_console.py: notes dropped, unmeasured values refused with their paths', () {

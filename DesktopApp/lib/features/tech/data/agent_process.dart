@@ -267,6 +267,10 @@ class AgentController extends StateNotifier<AgentState> {
   }
 }
 
+/// How long one "Turn REAL on" lasts: the agent's limit (REAL_ENABLE_MAX_MINUTES), so a long job does not run out mid-way
+/// (owner 2026-11-30, was 30).
+const realMinutes = 120;
+
 final agentControllerProvider = StateNotifierProvider<AgentController, AgentState>((ref) {
   // Under `flutter test` the repository's own robot_agent must not be found (and never started).
   final c = AgentController(dir: Platform.isWindows && !Platform.environment.containsKey('FLUTTER_TEST') ? findAgentDir() : null);
@@ -356,7 +360,7 @@ class AgentLocalApi {
   /// 409 ROBOT_CONFIG_MISMATCH, 409 JOB_NOT_LOADED, 409 AGENT_BUSY otherwise).
   /// [waiveDryRun]: the person at the workstation skips the REAL pen-up rehearsal for this job (the pen touches the paper on
   /// the first stroke). The agent asks for the literal confirmation `SKIP-DRY-RUN` and records it in the run log.
-  Future<Map<String, dynamic>> realEnable(int jobId, {int minutes = 30, bool waiveDryRun = false}) =>
+  Future<Map<String, dynamic>> realEnable(int jobId, {int minutes = realMinutes, bool waiveDryRun = false}) =>
       _send('POST', '/api/jobs/$jobId/real-enable', body: {
         'minutes': minutes,
         if (waiveDryRun) ...{'waive_dry_run': true, 'confirm_waive': 'SKIP-DRY-RUN'},

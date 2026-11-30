@@ -19,6 +19,7 @@ import 'package:ai_vhrs_mobile/features/tech/domain/robot.dart';
 import 'package:ai_vhrs_mobile/features/tech/i18n/tech_strings.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/job_photos_screen.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/robot_control_screen.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_setup.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/robot_view_3d.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_ui.dart';
 
@@ -211,6 +212,20 @@ void main() {
       expect(find.text(t('dk.ctl.penDone', {'corner': t('dk.ctl.corner.TL')})), findsOneWidget);
     });
 
+    testWidgets('Mount the pen is a step after the simulation is recorded, ticked once the clamp went down at a corner', (tester) async {
+      const t = T(Lang.en);
+      final load = _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'});
+      await _pumpControl(tester, commands: [load]);
+      final titles = [t('rb.recordSim'), t('dk.ctl.penStep'), t('rb.kind.DRY_RUN')].map((s) => tester.getTopLeft(find.text(s)).dy).toList();
+      expect(titles[0], lessThan(titles[1]));
+      expect(titles[1], lessThan(titles[2]));
+      expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 7})), findsOneWidget);
+      final mounted = RobotCommand(id: 'pen', robotId: 46, jobId: 276, kind: CommandKind.alignStart, params: const {'corner': 'TL'},
+          status: CommandStatus.done, createdAt: DateTime.utc(2026, 11, 30), expiresAt: DateTime.utc(2026, 11, 30));
+      await _pumpControl(tester, commands: [mounted, load]);
+      expect(find.text(t('dk.ctl.stepsDone', {'n': 3, 'total': 7})), findsOneWidget);
+    });
+
     testWidgets('Back to the ready pose: the start pose without a corner, after a confirm', (tester) async {
       const t = T(Lang.en);
       final robot = await _pumpControl(
@@ -270,7 +285,11 @@ void main() {
       await _pumpControl(tester, commands: [_command(CommandKind.load, CommandStatus.done, result: {'pages': 1, 'strokes': 34})]);
       expect(find.text(t('rb.agentState')), findsNothing);
       expect(find.text(t('rb.tcp')), findsNothing);
-      expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 5})), findsOneWidget); // LOAD, and the simulation recorded earlier
+      expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 7})), findsOneWidget); // LOAD, and the simulation recorded earlier
+      // Turn REAL on sits right after LOAD; no agent for this robot on this computer, so it shows the workstation command
+      // and does not hold up PREFLIGHT.
+      expect(find.text(t('tw.step.real')), findsOneWidget);
+      expect(find.text(realEnableCommand(276)), findsOneWidget);
       // LOAD is done: it can be run again with a small button; PREFLIGHT is the step to do now; the ones after wait.
       expect(find.text(t('dk.ctl.redo')), findsOneWidget);
       expect(find.text(t('rb.do.PREFLIGHT', {'mode': 'REAL'})), findsOneWidget);

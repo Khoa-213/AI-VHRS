@@ -17,7 +17,6 @@ import 'job_setup.dart';
 import 'job_stock.dart';
 import 'job_widgets.dart';
 import 'job_workspace.dart';
-import 'real_switch.dart';
 import 'tech_shell.dart';
 import 'tech_ui.dart';
 
@@ -342,16 +341,20 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     final step = steps[sel];
     void pick(int i) => setState(() => _pickKey = i == now ? null : steps[i].key);
 
-    // The robot steps are done on the robot control page only (one place, no second set of buttons here).
+    // The robot steps are done on the robot control page only (one place, no second set of step buttons here): the step
+    // carries its own way there (owner 2026-11-30), not only the header button.
     final control = TechCard(
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.north_rounded, size: 18, color: AppColors.textSecondary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(t(controlOpen ? 'dk.ctl.here' : 'dk.ctl.hereLocked'),
-                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+          Text(t(controlOpen ? 'dk.ctl.here' : 'dk.ctl.hereLocked'),
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+          const SizedBox(height: 10),
+          TechButton(
+            t('dk.ws.openControl'),
+            small: true,
+            icon: controlOpen ? Icons.precision_manufacturing_rounded : Icons.lock_outline_rounded,
+            onPressed: controlOpen ? () => context.go('${jobPath(j.id)}/control') : null,
           ),
         ],
       ),
@@ -361,11 +364,8 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
       'robot' => gates.chooseRobot ? ChooseRobotCard(job: j, disabled: disabled, run: run) : null,
       'prepare' => j.status == JobStatus.scheduled ? prepareCard : null,
       'calibrate' => gates.calibrate ? CalibrationCard(detail: d, disabled: disabled, run: run) : null,
-      'real' => step.why == null
-          ? TechCard(child: RealSwitch(jobId: j.id, robotId: j.robotId, fallback: CopyCommand(command: realEnableCommand(j.id))))
-          : null,
       'simulate' => j.status == JobStatus.preparing || j.status == JobStatus.paused ? simulationCard : null,
-      'load' || 'preflight' || 'dryRun' || 'write' => control,
+      'load' || 'real' || 'preflight' || 'dryRun' || 'write' => control,
       'finish' => gates.finish ? finishCard : null,
       'photos' => hasPhotos
           ? TechCard(

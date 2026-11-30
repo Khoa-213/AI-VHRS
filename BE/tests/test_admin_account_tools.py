@@ -192,3 +192,34 @@ def test_rate_limit_counters_are_cleared_and_the_test_mail_says_what_the_mail_se
         app.dependency_overrides.pop(get_mailer, None)
     assert bad["sent"] is False and "mail server said no" in bad["error"]
     assert client.post(f"{A}/mail/test", headers={"Authorization": f"Bearer {login(client, make_account('STAFF'))['access_token']}"}).status_code == 403
+
+
+def test_the_admin_does_not_set_a_password_for_a_technician_using_the_desktop_app(client, admin):
+    """2026-11-30 (owner): a new password signs the account out, so it waits while a technician's desktop app is connected
+    (its agent key seen in the last APP_IN_USE_S seconds). Technicians only."""
+    import secrets
+
+    from app.services.accounts import APP_IN_USE_S
+    from app.services.robot_link import AGENT_KEY_PREFIX, hash_key
+    tech = make_account("TECHNICAL_STAFF")
+    tid = _id(tech)
+    robot = _sql("select id from robots order by id limit 1")
+    key = AGENT_KEY_PREFIX + secrets.token_urlsafe(32)
+    _sql("""insert into robot_agents (robot_id, key_hash, key_prefix, created_by, kind, account_id, instance_id, expires_at,
+                                      last_seen_at)
+            values (:r, :h, :p, :a, 'SESSION', :a, 'pytest-app', now() + interval '1 hour', now()) returning id""",
+         r=robot, h=hash_key(key), p=key[:12], a=tid)
+    url = f"{A}/accounts/{tid}/password"
+    body = {"new_password": "Fresh-pass-2026", "password": PASSWORD, "reason": WHY}
+    r = client.post(url, headers=admin, json=body)
+    assert r.status_code == 409 and _err(r) == "TECHNICIAN_IN_APP", r.text
+    assert r.json()["error"]["details"]["app_seen_at"] and r.json()["error"]["details"]["active_jobs"] == []
+    assert login(client, tech)["access_token"]                                   # nothing changed
+
+    staff = make_account("STAFF")                                                # other roles are not held back
+    assert client.post(f"{A}/accounts/{_id(staff)}/password", headers=admin, json=body).status_code == 200
+
+    _sql(f"update robot_agents set last_seen_at = now() - interval '{APP_IN_USE_S + 30} seconds' where account_id = :a returning id",
+         a=tid)                                                                  # the app was closed a while ago
+    r = client.post(url, headers=admin, json=body)
+    assert r.status_code == 200, r.text

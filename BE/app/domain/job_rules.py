@@ -88,7 +88,8 @@ def event_effect(event: JobEventType, current: JobStatus) -> JobStatus | None:
 # ---------------------------------------------------------------------------------------------- calibration (FR-44, BR-19)
 # ASSUMPTION (checklist items are not listed in the SRS beyond "khung / giấy / bút" + "zero lực"): keep them here so
 # the workshop can change them in one place.
-REQUIRED_CHECKLIST = ("frame_mounted", "paper_clamped", "pen_installed", "force_zeroed")
+# No pen item (owner 2026-11-30): the pen is mounted from robot control (pen change at a sheet corner), after calibration.
+REQUIRED_CHECKLIST = ("frame_mounted", "paper_clamped", "force_zeroed")
 MIN_PROBE_POINTS = 3                     # P0, P1, P2 define the paper plane (SRS S7)
 MAX_PROBE_POINTS = 400                   # P0..P2 plus an optional grid
 

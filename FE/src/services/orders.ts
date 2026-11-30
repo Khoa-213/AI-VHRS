@@ -939,6 +939,7 @@ const ERROR_KEYS: Record<string, string> = {
   PICKUP_NOT_OVERDUE: 'err.pickupNotOverdue',
   PICKUP_FOLLOWUP_UNSUPPORTED: 'err.pickupFollowupGone',
   PASSWORD_INCORRECT: 'err.passwordIncorrect',
+  TECHNICIAN_IN_APP: 'err.technicianInApp',
   LOGIN_NOT_LOCKED: 'err.loginNotLocked',
   ACCOUNT_NOT_ACTIVE: 'err.accountNotActive',
   PROFILE_NOT_EDITABLE: 'err.profileNotEditable',
