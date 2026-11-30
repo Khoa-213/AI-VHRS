@@ -226,3 +226,14 @@
 .ws.ws-staff .staff-kpis .k{container-type:inline-size}
 .ws.ws-staff .staff-kpis .k .num b{font-size:clamp(22px,17cqi,38px)}
 .ws.ws-staff .staff-kpis .k .num{min-width:0}
+
+/* The materials list (catalog) follows the theme like every panel; workshop.css gave it a fixed white, so in dark mode its white names were nearly invisible. */
+.ws.ws-staff .mt-list{background:var(--card);border:1px solid var(--line)}
+.ws.ws-staff .mt-stock{white-space:nowrap}
+/* Catalog switch (paper | pens) and filters: theme tokens instead of a fixed white, so the chosen one stays readable in dark mode. */
+.ws.ws-staff .mt-seg button.on{background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+.ws.ws-staff .mt-filters button{background:var(--card)}
+.ws.ws-staff .mt-item.on .mt-tag{background:var(--card);color:var(--ink)}
+/* Dark mode: the notification list followed a fixed white with the theme's (light) ink, so its text vanished. Theme tokens. */
+.ws.ws-staff .nbell-pop{background:var(--card);color:var(--ink);border-color:var(--line)}
+.ws.ws-staff .nbell-pop li button:hover,.ws.ws-staff .nbell-pop li button:focus-visible,.ws.ws-staff .nbell-pop li.unread button,.ws.ws-staff .nbell-ico,.ws.ws-staff .nbell-more{background:var(--field)}

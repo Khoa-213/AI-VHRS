@@ -383,8 +383,3 @@ body:has(.ws){background:#ebe9e4}
 /* A job the technician has not picked a robot for yet (migration 0032): dashed edge, the same fill. */
 .ws a.wc-ev.norobot{border-left-style:dashed}
 .ws .wc-legend i.sched.norobot{border-left:3px dashed #59636c}
-
-/* paper orientation radio pair in the catalogue sheet form (2026-11-30) */
-.mt-orient{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
-.mt-orient legend{padding:0;margin-bottom:4px}
-.mt-orient label{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-weight:400}

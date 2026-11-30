@@ -119,7 +119,7 @@ const expiredStore = createStore<boolean>(
  */
 const maintenanceStore = createStore<string | null>(() => null, () => undefined)
 
-/** True while the signed-in account still has the password the Admin chose (0042). Not kept: `GET /me` says it again. */
+/** The account must choose its own password before anything else (7z-16, PASSWORD_CHANGE_REQUIRED). Not kept: `GET /me` says it again. */
 const passwordChangeStore = createStore<boolean>(() => false, () => undefined)
 
 /** The reminder of the last sign-in (add or verify the phone number), until it is answered or put off. Not kept. */
@@ -132,12 +132,8 @@ export const useUser = () => useSyncExternalStore(userStore.subscribe, userStore
 export const useSessionExpired = () => useSyncExternalStore(expiredStore.subscribe, expiredStore.get)
 export const useMaintenance = () => useSyncExternalStore(maintenanceStore.subscribe, maintenanceStore.get)
 export const clearMaintenance = () => maintenanceStore.set(null)
-export const usePasswordChangeRequired = () => useSyncExternalStore(passwordChangeStore.subscribe, passwordChangeStore.get)
-export const passwordChanged = () => {
-  passwordChangeStore.set(false)
-  const u = userStore.get()
-  if (u?.mustChangePassword) userStore.set({ ...u, mustChangePassword: false })
-}
+export const useMustChangePassword = () => useSyncExternalStore(passwordChangeStore.subscribe, passwordChangeStore.get)
+export const passwordChanged = () => passwordChangeStore.set(false)
 export const usePhoneReminder = () => useSyncExternalStore(reminderStore.subscribe, reminderStore.get)
 /** Profile of the signed-in user. Missing fields fall back to the account name. */
 export function useProfile(): Profile {
@@ -187,8 +183,7 @@ export async function signInWithPassword(email: string, password: string): Promi
 function enter({ user, reminder }: SignedIn): User {
   expiredStore.set(false)
   userStore.set(user)
-  reminderStore.set(user.mustChangePassword ? null : reminder)
-  passwordChangeStore.set(!!user.mustChangePassword)
+  reminderStore.set(reminder)
   return user
 }
 
@@ -204,8 +199,8 @@ export async function signInWithGoogle(idToken: string): Promise<User> {
 export function signOut() {
   void apiLogout()
   maintenanceStore.set(null)
-  reminderStore.set(null)
   passwordChangeStore.set(false)
+  reminderStore.set(null)
   userStore.set(null)
 }
 
@@ -225,10 +220,7 @@ export function startSession() {
     return
   }
   apiMe()
-    .then((u) => {
-      userStore.set(u)
-      passwordChangeStore.set(!!u.mustChangePassword)
-    })
+    .then((u) => userStore.set(u))
     .catch(() => {
       // Offline or waking server: keep the cached user. A rejected session already signed out.
     })

@@ -15,6 +15,7 @@ import NewOrderAlerts from './NewOrderAlerts'
 import LanguageToggle from '../ui/LanguageToggle'
 import NotificationBell from '../ui/NotificationBell'
 import SkipLink from '../ui/SkipLink'
+import AttentionFlowBar from './AttentionFlowBar'
 import BrandLogo from '../ui/BrandLogo'
 import AppearanceSwitch from '../ui/AppearanceSwitch'
 import './ws.css'
@@ -208,6 +209,7 @@ export default function Shell({
             {tools && <div className="staff-page-actions">{tools}</div>}
             {pinned && <div className="hd-pinned">{pinned}</div>}
           </header>
+          {area === 'manager' && <AttentionFlowBar />}
           {children}
         </main>
       </div>

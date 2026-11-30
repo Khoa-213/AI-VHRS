@@ -1,41 +1,39 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { LockKey } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
-import { authErrorKey } from '../../services/api'
-import { apiChangePassword } from '../../services/auth'
-import { passwordChanged, signOut, usePasswordChangeRequired } from '../../store/store'
+import { PASSWORD_RULE, apiChangePassword } from '../../services/auth'
+import { errText, orderErrorKey } from '../../services/orders'
+import { passwordChanged, signOut, useMustChangePassword } from '../../store/store'
 import './maintenance.css'
-
-const RULE = /^(?=.*[A-Za-z])(?=.*\d).{8,72}$/
+import './password-change.css'
 
 /**
- * Over every page while the signed-in account still has the password the Admin chose (`must_change_password`, migration
- * 0042): the backend answers every other call 403 PASSWORD_CHANGE_REQUIRED until it is changed. Signing out stays possible.
+ * Over every page while the account must choose its own password (7z-16): an account the Admin made, or whose password
+ * the Admin set. Until then the backend refuses everything else with 403 PASSWORD_CHANGE_REQUIRED, so this screen is the
+ * only way on. The current password is the one the Admin gave. Signing out stays possible.
  */
 export default function PasswordChangeScreen() {
   const t = useT()
-  const required = usePasswordChangeRequired()
-  const [current, setCurrent] = useState('')
-  const [next, setNext] = useState('')
-  const [again, setAgain] = useState('')
+  const must = useMustChangePassword()
+  const [f, setF] = useState({ current: '', next: '', again: '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  if (!required) return null
+  if (!must) return null
 
-  const submit = async (e: React.FormEvent) => {
+  const mismatch = !!f.again && f.next !== f.again
+  const ok = !!f.current && PASSWORD_RULE.test(f.next) && f.next === f.again && f.next !== f.current
+  const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (busy) return
-    if (!RULE.test(next)) return setErr(t('pc.rule'))
-    if (next !== again) return setErr(t('pc.mismatch'))
+    if (!ok || busy) return
     setBusy(true)
     setErr('')
     try {
-      await apiChangePassword(current, next)
+      await apiChangePassword(f.current, f.next)
       passwordChanged()
-      window.location.reload()                         // every screen asks the backend again, now allowed
+      // Everything the pages asked while the password was not changed failed: start them again.
+      window.location.reload()
     } catch (x) {
-      setErr(t(authErrorKey(x)))
-    } finally {
+      setErr(orderErrorKey(x))
       setBusy(false)
     }
   }
@@ -47,22 +45,24 @@ export default function PasswordChangeScreen() {
         <h1 id="pc-title">{t('pc.title')}</h1>
         <p id="pc-body">{t('pc.body')}</p>
         <label className="pc-field">
-          <span>{t('pc.current')}</span>
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+          {t('pc.current')}
+          <input type="password" autoComplete="current-password" maxLength={200} value={f.current} disabled={busy} onChange={(e) => setF({ ...f, current: e.target.value })} />
         </label>
         <label className="pc-field">
-          <span>{t('pc.new')}</span>
-          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required aria-describedby="pc-rule" />
+          {t('pc.next')}
+          <input type="password" autoComplete="new-password" maxLength={72} value={f.next} disabled={busy} onChange={(e) => setF({ ...f, next: e.target.value })} />
+          <small>{t('reg.passwordHelp')}</small>
         </label>
         <label className="pc-field">
-          <span>{t('pc.again')}</span>
-          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} required />
+          {t('pc.again')}
+          <input type="password" autoComplete="new-password" maxLength={72} value={f.again} disabled={busy} aria-invalid={mismatch} onChange={(e) => setF({ ...f, again: e.target.value })} />
+          {mismatch && <small className="pc-bad">{t('pc.mismatch')}</small>}
+          {!!f.next && f.next === f.current && <small className="pc-bad">{t('err.samePassword')}</small>}
         </label>
-        <p id="pc-rule" className="pc-rule">{t('pc.rule')}</p>
-        {err && <p className="mt-note" role="alert">{err}</p>}
+        {err && <p className="pc-error" role="alert">{errText(t, err)}</p>}
         <div className="mt-actions">
-          <button type="submit" className="mt-btn mt-btn--solid" disabled={busy}>{busy ? t('pc.saving') : t('pc.save')}</button>
-          <button type="button" className="mt-btn" onClick={() => signOut()}>{t('pc.signOut')}</button>
+          <button type="submit" className="mt-btn mt-btn--solid" disabled={!ok || busy}>{t('pc.save')}</button>
+          <button type="button" className="mt-btn" disabled={busy} onClick={() => { signOut(); passwordChanged() }}>{t('mt.signOut')}</button>
         </div>
       </form>
     </div>

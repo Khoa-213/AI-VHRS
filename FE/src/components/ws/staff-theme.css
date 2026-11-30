@@ -52,3 +52,30 @@
 .ws.ws-staff .staff-board .ol-sec .ol-sec-head[aria-expanded] span{color:var(--ink)}
 .ws.ws-staff .staff-board .ol-sec .ol-sec-head[aria-expanded] .ol-count{background:transparent;color:var(--ink3)}
 .ws.ws-staff .staff-board .ol-sec .ol-sec-head[aria-expanded]:is(:hover,:focus-visible){background:var(--field);border-color:var(--line-strong)}
+
+/* Dark mode for workshop parts that kept fixed light colours (2026-11-30 audit): the production calendar, its booking
+   dialog and suggestions, the chat bubbles and the sketch editor's page tabs. Light mode is unchanged. */
+:root[data-theme='dark'] .ws.ws-staff .wc-head{border-bottom-color:var(--line)}
+:root[data-theme='dark'] .ws.ws-staff .wc-gutter{background:var(--card);color:var(--ink3)}
+:root[data-theme='dark'] .ws.ws-staff :is(.wc-colhead,.wc-col){border-left-color:var(--line)}
+:root[data-theme='dark'] .ws.ws-staff .wc-col{background-image:linear-gradient(to bottom,var(--line) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.035) 1px,transparent 1px)}
+:root[data-theme='dark'] .ws.ws-staff .wc-past{background:rgba(0,0,0,.22)}
+:root[data-theme='dark'] .ws.ws-staff .wc-locked{background-image:repeating-linear-gradient(135deg,var(--field) 0 6px,var(--card) 6px 13px)}
+:root[data-theme='dark'] .ws.ws-staff a.wc-ev.sched,:root[data-theme='dark'] .ws.ws-staff .wc-legend i.sched{background:#2e3446;color:#e3e7f2;border-left-color:#8b95a8}
+:root[data-theme='dark'] .ws.ws-staff a.wc-ev.run,:root[data-theme='dark'] .ws.ws-staff .wc-legend i.run{background:var(--btn-inv-bg);color:var(--btn-inv-fg);border-left-color:#ffffff}
+:root[data-theme='dark'] .ws.ws-staff :is(.wc-sug,.wc-sugg){background:var(--card);color:var(--ink)}
+:root[data-theme='dark'] .ws.ws-staff .wc-sugg{color:var(--acc)}
+:root[data-theme='dark'] .ws.ws-staff .wc-dialog{background:var(--pop);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.55)}
+:root[data-theme='dark'] .ws.ws-staff .wc-overlay{background:rgba(0,0,0,.55)}
+:root[data-theme='dark'] .ws.ws-staff .wc-dl{color:#f0b45a}
+:root[data-theme='dark'] .ws.ws-staff :is(.wc-dl.bad,.wc-risk){color:#f87171}
+:root[data-theme='dark'] .ws.ws-staff .wc-hint.bad{background:rgba(248,113,113,.14);color:#fca5a5}
+:root[data-theme='dark'] .ws.ws-staff .chat-msg{background:var(--field)}
+:root[data-theme='dark'] .ws.ws-staff .chat-msg.mine{background:var(--acc-soft)}
+:root[data-theme='dark'] .ws.ws-staff .wk-editor-pages button[role=tab]{background:var(--field);color:var(--ink2)}
+:root[data-theme='dark'] .ws.ws-staff .wk-editor-pages button[role=tab].on{background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+:root[data-theme='dark'] .ws.ws-staff .mt-fact-row .vh-input{background:var(--field);color:var(--ink)}
+:root[data-theme='dark'] .ws.ws-staff :is(.wc-verdict.ok,.wc-ev.ok){background:rgba(74,222,128,.14);color:#86efac}
+:root[data-theme='dark'] .ws.ws-staff :is(.wc-verdict.risk,.wc-ev.risk){background:rgba(245,158,11,.16);color:#fcd34d}
+:root[data-theme='dark'] .ws.ws-staff :is(.wc-verdict.bad,.wc-ev.bad){background:rgba(248,113,113,.15);color:#fca5a5}
+:root[data-theme='dark'] .ws.ws-manager .mgr-banner.bad .mgr-banner-go{color:#1c1c28}

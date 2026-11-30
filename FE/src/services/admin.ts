@@ -65,8 +65,8 @@ export const allAccounts = async (f: { role?: string; status?: string; q?: strin
   newestFirst(await allPages((page) => listAccounts({ ...f, page, pageSize: 100 }), 100), (a) => a.createdAt)
 
 /**
- * `POST /admin/accounts`. Without `password` the backend makes a readable one (2026-11-30) and returns it ONCE as
- * `temporary_password`; either way the person must change it at the first sign-in (`must_change_password`, migration 0042).
+ * `POST /admin/accounts` (7z-16): the password may be left out, then the backend makes a readable one and returns it once
+ * (`temporaryPassword`). Either way the person must change it at the first sign-in (`must_change_password`).
  */
 export const createAccount = async (b: { email: string; password?: string; full_name: string; phone?: string; role: string }) => {
   const r = await api<Account & { temporary_password?: string | null }>('/admin/accounts', { method: 'POST', body: b })

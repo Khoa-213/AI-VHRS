@@ -5,9 +5,10 @@ import { useState } from 'react'
 import { Donut } from '../../components/ws/charts'
 import { Kpi, avatarTone, initials } from '../../components/ws/parts'
 import Shell from '../../components/ws/Shell'
+import { goToStep, startFlow } from '../../components/ws/attentionFlow'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
-import { Link } from '../../router/router'
+import { Link, navigate } from '../../router/router'
 import { managerDashboard, managerRobotStatus } from '../../services/managerOps'
 import { errText, orderErrorKey } from '../../services/orders'
 import { allWork, getStaffDirectory } from '../../services/workshop'
@@ -47,12 +48,18 @@ export default function ManagerDashboard() {
     if (d.pending.openIncidents) todo.push({ tone: 'warn', title: t('mgr.at.incidents', { n: d.pending.openIncidents }), to: '/staff/robots' })
     if (d.pending.priceAdjustments) todo.push({ tone: 'warn', title: t('mgr.at.adjust', { n: d.pending.priceAdjustments }), to: '/staff/approvals' })
     if (d.pending.ordersToSchedule) todo.push({ tone: 'warn', title: t('mgr.at.schedule', { n: d.pending.ordersToSchedule }), to: '/staff/schedule' })
-    if (d.pending.unclaimedOrders) todo.push({ tone: 'warn', title: t('mgr.at.unclaimed', { n: d.pending.unclaimedOrders }), to: '/staff/review' })
+    if (d.pending.unclaimedOrders) todo.push({ tone: 'warn', title: t('mgr.at.unclaimed', { n: d.pending.unclaimedOrders }), to: '/staff/review?scope=pool' })
     if (d.pending.refundsToConfirm) todo.push({ tone: 'warn', title: t('mgr.at.refunds', { n: d.pending.refundsToConfirm }), to: '/staff/refunds' })
     if (d.lowStock.length) todo.push({ tone: 'warn', title: t('mgr.at.stock', { n: d.lowStock.length }), to: '/staff/catalog' })
   }
   if (offline.length) todo.push({ tone: 'warn', title: t('mgr.at.offline', { n: offline.length }), body: offline.map((r) => r.robotCode).join(', '), to: '/staff/robots' })
   const level = todo.some((a) => a.tone === 'bad') ? 'bad' : todo.length ? 'warn' : 'good'
+  // "Handle now": walk through the list, most serious first; a guide on every Manager screen leads to the next one.
+  const handleNow = (from = 0) => {
+    startFlow(todo.map(({ title, to, tone }) => ({ title, to, tone })))
+    if (from) goToStep(from)
+    navigate(todo[from].to)
+  }
 
   const days = lastDays(period)
   const received = days.map((iso) => (orders.data ?? []).filter((o) => o.submittedAt && isoDay(new Date(o.submittedAt)) === iso).length)
@@ -82,7 +89,20 @@ export default function ManagerDashboard() {
           {level === 'good' ? <CheckCircle size={26} weight="fill" aria-hidden /> : <WarningCircle size={26} weight="fill" aria-hidden />}
           <div style={{ flex: 1, minWidth: 200 }}>
             <b>{t(`mgr.banner.${level}`)}</b>
-            {todo.length > 0 && <span>{todo.map((a) => a.title).join('; ')}</span>}
+            {todo.length > 0 && (
+              <span className="mgr-banner-items">
+                {todo.map((a, i) => (
+                  <button key={a.title} type="button" className="mgr-banner-item" onClick={() => handleNow(i)}>{a.title}</button>
+                ))}
+              </span>
+            )}
+            {/* Under the items, on the left: the new-order card in the top right corner never covers it. */}
+            {todo.length > 0 && (
+              <button type="button" className="mgr-banner-go" onClick={() => handleNow(0)} aria-describedby="mgr-go-hint">
+                {t('mgr.flow.start')}<ArrowRight size={17} aria-hidden />
+                <span id="mgr-go-hint" className="staff-sr">{t('mgr.flow.startHint', { n: todo.length })}</span>
+              </button>
+            )}
           </div>
         </div>
       )}
