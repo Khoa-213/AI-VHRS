@@ -194,7 +194,16 @@ export function PricingPanel() {
   const [tiers, setTiers] = useState<{ minQty: string; pct: string }[] | null>(null)
   const versions = list.data ?? []
   const cur = versions.find((v) => v.active) ?? versions[0]
-  if (!cur) return <section className="wk-block"><ErrorLine err={list.error ? orderErrorKey(list.error) : ''} /></section>
+  if (!cur) {
+    // Loading, failed, or no version yet: say which, never an empty box.
+    return (
+      <section className="wk-block">
+        {list.error ? <ErrorLine err={orderErrorKey(list.error)} />
+          : list.loading ? <p className="sd-sub" role="status">{t('co.loading')}</p>
+          : <p className="sd-sub">{t('mg.p.none')}</p>}
+      </section>
+    )
+  }
 
   const shownTiers = tiers ?? cur.tiers.map((x) => ({ minQty: String(x.minQty), pct: String(x.pct) }))
   const changes: Record<string, unknown> = {}
