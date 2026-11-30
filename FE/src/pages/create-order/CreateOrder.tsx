@@ -918,14 +918,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             placeholder={t('co.placeholder')}
                             onChange={(e) => changeText(e.target.value)}
                           />
-                          <p id="co-text-format-hint" className="co-fmt-selection-hint">
-                            <strong>{t('co.fmt.selectionPurpose')}</strong>
-                            <span>{t('co.fmt.selectionSteps')}</span>
-                          </p>
                           <div className="co-meta vh-mono">
                             <span>{t('co.chars', { n: text.length })}</span>
                             <span>{est ? t('co.charsCounted', { min: est.charsMin, max: est.charsMax }) : ''}</span>
                           </div>
+                          <p id="co-text-format-hint" className="co-fmt-selection-hint">
+                            <strong>{t('co.fmt.selectionPurpose')}</strong>
+                            <span>{t('co.fmt.selectionSteps')}</span>
+                          </p>
                           {!!text.trim() && <TextStyleBar box={box} text={text} spans={spans} onChange={setSpans} />}
                           {!text.trim() && (
                             <div className="co-try">
