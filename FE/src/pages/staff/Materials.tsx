@@ -3,9 +3,9 @@ import { useMemo, useState } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import { useT } from '../../i18n'
 import {
-  PAPER_SIZES, PEN_CATEGORIES, SURFACES, adminCompat, adminInks, adminPapers, adminPens, createInk, createPaper, createPen, patchInk,
-  patchPaper, patchPen, setCompat, stockInk, stockPaper, stockPen,
-  type AdminInk, type AdminPaper, type AdminPen, type PenCategory,
+  PAPER_SIZES, PEN_CATEGORIES, SURFACES, WRITING_KEYS, adminCompat, adminInks, adminPapers, adminPens, createInk, createPaper, createPen,
+  nominalMm, patchInk, patchPaper, patchPen, setCompat, stockInk, stockPaper, stockPen,
+  type AdminInk, type AdminPaper, type AdminPen, type Orientation, type PaperWriting, type PenCategory,
 } from '../../services/manage'
 import { orderErrorKey } from '../../services/orders'
 import { ErrorLine, StockForm, decOnly, intOnly, useRun } from './catalogKit'
@@ -212,12 +212,13 @@ function PaperDetail({ c, paper }: { c: Ctx; paper: AdminPaper }) {
     <>
       <ErrorLine err={err} />
       <Head
-        name={paper.name} sub={`${paper.code} · ${paper.size} · ${t(`surface.${paper.surface}`)} · ${paper.gsm} gsm`} busy={busy}
+        name={paper.name} sub={`${paper.code} · ${paper.size} · ${t(`mg.sheet.${paper.orientation}`)} · ${t(`surface.${paper.surface}`)} · ${paper.gsm} gsm`} busy={busy}
         active={paper.active} onActive={(v) => void run(() => patchPaper(paper.id, { is_active: v }))}
         price={paper.unitPrice} priceLabel={t('mg.price')} onPrice={(v) => void run(() => patchPaper(paper.id, { unit_price: v }))}
         stock={paper.stock} onStock={(s) => void run(() => stockPaper(paper.id, s))}
       />
       {c.paperIssue(paper) && <p className="wk-warn" role="status">{t('mg.m.warnPaper')}</p>}
+      <SheetEditor key={paper.id} c={c} paper={paper} />
       <div className="mt-sect">
         <h4>{t('mg.m.pensTitle')}</h4>
         <p className="sd-sub">{t('mg.m.hintPaper')}</p>
@@ -240,18 +241,116 @@ function PaperDetail({ c, paper }: { c: Ctx; paper: AdminPaper }) {
   )
 }
 
+// ---------- the sheet: size class, orientation, measured size, printed margins and ruling (0041, 2026-11-30) ----------
+
+interface SheetForm { size: string; orientation: Orientation; w: string; h: string; writing: Record<(typeof WRITING_KEYS)[number], string> }
+
+const emptyWriting = (): SheetForm['writing'] => ({ margin_top_mm: '', margin_bottom_mm: '', margin_left_mm: '', margin_right_mm: '', first_line_mm: '', line_pitch_mm: '' })
+const toNum = (v: string): number | null => (v.trim() === '' ? null : Number(v))
+
+const sheetOf = (p: AdminPaper): SheetForm => ({
+  size: p.size, orientation: p.orientation, w: p.sheetW === null ? '' : String(p.sheetW), h: p.sheetH === null ? '' : String(p.sheetH),
+  writing: Object.fromEntries(WRITING_KEYS.map((k) => [k, p.writing[k] === null || p.writing[k] === undefined ? '' : String(p.writing[k])])) as SheetForm['writing'],
+})
+
+/** What the form says, as the backend takes it; `problem` is a translation key when the form cannot be sent yet. */
+function sheetBody(f: SheetForm, requireMeasured: boolean) {
+  const w = toNum(f.w)
+  const h = toNum(f.h)
+  const writing: PaperWriting = {}
+  for (const k of WRITING_KEYS) {
+    const v = toNum(f.writing[k])
+    if (v !== null) writing[k] = v
+  }
+  let problem: string | null = null
+  if ((w === null) !== (h === null) || (requireMeasured && w === null)) problem = 'mg.sheet.needBoth'
+  else if (w !== null && h !== null && (f.orientation === 'LANDSCAPE' ? w < h : w > h)) problem = 'mg.sheet.wrongWay'
+  else if ((writing.first_line_mm === undefined) !== (writing.line_pitch_mm === undefined)) problem = 'mg.sheet.ruling'
+  return { w, h, writing, problem }
+}
+
+function SheetFields({ f, set, disabled }: { f: SheetForm; set: (f: SheetForm) => void; disabled?: boolean }) {
+  const t = useT()
+  const [nw, nh] = nominalMm(f.size, f.orientation)
+  const w = (k: (typeof WRITING_KEYS)[number]) => (
+    <label className="vh-label" key={k}>{t(`mg.sheet.${k}`)}
+      <input className="vh-input" inputMode="decimal" disabled={disabled} value={f.writing[k]}
+        onChange={(e) => set({ ...f, writing: { ...f.writing, [k]: decOnly(e.target.value) } })} />
+    </label>
+  )
+  return (
+    <div className="mt-sect">
+      <h4>{t('mg.sheet.title')}</h4>
+      <p className="sd-sub">{t('mg.sheet.hint')}</p>
+      <div className="wk-form">
+        <label className="vh-label">{t('mg.size')}
+          <select className="vh-select" disabled={disabled} value={f.size} onChange={(e) => set({ ...f, size: e.target.value })}>
+            {PAPER_SIZES.map((s) => <option key={s} value={s}>{t('mg.sheet.class', { size: s, w: nominalMm(s, 'PORTRAIT')[0], h: nominalMm(s, 'PORTRAIT')[1] })}</option>)}
+          </select>
+        </label>
+        <fieldset className="vh-label mt-orient" disabled={disabled}>
+          <legend>{t('mg.sheet.orientation')}</legend>
+          {(['PORTRAIT', 'LANDSCAPE'] as const).map((o) => (
+            <label key={o}><input type="radio" name="orientation" checked={f.orientation === o} onChange={() => set({ ...f, orientation: o })} /> {t(`mg.sheet.${o}`)}</label>
+          ))}
+        </fieldset>
+        <label className="vh-label">{t('mg.sheet.width', { n: nw })}
+          <input className="vh-input" inputMode="decimal" disabled={disabled} value={f.w} onChange={(e) => set({ ...f, w: decOnly(e.target.value) })} />
+        </label>
+        <label className="vh-label">{t('mg.sheet.height', { n: nh })}
+          <input className="vh-input" inputMode="decimal" disabled={disabled} value={f.h} onChange={(e) => set({ ...f, h: decOnly(e.target.value) })} />
+        </label>
+      </div>
+      <details className="wk-lines">
+        <summary>{t('mg.sheet.writing')}</summary>
+        <p className="sd-sub">{t('mg.sheet.writingHint')}</p>
+        <div className="wk-form">{WRITING_KEYS.map(w)}</div>
+      </details>
+    </div>
+  )
+}
+
+function SheetEditor({ c, paper }: { c: Ctx; paper: AdminPaper }) {
+  const t = useT()
+  const { busy, err, run } = useRun(() => void c.reload())
+  const [f, setF] = useState<SheetForm>(() => sheetOf(paper))
+  const b = sheetBody(f, false)
+  const save = () => void run(() => patchPaper(paper.id, {
+    size: f.size, orientation: f.orientation, writing: b.writing,
+    ...(b.w !== null && b.h !== null ? { sheet_width_mm: b.w, sheet_height_mm: b.h } : { clear_measured_size: true }),
+  }))
+  return (
+    <>
+      <ErrorLine err={err} />
+      <p className="sd-sub">{t('mg.sheet.now', { sheet: paper.sheetMm ? `${paper.sheetMm[0]} × ${paper.sheetMm[1]} mm` : paper.sheet })}
+        {paper.sheetW === null ? ` · ${t('mg.sheet.notMeasured')}` : ''}</p>
+      <SheetFields f={f} set={setF} disabled={busy} />
+      {b.problem && <p className="wk-warn">{t(b.problem)}</p>}
+      <div className="wk-actions">
+        <button className="vh-btn vh-btn--primary vh-btn--md" disabled={busy || !!b.problem} onClick={save}>{t('mg.sheet.save')}</button>
+      </div>
+    </>
+  )
+}
+
 function NewPaper({ c, onDone, onCancel }: { c: Ctx; onDone: (id: number) => void; onCancel: () => void }) {
   const t = useT()
   const { busy, err, run } = useRun(() => void c.reload())
-  const [form, setForm] = useState({ code: '', name: '', gsm: '80', surface: 'PLAIN', size: 'A4', price: '', stock: '0' })
+  const [form, setForm] = useState({ name: '', gsm: '80', surface: 'PLAIN', price: '', stock: '0' })
+  const [sheet, setSheet] = useState<SheetForm>({ size: 'A4', orientation: 'PORTRAIT', w: '', h: '', writing: emptyWriting() })
   const [pens, setPens] = useState<Set<number>>(new Set())
   const [partial, setPartial] = useState<{ id: number; name: string } | null>(null)
-  const ok = form.code && form.name && form.price && pens.size > 0
+  const sb = sheetBody(sheet, true)                          // a new paper is measured (owner 2026-11-30)
+  const ok = form.name && form.price && pens.size > 0 && !sb.problem
 
   const create = async () => {
     let made: AdminPaper | null = null
     const done = await run(async () => {
-      made = await createPaper({ code: form.code, name: form.name, gsm: Number(form.gsm), surface: form.surface, size: form.size, unit_price: Number(form.price), stock_qty: Number(form.stock) || 0 })
+      made = await createPaper({
+        name: form.name, gsm: Number(form.gsm), surface: form.surface, size: sheet.size, unit_price: Number(form.price), stock_qty: Number(form.stock) || 0,
+        orientation: sheet.orientation, sheet_width_mm: sb.w ?? undefined, sheet_height_mm: sb.h ?? undefined,
+        ...(Object.keys(sb.writing).length ? { writing: sb.writing } : {}),
+      })
       for (const id of pens) await setCompat(made.id, id, true)
     })
     const m = made as AdminPaper | null
@@ -269,11 +368,7 @@ function NewPaper({ c, onDone, onCancel }: { c: Ctx; onDone: (id: number) => voi
         </p>
       )}
       <div className="wk-form">
-        <label className="vh-label">{t('mg.code')}<input className="vh-input" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
         <label className="vh-label wk-grow">{t('mg.name')}<input className="vh-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-        <label className="vh-label">{t('mg.size')}
-          <select className="vh-select" value={form.size} onChange={(e) => setForm({ ...form, size: e.target.value })}>{PAPER_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}</select>
-        </label>
         <label className="vh-label">{t('mg.surface')}
           <select className="vh-select" value={form.surface} onChange={(e) => setForm({ ...form, surface: e.target.value })}>{SURFACES.map((s) => <option key={s} value={s}>{t(`surface.${s}`)}</option>)}</select>
         </label>
@@ -281,6 +376,9 @@ function NewPaper({ c, onDone, onCancel }: { c: Ctx; onDone: (id: number) => voi
         <label className="vh-label">{t('mg.price')}<input className="vh-input" inputMode="numeric" value={form.price} onChange={(e) => setForm({ ...form, price: intOnly(e.target.value) })} /></label>
         <label className="vh-label">{t('mg.stock')}<input className="vh-input" inputMode="numeric" value={form.stock} onChange={(e) => setForm({ ...form, stock: intOnly(e.target.value) })} /></label>
       </div>
+      <p className="sd-sub">{t('mg.codeAuto')}</p>
+      <SheetFields f={sheet} set={setSheet} />
+      {sb.problem && <p className="wk-warn">{t(sb.problem)}</p>}
       <div className="mt-sect">
         <h4>{t('mg.m.pensTitle')}</h4>
         <p className="sd-sub">{t('mg.m.needPen')}</p>
@@ -320,7 +418,7 @@ function PenDetail({ c, pen }: { c: Ctx; pen: AdminPen }) {
     <>
       <ErrorLine err={err} />
       <Head
-        name={pen.name} sub={`${pen.code} · ${t(`pen.${pen.category}`)} · ${pen.widthMm} mm · ${pen.fMin}/${pen.fTarget}/${pen.fMax}/${pen.fHard} N · ${pen.vMax} mm/s`} busy={busy}
+        name={pen.name} sub={`${pen.code} · ${t(`pen.${pen.category}`)} · ${pen.widthMm} mm · ${pen.fMin}/${pen.fTarget}/${pen.fMax}/${pen.fHard} N · ${pen.vMax} mm/s${pen.forcePreset ? ` · ${t('mg.presetTag')}` : ''}`} busy={busy}
         active={pen.active} onActive={(v) => void run(() => patchPen(pen.id, { is_active: v }))}
         price={pen.surcharge} priceLabel={t('mg.surcharge')} onPrice={(v) => void run(() => patchPen(pen.id, { surcharge: v }))}
         stock={pen.stock} onStock={(s) => void run(() => stockPen(pen.id, s))}
@@ -392,23 +490,26 @@ function InkRow({ ink, busy, run }: { ink: AdminInk; busy: boolean; run: ReturnT
 function NewPen({ c, onDone, onCancel }: { c: Ctx; onDone: (id: number) => void; onCancel: () => void }) {
   const t = useT()
   const { busy, err, run } = useRun(() => void c.reload())
-  const [form, setForm] = useState({ code: '', name: '', category: 'GEL' as PenCategory, width: '0.5', target: '0.8', min: '0.5', max: '1.2', hard: '1.6', vmax: '30', surcharge: '0' })
+  const [form, setForm] = useState({ name: '', category: 'GEL' as PenCategory, width: '0.5', target: '', min: '', max: '', hard: '', vmax: '', surcharge: '0' })
   const [papers, setPapers] = useState<Set<number>>(new Set())
   const [inks, setInks] = useState([{ name: '', hex: '#1b2440', price: '0' }])
   const [partial, setPartial] = useState<{ id: number; name: string } | null>(null)
   const f = (k: keyof typeof form) => (e: { target: { value: string } }) =>
-    setForm({ ...form, [k]: k === 'surcharge' ? intOnly(e.target.value) : ['code', 'name', 'category'].includes(k) ? e.target.value : decOnly(e.target.value) })
+    setForm({ ...form, [k]: k === 'surcharge' ? intOnly(e.target.value) : ['name', 'category'].includes(k) ? e.target.value : decOnly(e.target.value) })
   const [lo, mid, hi, max] = [Number(form.min), Number(form.target), Number(form.max), Number(form.hard)]
-  const band = lo > 0 && lo < mid && mid < hi && hi < max
+  // 2026-11-30: the four forces empty = the category's preset (BRUSH and MARKER have none: the backend says so)
+  const preset = [form.min, form.target, form.max, form.hard].every((v) => v.trim() === '')
+  const band = preset || (lo > 0 && lo < mid && mid < hi && hi < max)
   const named = inks.filter((i) => i.name.trim())
-  const ok = form.code && form.name && band && papers.size > 0 && named.length > 0
+  const ok = form.name && band && papers.size > 0 && named.length > 0
 
   const create = async () => {
     let made: AdminPen | null = null
     const done = await run(async () => {
       made = await createPen({
-        code: form.code, name: form.name, category: form.category, stroke_width_mm: Number(form.width), f_target_n: Number(form.target), f_min_n: Number(form.min),
-        f_max_n: Number(form.max), f_hard_n: Number(form.hard), v_max_mm_s: Number(form.vmax), surcharge: Number(form.surcharge) || 0,
+        name: form.name, category: form.category, stroke_width_mm: Number(form.width), surcharge: Number(form.surcharge) || 0,
+        ...(preset ? {} : { f_target_n: mid, f_min_n: lo, f_max_n: hi, f_hard_n: max }),
+        ...(form.vmax.trim() ? { v_max_mm_s: Number(form.vmax) } : {}),
       })
       for (const i of named) await createInk(made.id, { name: i.name.trim(), hex_code: i.hex, unit_price: Number(i.price) || 0 })
       for (const id of papers) await setCompat(id, made.id, true)
@@ -428,15 +529,16 @@ function NewPen({ c, onDone, onCancel }: { c: Ctx; onDone: (id: number) => void;
         </p>
       )}
       <div className="wk-form">
-        <label className="vh-label">{t('mg.code')}<input className="vh-input" value={form.code} onChange={f('code')} /></label>
         <label className="vh-label wk-grow">{t('mg.name')}<input className="vh-input" value={form.name} onChange={f('name')} /></label>
         <label className="vh-label">{t('mg.category')}
           <select className="vh-select" value={form.category} onChange={f('category')}>{PEN_CATEGORIES.map((x) => <option key={x} value={x}>{t(`pen.${x}`)}</option>)}</select>
         </label>
         <label className="vh-label">{t('mg.surcharge')}<input className="vh-input" inputMode="numeric" value={form.surcharge} onChange={f('surcharge')} /></label>
       </div>
+      <p className="sd-sub">{t('mg.codeAuto')}</p>
       <details className="wk-lines">
         <summary>{t('mg.m.profile')}</summary>
+        <p className="sd-sub">{t('mg.presetHint')}</p>
         <div className="wk-form">
           <label className="vh-label">{t('mg.width')}<input className="vh-input" value={form.width} onChange={f('width')} /></label>
           <label className="vh-label">{t('mg.fMin')}<input className="vh-input" value={form.min} onChange={f('min')} /></label>

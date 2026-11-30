@@ -374,8 +374,11 @@ function CreateForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [lines, setLines] = useState<string[]>([])
+  const [made, setMade] = useState<{ email: string; password: string } | null>(null)
+  const [copied, setCopied] = useState(false)
   const phone = cleanPhone(f.phone)
-  const ok = !!f.name.trim() && EMAIL.test(f.email.trim()) && PASSWORD_RULE.test(f.password) && (!phone || PHONE_RULE.test(phone))
+  // an empty password: the backend makes one and shows it once (2026-11-30)
+  const ok = !!f.name.trim() && EMAIL.test(f.email.trim()) && (!f.password || PASSWORD_RULE.test(f.password)) && (!phone || PHONE_RULE.test(phone))
 
   const submit = async () => {
     if (busy || !ok) return
@@ -383,15 +386,33 @@ function CreateForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     setErr('')
     setLines([])
     try {
-      await createAccount({ email: f.email.trim(), password: f.password, full_name: f.name.trim(), role: f.role, ...(phone ? { phone } : {}) })
+      const r = await createAccount({ email: f.email.trim(), full_name: f.name.trim(), role: f.role, ...(f.password ? { password: f.password } : {}), ...(phone ? { phone } : {}) })
       setF({ email: '', name: '', phone: '', password: '', role: INTERNAL_ROLES[0] })
-      onDone()
+      if (r.temporaryPassword) setMade({ email: r.account.email, password: r.temporaryPassword })
+      else onDone()
     } catch (e) {
       setErr(orderErrorKey(e))
       setLines(errDetails(e))
     } finally {
       setBusy(false)
     }
+  }
+
+  if (made) {
+    const copy = () => {
+      void navigator.clipboard?.writeText(made.password).then(() => setCopied(true), () => setCopied(false))
+    }
+    return (
+      <div className="adm-edit" style={{ borderTop: 'none', paddingTop: 0 }} role="status">
+        <p className="adm-fine">{t('adm.acc.tempTitle', { email: made.email })}</p>
+        <p><code className="adm-temp-pass">{made.password}</code></p>
+        <p className="adm-fine">{t('adm.acc.tempNote')}</p>
+        <div className="adm-actions">
+          <button className="adm-btn adm-btn--line" type="button" onClick={copy}>{copied ? t('adm.acc.tempCopied') : t('adm.acc.tempCopy')}</button>
+          <button className="adm-btn adm-btn--solid" type="button" onClick={() => { setMade(null); onDone() }}>{t('adm.acc.tempDone')}</button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -402,7 +423,7 @@ function CreateForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
         <label className="adm-field">
           {t('ad.acc.password')}
           <input type="password" autoComplete="new-password" maxLength={72} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-          <small>{t('reg.passwordHelp')}</small>
+          <small>{t('adm.acc.passwordAuto')}</small>
         </label>
         <label className="adm-field">
           {t('ad.acc.role')}

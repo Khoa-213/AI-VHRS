@@ -313,3 +313,6 @@
 .adm-robot-rows li>.adm-chip{justify-self:start;text-transform:capitalize}
 .adm-robot-rows li>b{font-size:16px;color:var(--t1)}
 .adm-robot-rows .adm-donut-share{grid-column:1 / -1}
+
+/* the first password of a new account, shown once (2026-11-30) */
+.adm .adm-temp-pass{display:inline-block;padding:8px 14px;border-radius:10px;font-size:20px;letter-spacing:.06em;background:var(--fx-06,rgba(0,0,0,.06));user-select:all}

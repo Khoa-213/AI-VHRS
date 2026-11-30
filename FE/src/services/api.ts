@@ -70,6 +70,11 @@ const maintenanceNote = (e: ApiError): string | null => {
   const note = (e.details as { note?: unknown } | null | undefined)?.note
   return typeof note === 'string' && note.trim() ? note : null
 }
+/** Called when the backend answers 403 PASSWORD_CHANGE_REQUIRED: the Admin chose this account's password (migration 0042). */
+let onPasswordChange: (() => void) | null = null
+export const onPasswordChangeRequired = (fn: () => void) => {
+  onPasswordChange = fn
+}
 export const onSessionExpired = (fn: () => void) => {
   onExpired = fn
 }
@@ -170,6 +175,7 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
     const e = await toError(res)
     logFailure(opts.method ?? 'GET', path, e)
     if (e.code === 'MAINTENANCE') onMaintenance?.(maintenanceNote(e))
+    if (e.code === 'PASSWORD_CHANGE_REQUIRED') onPasswordChange?.()
     throw e
   }
   if (res.status === 204) return undefined as T
@@ -215,6 +221,7 @@ export function authErrorKey(e: unknown): string {
     case 'EMAIL_TAKEN': return 'auth.err.emailTaken'
     case 'WEAK_PASSWORD': return 'auth.err.weak'
     case 'WRONG_PASSWORD': return 'auth.err.wrongPassword'
+    case 'SAME_PASSWORD': return 'auth.err.samePassword'
     case 'VALIDATION_ERROR': return 'auth.err.validation'
     case 'TOKEN_EXPIRED':
     case 'TOKEN_INVALID': return 'auth.err.link'

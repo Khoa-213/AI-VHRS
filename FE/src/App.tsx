@@ -1,4 +1,5 @@
 import MaintenanceScreen from './components/ui/MaintenanceScreen'
+import PasswordChangeScreen from './components/ui/PasswordChangeScreen'
 import Account, { type Section } from './pages/account/Account'
 import CreateOrder from './pages/create-order/CreateOrder'
 import DrawStudio from './pages/create-order/DrawStudio'
@@ -142,5 +143,5 @@ function Routes() {
 export default function App() {
   useInterceptLinks()
   const auth = useAuthDialog()
-  return <><Routes /><ChatDock /><MaintenanceScreen />{auth ? <SignInDialog initialMode={auth.mode} next={auth.next} onClose={closeAuth} /> : <PhoneReminderDialog />}</>
+  return <><Routes /><ChatDock /><MaintenanceScreen /><PasswordChangeScreen />{auth ? <SignInDialog initialMode={auth.mode} next={auth.next} onClose={closeAuth} /> : <PhoneReminderDialog />}</>
 }
