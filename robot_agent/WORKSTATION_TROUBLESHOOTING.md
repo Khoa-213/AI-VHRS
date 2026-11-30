@@ -182,6 +182,7 @@ Kênh làm việc chính của kỹ thuật viên là app desktop Flutter chạy
 ### 4.2. Lần chạy treo (mất mạng lúc robot kết thúc)
 
 - Agent bản mới giữ kết quả lần chạy ở `runs/pending_closes.json` và tự gửi lại sau mỗi lần sync thành công, kể cả sau khi agent khởi động lại. **Việc đầu tiên là chờ agent kết nối lại**, không xoá file này.
+- Từ 2026-11-30 agent còn tự gửi bù (tối đa 10 phút một lần khi kết nối được) những lần chạy REAL chỉ có trong `runs/job*/run-*.jsonl` và những lần đưa bút làm từ trang của agent (`runs/motions.jsonl`). Đã gửi hay bỏ (job đổi robot, của kỹ thuật viên khác...) được ghi ở `runs/backfill_sent.json`. Bản gửi bù chỉ để làm lịch sử, không thay cho kết quả lần chạy; không sửa tay các file này.
 - Nếu vẫn treo: kỹ thuật viên dùng "Đóng lần chạy treo" trên trang máy trạm, hoặc QL dùng nút cùng tên trên web (chi tiết job). Cần lý do ít nhất 10 ký tự. Kết quả ghi là `UNKNOWN`.
 - Bị từ chối `RUN_STILL_ACTIVE`: máy trạm còn báo robot đang chạy. Dừng robot trước.
 - Lần chạy đóng `UNKNOWN` không được tính là một bản đã viết. Nếu sau đó agent gửi được kết quả thật, kết quả thật thay cho `UNKNOWN`.
@@ -222,6 +223,7 @@ Cách gọi: trang máy trạm, mục Công cụ của job đã nạp, "Gắn ho
 | Nhật ký lần chạy gần nhất của job | `GET /api/jobs/{id}/log?tail=200`, hoặc file `runs/job<id>/run-*.jsonl` (dòng `preflight_fail`, `bridge_error`, `alert`, `run_end`) |
 | Tờ giấy đã viết tới nét nào | `runs/job<id>/progress.json` (`state`, `completed`, `interrupted`, `dry_run_ok`) |
 | Kết quả lần chạy đang chờ gửi | `runs/pending_closes.json` |
+| Việc robot thật làm mà máy chủ chưa có (gửi bù, 2026-11-30) | `runs/motions.jsonl` (đưa bút từ trang của agent), `runs/backfill_sent.json` (đã gửi / bỏ, kèm lý do); app desktop: mục **Nhật ký robot** |
 | REAL đang bật cho job nào, tới khi nào | `runs/REAL_ENABLED.json` |
 | Máy chủ thấy job thế nào | `GET /api/technician/jobs/{id}` qua proxy của agent: `status`, `copies_written`, `quantity`, `open_run`, `simulation_passed`, `calibration` |
 | Lệnh đã gửi cho job | `GET /api/technician/jobs/{id}/robot-commands` |

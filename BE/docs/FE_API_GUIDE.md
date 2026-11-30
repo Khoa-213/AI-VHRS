@@ -1772,6 +1772,33 @@ Chủ dự án yêu cầu: Manager xếp loại giấy theo khổ, chọn **ngan
 - **Thông báo chung có email**: quá 300 người nhận → `422 TOO_MANY_EMAIL_RECIPIENTS {recipients, email_max}`. Bỏ chọn email để chỉ thông báo trong ứng dụng.
 - **Máy trạm robot (agent)** chỉ trả lời khi mở bằng `localhost`, một địa chỉ IP, hoặc tên có trong `allowed_hosts` của `agent.json`; khác thì `421 HOST_NOT_ALLOWED`. App desktop dùng `127.0.0.1`, không phải đổi gì.
 
+
+### 7z-17. Nhật ký robot: robot thật đã làm gì (2026-11-30, không đổi DB)
+
+Chủ dự án: "ghi nhận khi robot chạy thật ... không biết được robot đã làm được những gì". Dữ liệu đã có (`robot_runs`, `robot_commands`); đây là một dòng thời gian đọc từ đó, cộng đường gửi bù cho việc chỉ máy trạm biết.
+
+`GET /technician/robot-activity` (robot được giao và job của mình) và `GET /manager/robot-activity` (mọi robot). Query: `robot_id?`, `job_id?`, `real_only` (mặc định false), `since?`, `until?` (ngày `YYYY-MM-DD` theo giờ Việt Nam; mặc định 30 ngày tới hôm nay; tối đa 366 ngày, sai → `422 DATE_RANGE_INVALID` / `DATE_RANGE_TOO_LONG`), `page`, `page_size` (≤ 200).
+
+```json
+{"since": "2026-11-01", "until": "2026-11-30", "total": 24, "page": 1, "page_size": 50,
+ "summary": {"real": {"write_runs": 6, "strokes_written": 412, "write_seconds": 1830.4, "dry_runs": 5, "pen_moves": 22, "refused": 10, "faults": 0},
+             "by_day": [{"date": "2026-11-29", "write_runs": 6, "strokes_written": 112, "write_seconds": 720.1, "dry_runs": 5, "pen_moves": 17, "refused": 10, "faults": 0}]},
+ "items": [{"key": "run:20261129-223432-j5192-c90adb", "kind": "WRITE", "at": "...", "ended_at": "...", "duration_s": 101.69,
+            "robot_id": 46, "robot_code": "ROB-01", "job_id": 5192, "order_id": 9, "order_code": "ORD-...", "mode": "REAL",
+            "result": "DONE", "completed_strokes": 56, "total_strokes": 56, "reason": null, "by": "Tên kỹ thuật viên",
+            "run_id": "...", "command_id": null, "corner": null, "distance_mm": null, "backfilled": false, "kind_detail": null}]}
+```
+
+- `kind`: `WRITE` (lần viết), `DRY_RUN` (chạy thử nhấc bút), `REFUSED` (lần chạy bị từ chối khi kiểm tra trước), `PEN_TO_START` / `PEN_TO_CORNER` (lệnh `ALIGN_START`, `corner` = TL/TR/BL/BR, `distance_mm`), `COMMAND_REFUSED` (lệnh RUN / DRY_RUN agent trả FAILED trước khi có lần chạy; `kind_detail` = RUN / DRY_RUN, `reason` = `MÃ: lời`).
+- `result`: lần chạy `DONE`, `DRY_RUN_DONE`, `STOPPED`, `FAULT`, `UNKNOWN`, `REFUSED`, `OPEN` (đang chạy); đưa bút `DONE`, `NOT_MOVED`, `FAILED`, `PENDING`, `DELIVERED`, `EXPIRED`.
+- `summary` tính trên cả khoảng (không chỉ trang này) và **chỉ chuyển động thật** (`mode = REAL`). `strokes_written` cộng `completed_strokes` của các lần viết (kể cả lần dừng giữa chừng).
+- `backfilled: true`: bản ghi gửi bù từ log máy trạm (dưới đây), chỉ để làm lịch sử.
+
+**Gửi bù từ máy trạm (chỉ khoá của Robot Agent, như mở / đóng lần chạy):**
+- `POST /technician/jobs/{id}/runs/backfill` `{run_id, mode, dry_run, started_at, ended_at, result, completed_strokes, total_strokes, plan_digest?, agent_version?, summary?}` → `{run, created}`. Cùng `run_id` lần nữa → `created: false`, giữ bản ghi đầu. Job phải thuộc robot của agent (`409 JOB_ROBOT_CHANGED`) và của kỹ thuật viên mà khoá đại diện (`409 JOB_OF_ANOTHER_TECHNICIAN`); thời gian trong 90 ngày, không ở tương lai (`422 BACKFILL_TIME_INVALID`); `DONE` cần đủ nét (`422 RESULT_INVALID`). Không cần job đang hoạt động. Lần chạy REAL gửi bù ghi người xác nhận là kỹ thuật viên của khoá (`summary.authorized_by_inferred: true`). **Không tính là bằng chứng viết xong** (`written_runs` bỏ qua); muốn ghi nhận viết xong thì Manager dùng `finish-override` như cũ.
+- `POST /technician/jobs/{id}/pen-moves/backfill` `{move_id, mode, corner?, started_at, ended_at, ok, error_code?, error_message?, distance_mm?}` → `{command_id, created}`: lần đưa bút làm từ trang điều khiển của agent ở máy trạm (không qua máy chủ); lưu thành một `ALIGN_START` đã kết thúc, `params.source = "workstation"`, không bao giờ được giao cho agent chạy.
+- Người dùng đăng nhập gọi hai route này → `403 RUN_REPORT_AGENT_ONLY`.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |

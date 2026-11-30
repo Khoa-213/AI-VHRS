@@ -159,6 +159,14 @@ class BackendBridge:
     def close_run(self, run_id: str, **fields: Any) -> dict[str, Any]:
         return self._req("PATCH", f"/runs/{run_id}", json={k: v for k, v in fields.items() if v is not None})
 
+    def backfill_run(self, job_id: int, **fields: Any) -> dict[str, Any]:
+        """A run kept only in the workstation's log (2026-11-30). Answer: {"run": ..., "created": bool}."""
+        return self._req("POST", f"/jobs/{job_id}/runs/backfill", json={k: v for k, v in fields.items() if v is not None})
+
+    def backfill_pen_move(self, job_id: int, **fields: Any) -> dict[str, Any]:
+        """A pen move made from the workstation's own console (2026-11-30). Answer: {"command_id": ..., "created": bool}."""
+        return self._req("POST", f"/jobs/{job_id}/pen-moves/backfill", json={k: v for k, v in fields.items() if v is not None})
+
     def alert(self, robot_id: int, code: str, *, job_id: int | None = None, run_id: str | None = None,
               details: dict[str, Any] | None = None) -> dict[str, Any]:
         body = {"robot_id": robot_id, "code": code, "job_id": job_id, "run_id": run_id, "details": details}

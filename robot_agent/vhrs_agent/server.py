@@ -23,6 +23,7 @@ import hmac
 import json
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -42,6 +43,7 @@ from app.services.motion.validate import Workspace, validate
 from vhrs_agent import __version__
 from vhrs_agent.bridge import BackendBridge, BridgeError
 from vhrs_agent.gripper import ForceLimits, GripperPort, SimGripper
+from vhrs_agent.backfill import Backfill
 from vhrs_agent.ops import CloseOutbox, OpsReporter
 from vhrs_agent.port import Control, Mode, RobotError, RobotPort, StopRequested
 from vhrs_agent.runner import authorization_token, JobRunner, plan_digest, RunRefused, StationLimits, Watchdogs
@@ -240,6 +242,9 @@ class AgentService:
         # reported as UNKNOWN the first time the link works.
         self.closes = CloseOutbox(cfg.run_dir / "pending_closes.json")
         self.closes.recover()
+        # 2026-11-30: real work the backend never heard of (a run whose opening did not reach it, a pen move made from this
+        # computer's console), sent from the logs here when the link works; see vhrs_agent/backfill.py
+        self.backfill = Backfill(cfg.run_dir)
         # L2: the backend takes a run's opening and closing from the agent's own key only, never from a person's login. The
         # backend link sets this (a Manager key, or the session key of the app that started the agent). Without a link the
         # agent cannot report runs: the simulator still runs, the REAL robot refuses to start (it needs the backend record).
@@ -250,6 +255,10 @@ class AgentService:
         if not self.closes.pending():
             return 0
         return self.closes.flush(self.bridge(token).close_run)
+
+    def flush_backfill(self, token: "str | Callable[[], str]", force: bool = False) -> dict[str, int]:
+        """Send what only the workstation's logs hold. Called by the backend link after a successful sync (rate-limited)."""
+        return self.backfill.flush(self.bridge(token), force=force)
 
     # ---- backend
     def bridge(self, token: "str | Callable[[], str]") -> BackendBridge:
@@ -1021,7 +1030,24 @@ def create_server_app(service: AgentService) -> FastAPI:
         if body.mode == "real":
             require_workstation(request)
         who = service.user(request)
-        return service.do_align(service.ctx(job_id, who), body.mode, body.authorization, corner=body.corner)
+        # this route never goes through the backend: the move is written here, and sent later (backfill)
+        started, rec = time.time(), {"move_id": f"{time.strftime('%Y%m%d-%H%M%S')}-j{job_id}-{uuid.uuid4().hex[:6]}",
+                                     "job_id": job_id, "mode": body.mode.upper(), "corner": (body.corner or None) and str(body.corner).upper(),
+                                     "by": who.get("name") if isinstance(who, dict) else None}
+        try:
+            res = service.do_align(service.ctx(job_id, who), body.mode, body.authorization, corner=body.corner)
+        except ApiError as exc:
+            service.backfill.motions.write(**rec, started=started, ended=time.time(), ok=False, error_code=exc.code,
+                                           error_message=exc.message)
+            raise
+        except Exception as exc:                                         # noqa: BLE001 - recorded, then raised as before
+            service.backfill.motions.write(**rec, started=started, ended=time.time(), ok=False, error_code="AGENT_ERROR",
+                                           error_message=str(exc)[:500])
+            raise
+        dist = res.get("distance_mm") if isinstance(res, dict) else None
+        service.backfill.motions.write(**rec, started=started, ended=time.time(), ok=bool(res.get("moved", True)),
+                                       distance_mm=round(float(dist), 1) if isinstance(dist, (int, float)) else None)
+        return res
 
     @app.get("/api/jobs/{job_id}/log")
     def log(job_id: int, request: Request, tail: int = 200) -> dict[str, Any]:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -22,7 +23,7 @@ from app.domain import job_rules as jr
 from app.integrations.mailer import get_mailer
 from app.models.account import Account, AccountStatus, Role, RoleCode
 from app.models.ops import (ACTIVE_JOB_STATUSES, AlertCatalog, Calibration, Incident, JobEvent, JobEventType, JobStatus,
-                            ProductionJob, Robot, RobotAlert, RobotRun, RobotStatus, TechnicianRobot)
+                            ProductionJob, Robot, RobotAlert, RobotCommand, RobotRun, RobotStatus, TechnicianRobot)
 from app.services import audit
 
 log = logging.getLogger("app.robot_ops")
@@ -223,6 +224,100 @@ class RobotOpsService:
                      entity_type="robot_run", entity_id=run.id,
                      new={"result": result, "completed": completed_strokes, "total": total}, ip=self.ip)
         return run
+
+    BACKFILL_RESULTS = frozenset({"DONE", "STOPPED", "FAULT", "UNKNOWN", "DRY_RUN_DONE", "REFUSED"})
+    BACKFILL_MAX_AGE_DAYS = 90
+
+    def backfill_run(self, job_id: int, *, run_id: str, mode: str, dry_run: bool, started_at: datetime, ended_at: datetime,
+                     result: str, completed_strokes: int, total_strokes: int, plan_digest: str | None,
+                     agent_version: str | None, summary: dict[str, Any] | None, agent_robot_id: int) -> tuple[RobotRun, bool]:
+        """A run the Robot Agent recorded only on the workstation (owner 2026-11-30: real runs must not go unrecorded): it is
+        sent later from the agent's own run log. History only: it is marked `backfilled`, keeps its real times, needs no live
+        job state, and never counts as the written copy of a job (`technician.written_runs`). Same run_id again = the first
+        record is kept (the agent may send twice). Returns (run, created)."""
+        job = self.session.get(ProductionJob, job_id)
+        if job is None:
+            raise AppError(404, "JOB_NOT_FOUND", "Không tìm thấy job.")
+        if job.robot_id != agent_robot_id:
+            raise AppError(409, "JOB_ROBOT_CHANGED", "Job này không còn gắn với robot của máy trạm; lần chạy được giữ ở máy trạm.",
+                           {"job_robot_id": job.robot_id})
+        self._backfill_owner(job)
+        old = self.session.scalar(select(RobotRun).where(RobotRun.run_id == run_id))
+        if old is not None:
+            if old.robot_id != agent_robot_id:
+                raise AppError(409, "RUN_EXISTS", "run_id đã tồn tại.")
+            return old, False
+        now = _now()
+        started_at = started_at if started_at.tzinfo else started_at.replace(tzinfo=timezone.utc)
+        ended_at = ended_at if ended_at.tzinfo else ended_at.replace(tzinfo=timezone.utc)
+        if not (now - timedelta(days=self.BACKFILL_MAX_AGE_DAYS) <= started_at <= ended_at <= now + timedelta(minutes=5)):
+            raise AppError(422, "BACKFILL_TIME_INVALID", "Thời gian lần chạy không hợp lệ (bắt đầu sau kết thúc, ở tương lai, "
+                           f"hoặc cũ hơn {self.BACKFILL_MAX_AGE_DAYS} ngày).")
+        if result not in self.BACKFILL_RESULTS or (result == "DRY_RUN_DONE" and not dry_run):
+            raise AppError(422, "RESULT_INVALID", "Kết quả lần chạy không hợp lệ.")
+        if (result == "DONE" and dry_run) or (total_strokes and completed_strokes > total_strokes) \
+                or (result == "DONE" and completed_strokes != total_strokes):
+            raise AppError(422, "RESULT_INVALID", "Số nét hoặc kết quả không khớp.")
+        run = RobotRun(run_id=run_id, job_id=job.id, robot_id=agent_robot_id, mode=mode, dry_run=dry_run, started_at=started_at,
+                       ended_at=ended_at, result=result, completed_strokes=completed_strokes, total_strokes=total_strokes,
+                       plan_digest=plan_digest, agent_version=agent_version,
+                       summary={**(summary or {}), "backfilled": True, "backfilled_at": now.isoformat()},
+                       created_by=self.actor.id if self.actor else job.technician_id)
+        if mode == "REAL" and result != "REFUSED":
+            # chk_run_real_authorized: the agent never moves the real arm without the AUTHORIZE code typed at the workstation,
+            # by the person signed in there, whom the agent's key acts for; the record says it was inferred, not reported
+            run.authorized_by, run.authorized_at = run.created_by, started_at
+            run.summary = {**run.summary, "authorized_by_inferred": True}
+        with self.session.begin_nested():
+            self.session.add(run)
+            self.session.flush()
+        audit.record(self.session, actor_id=run.created_by, action="ROBOT_RUN_BACKFILL", entity_type="robot_run",
+                     entity_id=run.id, new={"run_id": run_id, "result": result, "mode": mode, "dry_run": dry_run,
+                                            "completed": completed_strokes, "total": total_strokes}, ip=self.ip)
+        return run, True
+
+    def _backfill_owner(self, job: ProductionJob) -> None:
+        if self.actor is not None and not self.is_manager and job.technician_id != self.actor.id:
+            raise AppError(409, "JOB_OF_ANOTHER_TECHNICIAN", "Job này của kỹ thuật viên khác; bản ghi được giữ ở máy trạm.")
+
+    def backfill_pen_move(self, job_id: int, *, move_id: str, mode: str, corner: str | None, started_at: datetime,
+                          ended_at: datetime, ok: bool, error_code: str | None, error_message: str | None,
+                          distance_mm: float | None,
+                          agent_robot_id: int) -> tuple[RobotCommand, bool]:
+        """A pen move made from the workstation's own console (an agent started by hand, `align-start` there): it never went
+        through the backend, so only the agent's log knew it. Stored as the finished ALIGN_START it was, marked
+        `source: workstation`; it is never sent to an agent (it is finished). Same move_id again = kept as it was."""
+        job = self.session.get(ProductionJob, job_id)
+        if job is None:
+            raise AppError(404, "JOB_NOT_FOUND", "Không tìm thấy job.")
+        if job.robot_id != agent_robot_id:
+            raise AppError(409, "JOB_ROBOT_CHANGED", "Job này không còn gắn với robot của máy trạm; bản ghi được giữ ở máy trạm.",
+                           {"job_robot_id": job.robot_id})
+        self._backfill_owner(job)
+        cid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"vhrs-pen-move:{agent_robot_id}:{move_id}"))
+        old = self.session.get(RobotCommand, cid)
+        if old is not None:
+            return old, False
+        now = _now()
+        started_at = started_at if started_at.tzinfo else started_at.replace(tzinfo=timezone.utc)
+        ended_at = ended_at if ended_at.tzinfo else ended_at.replace(tzinfo=timezone.utc)
+        if not (now - timedelta(days=self.BACKFILL_MAX_AGE_DAYS) <= started_at <= ended_at <= now + timedelta(minutes=5)):
+            raise AppError(422, "BACKFILL_TIME_INVALID", "Thời gian không hợp lệ.")
+        cmd = RobotCommand(id=cid, robot_id=agent_robot_id, job_id=job.id, kind="ALIGN_START",
+                           params={"mode": mode, **({"corner": corner} if corner else {}), "source": "workstation",
+                                   "backfilled": True},
+                           status="DONE" if ok else "FAILED",
+                           result={"mode": mode.lower(), "moved": ok, **({"corner": corner} if corner else {}),
+                                   **({"distance_mm": distance_mm} if distance_mm is not None else {})},
+                           error_code=None if ok else error_code, error_message=None if ok else error_message,
+                           created_by=self.actor.id if self.actor else job.technician_id, created_at=started_at,
+                           expires_at=ended_at, delivered_at=started_at, finished_at=ended_at)
+        with self.session.begin_nested():
+            self.session.add(cmd)
+            self.session.flush()
+        audit.record(self.session, actor_id=cmd.created_by, action="ROBOT_PEN_MOVE_BACKFILL", entity_type="robot_command",
+                     entity_id=None, new={"move_id": move_id, "mode": mode, "corner": corner, "ok": ok}, ip=self.ip)
+        return cmd, True
 
     # ------------------------------------------------------------------ alerts
     def raise_alert(self, *, robot_id: int, code: str, job_id: int | None = None, run_key: str | None = None,
