@@ -339,6 +339,46 @@ export async function managerActivity(opts: { robotId?: number; jobId?: number; 
   }
 }
 
+// ---------- writing time of a job (2026-11-30: only its writing runs, never the time since the job started) ----------
+
+export interface WritingRun {
+  runId: string; mode: string
+  /** Moved a real arm: part of the totals. */
+  counts: boolean
+  result: string; startedAt: string; endedAt: string | null; completedStrokes: number; totalStrokes: number
+  durationS: number | null
+  /** Pen on the paper; null when the agent did not measure it yet (`measured` false). */
+  writingS: number | null; penUpS: number | null; waitS: number | null
+  measured: boolean; backfilled: boolean; reason: string | null
+}
+export interface WritingTime {
+  runs: WritingRun[]
+  total: { runs: number; measuredRuns: number; strokesWritten: number; durationS: number; writingS: number; penUpS: number; waitS: number; strokesPerMin: number | null }
+  firstWriteAt: string | null; lastWriteAt: string | null
+}
+
+export async function managerWritingTime(jobId: number): Promise<WritingTime> {
+  const r = await api<{
+    runs: { run_id: string; mode: string; counts: boolean; result: string; started_at: string; ended_at: string | null; completed_strokes: number
+      total_strokes: number; duration_s: number | null; writing_s: number | null; pen_up_s: number | null; wait_s: number | null
+      measured: boolean; backfilled: boolean; reason: string | null }[]
+    total: { runs: number; measured_runs: number; strokes_written: number; duration_s: number; writing_s: number; pen_up_s: number; wait_s: number; strokes_per_min: number | null }
+    first_write_at: string | null; last_write_at: string | null
+  }>(`/manager/jobs/${jobId}/writing-time`)
+  return {
+    runs: r.runs.map((x) => ({
+      runId: x.run_id, mode: x.mode, counts: x.counts, result: x.result, startedAt: x.started_at, endedAt: x.ended_at,
+      completedStrokes: x.completed_strokes, totalStrokes: x.total_strokes, durationS: x.duration_s, writingS: x.writing_s, penUpS: x.pen_up_s,
+      waitS: x.wait_s, measured: x.measured, backfilled: x.backfilled, reason: x.reason,
+    })),
+    total: {
+      runs: r.total.runs, measuredRuns: r.total.measured_runs, strokesWritten: r.total.strokes_written, durationS: r.total.duration_s,
+      writingS: r.total.writing_s, penUpS: r.total.pen_up_s, waitS: r.total.wait_s, strokesPerMin: r.total.strokes_per_min,
+    },
+    firstWriteAt: r.first_write_at, lastWriteAt: r.last_write_at,
+  }
+}
+
 export interface ComplianceStep { key: string; label: string; status: 'PASS' | 'FAIL' | 'PENDING' | 'NOT_APPLICABLE'; at: string | null; detail: string | null }
 export interface Compliance { jobId: number; orderCode: string; robotCode: string; jobStatus: string; steps: ComplianceStep[]; exceptions: string[]; followedProcess: boolean }
 

@@ -7,7 +7,7 @@ import { Link } from '../../router/router'
 import type { Job } from '../../services/async'
 import {
   ackManagerAlert, alertCatalog, closeOrphanRun, failJobByManager, finishJobOverride, jobCompliance, managerAlerts, managerIncidents, managerJob,
-  managerJobEvents, managerJobQuality, managerActivity, managerPaperPositions, managerRobotStatus, patchAlertCatalog, resolveIncident, resolveManagerAlert,
+  managerJobEvents, managerJobQuality, managerActivity, managerPaperPositions, managerWritingTime, managerRobotStatus, patchAlertCatalog, resolveIncident, resolveManagerAlert,
   retirePaperPosition, robotHealth, settleJobStock, type ActivityItem, type AlertCatalogEntry, type ManagerAlert, type ManagerJob, type PaperPosition,
 } from '../../services/managerOps'
 import { errText, orderErrorKey } from '../../services/orders'
@@ -68,6 +68,8 @@ export default function Robots() {
   const [jobId, setJobId] = useState<number | null>(jobFromUrl)
   const job = useAsync(async () => (jobId ? managerJob(jobId) : null), [jobId])
   const compliance = useAsync(async () => (jobId ? jobCompliance(jobId) : null), [jobId])
+  // 2026-11-30: how long the robot wrote this job (writing runs only), refreshed while it writes
+  const writing = useAsync(async () => (jobId ? managerWritingTime(jobId) : null), [jobId], 15000)
   const events = useAsync(async () => (jobId ? managerJobEvents(jobId) : null), [jobId])
   const quality = useAsync(async () => (jobId ? managerJobQuality(jobId) : null), [jobId])
   const catalog = useAsync(alertCatalog, [])
@@ -491,6 +493,64 @@ export default function Robots() {
                 {j.paperHeld > 0 && <div><dt>{t('mgr.job.paperHeld')}</dt><dd>{t('mgr.job.paperHeldValue', { n: j.paperHeld })}</dd></div>}
               </dl>
             )}
+
+            {writing.data && writing.data.runs.length > 0 && (() => {
+              const w = writing.data
+              return (
+                <>
+                  <h3 className="mgr-h3">{t('mgr.wt.title')}</h3>
+                  <p className="sub">{t('mgr.wt.sub')}</p>
+                  <dl className="mgr-act-sum">
+                    <div>
+                      <dt>{t('mgr.wt.writing')}</dt><dd>{duration(w.total.writingS)}</dd>
+                      {w.total.measuredRuns < w.total.runs && <p className="sub">{t('mgr.wt.partly', { a: w.total.measuredRuns, b: w.total.runs })}</p>}
+                    </div>
+                    <div><dt>{t('mgr.wt.penUp')}</dt><dd>{duration(w.total.penUpS)}</dd></div>
+                    <div><dt>{t('mgr.wt.wait')}</dt><dd>{duration(w.total.waitS)}</dd></div>
+                    <div><dt>{t('mgr.act.strokes')}</dt><dd>{w.total.strokesWritten}</dd>
+                      {w.total.strokesPerMin != null && <p className="sub">{t('mgr.wt.rate', { n: w.total.strokesPerMin.toFixed(1) })}</p>}
+                    </div>
+                  </dl>
+                  {w.firstWriteAt && <p className="sub">{t('mgr.wt.span', { a: when(w.firstWriteAt), b: when(w.lastWriteAt) })}</p>}
+                  <div className="mgr-table-wrap">
+                    <table className="mgr-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">{t('mgr.run.started')}</th>
+                          <th scope="col">{t('mgr.run.result')}</th>
+                          <th scope="col" className="num">{t('mgr.run.strokes')}</th>
+                          <th scope="col" className="num">{t('mgr.wt.writing')}</th>
+                          <th scope="col" className="num">{t('mgr.wt.penUp')}</th>
+                          <th scope="col" className="num">{t('mgr.wt.wait')}</th>
+                          <th scope="col" className="num">{t('mgr.wt.whole')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {w.runs.map((x) => (
+                          <tr key={x.runId}>
+                            <td>
+                              {when(x.startedAt)}
+                              {!x.counts && <> · <span className="sub">{x.mode}</span></>}
+                              {x.backfilled && <> · <span className="sub">{t('mgr.act.backfilled')}</span></>}
+                            </td>
+                            <td>
+                              <Chip tone={x.result === 'OPEN' ? 'navy' : (RUN_TONE[x.result] ?? 'mute')}>
+                                {ACT_RESULTS.has(x.result) ? t(`mgr.act.r.${x.result}` as 'mgr.act.r.DONE') : x.result}
+                              </Chip>
+                            </td>
+                            <td className="num">{x.completedStrokes}/{x.totalStrokes}</td>
+                            <td className="num">{x.writingS != null ? duration(x.writingS) : t('mgr.wt.notMeasured')}</td>
+                            <td className="num">{x.penUpS != null ? duration(x.penUpS) : '–'}</td>
+                            <td className="num">{x.waitS != null ? duration(x.waitS) : '–'}</td>
+                            <td className="num">{x.durationS != null ? duration(x.durationS) : '–'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )
+            })()}
 
             {j?.openRun && (() => {
               const key = `r${j.openRun.runId}`
