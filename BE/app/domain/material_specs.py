@@ -98,10 +98,14 @@ def validate(material: str, specs: Any) -> dict[str, dict[str, Any]]:
         source = item.get("source")
         if source not in SOURCES:
             raise SpecError(f"'{key}': source phải là {', '.join(SOURCES)} (bắt buộc ghi nguồn).", key)
-        extra = set(item) - {"value", "source", "note"}
+        extra = set(item) - {"value", "source", "note", "unit"}
         if extra:
             raise SpecError(f"'{key}': không nhận {', '.join(sorted(extra))}.", key)
         kind, rule, unit, _ = fields[key]
+        # `unit` is what this module itself adds on the way out, so an object read from the API can be sent back as it is.
+        # Any OTHER unit is refused: the number would be read in the field's own unit and be wrong by a factor.
+        if "unit" in item and item["unit"] != unit:
+            raise SpecError(f"'{key}': đơn vị của trường này là {unit or 'không có'}, không nhận '{item['unit']}'.", key)
         try:
             value = _check_value(kind, rule, item["value"])
         except ValueError as exc:

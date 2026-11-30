@@ -108,9 +108,15 @@ def paper_image(paper_id: int, data: ImageBody, svc: Svc, media: Media) -> Paper
             description=("Khác với ảnh sản phẩm (`/image`): đây là ảnh **cả một tờ giấy, đặt đứng, cắt sát bốn mép** (scan, hoặc "
                          "ảnh chụp đã nắn phẳng). BE vẽ phác thảo và ảnh xem trước trên chính ảnh này, nên hoạ tiết và dòng kẻ in "
                          "sẵn hiện đúng chỗ. Tỉ lệ ảnh phải khớp khổ giấy (lệch quá 6% → `422 FACE_WRONG_SHAPE`). Thân request là "
-                         "file ảnh như `/image`; lưu WebP, cạnh dài tối đa 1600 px. Phác thảo đã sinh trước đó không tự đổi."))
-def paper_face(paper_id: int, data: ImageBody, svc: Svc, media: Media) -> PaperOut:
-    return PaperOut.model_validate(svc.set_face(paper_id, data, media))
+                         "file ảnh như `/image`; lưu WebP, cạnh dài tối đa 1600 px. Phác thảo đã sinh trước đó không tự đổi.\n\n"
+                         "**Tự đọc ảnh** (`read=true`, mặc định): BE lấy **màu giấy** và dò **dòng kẻ in sẵn** từ chính ảnh này rồi "
+                         "ghi vào `specs` (`tone_hex`, `line_pitch_mm`, `first_line_mm`, `margin_*_mm`) với `source = ASSUMED`, nên "
+                         "giấy mới chỉ cần một lần tải ảnh là lên phác thảo và chữ đứng trên dòng kẻ. Giá trị do người nhập "
+                         "(MEASURED / SUPPLIER, hoặc ASSUMED có ghi chú riêng) không bao giờ bị đè; giá trị đọc từ ảnh trước đó được "
+                         "thay theo ảnh mới. Đây là ước lượng từ ảnh: hãy đo tờ giấy thật và sửa `specs` trước khi sản xuất."))
+def paper_face(paper_id: int, data: ImageBody, svc: Svc, media: Media,
+               read: Annotated[bool, Query(description="false: chỉ lưu ảnh, không đọc màu và dòng kẻ từ ảnh")] = True) -> PaperOut:
+    return PaperOut.model_validate(svc.set_face(paper_id, data, media, read=read))
 
 
 @router.delete("/papers/{paper_id}/face", response_model=PaperOut, summary="Gỡ ảnh mặt giấy",

@@ -40,9 +40,12 @@ def test_specs_need_a_known_key_a_valid_value_and_a_source():
                 {"tip_mm": {"value": 99, "source": "SUPPLIER"}},              # out of range
                 {"tip_mm": {"value": True, "source": "SUPPLIER"}},            # bool is not a number
                 {"tip_mm": {"value": 0.5, "source": "GUESS"}},
-                {"tip_mm": {"value": 0.5, "source": "SUPPLIER", "unit": "cm"}}):
+                {"tip_mm": {"value": 0.5, "source": "SUPPLIER", "unit": "cm"}},      # another unit than the field's
+                {"needs_priming": {"value": True, "source": "ASSUMED", "unit": "mm"}}):   # a unit on a field that has none
         with pytest.raises(material_specs.SpecError):
             material_specs.validate("pen", bad)
+    # 2026-11-30: what the API gives back (with the field's own unit) can be sent again unchanged
+    assert material_specs.validate("pen", ok) == ok
     assert material_specs.validate("paper", {"tone_hex": {"value": "#f5f0e6", "source": "MEASURED"}})["tone_hex"]["value"] == "#F5F0E6"
 
 
