@@ -37,6 +37,12 @@ IMAGE_OF = {"paper": (PaperType, "paper_type", "Không tìm thấy loại giấy
             "ink": (InkColor, "ink_color", "Không tìm thấy màu mực.")}
 IMAGE_MAX_AGE = 86400            # seconds a served photo may stay cached; a removed photo is gone everywhere within a day
 FACE_ASPECT_TOLERANCE = 0.06     # a sheet picture may be this far (relative) from the proportion of the paper's size
+# What a sheet picture says about the paper is written into its specs as an estimate. These notes mark such values: a later
+# picture replaces them, while a value a person entered (any other note, or MEASURED / SUPPLIER) is never touched.
+FACE_READ_NOTE = "Tự lấy từ ảnh mặt giấy đã tải lên, chưa đo trên giấy thật."
+READ_NOTES = ("Tự lấy từ ảnh mặt giấy", "Lấy từ ảnh của nhà bán")
+FACE_READ_KEYS = ("tone_hex", "line_pitch_mm", "first_line_mm", "margin_top_mm", "margin_bottom_mm", "margin_left_mm",
+                  "margin_right_mm")
 
 PRICING_FIELDS = ("u_ot1", "u_ot2", "u_ot3", "w_min", "s_ot1", "s_ot2", "s_ot3", "k_simple", "k_medium", "k_complex",
                   "discount_tiers", "p_min_pct", "adjust_threshold_pct", "canvas_mm_per_char")
@@ -176,10 +182,50 @@ class ManagerCatalogService:
             self._after_commit(lambda: media.delete(old))
         return row
 
-    def set_face(self, paper_id: int, data: bytes, media: Any) -> Any:
+    @staticmethod
+    def _read_from_picture(key: str, specs: dict[str, Any]) -> bool:
+        """This spec may be written from a sheet picture: nobody gave it, or it came from a picture before."""
+        item = specs.get(key)
+        if not isinstance(item, dict):
+            return True
+        return item.get("source") == "ASSUMED" and str(item.get("note") or "").startswith(READ_NOTES)
+
+    def _specs_from_face(self, row: Any, stored: bytes) -> dict[str, Any]:
+        """The paper's specs after its sheet picture was read: the sheet's colour, and for a ruled sheet the place of its
+        printed lines. Estimates (source ASSUMED, `FACE_READ_NOTE`); values from an earlier picture that this picture does
+        not show any more (it has no lines) are taken out with it. Returns {key: value} of what changed."""
+        import cv2
+        import numpy as np
+
+        from app.services.stroke_ai import sheet_reading
+        face = cv2.imdecode(np.frombuffer(stored, np.uint8), cv2.IMREAD_COLOR)
+        if face is None:
+            return {}
+        found = sheet_reading.read(face, row.size.value)
+        specs = dict(row.specs or {})
+        changed: dict[str, Any] = {}
+        for key in FACE_READ_KEYS:
+            if not self._read_from_picture(key, specs):
+                continue                                  # somebody's own value: kept
+            if key in found:
+                item = {"value": found[key], "source": "ASSUMED", "note": FACE_READ_NOTE}
+                if specs.get(key, {}).get("value") != found[key] or specs.get(key, {}).get("note") != FACE_READ_NOTE:
+                    changed[key] = found[key]
+                specs[key] = item
+            elif key in specs:
+                del specs[key]
+                changed[key] = None
+        if changed:
+            row.specs = material_specs.validate("paper", specs)
+        return changed
+
+    def set_face(self, paper_id: int, data: bytes, media: Any, *, read: bool = True) -> Any:
         """Store the flat picture of one sheet of a paper (migration 0039): the sketch is drawn on it. It must show the
         WHOLE sheet upright and nothing else: a different proportion than the paper's size is refused, because a picture
-        of part of the sheet (or of a stack seen from the side) would put the printed lines in the wrong place."""
+        of part of the sheet (or of a stack seen from the side) would put the printed lines in the wrong place.
+
+        With `read` (the default) the picture is also read for the paper's colour and printed ruling, so that a new paper
+        needs nothing but this upload to appear in the sketch with the text on its lines (`_specs_from_face`)."""
         from app.services import paper_look
         from app.services.stroke_ai.trajectory import PAPER_MM
         row = self._locked(PaperType, paper_id, "Không tìm thấy loại giấy.")
@@ -197,10 +243,11 @@ class ManagerCatalogService:
         old = row.face_path
         media.write(path, stored, catalog_media.CONTENT_TYPE, max_age=IMAGE_MAX_AGE)
         row.face_path, row.face_updated_at = path, datetime.now(timezone.utc)
+        filled = self._specs_from_face(row, stored) if read else {}
         self.session.flush()
         self.session.refresh(row)
         self._audit("CATALOG_FACE_SET", "paper_type", row.id, {"face_path": old},
-                    {"face_path": path, "width": width, "height": height, "bytes": len(stored)})
+                    {"face_path": path, "width": width, "height": height, "bytes": len(stored), "specs_read": filled})
         if old and old != path:
             self._after_commit(lambda: media.delete(old))
         return row

@@ -257,3 +257,57 @@ def test_the_template_preview_is_drawn_on_the_chosen_paper_with_its_lines(client
 
     r = client.post(f"{API}/catalog/templates/{tpl}/preview", json={**body, "paper_type_id": 2_000_000_000})
     assert r.status_code == 404 and _err(r) == "MATERIAL_NOT_FOUND"
+
+
+# ---------------------------------------------------------------------------------------------- a new paper needs one upload
+def _ruled_sheet(pitch_mm=8.0, first_mm=30.0, lines=20, colour=(205, 228, 240), left_mm=12.0, right_mm=10.0) -> bytes:
+    """An A5 letter sheet at 5 px/mm: cream paper, thin grey printed lines."""
+    img = np.full((1050, 740, 3), colour, np.uint8)
+    for i in range(lines):
+        y = int(round((first_mm + i * pitch_mm) * 5))
+        img[y:y + 2, int(left_mm * 5):740 - int(right_mm * 5)] = (150, 160, 165)
+    return cv2.imencode(".png", img)[1].tobytes()
+
+
+def test_uploading_the_sheet_picture_of_a_new_paper_is_all_it_takes(client, mgr, bucket):
+    """The owner's question (2026-11-30): a paper added later must appear in the sketch too. The picture is read for the
+    sheet's colour and its printed lines; what it says is an estimate and never replaces a value somebody entered."""
+    paper = _paper(client, mgr, size="A5")
+    head = {**mgr, "Content-Type": "image/png"}
+    r = client.put(f"{M}/papers/{paper['id']}/face", headers=head, content=_ruled_sheet())
+    assert r.status_code == 200, r.text
+    specs = r.json()["specs"]
+    assert {k: v["source"] for k, v in specs.items()} == dict.fromkeys(specs, "ASSUMED")       # estimates, and they say so
+    assert all("chưa đo" in v["note"] for v in specs.values())
+    assert specs["line_pitch_mm"]["value"] == pytest.approx(8.0, abs=0.05) and specs["first_line_mm"]["value"] == pytest.approx(30.0, abs=0.4)
+    assert specs["margin_left_mm"]["value"] == pytest.approx(12.0, abs=0.6) and specs["margin_right_mm"]["value"] == pytest.approx(10.0, abs=0.6)
+    assert r.json()["tone_hex"] == specs["tone_hex"]["value"]
+    blue, green, red = (int(r.json()["tone_hex"][i:i + 2], 16) for i in (5, 3, 1))
+    assert abs(blue - 205) < 8 and abs(green - 228) < 8 and abs(red - 240) < 8                 # the paper, not its lines
+    assert r.json()["writing"]["line_pitch_mm"] == specs["line_pitch_mm"]["value"] and r.json()["writing"]["font_size_every_line_mm"] == 4.2
+
+    # ... and a sketch on this paper is drawn on the picture with the text on its printed lines
+    tpl = _template_id(client)
+    png = client.post(f"{API}/catalog/templates/{tpl}/preview", json={
+        "text": "LLL", "font_size_mm": 4.2, "alignment": "LEFT", "layout": {"vertical_align": "TOP"}, "paper_type_id": paper["id"]})
+    img = cv2.imdecode(np.frombuffer(png.content, np.uint8), cv2.IMREAD_COLOR)
+    dark = np.where(img.astype(int).sum(axis=2) < 200)                                          # the black ink only
+    assert dark[0].max() == pytest.approx(specs["first_line_mm"]["value"] * 5, abs=4)          # on the first printed line
+    assert abs(int(img[5, 5][0]) - 205) < 12                                                    # the sheet picture is the background
+
+    # a value somebody measured stays; the estimates follow the next picture
+    measured = {**specs, "line_pitch_mm": {"value": 8.2, "source": "MEASURED"},
+                "tone_hex": {"value": "#F0E4CD", "source": "ASSUMED", "note": "nhìn bằng mắt"}}
+    assert client.put(f"{M}/papers/{paper['id']}/specs", headers=mgr, json={"specs": measured}).status_code == 200
+    again = client.put(f"{M}/papers/{paper['id']}/face", headers=head, content=_ruled_sheet(pitch_mm=9.0, first_mm=40.0, lines=17)).json()["specs"]
+    assert again["line_pitch_mm"] == {"value": 8.2, "source": "MEASURED", "unit": "mm"}        # measured: untouched
+    assert again["tone_hex"]["note"] == "nhìn bằng mắt"                                        # a person's own estimate: untouched
+    assert again["first_line_mm"]["value"] == pytest.approx(40.0, abs=0.4)                     # read again from the new picture
+
+    plain = client.put(f"{M}/papers/{paper['id']}/face", headers=head, content=_sheet_png(740, 1050)).json()["specs"]
+    assert "first_line_mm" not in plain and "margin_left_mm" not in plain                      # the new picture has no lines
+    assert plain["line_pitch_mm"]["source"] == "MEASURED" and plain["tone_hex"]["note"] == "nhìn bằng mắt"
+
+    other = _paper(client, mgr, size="A5")
+    kept = client.put(f"{M}/papers/{other['id']}/face?read=false", headers=head, content=_ruled_sheet())
+    assert kept.status_code == 200 and kept.json()["specs"] == {} and kept.json()["face_url"]   # only the picture, when asked so
