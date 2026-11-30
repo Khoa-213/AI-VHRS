@@ -1794,6 +1794,21 @@ Chủ dự án: "ghi nhận khi robot chạy thật ... không biết được r
 - `summary` tính trên cả khoảng (không chỉ trang này) và **chỉ chuyển động thật** (`mode = REAL`). `strokes_written` cộng `completed_strokes` của các lần viết (kể cả lần dừng giữa chừng).
 - `backfilled: true`: bản ghi gửi bù từ log máy trạm (dưới đây), chỉ để làm lịch sử.
 
+**Thời gian viết của một job** (chủ dự án: "ghi thời gian viết thôi ... đừng tính thời gian lúc bắt đầu job"): `GET /technician/jobs/{id}/writing-time` (job của mình, khác → 404) và `GET /manager/jobs/{id}/writing-time`. Chỉ các lần viết (không chạy thử, không lần bị từ chối, không đưa bút, không tính từ lúc job bắt đầu):
+
+```json
+{"job_id": 5192, "first_write_at": "2026-11-29T15:34:37+00:00", "last_write_at": "2026-11-29T15:36:37+00:00",
+ "total": {"runs": 2, "measured_runs": 1, "strokes_written": 56, "duration_s": 170.0, "writing_s": 90.5, "pen_up_s": 31.0, "wait_s": 8.5, "strokes_per_min": 37.1},
+ "runs": [{"run_id": "...", "mode": "REAL", "counts": true, "result": "DONE", "started_at": "...", "ended_at": "...", "completed_strokes": 52,
+           "total_strokes": 56, "duration_s": 130.0, "writing_s": 90.5, "pen_up_s": 31.0, "wait_s": 8.5,
+           "first_write_at": "...", "last_write_at": "...", "measured": true, "backfilled": false, "reason": null}]}
+```
+
+- Agent đo quanh từng chuyển động: `writing_s` bút trên giấy (các nét), `pen_up_s` nhấc / di chuyển / hạ bút giữa các nét (cả lúc đưa bút tới nét đầu), `wait_s` phần còn lại của lần chạy (kiểm tra, tạm dừng, thay giấy); `duration_s` cả lần chạy. Gửi trong `summary` khi đóng lần chạy.
+- Lần chạy của agent bản cũ chưa đo: `measured: false`, chỉ có `duration_s`. `total.writing_s` chỉ cộng các lần đã đo (`measured_runs`); `total.duration_s` cộng mọi lần.
+- `counts`: lần chạy làm robot thật chuyển động (REAL, hoặc robot đánh dấu giả lập); chỉ những lần này vào `total`. `strokes_per_min` = nét đã viết / phút bút trên giấy.
+- Nhật ký robot (`robot-activity`) cũng có `writing_s` cho từng lần viết.
+
 **Gửi bù từ máy trạm (chỉ khoá của Robot Agent, như mở / đóng lần chạy):**
 - `POST /technician/jobs/{id}/runs/backfill` `{run_id, mode, dry_run, started_at, ended_at, result, completed_strokes, total_strokes, plan_digest?, agent_version?, summary?}` → `{run, created}`. Cùng `run_id` lần nữa → `created: false`, giữ bản ghi đầu. Job phải thuộc robot của agent (`409 JOB_ROBOT_CHANGED`) và của kỹ thuật viên mà khoá đại diện (`409 JOB_OF_ANOTHER_TECHNICIAN`); thời gian trong 90 ngày, không ở tương lai (`422 BACKFILL_TIME_INVALID`); `DONE` cần đủ nét (`422 RESULT_INVALID`). Không cần job đang hoạt động. Lần chạy REAL gửi bù ghi người xác nhận là kỹ thuật viên của khoá (`summary.authorized_by_inferred: true`). **Không tính là bằng chứng viết xong** (`written_runs` bỏ qua); muốn ghi nhận viết xong thì Manager dùng `finish-override` như cũ.
 - `POST /technician/jobs/{id}/pen-moves/backfill` `{move_id, mode, corner?, started_at, ended_at, ok, error_code?, error_message?, distance_mm?}` → `{command_id, created}`: lần đưa bút làm từ trang điều khiển của agent ở máy trạm (không qua máy chủ); lưu thành một `ALIGN_START` đã kết thúc, `params.source = "workstation"`, không bao giờ được giao cho agent chạy.

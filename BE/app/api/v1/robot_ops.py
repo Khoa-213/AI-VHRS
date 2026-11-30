@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
 
 from app.api.deps import AGENT_SESSION, Principal, PrincipalDep, SessionDep, client_ip, require_roles
-from app.api.robot_schemas import (ActivityOut, PenMoveBackfillIn, PenMoveBackfillOut, RunBackfillIn, RunBackfillOut, AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ChartsOut, ComplianceOut, HealthOut,
+from app.api.robot_schemas import (ActivityOut, WritingTimeOut, PenMoveBackfillIn, PenMoveBackfillOut, RunBackfillIn, RunBackfillOut, AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ChartsOut, ComplianceOut, HealthOut,
                                    HeartbeatIn, MyRobotsOut, RobotStatusOut, RunCloseIn, RunCloseOrphanIn, RunOpenIn,
                                    RunOut)
 from app.api.ops_schemas import (PaperPositionCheckIn, PaperPositionCheckOut, PaperPositionIn, PaperPositionOut,
@@ -104,6 +104,27 @@ def _activity(session, actor: Account, robot_id, job_id, real_only, since, until
     data = RobotActivityService(session, actor).timeline(robot_id=robot_id, job_id=job_id, real_only=real_only, since=since,
                                                          until=until, offset=(page - 1) * page_size, limit=page_size)
     return ActivityOut(**data, page=page, page_size=page_size)
+
+
+WRITING_DOC = ("Thời gian robot viết job này: chỉ các lần viết (không tính chạy thử, đưa bút, hay lúc bắt đầu job), mỗi lần với "
+               "thời gian bút trên giấy (`writing_s`), nhấc / di chuyển / hạ bút (`pen_up_s`), chờ (`wait_s`) và cả lần chạy (`duration_s`), "
+               "do agent đo quanh từng chuyển động. Lần chạy cũ chưa đo chỉ có `duration_s` (`measured: false`).")
+
+
+@technician_router.get("/jobs/{job_id}/writing-time", response_model=WritingTimeOut, description=WRITING_DOC,
+                       summary="Thời gian robot viết job của tôi")
+def tech_writing_time(job_id: int, svc: TechSvc, session: SessionDep) -> WritingTimeOut:
+    from app.services.robot_activity import job_writing_time
+    svc._own_job(job_id)
+    return WritingTimeOut(**job_writing_time(session, job_id))
+
+
+@manager_router.get("/jobs/{job_id}/writing-time", response_model=WritingTimeOut, description=WRITING_DOC,
+                    summary="Thời gian robot viết một job")
+def mgr_writing_time(job_id: int, svc: MgrSvc, session: SessionDep) -> WritingTimeOut:
+    from app.services.robot_activity import job_writing_time
+    svc._own_job(job_id)
+    return WritingTimeOut(**job_writing_time(session, job_id))
 
 
 ACTIVITY_DOC = ("Nhật ký robot: mọi lần chạy (viết, chạy thử nhấc bút, bị từ chối), mọi lần đưa bút tới điểm đầu / xuống góc giấy, "

@@ -12,6 +12,7 @@ import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/robot.dart';
 import 'package:ai_vhrs_mobile/features/tech/i18n/tech_strings.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/robot_history_screen.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/writing_time_card.dart';
 
 /// The robot log (owner 2026-11-30: "không biết được robot đã làm được những gì"), against a fake backend answer.
 Map<String, dynamic> _page({int total = 3}) => {
@@ -119,11 +120,60 @@ void main() {
     expect(find.text('từ log máy trạm'), findsOneWidget);
   });
 
+  writingTimeTests();
+
   test('a duration reads in plain words', () {
     const t = T(Lang.vi);
     expect(historyDuration(t, 5), '5 giây');
     expect(historyDuration(t, 101.7), '1 phút 42 giây');
     expect(historyDuration(t, 3 * 3600 + 120), '3 giờ 2 phút');
     expect(historyDuration(t, null), '–');
+  });
+}
+
+Map<String, dynamic> _writing() => {
+      'job_id': 5192,
+      'runs': [
+        {'run_id': 'old', 'mode': 'REAL', 'counts': true, 'result': 'STOPPED', 'started_at': '2026-11-29T15:00:00Z',
+         'ended_at': '2026-11-29T15:00:40Z', 'completed_strokes': 4, 'total_strokes': 56, 'duration_s': 40.0, 'writing_s': null,
+         'pen_up_s': null, 'wait_s': null, 'first_write_at': null, 'last_write_at': null, 'measured': false, 'backfilled': false,
+         'reason': 'operator STOP'},
+        {'run_id': 'new', 'mode': 'REAL', 'counts': true, 'result': 'DONE', 'started_at': '2026-11-29T15:34:32Z',
+         'ended_at': '2026-11-29T15:36:42Z', 'completed_strokes': 52, 'total_strokes': 56, 'duration_s': 130.0, 'writing_s': 90.5,
+         'pen_up_s': 31.0, 'wait_s': 8.5, 'first_write_at': '2026-11-29T15:34:37+00:00', 'last_write_at': '2026-11-29T15:36:37+00:00',
+         'measured': true, 'backfilled': false, 'reason': null},
+      ],
+      'total': {'runs': 2, 'measured_runs': 1, 'strokes_written': 56, 'duration_s': 170.0, 'writing_s': 90.5, 'pen_up_s': 31.0,
+                'wait_s': 8.5, 'strokes_per_min': 37.1},
+      'first_write_at': '2026-11-29T15:00:00+00:00',
+      'last_write_at': '2026-11-29T15:36:37+00:00',
+    };
+
+class _WritingApi extends _RobotApi {
+  @override
+  Future<WritingTime> writingTime(int jobId) async => WritingTime.fromJson(_writing());
+}
+
+void writingTimeTests() {
+  testWidgets('a job shows how long the robot wrote it, run by run, never the time since the job started', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'aivhrs-lang': 'vi'});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prefsProvider.overrideWithValue(prefs), robotApiProvider.overrideWithValue(_WritingApi())],
+      child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: WritingTimeCard(jobId: 5192)))),
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Thời gian viết'), findsOneWidget);
+    expect(find.text('1 phút 31 giây'), findsOneWidget);                        // pen on the paper
+    expect(find.text('đo được ở 1 trên 2 lần viết'), findsOneWidget);           // the old run was not measured
+    expect(find.textContaining('viết 1 phút 31 giây, giữa các nét 31 giây, chờ 9 giây'), findsOneWidget);
+    expect(find.textContaining('bản agent này chưa đo thời gian viết'), findsOneWidget);
+    expect(find.text('37.1 nét mỗi phút viết'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 2));
   });
 }

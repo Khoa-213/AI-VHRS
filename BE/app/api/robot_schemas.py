@@ -122,6 +122,46 @@ class ActivityItemOut(BaseModel):
     distance_mm: float | None
     backfilled: bool = Field(description="sent later from the workstation's run log (history only)")
     kind_detail: str | None = None
+    writing_s: float | None = Field(default=None, description="writing runs: time with the pen on the paper (null: not measured)")
+
+
+class WritingRunOut(BaseModel):
+    run_id: str
+    mode: str
+    counts: bool = Field(description="moved a real arm (REAL, or a robot marked simulated): part of the totals")
+    result: str
+    started_at: datetime
+    ended_at: datetime | None
+    completed_strokes: int
+    total_strokes: int
+    duration_s: float | None = Field(description="the whole run")
+    writing_s: float | None = Field(description="pen on the paper; null when the agent did not measure it yet")
+    pen_up_s: float | None = Field(description="lifting, travelling and lowering between strokes")
+    wait_s: float | None = Field(description="the rest of the run: checks, a pause, a paper change")
+    first_write_at: str | None
+    last_write_at: str | None
+    measured: bool
+    backfilled: bool
+    reason: str | None
+
+
+class WritingTotalOut(BaseModel):
+    runs: int
+    measured_runs: int
+    strokes_written: int
+    duration_s: float
+    writing_s: float
+    pen_up_s: float
+    wait_s: float
+    strokes_per_min: float | None = Field(description="strokes written per minute of pen-on-paper time")
+
+
+class WritingTimeOut(BaseModel):
+    job_id: int
+    runs: list[WritingRunOut]
+    total: WritingTotalOut
+    first_write_at: str | None
+    last_write_at: str | None
 
 
 class ActivityDayOut(BaseModel):

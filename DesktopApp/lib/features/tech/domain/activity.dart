@@ -44,6 +44,9 @@ class ActivityItem {
   final bool backfilled;
   final String? kindDetail;
 
+  /// Writing runs: time with the pen on the paper (null: not measured).
+  final double? writingS;
+
   const ActivityItem({
     required this.key,
     required this.kind,
@@ -64,6 +67,7 @@ class ActivityItem {
     this.distanceMm,
     this.backfilled = false,
     this.kindDetail,
+    this.writingS,
   });
 
   bool get real => mode == 'REAL';
@@ -88,6 +92,7 @@ class ActivityItem {
         distanceMm: _num(j['distance_mm']),
         backfilled: (j['backfilled'] as bool?) ?? false,
         kindDetail: j['kind_detail'] as String?,
+        writingS: _num(j['writing_s']),
       );
 }
 
@@ -157,6 +162,112 @@ class ActivityPage {
       total: _int(j['total']) ?? 0,
       page: _int(j['page']) ?? 1,
       pageSize: _int(j['page_size']) ?? 50,
+    );
+  }
+}
+
+/// One writing run of a job (`GET /technician/jobs/{id}/writing-time`).
+class WritingRun {
+  final String runId;
+  final String mode;
+
+  /// Moved a real arm: part of the totals.
+  final bool counts;
+  final String result;
+  final DateTime startedAt;
+  final DateTime? endedAt;
+  final int completedStrokes;
+  final int totalStrokes;
+  final double? durationS;
+
+  /// Pen on the paper; null when the agent did not measure it yet (`measured` false).
+  final double? writingS;
+  final double? penUpS;
+  final double? waitS;
+  final bool measured;
+  final bool backfilled;
+  final String? reason;
+
+  const WritingRun({
+    required this.runId,
+    required this.mode,
+    required this.counts,
+    required this.result,
+    required this.startedAt,
+    this.endedAt,
+    required this.completedStrokes,
+    required this.totalStrokes,
+    this.durationS,
+    this.writingS,
+    this.penUpS,
+    this.waitS,
+    required this.measured,
+    this.backfilled = false,
+    this.reason,
+  });
+
+  factory WritingRun.fromJson(Map<String, dynamic> j) => WritingRun(
+        runId: j['run_id'] as String,
+        mode: (j['mode'] as String?) ?? '',
+        counts: (j['counts'] as bool?) ?? false,
+        result: (j['result'] as String?) ?? '',
+        startedAt: DateTime.parse(j['started_at'] as String),
+        endedAt: j['ended_at'] == null ? null : DateTime.parse(j['ended_at'] as String),
+        completedStrokes: _int(j['completed_strokes']) ?? 0,
+        totalStrokes: _int(j['total_strokes']) ?? 0,
+        durationS: _num(j['duration_s']),
+        writingS: _num(j['writing_s']),
+        penUpS: _num(j['pen_up_s']),
+        waitS: _num(j['wait_s']),
+        measured: (j['measured'] as bool?) ?? false,
+        backfilled: (j['backfilled'] as bool?) ?? false,
+        reason: j['reason'] as String?,
+      );
+}
+
+/// How long the robot wrote one job: only its writing runs, never the time since the job started.
+class WritingTime {
+  final List<WritingRun> runs;
+  final int countedRuns;
+  final int measuredRuns;
+  final int strokesWritten;
+  final double durationS;
+  final double writingS;
+  final double penUpS;
+  final double waitS;
+  final double? strokesPerMin;
+  final DateTime? firstWriteAt;
+  final DateTime? lastWriteAt;
+
+  const WritingTime({
+    required this.runs,
+    required this.countedRuns,
+    required this.measuredRuns,
+    required this.strokesWritten,
+    required this.durationS,
+    required this.writingS,
+    required this.penUpS,
+    required this.waitS,
+    this.strokesPerMin,
+    this.firstWriteAt,
+    this.lastWriteAt,
+  });
+
+  factory WritingTime.fromJson(Map<String, dynamic> j) {
+    final t = (j['total'] as Map<String, dynamic>?) ?? const {};
+    DateTime? at(Object? v) => v == null ? null : DateTime.tryParse(v as String);
+    return WritingTime(
+      runs: [for (final r in (j['runs'] as List? ?? const [])) WritingRun.fromJson(r as Map<String, dynamic>)],
+      countedRuns: _int(t['runs']) ?? 0,
+      measuredRuns: _int(t['measured_runs']) ?? 0,
+      strokesWritten: _int(t['strokes_written']) ?? 0,
+      durationS: _num(t['duration_s']) ?? 0,
+      writingS: _num(t['writing_s']) ?? 0,
+      penUpS: _num(t['pen_up_s']) ?? 0,
+      waitS: _num(t['wait_s']) ?? 0,
+      strokesPerMin: _num(t['strokes_per_min']),
+      firstWriteAt: at(j['first_write_at']),
+      lastWriteAt: at(j['last_write_at']),
     );
   }
 }

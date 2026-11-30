@@ -341,6 +341,11 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-11-30 – Thời gian robot viết từng job (không đổi DB)** (chủ dự án: "Làm thời gian robot viết từng job luôn ... ghi thời gian viết thôi nha chứ đừng tính thời gian lúc bắt đầu job").
+  - Agent (`runner._timed`): đo quanh từng chuyển động, mỗi lần chạy có `writing_s` (bút trên giấy), `pen_up_s` (giữa các nét), `wait_s` (kiểm tra, tạm dừng, thay giấy), giờ nét đầu / nét cuối; gửi trong `summary` khi đóng lần chạy, ghi ở `run_end`, gửi bù cũng mang theo. Chạy thử nhấc bút không có thời gian viết.
+  - BE: `robot_activity.job_writing_time`, `GET /technician/jobs/{id}/writing-time`, `GET /manager/jobs/{id}/writing-time` (chỉ lần viết; lần chạy cũ chưa đo: `measured: false`); `robot-activity` có `writing_s`. FE_API_GUIDE 7z-17.
+  - App desktop: thẻ **Thời gian viết** ở trang job và màn điều khiển robot (tự làm mới 10 giây một lần khi đang viết), nhật ký robot ghi thời gian viết từng lần.
+  - Test: BE `test_robot_activity.py` (+1), agent `test_runner.py` (+2), Flutter `tech_history_test.dart` (+1).
 - **2026-11-30 – Nhật ký robot: robot thật đã làm gì, gửi bù từ máy trạm (không đổi DB)** (chủ dự án: "Thêm chức năng ghi nhận khi robot chạy thật ... không biết được robot đã làm được những gì"; chọn: mọi chuyển động thật, tự gửi bù, xem ở app desktop + web).
   - Kiểm tra trên Supabase (chỉ đọc): các lần chạy từ app desktop đều đã được lưu (`robot_runs` ngày 27 và 29: 24 lần; `robot_commands` ALIGN_START: 28 lần), chỉ là chưa có chỗ xem. Ngày 28 và 30 không có lần chạy hay lệnh nào trên máy chủ. Lần đưa bút làm từ trang của agent ở máy trạm thì không được ghi ở đâu.
   - BE: `services/robot_activity.py`, `GET /technician/robot-activity`, `GET /manager/robot-activity` (dòng thời gian lần chạy + đưa bút + lệnh bị từ chối, tổng hợp REAL theo ngày); `POST /technician/jobs/{id}/runs/backfill` và `.../pen-moves/backfill` (chỉ khoá agent, idempotent, `backfilled`, không tính là bằng chứng viết xong: `technician.written_runs` bỏ qua). FE_API_GUIDE 7z-17.

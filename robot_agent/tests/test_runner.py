@@ -388,3 +388,21 @@ def test_low_hops_run_continuously_and_the_rehearsal_stays_at_full_height(tmp_pa
         slow = [pts for kind, pts in sent if kind == "plunge"]
         assert all(-depth(pts[0]) <= FAST.plunge_slow_mm + 1e-6 for pts in slow[1:])   # only the slow part is a plunge
     assert {k for k, _ in sent} <= {"travel", "plunge", "write", "retract"}
+
+
+# ---------------------------------------------------------------- writing time per run (owner 2026-11-30)
+def test_a_run_records_its_writing_time_apart_from_pen_up_and_waiting(tmp_path):
+    r, robot = runner(tmp_path, robot=SimRobot(START, speed_factor=20.0))
+    res = run(r)
+    assert res.state == "DONE"
+    assert res.writing_s > 0 and res.pen_up_s > 0 and res.wait_s >= 0
+    assert res.writing_s + res.pen_up_s + res.wait_s == pytest.approx(res.duration_s, abs=0.05)
+    assert res.first_write_at is not None and res.last_write_at >= res.first_write_at
+    end = next(e for e in events(tmp_path) if e["kind"] == "run_end")
+    assert end["writing_s"] == res.writing_s and end["first_write_at"] == res.first_write_at
+
+
+def test_a_pen_up_rehearsal_has_no_writing_time(tmp_path):
+    r, robot = runner(tmp_path, robot=SimRobot(START, speed_factor=20.0))
+    res = run(r, dry_run=True)
+    assert res.state == "DRY_RUN_DONE" and res.writing_s == 0 and res.pen_up_s > 0 and res.first_write_at is None

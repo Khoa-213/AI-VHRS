@@ -19,6 +19,7 @@ import '../widgets/real_switch.dart';
 import '../widgets/robot_view_3d.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
+import '../widgets/writing_time_card.dart';
 
 /// The workshop runs the real arm only; MOCK and SIM stay on the workstation for testing.
 const _mode = 'REAL';
@@ -742,6 +743,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
             child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: authField),
           ),
           const SizedBox(height: 16),
+          // how long the robot has written this job so far (writing runs only), refreshed while it writes
+          WritingTimeCard(jobId: j.id),
           LayoutBuilder(builder: (context, c) {
             // Left: what the arm does (3D view, Run / Pause / Stop and the link status under it, history, advanced).
             // Right: the sketch being written, then the steps before writing.

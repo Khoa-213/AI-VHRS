@@ -98,6 +98,7 @@ class RobotActivityService:
                 "reason": (summary.get("reason") or summary.get("fault") or None) if run.result not in ("DONE", "DRY_RUN_DONE") else None,
                 "by": who, "run_id": run.run_id, "command_id": None, "corner": None, "distance_mm": None,
                 "backfilled": bool(summary.get("backfilled")),
+                "writing_s": summary.get("writing_s") if isinstance(summary.get("writing_s"), (int, float)) else None,
             })
         return out
 
@@ -139,7 +140,7 @@ class RobotActivityService:
                 "reason": ((f"{cmd.error_code}: " if cmd.error_code else "") + (cmd.error_message or "")).strip() or None,
                 "by": who, "run_id": None, "command_id": cmd.id, "corner": corner,
                 "distance_mm": round(float(dist), 1) if isinstance(dist, (int, float)) else None,
-                "backfilled": params.get("source") == "workstation",
+                "backfilled": params.get("source") == "workstation", "writing_s": None,
                 "kind_detail": None if kind != "COMMAND_REFUSED" else cmd.kind,
             })
         return out
@@ -170,3 +171,67 @@ def _summary(items: list[dict[str, Any]]) -> dict[str, Any]:
     total = {f: sum(day[f] for day in by_day) for f in ("write_runs", "strokes_written", "dry_runs", "pen_moves", "refused", "faults")}
     total["write_seconds"] = round(sum(day["write_seconds"] for day in by_day), 1)
     return {"real": total, "by_day": by_day}
+
+
+# ---------------------------------------------------------------------------------------------- writing time of a job
+def _seconds_of(summary: dict[str, Any], key: str) -> float | None:
+    v = summary.get(key)
+    return round(float(v), 2) if isinstance(v, (int, float)) else None
+
+
+def job_writing_time(session: Session, job_id: int) -> dict[str, Any]:
+    """How long the robot wrote this job (owner 2026-11-30: "ghi thời gian viết thôi ... đừng tính thời gian lúc bắt đầu job").
+
+    Only the writing runs (no rehearsal, no refused attempt, no pen move), each with what the agent measured around every move:
+    `writing_s` pen on the paper, `pen_up_s` lifting / travelling / lowering between strokes, `wait_s` the rest of the run
+    (checks, a pause, a paper change); `duration_s` the whole run. A run reported before the agent measured this has only its
+    duration (`measured: false`). The totals count what moved a real arm (REAL, or any run on a robot marked simulated)."""
+    rows = session.execute(select(RobotRun, Robot.is_simulated).join(Robot, Robot.id == RobotRun.robot_id).where(
+        RobotRun.job_id == job_id, RobotRun.dry_run.is_(False), or_(RobotRun.result.is_(None), RobotRun.result != "REFUSED"))
+        .order_by(RobotRun.started_at)).all()
+    runs, tot = [], {"runs": 0, "measured_runs": 0, "strokes_written": 0, "duration_s": 0.0, "writing_s": 0.0, "pen_up_s": 0.0,
+                     "wait_s": 0.0}
+    first = last = None
+    for run, simulated in rows:
+        s = run.summary or {}
+        writing = _seconds_of(s, "writing_s")
+        duration = _seconds_of(s, "duration_s")
+        if duration is None and run.ended_at is not None:
+            duration = round((run.ended_at - run.started_at).total_seconds(), 2)
+        counts = run.mode == "REAL" or bool(simulated)
+        item = {"run_id": run.run_id, "mode": run.mode, "counts": counts, "result": run.result or "OPEN",
+                "started_at": run.started_at, "ended_at": run.ended_at, "completed_strokes": run.completed_strokes,
+                "total_strokes": run.total_strokes, "duration_s": duration, "writing_s": writing,
+                "pen_up_s": _seconds_of(s, "pen_up_s"), "wait_s": _seconds_of(s, "wait_s"),
+                "first_write_at": s.get("first_write_at"), "last_write_at": s.get("last_write_at"),
+                "measured": writing is not None, "backfilled": bool(s.get("backfilled")), "reason": s.get("reason") or None}
+        runs.append(item)
+        if not counts:
+            continue
+        tot["runs"] += 1
+        tot["strokes_written"] += run.completed_strokes or 0
+        tot["duration_s"] += duration or 0.0
+        if writing is not None:
+            tot["measured_runs"] += 1
+            tot["writing_s"] += writing
+            tot["pen_up_s"] += item["pen_up_s"] or 0.0
+            tot["wait_s"] += item["wait_s"] or 0.0
+        a = _when(item["first_write_at"]) or run.started_at
+        b = _when(item["last_write_at"]) or run.ended_at
+        first = a if first is None or a < first else first
+        last = b if b is not None and (last is None or b > last) else last
+    for k in ("duration_s", "writing_s", "pen_up_s", "wait_s"):
+        tot[k] = round(tot[k], 1)
+    tot["strokes_per_min"] = round(tot["strokes_written"] / (tot["writing_s"] / 60), 1) if tot["writing_s"] > 0 else None
+    iso = lambda d: d.astimezone(timezone.utc).isoformat() if d else None    # noqa: E731
+    return {"job_id": job_id, "runs": runs, "total": tot, "first_write_at": iso(first), "last_write_at": iso(last)}
+
+
+def _when(v: Any) -> datetime | None:
+    if not isinstance(v, str):
+        return None
+    try:
+        d = datetime.fromisoformat(v)
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)

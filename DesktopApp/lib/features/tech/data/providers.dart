@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/network_exceptions.dart';
+import '../domain/activity.dart';
 import '../domain/job.dart';
 import '../domain/notification.dart';
 import '../domain/paper_position.dart';
@@ -128,6 +129,13 @@ final techJobProvider = StreamProvider.autoDispose.family<TechJobDetail, int>((r
       next: (j) => j.job.status == JobStatus.writing || j.job.status == JobStatus.paused
           ? const Duration(seconds: 5)
           : const Duration(seconds: 30),
+    ));
+
+/// How long the robot wrote one job (writing runs only): every 10 seconds while it writes, otherwise every minute.
+final jobWritingTimeProvider = StreamProvider.autoDispose.family<WritingTime, int>((ref, id) => pollStream(
+      ref,
+      () => ref.read(robotApiProvider).writingTime(id),
+      next: (w) => w.runs.any((r) => r.result == 'OPEN') ? const Duration(seconds: 10) : const Duration(seconds: 60),
     ));
 
 /// The sketch, materials and instructions beside a job's steps. The preview link is signed for 30 minutes: fetched again

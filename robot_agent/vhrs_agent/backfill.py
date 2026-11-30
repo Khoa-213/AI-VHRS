@@ -77,7 +77,11 @@ def read_run(path: Path) -> dict[str, Any] | None:
         result = str(end.get("state") or "UNKNOWN")
         completed = int(end.get("completed_strokes") or 0)
         total = int(end.get("total_strokes") or total)
-        summary = {k: end.get(k) for k in ("reason", "fault", "duration_s", "interrupted_stroke") if end.get(k) not in (None, "")}
+        summary = {k: end.get(k) for k in ("reason", "fault", "duration_s", "interrupted_stroke", "writing_s", "pen_up_s", "wait_s")
+                   if end.get(k) not in (None, "")}
+        for k in ("first_write_at", "last_write_at"):               # epoch seconds in the log, ISO for the backend
+            if isinstance(end.get(k), (int, float)):
+                summary[k] = _iso(float(end[k]))
         if isinstance(end.get("force_summary"), dict):
             summary.update(end["force_summary"])
     else:                                               # the agent stopped in the middle: nobody knows how it ended

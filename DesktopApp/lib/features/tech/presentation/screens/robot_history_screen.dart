@@ -258,6 +258,7 @@ class _Row extends ConsumerWidget {
       if (item.orderCode != null) item.orderCode!,
       if (item.totalStrokes != null && item.totalStrokes! > 0) t('dk.hist.strokes', {'a': item.completedStrokes ?? 0, 'b': item.totalStrokes}),
       if (item.durationS != null) historyDuration(t, item.durationS),
+      if (item.writingS != null) t('dk.wt.pen', {'d': historyDuration(t, item.writingS)}),
       if (item.distanceMm != null) '${item.distanceMm!.toStringAsFixed(1)} mm',
       if (item.by != null) item.by!,
     ];

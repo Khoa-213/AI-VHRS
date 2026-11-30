@@ -59,6 +59,10 @@ class RobotApi {
     }));
   }
 
+  /// `GET /technician/jobs/{id}/writing-time`: how long the robot wrote this job (writing runs only).
+  Future<WritingTime> writingTime(int jobId) async =>
+      WritingTime.fromJson(await _client.get<Map<String, dynamic>>('${ApiConstants.technicianJobs}/$jobId/writing-time'));
+
   Future<RobotCommand> getCommand(String id) async => RobotCommand.fromJson(
       await _client.get<Map<String, dynamic>>('${ApiConstants.robotCommands}/${Uri.encodeComponent(id)}'));
 

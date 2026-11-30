@@ -134,3 +134,37 @@ def test_a_pen_move_made_from_the_workstation_console_is_sent_later(client, cust
     from tests.test_api_orders import _sql as sql
     assert sql("select count(*) from robot_commands where id = :i and status in ('PENDING', 'DELIVERED')",
                i=first.json()["command_id"]) == 0
+
+
+def test_the_writing_time_of_a_job_counts_only_its_writing_runs(client, cust, staff, mgr, wcat, robot, tech):
+    oid, jid = _ready_to_write(client, cust, staff, mgr, wcat, robot, tech)
+    r, dry = open_run(client, tech, jid, mode="REAL", dry_run=True, authorized=True)
+    client.patch(f"{T}/runs/{dry}", headers=agent_h(run=dry), json={"result": "DRY_RUN_DONE", "completed_strokes": 10,
+                                                                     "summary": {"duration_s": 60.0, "pen_up_s": 55.0}})
+    _post(client, tech, jid, "start", status=200)
+    r, first = open_run(client, tech, jid, mode="REAL", authorized=True)                   # reported before the agent measured
+    client.patch(f"{T}/runs/{first}", headers=agent_h(run=first), json={"result": "STOPPED", "completed_strokes": 4,
+                                                                         "summary": {"duration_s": 40.0}})
+    r, second = open_run(client, tech, jid, mode="REAL", authorized=True)
+    soon = datetime.now(timezone.utc) + timedelta(minutes=2)                            # after the first run ended
+    times = {"duration_s": 130.0, "writing_s": 90.5, "pen_up_s": 31.0, "wait_s": 8.5,
+             "first_write_at": (soon - timedelta(seconds=120)).isoformat(), "last_write_at": soon.isoformat()}
+    client.patch(f"{T}/runs/{second}", headers=agent_h(run=second), json={"result": "DONE", "completed_strokes": 10,
+                                                                           "total_strokes": 10, "summary": times})
+    out = client.get(f"{T}/jobs/{jid}/writing-time", headers=tech[0])
+    assert out.status_code == 200, out.text
+    body = out.json()
+    assert [r["run_id"] for r in body["runs"]] == [first, second]                         # no rehearsal
+    old, new = body["runs"]
+    assert old["measured"] is False and old["writing_s"] is None and old["duration_s"] == 40.0
+    assert (new["writing_s"], new["pen_up_s"], new["wait_s"], new["duration_s"]) == (90.5, 31.0, 8.5, 130.0)
+    tot = body["total"]
+    assert (tot["runs"], tot["measured_runs"], tot["strokes_written"], tot["writing_s"], tot["duration_s"]) == (2, 1, 14, 90.5, 170.0)
+    assert tot["strokes_per_min"] == round(14 / (90.5 / 60), 1)
+    assert body["last_write_at"] == soon.isoformat()
+    assert client.get(f"{M}/jobs/{jid}/writing-time", headers=mgr).json()["total"]["writing_s"] == 90.5
+    other = _user(client, "TECHNICAL_STAFF")[0]
+    assert client.get(f"{T}/jobs/{jid}/writing-time", headers=other).status_code == 404
+    item = next(it for it in client.get(f"{T}/robot-activity", headers=tech[0], params={"job_id": jid}).json()["items"]
+                if it["run_id"] == second)
+    assert item["writing_s"] == 90.5

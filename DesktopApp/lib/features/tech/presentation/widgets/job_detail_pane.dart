@@ -19,6 +19,7 @@ import 'job_widgets.dart';
 import 'job_workspace.dart';
 import 'tech_shell.dart';
 import 'tech_ui.dart';
+import 'writing_time_card.dart';
 
 /// The open job: assignment, materials, progress and its workflow up to writing finished. Robot
 /// control and the QC photos have their own pages, reached from the buttons here.
@@ -431,6 +432,7 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
           );
         }),
         const SizedBox(height: 16),
+        WritingTimeCard(jobId: j.id),
         JobEventCards(job: d, disabled: disabled, run: run),
         JobHistoryCards(job: d),
       ],
