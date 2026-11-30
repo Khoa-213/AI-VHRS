@@ -149,6 +149,10 @@ class TechApi {
     }
   }
 
+  /// `PUT /technician/papers/{id}/writing-area` (0040): the real sheet, its margins and its printed ruling, measured on the
+  /// sheet. The whole form is sent; a null field is removed. Stored with source MEASURED.
+  Future<void> setWritingArea(int paperId, WritingArea area) => _put('/technician/papers/$paperId/writing-area', area.toJson());
+
   Future<void> retirePaperPosition(int id, String reason) =>
       _post('/technician/paper-positions/$id/retire', {'reason': reason.trim()});
   Future<TechJob> start(int id) => _action(id, 'start');

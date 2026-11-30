@@ -15,6 +15,7 @@ import '../widgets/job_widgets.dart';
 import '../widgets/station_limits_card.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
+import '../widgets/writing_area_dialog.dart';
 
 /// The technician's robots and the paper positions saved on them (migration 0036, owner request 2026-11-29: a menu of its
 /// own; 0037: by paper size). [robotId] / [paperSize] come from the job's Calibrate step: that robot is shown and the measure
@@ -119,6 +120,19 @@ class _PaperPositionsCardState extends ConsumerState<PaperPositionsCard> {
     }
   }
 
+  Future<void> _area(PaperKind sheet, PaperOnRobot paper) async {
+    final saved = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => WritingAreaDialog(paper: paper),
+    );
+    if (saved != null && mounted) {
+      ref.invalidate(paperPositionsProvider(widget.robotId));
+      final t = ref.read(tProvider);
+      setState(() => _notice = saved == sheet.size ? t('dk.pp.a.saved') : t('dk.pp.a.savedNewSheet', {'size': sheetName(t, saved)}));
+    }
+  }
+
   Future<void> _retire(PaperKind paper, PaperPosition pos) async {
     final done = await showDialog<bool>(context: context, builder: (_) => RetirePositionDialog(paper: paper, position: pos));
     if (done == true && mounted) {
@@ -165,8 +179,10 @@ class _PaperPositionsCardState extends ConsumerState<PaperPositionsCard> {
               _PaperRow(
                 paper: p,
                 position: data.activeFor(p.size),
+                entered: data.papersOf(p.size),
                 onMeasure: () => _measure(data, p),
                 onRetire: (pos) => _retire(p, pos),
+                onArea: (paper) => _area(p, paper),
               ),
         ],
       ),
@@ -174,18 +190,56 @@ class _PaperPositionsCardState extends ConsumerState<PaperPositionsCard> {
   }
 }
 
+/// A number of millimetres as the page shows it: `12`, `12.5`, `?` when unknown.
+String mmText(double? v) => v == null ? '?' : (v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1));
+
+/// "Size A5", or for a sheet of any size (0040, `112x165`) "Sheet 112 × 165 mm".
+String sheetName(T t, String size) {
+  final m = RegExp(r'^(\d+(?:\.5)?)x(\d+(?:\.5)?)$').firstMatch(size);
+  return m == null ? t('dk.pp.sizeName', {'size': size}) : t('dk.pp.customName', {'w': m.group(1), 'h': m.group(2)});
+}
+
+/// The lines under a paper that say what its writing area is (0040).
+List<String> writingAreaLines(T t, WritingArea a, double? sheetHeightMm) => [
+      if (a.isEmpty) t('dk.pp.a.none'),
+      if (a.hasMargins)
+        t('dk.pp.a.margins', {
+          'top': mmText(a.marginTopMm ?? 0),
+          'bottom': mmText(a.marginBottomMm ?? 0),
+          'left': mmText(a.marginLeftMm ?? 0),
+          'right': mmText(a.marginRightMm ?? 0),
+        }),
+      if (a.ruled)
+        t('dk.pp.a.lines', {
+          'n': sheetHeightMm == null ? '?' : a.lineCount(sheetHeightMm),
+          'p': mmText(a.linePitchMm),
+          'f': mmText(a.firstLineMm),
+        })
+      else if (!a.isEmpty)
+        t('dk.pp.a.plain'),
+      if (a.anyAssumed) t('dk.pp.a.assumed'),
+    ];
+
 class _PaperRow extends ConsumerWidget {
   final PaperKind paper;
   final PaperPosition? position;
+  final List<PaperOnRobot> entered;
   final VoidCallback onMeasure;
   final void Function(PaperPosition) onRetire;
-  const _PaperRow({required this.paper, required this.position, required this.onMeasure, required this.onRetire});
+  final void Function(PaperOnRobot) onArea;
+  const _PaperRow(
+      {required this.paper,
+      required this.position,
+      required this.onMeasure,
+      required this.onRetire,
+      required this.onArea,
+      this.entered = const []});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(tProvider);
     final pos = position;
-    String num(double? v) => v == null ? '?' : (v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1));
+    const num = mmText;
     final when = pos?.createdAt == null ? '' : jobStamp(t, pos!.createdAt!);
     final info = pos == null
         ? null
@@ -207,13 +261,16 @@ class _PaperRow extends ConsumerWidget {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(t('dk.pp.sizeName', {'size': paper.size}), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            Text(sheetName(t, paper.size), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             StatusPill(pos == null ? t('dk.pp.notMeasured') : t('dk.pp.measured'),
                 pos == null ? AppColors.textSecondary : AppColors.success),
           ],
         ),
         const SizedBox(height: 4),
-        Text(t('dk.pp.size', {'w': num(paper.widthMm), 'h': num(paper.heightMm)}),
+        Text(
+            paper.custom && paper.standardSize != null
+                ? '${t('dk.pp.size', {'w': num(paper.widthMm), 'h': num(paper.heightMm)})} · ${t('dk.pp.inSize', {'size': paper.standardSize})}'
+                : t('dk.pp.size', {'w': num(paper.widthMm), 'h': num(paper.heightMm)}),
             style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
         const SizedBox(height: 2),
         Text(
@@ -232,6 +289,35 @@ class _PaperRow extends ConsumerWidget {
           const SizedBox(height: 2),
           Text(t('dk.cal.savedNote', {'note': note}), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
         ],
+        // 0040: what each paper of this sheet asks of the pen, and where to enter it
+        for (final p in entered)
+          Container(
+            key: ValueKey('area-${p.id}'),
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceVariant,
+              borderRadius: BorderRadius.circular(TechRadius.control),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t.tn(p.name), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  for (final line in writingAreaLines(t, p.area, paper.heightMm))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(line,
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: line == t('dk.pp.a.assumed') ? AppColors.warning : AppColors.textSecondary)),
+                    ),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              TechButton(t('dk.pp.a.button'), small: true, style: CustomButtonStyle.text, onPressed: () => onArea(p)),
+            ]),
+          ),
       ],
     );
 

@@ -84,7 +84,7 @@ def _template_preview(tpl, text: str, *, size: float = 9.0, alignment: str = tex
     parsed = None if placement.is_plain else placement
     paper, pen, ink = materials or (None, None, None)
     if paper is not None:
-        paper_size = paper.size.value
+        paper_size = paper.sheet
     where = {"margins": placement.page_margins, "vertical_align": placement.page_vertical_align,
              "grid": paper_look.grid_of(paper)}
     if tpl.font_uri.startswith(outline_font.OUTLINE_PREFIX):

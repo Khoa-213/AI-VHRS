@@ -1,12 +1,21 @@
 /** Pages and strokes of a hand-edited sketch, in the `vhrs-trajectory/1` units (millimetres). */
-export type PaperSize = 'A6' | 'A5' | 'A4'
+/** 'A6' | 'A5' | 'A4', or (backend 0040) a sheet of any size named 'WxH' in millimetres, e.g. '112x165'. */
+export type PaperSize = string
 /** `id` is the stroke's id in the version's document; strokes drawn in the editor have none. */
 export interface EditorStroke { kind: string; points: [number, number][]; id?: string }
 export interface EditorPage { size: PaperSize; strokes: EditorStroke[] }
 
 /** Paper in millimetres, the unit of `vhrs-trajectory/1` (origin top-left, y down). */
-export const PAPER_MM: Record<PaperSize, [number, number]> = { A6: [105, 148], A5: [148, 210], A4: [210, 297] }
+export const PAPER_MM: Record<string, [number, number]> = { A6: [105, 148], A5: [148, 210], A4: [210, 297] }
 export const SIZES: PaperSize[] = ['A6', 'A5', 'A4']
+const SHEET_KEY = /^(\d{2,3}(?:\.5)?)x(\d{2,3}(?:\.5)?)$/
+/** Width and height (mm) of a page's sheet, or null for a size the editor does not know. */
+export function paperMm(size: PaperSize | undefined | null): [number, number] | null {
+  if (!size) return null
+  if (size in PAPER_MM) return PAPER_MM[size]
+  const m = SHEET_KEY.exec(size)
+  return m ? [Number(m[1]), Number(m[2])] : null
+}
 export const MAX_PAGES = 10
 /** A point closer than this to the last one adds nothing to the pen path. */
 export const MIN_STEP_MM = 0.4
@@ -22,7 +31,7 @@ export function pagesFromTrajectory(data: unknown): EditorPage[] {
   const out: EditorPage[] = []
   for (const rp of raw as { paper?: { size?: string }; strokes?: unknown }[]) {
     const size = rp?.paper?.size as PaperSize | undefined
-    if (!size || !(size in PAPER_MM)) continue
+    if (!size || !paperMm(size)) continue
     const strokes: EditorStroke[] = []
     if (Array.isArray(rp.strokes)) {
       for (const rs of rp.strokes as { kind?: string; points?: unknown }[]) {
@@ -46,7 +55,7 @@ export function pagesFromDocument(doc: unknown): EditorPage[] | null {
   const out: EditorPage[] = []
   for (const rp of raw as { paper_size?: string; strokes?: unknown }[]) {
     const size = rp?.paper_size as PaperSize | undefined
-    if (!size || !(size in PAPER_MM) || !Array.isArray(rp.strokes)) return null
+    if (!size || !paperMm(size) || !Array.isArray(rp.strokes)) return null
     const strokes: EditorStroke[] = []
     for (const rs of rp.strokes as { id?: unknown; kind?: string; points?: unknown }[]) {
       if (typeof rs?.id !== 'string' || !Array.isArray(rs.points)) return null

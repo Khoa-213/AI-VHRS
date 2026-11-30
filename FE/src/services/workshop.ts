@@ -218,8 +218,9 @@ export const editSketchStrokes = async (orderId: number, version: number, body: 
  * OT-1: the customer's photos placed on a page of `size` where the restoration engine puts them (photo n -> page n), for the
  * editor's background. Each link is a JPEG of the whole page (10 minutes); `null` when that photo cannot be used.
  */
-export const sketchBackdrops = async (orderId: number, size: 'A6' | 'A5' | 'A4'): Promise<(string | null)[]> =>
-  (await api<{ page: number; url: string | null }[]>(`/workshop/orders/${orderId}/sketch-backdrops?paper_size=${size}`))
+/** `size`: 'A4' | 'A5' | 'A6' or a real sheet "WxH" in mm (migration 0040). */
+export const sketchBackdrops = async (orderId: number, size: string): Promise<(string | null)[]> =>
+  (await api<{ page: number; url: string | null }[]>(`/workshop/orders/${orderId}/sketch-backdrops?paper_size=${encodeURIComponent(size)}`))
     .sort((a, b) => a.page - b.page).map((b) => b.url)
 
 /** Saves a hand-made or edited trajectory as a new version (the only way to sketch a learned-handwriting order). */

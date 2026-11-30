@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0039 (alembic head), generated 2026-11-30 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0040 (alembic head), generated 2026-11-30 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0039);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0039;
+--      baseline schema and every migration up to 0040);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0040;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -23,8 +23,8 @@
 -- PostgreSQL database dump
 --
 
--- Dumped from database version 18.7 (Homebrew)
--- Dumped by pg_dump version 18.7 (Homebrew)
+-- Dumped from database version 18.1
+-- Dumped by pg_dump version 18.1
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -668,6 +668,18 @@ CREATE FUNCTION public.fn_sketch_approval_immutable() RETURNS trigger
         RAISE EXCEPTION 'sketch_approvals % is append-only', OLD.id USING ERRCODE = 'check_violation';
     END $$;
 
+--
+-- Name: paper_positions_fill_sheet(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.paper_positions_fill_sheet() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+       BEGIN
+           IF NEW.sheet IS NULL THEN NEW.sheet := NEW.paper_size::text; END IF;
+           RETURN NEW;
+       END $$;
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -807,7 +819,7 @@ CREATE TABLE public.ai_proposals (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     decided_at timestamp with time zone,
     CONSTRAINT chk_ai_proposals_decided CHECK ((((status)::text = 'PENDING'::text) = (decided_at IS NULL))),
-    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('APPLIED'::character varying)::text, ('REJECTED'::character varying)::text])))
+    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPLIED'::character varying, 'REJECTED'::character varying])::text[])))
 );
 
 --
@@ -851,7 +863,7 @@ CREATE TABLE public.ai_sessions (
     title character varying(120),
     deleted_at timestamp with time zone,
     deleted_reason character varying(12),
-    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY (ARRAY[('CUSTOMER'::character varying)::text, ('RETENTION'::character varying)::text]))))),
+    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY ((ARRAY['CUSTOMER'::character varying, 'RETENTION'::character varying])::text[]))))),
     CONSTRAINT chk_ai_sessions_target CHECK ((num_nonnulls(draft_id, order_id) = 1))
 );
 
@@ -1535,8 +1547,10 @@ CREATE TABLE public.paper_positions (
     retired_at timestamp with time zone,
     paper_size public.paper_size NOT NULL,
     measured_points jsonb,
+    sheet character varying(16) NOT NULL,
     CONSTRAINT chk_paper_position_points CHECK (((jsonb_typeof(probe_points) = 'array'::text) AND (jsonb_array_length(probe_points) >= 4))),
-    CONSTRAINT chk_paper_position_retired CHECK ((is_active = (retired_at IS NULL)))
+    CONSTRAINT chk_paper_position_retired CHECK ((is_active = (retired_at IS NULL))),
+    CONSTRAINT ck_paper_positions_sheet CHECK (((sheet)::text ~ '^(A4|A5|A6|[0-9]{2,3}(\.5)?x[0-9]{2,3}(\.5)?)$'::text))
 );
 
 --
@@ -1573,13 +1587,19 @@ COMMENT ON COLUMN public.paper_positions.is_active IS 'The row in use for this r
 -- Name: COLUMN paper_positions.paper_size; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.paper_positions.paper_size IS 'Sheet size the corners were measured for (A4/A5/A6); one row in use per robot and size';
+COMMENT ON COLUMN public.paper_positions.paper_size IS 'Standard size that holds the sheet (A4/A5/A6)';
 
 --
 -- Name: COLUMN paper_positions.measured_points; Type: COMMENT; Schema: public; Owner: -
 --
 
 COMMENT ON COLUMN public.paper_positions.measured_points IS 'Corners as measured; probe_points holds the sheet-sized rectangle fitted to them (NULL = saved before 0038, uncorrected)';
+
+--
+-- Name: COLUMN paper_positions.sheet; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_positions.sheet IS 'Sheet the corners were measured for: A4/A5/A6 or WxH in mm; one row in use per robot and sheet';
 
 --
 -- Name: paper_positions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -1620,7 +1640,10 @@ CREATE TABLE public.paper_types (
     min_qty integer DEFAULT 10 NOT NULL,
     face_path text,
     face_updated_at timestamp with time zone,
+    sheet_width_mm numeric(5,1),
+    sheet_height_mm numeric(5,1),
     CONSTRAINT chk_paper_min_qty CHECK ((min_qty >= 0)),
+    CONSTRAINT ck_paper_types_sheet CHECK ((((sheet_width_mm IS NULL) AND (sheet_height_mm IS NULL)) OR (((sheet_width_mm >= (30)::numeric) AND (sheet_width_mm <= (297)::numeric)) AND ((sheet_height_mm >= (30)::numeric) AND (sheet_height_mm <= (297)::numeric))))),
     CONSTRAINT paper_types_gsm_check CHECK ((gsm > 0)),
     CONSTRAINT paper_types_stock_qty_check CHECK ((stock_qty >= 0)),
     CONSTRAINT paper_types_unit_price_check CHECK ((unit_price >= (0)::numeric))
@@ -1649,6 +1672,18 @@ COMMENT ON COLUMN public.paper_types.face_path IS 'Flat upright picture of one w
 --
 
 COMMENT ON COLUMN public.paper_types.face_updated_at IS 'When face_path was last set';
+
+--
+-- Name: COLUMN paper_types.sheet_width_mm; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_types.sheet_width_mm IS 'Real sheet width (mm) when the sheet is not its whole size; NULL = the size itself';
+
+--
+-- Name: COLUMN paper_types.sheet_height_mm; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_types.sheet_height_mm IS 'Real sheet height (mm) when the sheet is not its whole size; NULL = the size itself';
 
 --
 -- Name: paper_types_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -2674,10 +2709,10 @@ CREATE TABLE public.stock_movements (
     actor_id bigint,
     reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY (ARRAY[('ISSUE'::character varying)::text, ('RETURN'::character varying)::text])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('RETURN'::character varying)::text])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY (ARRAY[('PAPER'::character varying)::text, ('PEN'::character varying)::text, ('INK'::character varying)::text]))),
-    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('ISSUE'::character varying)::text, ('RETURN'::character varying)::text, ('ADJUST'::character varying)::text]))),
+    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY ((ARRAY['ISSUE'::character varying, 'RETURN'::character varying])::text[])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'RETURN'::character varying])::text[])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY ((ARRAY['PAPER'::character varying, 'PEN'::character varying, 'INK'::character varying])::text[]))),
+    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'ISSUE'::character varying, 'RETURN'::character varying, 'ADJUST'::character varying])::text[]))),
     CONSTRAINT stock_movements_quantity_check CHECK ((quantity <> 0)),
     CONSTRAINT stock_movements_shortfall_check CHECK ((shortfall >= 0)),
     CONSTRAINT stock_movements_stock_after_check CHECK ((stock_after >= 0))
@@ -4013,10 +4048,10 @@ CREATE INDEX ix_styles_owner ON public.handwriting_styles USING btree (owner_id)
 CREATE INDEX ix_technician_robots_technician ON public.technician_robots USING btree (technician_id);
 
 --
--- Name: uq_paper_positions_size_in_use; Type: INDEX; Schema: public; Owner: -
+-- Name: uq_paper_positions_sheet_in_use; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_paper_positions_size_in_use ON public.paper_positions USING btree (robot_id, paper_size) WHERE is_active;
+CREATE UNIQUE INDEX uq_paper_positions_sheet_in_use ON public.paper_positions USING btree (robot_id, sheet) WHERE is_active;
 
 --
 -- Name: ux_accounts_email; Type: INDEX; Schema: public; Owner: -
@@ -4193,6 +4228,12 @@ CREATE TRIGGER trg_orders_status_history AFTER INSERT OR UPDATE ON public.orders
 --
 
 CREATE TRIGGER trg_orders_updated_at BEFORE UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION public.fn_set_updated_at();
+
+--
+-- Name: paper_positions trg_paper_positions_fill_sheet; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_paper_positions_fill_sheet BEFORE INSERT ON public.paper_positions FOR EACH ROW EXECUTE FUNCTION public.paper_positions_fill_sheet();
 
 --
 -- Name: paper_types trg_paper_types_updated_at; Type: TRIGGER; Schema: public; Owner: -
@@ -5576,7 +5617,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0039');
+INSERT INTO alembic_version (version_num) VALUES ('0040');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

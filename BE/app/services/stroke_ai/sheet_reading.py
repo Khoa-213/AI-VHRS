@@ -14,7 +14,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from app.services.stroke_ai.trajectory import PAPER_MM
+from app.services.stroke_ai.trajectory import sheet_mm
 
 
 def tone_of(bgr: np.ndarray) -> str:
@@ -32,7 +32,7 @@ def ruling_of(face: np.ndarray, size: str) -> dict | None:
     """The horizontal printed lines of a flat sheet picture: {pitch_mm, first_mm, last_mm, left_mm, right_mm, lines}.
     A line is a row that is darker than the paper around it across most of the middle of the sheet; the lines must be
     evenly spaced (their gaps agree within 12%), or nothing is returned."""
-    w_mm, h_mm = PAPER_MM[size]
+    w_mm, h_mm = sheet_mm(size)
     h, w = face.shape[:2]
     grey = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY).astype(np.float32)
     k = max(9, int(round(h * 0.012)) | 1)
@@ -80,7 +80,7 @@ def ruling_of(face: np.ndarray, size: str) -> dict | None:
 def specs_from(ruling: dict, size: str) -> dict[str, float]:
     """The layout specs of a ruled sheet. Text stands ON the lines, so the top margin only keeps the text off the edge;
     the bottom margin lets the last printed line be written on (room for the letters' tails under it)."""
-    h_mm = PAPER_MM[size][1]
+    h_mm = sheet_mm(size)[1]
     tail = 0.33 * ruling["pitch_mm"] / 1.9
     out = {"line_pitch_mm": ruling["pitch_mm"], "first_line_mm": ruling["first_mm"],
            "margin_top_mm": 5.0, "margin_bottom_mm": round(max(5.0, h_mm - ruling["last_mm"] - tail - 1.0), 1)}

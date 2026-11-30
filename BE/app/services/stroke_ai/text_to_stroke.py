@@ -19,7 +19,7 @@ from HersheyFonts import HersheyFonts
 
 from app.core.errors import AppError
 from app.domain.text_layout import Margins, PaperGrid, TextLayoutError, check_area
-from app.services.stroke_ai.trajectory import MAX_PAGES, PAPER_MM, Page, Stroke
+from app.services.stroke_ai.trajectory import MAX_PAGES, sheet_mm, Page, Stroke
 
 Poly = list[tuple[float, float]]
 
@@ -222,7 +222,7 @@ def compose_text(text: str, *, font_name: str | None = None, paper_size: str, fo
     text = _normalise(text)
     source = source or HersheySource(font_name)
     scale = font_size_mm / CAP_UNITS
-    width_mm, height_mm = PAPER_MM[paper_size]
+    width_mm, height_mm = sheet_mm(paper_size)
     chosen = margins or Margins.even(margin_mm)
     m = writing_area(grid.margins(chosen) if grid else chosen, paper_size)
     avail_units = (width_mm - m.left - m.right) / scale
@@ -301,7 +301,7 @@ def compose_text(text: str, *, font_name: str | None = None, paper_size: str, fo
 
 def writing_area(margins: Margins, paper_size: str) -> Margins:
     """The margins, refused (422 MARGINS_TOO_LARGE) when they leave too little of the sheet to write on."""
-    width_mm, height_mm = PAPER_MM[paper_size]
+    width_mm, height_mm = sheet_mm(paper_size)
     try:
         check_area(margins, width_mm, height_mm, paper_size)
     except TextLayoutError as exc:
@@ -335,7 +335,7 @@ def place_vertically(pages: list[Page], vertical_align: str, margins: Margins, h
 
 def canvas_to_strokes(canvas: dict, paper_size: str) -> list[Stroke]:
     """Decorative drawing (Pointer Events) -> pen strokes, validated to lie on the paper (FR-08)."""
-    width_mm, height_mm = PAPER_MM[paper_size]
+    width_mm, height_mm = sheet_mm(paper_size)
     out: list[Stroke] = []
     for stroke in (canvas or {}).get("strokes", []):
         pts: list[tuple[float, float]] = []

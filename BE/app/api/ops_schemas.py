@@ -644,10 +644,13 @@ class CalibrationFromSavedIn(BaseModel):
     force_zero_offset: float = Field(default=0.0, allow_inf_nan=False, ge=-1000, le=1000)
 
 
+SHEET_PATTERN = r"^(A4|A5|A6|[0-9]{2,3}(\.5)?x[0-9]{2,3}(\.5)?)$"
+
+
 class PaperPositionIn(BaseModel):
     """0036/0037: the measured corners of one paper size on this robot, with the motion / workspace block of the station.
-    Send `paper_size`; a `paper_type_id` (0036 clients) stands for its size."""
-    paper_size: Literal["A4", "A5", "A6"] | None = None
+    Send `paper_size`; a `paper_type_id` (0036 clients) stands for its sheet. 0040: any sheet, "WxH" in mm."""
+    paper_size: str | None = Field(default=None, pattern=SHEET_PATTERN, description="0040: A4, A5, A6 or WxH in mm (e.g. 112x165), as `sizes[].size`.")
     paper_type_id: int | None = Field(default=None, ge=1)
     probe_points: list[dict[str, float]] = Field(min_length=4, max_length=400, description="[{x,y,z}, ...] robot base frame, mm: "
                                                  "P0 top-left, P1 top-right, P2 bottom-left, then check points (P3 bottom-right).")
@@ -663,7 +666,7 @@ class PaperPositionIn(BaseModel):
 
 class PaperPositionCheckIn(BaseModel):
     """0038: the corners just measured, checked and fitted without saving."""
-    paper_size: Literal["A4", "A5", "A6"]
+    paper_size: str = Field(pattern=SHEET_PATTERN)
     probe_points: list[dict[str, float]] = Field(min_length=4, max_length=400)
 
 
@@ -695,7 +698,9 @@ class PaperPositionRetireIn(BaseModel):
 class PaperPositionOut(BaseModel):
     id: int
     robot_id: int
-    paper_size: str = Field(description="0037: the size these corners are for; every paper of this size uses them.")
+    paper_size: str = Field(description="0037: the size these corners are for; every paper of this size uses them. 0040: the "
+                            "sheet, A4 / A5 / A6 or WxH in mm.")
+    standard_size: str | None = Field(default=None, description="0040: the standard size that holds the sheet.")
     width_mm: float = 0
     height_mm: float = 0
     paper_type_id: int | None = Field(default=None, description="The paper picked when measuring, if any (0036 rows).")
@@ -717,18 +722,60 @@ class PaperPositionOut(BaseModel):
     retired_by_name: str = ""
 
 
+class WritingAreaOut(BaseModel):
+    """0040: the real sheet (null = the whole standard size), the margins that keep the pen off the printed decoration and
+    the printed ruling, from the paper's specs. `sources`: SUPPLIER / MEASURED / ASSUMED per spec given."""
+    sheet_width_mm: float | None = None
+    sheet_height_mm: float | None = None
+    margin_top_mm: float | None = None
+    margin_bottom_mm: float | None = None
+    margin_left_mm: float | None = None
+    margin_right_mm: float | None = None
+    line_pitch_mm: float | None = None
+    first_line_mm: float | None = None
+    sources: dict[str, str] = Field(default_factory=dict)
+
+
+class WritingAreaIn(BaseModel):
+    """0040: sent whole; a null field is removed. Sheet size: both or neither (neither = the whole standard size)."""
+    sheet_width_mm: float | None = Field(default=None, ge=30, le=297)
+    sheet_height_mm: float | None = Field(default=None, ge=30, le=297)
+    margin_top_mm: float | None = Field(default=None, ge=0, le=150)
+    margin_bottom_mm: float | None = Field(default=None, ge=0, le=150)
+    margin_left_mm: float | None = Field(default=None, ge=0, le=150)
+    margin_right_mm: float | None = Field(default=None, ge=0, le=150)
+    line_pitch_mm: float | None = Field(default=None, ge=3, le=40)
+    first_line_mm: float | None = Field(default=None, ge=0, le=300)
+
+
 class PaperOfRobot(BaseModel):
     id: int
     code: str
     name: str
-    size: str
+    size: str = Field(description="0040: the sheet, A4 / A5 / A6 or WxH in mm.")
+    standard_size: str | None = None
     width_mm: float
     height_mm: float
     has_position: bool
+    is_active: bool = True
+    writing_area: WritingAreaOut | None = None
+
+
+class PaperWritingAreaOut(BaseModel):
+    paper_id: int
+    name: str
+    size: str
+    standard_size: str
+    width_mm: float
+    height_mm: float
+    writing_area: WritingAreaOut
 
 
 class PaperSizeOfRobot(BaseModel):
     size: str
+    standard_size: str | None = None
+    custom: bool = Field(default=False, description="0040: a sheet that is not a whole A4 / A5 / A6.")
+    paper_ids: list[int] = Field(default_factory=list, description="0040: every paper entered with this sheet.")
     width_mm: float
     height_mm: float
     has_position: bool

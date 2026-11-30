@@ -70,7 +70,7 @@ def inputs_hash(session: Session, order: Order) -> str:
             rows.append({"k": "canvas", "c": r.canvas_data})
         elif r.kind == OrderInputKind.ORIGINAL_IMAGE and r.quality_result is not None:
             rows.append({"k": "image", "f": r.file_url, "rot": r.rotation_deg, "crop": r.crop_box})
-    key = {"type": order.order_type.value, "paper": paper.size.value if paper else "A4",
+    key = {"type": order.order_type.value, "paper": paper.sheet if paper else "A4",
            "restoration_mode": order.restoration_mode, "inputs": rows}
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -234,7 +234,7 @@ class SketchWorkService:
                                 "by": {k: summary[k] for k in geo.EDITORS},
                                 "edits": len(ops), "reapplicable_edits": back})
         paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
-        gen = run_engine(self.session, self._store(), order, paper_size=paper.size.value if paper else "A4", seed=None)
+        gen = run_engine(self.session, self._store(), order, paper_size=paper.sheet if paper else "A4", seed=None)
         regions = gen.regions if order.order_type == OrderType.OT1_COPY_RESTORE else None
         doc = geo.from_generated(gen.pages, gen.engine, regions, self._word_texts(order),
                                  order_word_paragraphs(self.session, order))

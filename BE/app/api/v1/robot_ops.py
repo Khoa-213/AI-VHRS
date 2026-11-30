@@ -13,7 +13,8 @@ from app.api.robot_schemas import (AlertOut, AlertRaiseIn, AlertResolveIn, Catal
                                    HeartbeatIn, MyRobotsOut, RobotStatusOut, RunCloseIn, RunCloseOrphanIn, RunOpenIn,
                                    RunOut)
 from app.api.ops_schemas import (PaperPositionCheckIn, PaperPositionCheckOut, PaperPositionIn, PaperPositionOut,
-                                 PaperPositionRetireIn, PaperPositionsOut)
+                                 PaperPositionRetireIn, PaperPositionsOut, PaperWritingAreaOut, WritingAreaIn,
+                                 WritingAreaOut)
 from app.api.schemas import ErrorOut, Page
 from app.core.errors import AppError
 from app.models.account import Account, RoleCode
@@ -165,7 +166,7 @@ def my_paper_positions(robot_id: int, session: SessionDep, tech: TechDep, reques
 
 @technician_router.post("/robots/{robot_id}/paper-positions", response_model=PaperPositionOut, responses=POSITION_ERRORS,
                         status_code=status.HTTP_201_CREATED,
-                        summary="Lưu toạ độ một khổ giấy (A4/A5/A6) trên robot (4 góc đã đo + khối thông số chuyển động). Bản mới thay bản đang dùng",
+                        summary="Lưu toạ độ một khổ giấy (A4/A5/A6 hoặc RỘNGxCAO) trên robot (4 góc đã đo + khối thông số chuyển động). Bản mới thay bản đang dùng",
                         description=("Kiểm chặt hơn hiệu chuẩn của một job vì toạ độ này được dùng lại: ít nhất 4 điểm, không quay "
                                      "ngược chiều, và P0-P1 / P0-P2 phải khớp chiều rộng / chiều cao của khổ giấy (sai lệch tối đa "
                                      "10 mm). 0038: lưu hình chữ nhật đúng khổ khớp nhất với 4 góc (`probe_points`) và góc đo gốc "
@@ -188,6 +189,38 @@ def check_paper_position(robot_id: int, body: PaperPositionCheckIn, session: Ses
                          request: Request) -> PaperPositionCheckOut:
     return PaperPositionCheckOut(**_positions(session, tech, request).check(robot_id, probe_points=body.probe_points,
                                                                             paper_size=body.paper_size))
+
+
+def _area_out(paper) -> PaperWritingAreaOut:
+    from app.services.paper_positions import writing_area
+    from app.services.stroke_ai.trajectory import sheet_mm
+    w, h = sheet_mm(paper.sheet)
+    return PaperWritingAreaOut(paper_id=paper.id, name=paper.name, size=paper.sheet, standard_size=paper.size.value,
+                               width_mm=w, height_mm=h, writing_area=WritingAreaOut(**writing_area(paper)))
+
+
+AREA_ERRORS = {404: {"model": ErrorOut, "description": "PAPER_NOT_FOUND"},
+               422: {"model": ErrorOut, "description": "SHEET_SIZE_INCOMPLETE / SHEET_SIZE_INVALID / SHEET_LARGER_THAN_SIZE / "
+                                                       "RULING_INCOMPLETE / WRITING_AREA_TOO_SMALL / RULING_OUTSIDE_AREA / "
+                                                       "INVALID_SPECS"}}
+
+
+@technician_router.put("/papers/{paper_id}/writing-area", response_model=PaperWritingAreaOut, responses=AREA_ERRORS,
+                       summary="0040: kích thước thật, lề 4 cạnh và dòng kẻ in sẵn của một loại giấy, đo trên tờ giấy thật",
+                       description=("Gửi cả form; trường null bị xoá. Lưu vào `specs` của loại giấy với source MEASURED (bộ xếp "
+                                    "chữ đọc `margin_*_mm`, `line_pitch_mm`, `first_line_mm`). `sheet_width_mm` / "
+                                    "`sheet_height_mm`: tờ giấy không phải cả khổ A4/A5/A6 (phải vừa khổ của loại giấy); "
+                                    "bỏ trống cả hai = cả khổ. Vị trí giấy đo theo tờ này (`sizes[].size` = WxH)."))
+def set_paper_writing_area(paper_id: int, body: WritingAreaIn, session: SessionDep, tech: TechDep,
+                           request: Request) -> PaperWritingAreaOut:
+    return _area_out(_positions(session, tech, request).set_writing_area(paper_id, body.model_dump()))
+
+
+@manager_router.put("/papers/{paper_id}/writing-area", response_model=PaperWritingAreaOut, responses=AREA_ERRORS,
+                    summary="0040: Manager sửa kích thước thật, lề và dòng kẻ của một loại giấy (như kỹ thuật viên)")
+def manager_set_paper_writing_area(paper_id: int, body: WritingAreaIn, session: SessionDep, manager: ManagerDep,
+                                   request: Request) -> PaperWritingAreaOut:
+    return _area_out(_positions(session, manager, request).set_writing_area(paper_id, body.model_dump()))
 
 
 @technician_router.post("/paper-positions/{position_id}/retire", response_model=PaperPositionOut, responses=POSITION_ERRORS,

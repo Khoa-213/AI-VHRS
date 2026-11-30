@@ -42,6 +42,18 @@ class PaperType(Base):
     image_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     face_path: Mapped[str | None] = mapped_column(Text)         # 0039: flat picture of one sheet, drawn under the sketch
     face_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 0040: the real sheet when it is not a whole A4 / A5 / A6 (a letter, a card); `size` is then the standard size that
+    # holds it (price, stock, parcel). Both NULL = the sheet is `size` itself.
+    sheet_width_mm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
+    sheet_height_mm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
+
+    @property
+    def sheet(self) -> str:
+        """The sheet the robot writes on: "A4" / "A5" / "A6" or "WxH" (stroke_ai.trajectory.sheet_key)."""
+        if self.sheet_width_mm is not None and self.sheet_height_mm is not None:
+            from app.services.stroke_ai.trajectory import sheet_key
+            return sheet_key(float(self.sheet_width_mm), float(self.sheet_height_mm))
+        return self.size.value
 
     @property
     def image_url(self) -> str | None:

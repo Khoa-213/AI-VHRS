@@ -42,7 +42,7 @@ from app.services.stroke_ai import paper as paper_mod
 from app.services.stroke_ai import recovery as v1
 from app.services.stroke_ai import ruling as ruling_mod
 from app.services.stroke_ai.regions import RegionDraft, label_for
-from app.services.stroke_ai.trajectory import PAPER_MM, Page, Stroke
+from app.services.stroke_ai.trajectory import sheet_mm, Page, Stroke
 
 QUAD_INSET = 0.02         # a four-cornered sheet: its rectangle pulled in by this share of the short side (edge shadow)
 NEAR_SHEET = 0.03         # letters clipped by the sheet mask are looked for this far outside it (share of the short side)
@@ -407,7 +407,7 @@ def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_bo
     similarity = ink_f1(strokes_px, ink, width_px)                      # R4 (Q1): replaces v1's pixel IoU
 
     # S9: the sheet onto the page at its true size when the orientations match; otherwise v1's fit inside the margins
-    pw, ph = PAPER_MM[paper_size]
+    pw, ph = sheet_mm(paper_size)
     if found is not None and (w >= h) == (pw >= ph):
         s = min(pw / w, ph / h)
         placement = "sheet"

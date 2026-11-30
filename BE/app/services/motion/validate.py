@@ -18,7 +18,13 @@ import numpy as np
 
 from app.services.motion.frame import FrameChecks, FrameError, PaperFrame, build_frame, sheet_mismatch, sheet_mismatch_text
 from app.services.motion.plan import DEFAULT_DS_MM, MotionConfig, PagePlan, PlanError, plan_page
+from app.domain.text_layout import Margins
 from app.services.stroke_ai.trajectory import Page
+
+# 0040 (owner 2026-11-30): a stroke further than this into a margin of the paper (the printed decoration) is refused.
+WRITING_AREA_TOLERANCE_MM = 0.5
+# Strokes the system adds itself and places on purpose (U8 margin watermark): checked against the sheet edge only.
+AREA_EXEMPT_KINDS = frozenset({"watermark"})
 
 REACH_FRACTION = 0.9           # SRS S8: stay within 0.9 x the nominal reach
 FR3_NOMINAL_REACH_MM = 622.0   # SRS / Report 1 (vendor figure; the team verifies it on the robot)
@@ -87,9 +93,12 @@ def _check(report: Report, name: str, before: int) -> None:
 
 
 def validate(pages: list[Page], probe_points: list[Any], cfg: MotionConfig, workspace: Workspace = Workspace(), *,
-             require_box: bool = True, frame_checks: FrameChecks = FrameChecks(), ds: float = DEFAULT_DS_MM
-             ) -> tuple[Report, list[PagePlan]]:
-    """Validate and plan. Returns (report, plans); `plans` is empty when the report has errors that stop planning."""
+             require_box: bool = True, frame_checks: FrameChecks = FrameChecks(), ds: float = DEFAULT_DS_MM,
+             writing_area: Margins | None = None) -> tuple[Report, list[PagePlan]]:
+    """Validate and plan. Returns (report, plans); `plans` is empty when the report has errors that stop planning.
+
+    `writing_area`: the margins of the order's paper (services/paper_look.grid_of(paper).safe): every stroke must stay
+    inside them (OUTSIDE_WRITING_AREA), so the pen never writes on the printed decoration."""
     rep = Report()
     rep.checks["joint_reachability_ik"] = "NOT_CHECKED"          # Robot Agent, against the real controller
     rep.checks["joint_limits_singularity"] = "NOT_CHECKED"
@@ -164,6 +173,12 @@ def validate(pages: list[Page], probe_points: list[Any], cfg: MotionConfig, work
             elif (pts[:, 0].min() < m or pts[:, 1].min() < m or pts[:, 0].max() > page.width_mm - m
                   or pts[:, 1].max() > page.height_mm - m):
                 rep.err("OUTSIDE_PAPER", f"Nét nằm ngoài vùng viết của giấy {page.paper_size}.", pi, si)
+            elif writing_area is not None and st.kind not in AREA_EXEMPT_KINDS:
+                t, a = WRITING_AREA_TOLERANCE_MM, writing_area
+                if (pts[:, 0].min() < a.left - t or pts[:, 1].min() < a.top - t
+                        or pts[:, 0].max() > page.width_mm - a.right + t or pts[:, 1].max() > page.height_mm - a.bottom + t):
+                    rep.err("OUTSIDE_WRITING_AREA", f"Nét lấn vào lề in sẵn của giấy (lề trên {a.top:g}, dưới {a.bottom:g}, "
+                            f"trái {a.left:g}, phải {a.right:g} mm). Sửa phác thảo cho nét nằm trong vùng viết.", pi, si)
         _check(rep, f"page{pi}_inside_paper", n)
         if rep.errors:
             continue

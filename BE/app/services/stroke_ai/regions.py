@@ -29,7 +29,7 @@ from dataclasses import dataclass
 
 from app.core.errors import AppError
 from app.services.stroke_ai import text_to_stroke
-from app.services.stroke_ai.trajectory import PAPER_MM, Page, Stroke
+from app.services.stroke_ai.trajectory import sheet_mm, Page, Stroke
 
 LABELS = ("ORIGINAL", "RESTORED", "INFERRED")
 CUSTOMER_ACTIONS = ("REMOVE", "TEXT")
@@ -102,7 +102,7 @@ def text_in_box(text: str, box: tuple[float, float, float, float], paper_size: s
     bw, bh = max(bx1 - bx0, 1.0), max(by1 - by0, 1.0)
     k = min(bw / max(sx1 - sx0, 1e-6), bh / max(sy1 - sy0, 1e-6))
     oy = by0 + (bh - (sy1 - sy0) * k) / 2
-    pw, ph = PAPER_MM[paper_size]
+    pw, ph = sheet_mm(paper_size)
     out = []
     for s in src:
         pts = [(round(min(max(bx0 + (x - sx0) * k, 0.0), pw), 2), round(min(max(oy + (y - sy0) * k, 0.0), ph), 2))

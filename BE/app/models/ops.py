@@ -254,6 +254,7 @@ class PaperPosition(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     robot_id: Mapped[int] = mapped_column(ForeignKey("robots.id"))
     paper_size: Mapped[PaperSize] = mapped_column(Enum(PaperSize, name="paper_size", create_type=False))
+    sheet: Mapped[str] = mapped_column(String(16))     # 0040: "A4" / "A5" / "A6" or "WxH" mm; one in use per robot + sheet
     paper_type_id: Mapped[int | None] = mapped_column(ForeignKey("paper_types.id"))
     probe_points: Mapped[Any] = mapped_column(JSONB)                    # 0038: the fitted rectangle (fit_sheet)
     measured_points: Mapped[Any | None] = mapped_column(JSONB)          # 0038: the corners as measured; NULL before 0038
