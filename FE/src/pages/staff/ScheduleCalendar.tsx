@@ -80,6 +80,8 @@ function Calendar({ config: c, order, version, onBooked }: { config: ScheduleCon
 
   const jobs = useMemo(() => jobsQ.data ?? [], [jobsQ.data])
   const techList = useMemo(() => techs.data ?? [], [techs.data])
+  // No active technician: nothing can be booked, so no empty picker and no empty grid, only the sentence that says so.
+  const noTechs = !!techs.data && !techList.length
   const techId = techPick ?? sug.data?.suggestions[0]?.technicianId ?? techList.find((x) => x.robots.length)?.id ?? techList[0]?.id ?? null
   const tech = techList.find((x) => x.id === techId)
   const minutes = order ? sug.data?.durationMin ?? 0 : 0
@@ -204,7 +206,7 @@ function Calendar({ config: c, order, version, onBooked }: { config: ScheduleCon
         </span>
         <b className="wc-range">{view === 'week' ? `${shortDate(firstDay)} → ${shortDate(lastDay)}` : longDay(focus)}</b>
         <span className="wc-space" />
-        {view === 'week' && (
+        {view === 'week' && !noTechs && (
           <label className="wc-pick">
             {t('wk.technician')}
             <select className="vh-select" value={techId ?? ''} onChange={(e) => setTechPick(Number(e.target.value))}>
@@ -241,8 +243,9 @@ function Calendar({ config: c, order, version, onBooked }: { config: ScheduleCon
         </div>
       )}
 
-      {techs.data && !techList.length && <p className="sd-sub">{t('wk.cal.noTechs')}</p>}
+      {noTechs && <p className="sd-sub">{t('wk.cal.noTechs')}</p>}
 
+      {!noTechs && (<>
       <div className="wc-scroll">
         <div className="wc-grid" style={{ minWidth: 56 + cols.length * (view === 'week' ? 128 : 200) }}>
           <div className="wc-row wc-head">
@@ -348,6 +351,7 @@ function Calendar({ config: c, order, version, onBooked }: { config: ScheduleCon
         {bookable && <span><i className="sugg" />{t('wk.suggestions')}</span>}
         {deadline.state === 'normal' && <span><i className="late" />{t('wk.cal.legendLate')}</span>}
       </div>
+      </>)}
 
       {draft && order && (
         <BookDialog onClose={closeDraft}>

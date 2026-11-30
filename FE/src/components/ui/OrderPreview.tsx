@@ -97,6 +97,17 @@ function Original({ orderId, input }: { orderId: number; input: OrderInput }) {
     : <span className="opv-note">{t('opv.loading')}</span>
 }
 
+/**
+ * The words in the order's template, drawn by the backend. A template the workshop has since switched off is no longer
+ * drawn (`404 TEMPLATE_NOT_FOUND`): the words are then shown as text, never a broken picture.
+ */
+function TemplatePicture({ templateId, text, alt }: { templateId: number; text: string; alt: string }) {
+  const src = templatePreviewUrl(templateId, text)
+  const [failed, setFailed] = useState<string | null>(null)
+  if (failed === src) return <p className="opv-text">{text}</p>
+  return <img className="opv-img" src={src} alt={alt} onError={() => setFailed(src)} />
+}
+
 interface Props {
   order: Order
   /** Sketch pages from the workshop. When present they replace the customer's own input. */
@@ -116,7 +127,7 @@ export default function OrderPreview({ order, sketchUrls, inkColor }: Props) {
     body = sketchUrls.map((u, i) => <img key={u} className="opv-img" src={u} alt={t('opv.sketch', { n: i + 1 })} />)
   } else {
     const typed = text?.templateId && text.text
-      ? <img key="t" className="opv-img" src={templatePreviewUrl(text.templateId, text.text)} alt={t('opv.template')} />
+      ? <TemplatePicture key="t" templateId={text.templateId} text={text.text} alt={t('opv.template')} />
       : text?.text ? <p key="t" className="opv-text">{text.text}</p> : null
     const drawn = canvas?.canvas ? <StrokeSheet key="c" canvas={canvas.canvas} color={inkColor ?? undefined} label={t('opv.drawing')} /> : null
     const photos = originals.map((o) => <Original key={o.id} orderId={order.id} input={o} />)
