@@ -30,7 +30,9 @@ DEFAULT_CORNER_DEG = 60.0    # SRS S5: corners sharper than this are kept as ver
 V_FLOOR_MM_S = 5.0           # SRS S6: speed at the start / end of a stroke and at corners
 
 
-OPTIONAL = frozenset({"j_max_mm_s3"})    # MotionConfig fields that may stay None (feature off)
+# MotionConfig fields that may stay None (feature off)
+OPTIONAL = frozenset({"j_max_mm_s3", "near_hop_mm", "near_hop_within_mm", "retract_speed_mm_s", "plunge_slow_mm"})
+MIN_FAST_PLUNGE_MM = 0.5     # a fast part of the plunge shorter than this is not worth a separate move
 JERK_MAX_ITER = 400
 
 
@@ -55,6 +57,13 @@ class MotionConfig:
     # U7, OPT-IN: jerk limit of the writing speed profile. None = off (the profile is exactly as before U7); a station
     # turns it on by measuring / choosing a value and putting it in its motion block. Never defaulted.
     j_max_mm_s3: float | None = None
+    # Faster pen lifts (owner 2026-11-30: "tăng tốc độ viết ... càng gần tốc độ người viết càng tốt"), all OPT-IN, None = as before:
+    # the station measures / chooses them, with an operator at the E-Stop, and a new pen-up rehearsal follows (they are in the
+    # plan digest). A person lifts the pen a few mm between near letters; the robot lifted to the full clearance every time.
+    near_hop_mm: float | None = None            # pen-up height when the next stroke starts within near_hop_within_mm
+    near_hop_within_mm: float | None = None     # paper distance from a stroke's end to the next one's start
+    retract_speed_mm_s: float | None = None     # lifting the pen off the paper (moving away from it); <= travel speed
+    plunge_slow_mm: float | None = None         # the plunge runs at travel speed down to this height, then at approach speed
 
     def missing(self) -> list[str]:
         return [f.name for f in fields(self) if getattr(self, f.name) is None and f.name not in OPTIONAL]
@@ -67,6 +76,23 @@ class MotionConfig:
                and not (math.isfinite(getattr(self, f.name)) and getattr(self, f.name) > 0)]
         if bad:
             raise PlanError("INVALID_CONFIG", "Thông số phải là số dương hữu hạn: " + ", ".join(bad), {"invalid": bad})
+        wrong = []
+        if (self.near_hop_mm is None) != (self.near_hop_within_mm is None):
+            wrong.append("near_hop_mm và near_hop_within_mm phải đi cùng nhau")
+        if self.near_hop_mm is not None and self.near_hop_mm > self.pen_up_clearance_mm:
+            wrong.append("near_hop_mm không được cao hơn pen_up_clearance_mm")
+        if self.retract_speed_mm_s is not None and self.retract_speed_mm_s > self.travel_speed_mm_s:
+            wrong.append("retract_speed_mm_s không được nhanh hơn travel_speed_mm_s")
+        if self.plunge_slow_mm is not None and self.plunge_slow_mm >= self.pen_up_clearance_mm:
+            wrong.append("plunge_slow_mm phải thấp hơn pen_up_clearance_mm")
+        if wrong:
+            raise PlanError("INVALID_CONFIG", "Thông số nhấc / hạ bút không hợp lệ: " + "; ".join(wrong), {"invalid": wrong})
+
+    def hop_mm(self, gap_mm: float | None) -> float:
+        """Pen-up height for a hop of `gap_mm` (paper distance to the next stroke; None = no next stroke on this page)."""
+        if self.near_hop_mm is not None and gap_mm is not None and gap_mm <= self.near_hop_within_mm:
+            return float(self.near_hop_mm)
+        return float(self.pen_up_clearance_mm)
 
     @property
     def press_mm(self) -> float:
@@ -287,28 +313,40 @@ def plan_page(page: Page, frame: PaperFrame, cfg: MotionConfig, *, ds: float = D
         raise PlanError("SPRING_TRAVEL_EXCEEDED",
                         f"Lực mục tiêu cần nén lò xo {press:.2f} mm, vượt hành trình tối đa {cfg.max_spring_travel_mm:g} mm.",
                         {"press_mm": press, "max_spring_travel_mm": cfg.max_spring_travel_mm})
-    clearance = cfg.pen_up_clearance_mm
     plan = PagePlan(press_mm=press)
     prev_up: np.ndarray | None = start_above
+    todo = []                                                   # (index, resampled stroke) of every stroke that is written
     for idx, stroke in enumerate(page.strokes):
         if len(stroke.points) < 2:
             continue
         xy = resample_stroke(stroke.points, ds)
-        if len(xy) < 2:
-            continue
+        if len(xy) >= 2:
+            todo.append((idx, stroke, xy))
+    hop_before = float(cfg.pen_up_clearance_mm)                 # the first stroke of a page is approached from full height
+    for k, (idx, stroke, xy) in enumerate(todo):
+        nxt = todo[k + 1][2][0] if k + 1 < len(todo) else None
+        hop_after = cfg.hop_mm(None if nxt is None else float(np.linalg.norm(nxt - xy[-1])))
         plan.resample_dev_mm = max(plan.resample_dev_mm, max_deviation_mm(np.asarray(stroke.points), xy))
         speeds = speed_profile(xy, v_max=cfg.v_max_mm_s, a_lat=cfg.a_lat_mm_s2, a_tan=cfg.a_tan_mm_s2, ds=ds,
                                j_max=cfg.j_max_mm_s3)
         down = frame.to_base(xy, lift_mm=-press)                 # tip pressed into the spring
-        above_start = frame.to_base(xy[:1], lift_mm=clearance)[0]
-        above_end = frame.to_base(xy[-1:], lift_mm=clearance)[0]
+        above_start = frame.to_base(xy[:1], lift_mm=hop_before)[0]
+        above_end = frame.to_base(xy[-1:], lift_mm=hop_after)[0]
         if prev_up is not None:
             plan.moves.append(Move("travel", np.stack([prev_up, above_start]),
                                    np.full(2, cfg.travel_speed_mm_s), idx))
-        plan.moves.append(Move("plunge", np.stack([above_start, down[0]]), np.full(2, cfg.approach_speed_mm_s), idx))
+        slow = cfg.plunge_slow_mm
+        if slow is not None and hop_before - slow >= MIN_FAST_PLUNGE_MM:
+            # fast through the air, slow for the last few mm and the contact: two moves, so the speeds never merge
+            near_paper = frame.to_base(xy[:1], lift_mm=slow)[0]
+            plan.moves.append(Move("plunge", np.stack([above_start, near_paper]), np.full(2, cfg.travel_speed_mm_s), idx))
+            plan.moves.append(Move("plunge", np.stack([near_paper, down[0]]), np.full(2, cfg.approach_speed_mm_s), idx))
+        else:
+            plan.moves.append(Move("plunge", np.stack([above_start, down[0]]), np.full(2, cfg.approach_speed_mm_s), idx))
         plan.moves.append(Move("write", down, speeds, idx))
-        plan.moves.append(Move("retract", np.stack([down[-1], above_end]), np.full(2, cfg.approach_speed_mm_s), idx))
-        prev_up = above_end
+        plan.moves.append(Move("retract", np.stack([down[-1], above_end]),
+                               np.full(2, cfg.retract_speed_mm_s or cfg.approach_speed_mm_s), idx))
+        prev_up, hop_before = above_end, hop_after
         plan.n_strokes += 1
         plan.write_length_mm += float(np.sum(np.linalg.norm(np.diff(xy, axis=0), axis=1)))
         plan.duration_s += duration_s(down, speeds)

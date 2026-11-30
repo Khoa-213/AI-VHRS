@@ -53,30 +53,24 @@ def run(cfg_station, pages, cfg_motion):
         plan = plan_page(page, frame, motion)
         si = 0
         strokes = [np.asarray(s.points, float) for s in page.strokes if len(s.points) >= 2]
-        prev_travel = None
+        first_index = plan.moves[0].stroke_index if plan.moves else None
         for mv in plan.moves:
+            blended = bool(cfg_station.get("blend")) and mv.kind in ("write", "travel")      # as FairinoRobot.execute
             segs = list(segments(mv.points, mv.speeds, cfg_station["cap"], cfg_station["max_seg"],
-                                 cfg_station["tol"] if mv.kind == "write" else 0.0))
+                                 cfg_station["tol"] if mv.kind == "write" else 0.0, planned_speed=blended))
             t = sum(trapezoid(float(np.linalg.norm(b - a)), s, cfg_station["accel"]) + cfg_station["settle"]
                     + cfg_station["overhead"] for a, b, s in segs)
-            if cfg_station.get("blend") and len(segs) >= 2:
-                # as the agent does it (execute_blended): every move of 2+ MoveLs, travel included; a single MoveL stays
-                # stop-and-go. One start and one stop at the STATION's acceleration, the chord speeds as sent (corners not
-                # slowed: optimistic), the checks once, plus one inverse-kinematics call per chord before the arm moves (ik_s,
-                # not measured on the robot)
-                length = sum(float(np.linalg.norm(b - a)) for a, b, _ in segs)
-                v = length / sum(float(np.linalg.norm(b - a)) / s for a, b, s in segs)
-                t = (trapezoid(length, v, cfg_station["accel"]) + cfg_station["settle"] + cfg_station["overhead"]
-                     + cfg_station.get("ik_s", 0.03) * len(segs))
-            hop = cfg_station.get("hop_mm")
-            if hop and mv.kind in ("plunge", "retract", "travel"):
-                if mv.kind == "travel":
-                    prev_travel = float(np.linalg.norm(mv.points[-1][:2] - mv.points[0][:2]))
-                near = prev_travel is not None and prev_travel <= cfg_station.get("hop_within_mm", 15)
-                if mv.kind in ("plunge", "retract") and near:
-                    clearance = cfg_motion["pen_up_clearance_mm"]
-                    t = trapezoid(hop + (float(np.linalg.norm(mv.points[-1] - mv.points[0])) - clearance), cfg_motion["approach_speed_mm_s"],
-                                  cfg_station["accel"]) + cfg_station["settle"] + cfg_station["overhead"]
+            if blended and len(segs) >= 2:
+                # execute_blended: each chord at the planner's own speed over it (its ramps and corner slow-downs included),
+                # one start and one stop at the STATION's acceleration, the checks once, plus one inverse-kinematics call per
+                # chord before the arm moves (ik_s, not measured on the robot); a single MoveL stays stop-and-go
+                top = max(s for *_, s in segs)
+                t = (sum(float(np.linalg.norm(b - a)) / s for a, b, s in segs) + top / cfg_station["accel"]
+                     + cfg_station["settle"] + cfg_station["overhead"] + cfg_station.get("ik_s", 0.03) * len(segs))
+            if (cfg_station.get("blend") and mv.kind == "plunge" and motion.plunge_slow_mm is not None
+                    and np.allclose(mv.speeds, motion.travel_speed_mm_s) and mv.stroke_index != first_index):
+                # runner._join_air_moves: the fast part of the plunge runs on from the travel, in the same blended motion
+                t = sum(float(np.linalg.norm(b - a)) / s for a, b, s in segs) + cfg_station.get("ik_s", 0.03) * len(segs)
             out["segments"] += len(segs)
             out["time_s"] += t
             if mv.kind == "write":
@@ -108,11 +102,26 @@ def run(cfg_station, pages, cfg_motion):
 # (0.15-0.25 s makes the model agree with the real runs on Supabase).
 MOTION = {"a_lat_mm_s2": 500, "a_tan_mm_s2": 300, "travel_speed_mm_s": 40, "approach_speed_mm_s": 10, "pen_up_clearance_mm": 10,
           "spring_k_n_per_mm": 0.5, "max_spring_travel_mm": 5, "f_target_n": 0.2, "v_max_mm_s": 30}
+# Faster pen lifts (plan.MotionConfig, owner 2026-11-30), example values for the model only: the station chooses its own
+LIFTS = {"near_hop_mm": 2.0, "near_hop_within_mm": 15.0, "retract_speed_mm_s": 40.0, "plunge_slow_mm": 1.0}
 BASE = {"cap": 40, "max_seg": 12, "settle": 0.03, "accel": 100, "tol": 0.05, "overhead": 0.15}
 STATIONS = {"now": BASE, "blend": {**BASE, "blend": True}, "blend_slow_ik": {**BASE, "blend": True, "ik_s": 0.08}, "tol_0.1": {**BASE, "tol": 0.1}, "strict": {**BASE, "tol": 0.0}}
 
 
+def compare():
+    """Today, blended writing, faster pen lifts, and both: the same letter, the same station."""
+    pages = tts.compose_text(TEXT, font_name="futural", paper_size="A5", font_size_mm=6.0, seed=1)
+    blend = {**BASE, "blend": True}
+    for label, motion, station in (("now", MOTION, BASE), ("blend", MOTION, blend), ("lifts", {**MOTION, **LIFTS}, BASE),
+                                   ("blend+lifts", {**MOTION, **LIFTS}, blend),
+                                   ("blend+lifts, IK 0.08 s", {**MOTION, **LIFTS}, {**blend, "ik_s": 0.08})):
+        print(label, json.dumps(run(station, pages, motion), ensure_ascii=False))
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["compare"]:
+        compare()
+        raise SystemExit
     # python scripts/simulate_robot_writing.py [motion-json] [stations-json]
     pages = tts.compose_text(TEXT, font_name="futural", paper_size="A5", font_size_mm=6.0, seed=1)
     motion = json.loads(sys.argv[1]) if len(sys.argv) > 1 else MOTION

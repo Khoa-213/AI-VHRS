@@ -27,7 +27,7 @@ SETTLE_S_RANGE = (0.02, 0.1)
 PRE_MOVE_DEADLINE_S = 2.0   # between segments the robot stands still: a slow answer from the controller is not a reason to abandon the pen mid-page
 
 
-def segments(points, speeds, cap, max_length, tol=0.0):
+def segments(points, speeds, cap, max_length, tol=0.0, planned_speed=False):
     """Merge forward points that lie within `tol` mm of one straight line; retain every bend larger than that.
 
     `tol` (owner 2026-11-29, faster writing): a stroke is planned as points ~0.6 mm apart and every MoveL stops, so a gentle curve
@@ -41,6 +41,10 @@ def segments(points, speeds, cap, max_length, tol=0.0):
     slow end/corner speeds and the ramps the planner put next to them must not throttle the whole line (before: a 15 mm straight
     stroke ran entirely at the 5 mm/s end-of-stroke floor). A straight line has no curvature limit, so its cruise speed is the pen's
     own maximum or less.
+
+    `planned_speed` (blended writing, Fable review 2026-11-30): the arm does NOT stop between blended MoveLs, so the ramps and the
+    corner slow-downs the planner put in are the only ones it gets. Each MoveL then runs at the speed that takes the planner's own
+    time over its points (length / planned time), capped, so a curve or a corner is as slow as the planner made it.
     """
     points, speeds = np.asarray(points, float), np.asarray(speeds, float)
     if (points.ndim != 2 or points.shape[1] != 3 or len(points) < 2
@@ -73,7 +77,12 @@ def segments(points, speeds, cap, max_length, tol=0.0):
                 break
             end += 1
             length, unit = c_len, c_unit
-        speed = min(float(np.max(speeds[start:end + 1])), cap)
+        if planned_speed:
+            sub, vv = points[start:end + 1], speeds[start:end + 1]
+            planned_s = float(np.sum(2.0 * np.linalg.norm(np.diff(sub, axis=0), axis=1) / (vv[:-1] + vv[1:])))
+            speed = min(length / planned_s if planned_s > 0 else float(np.max(vv)), cap)
+        else:
+            speed = min(float(np.max(speeds[start:end + 1])), cap)
         count = max(1, math.ceil(length / max_length))
         for i in range(count):
             a = points[start] + (points[end] - points[start]) * (i / count)
@@ -209,7 +218,7 @@ class LinearExecutor:
         robot = self.robot
         blend = float(getattr(robot.cfg, "linear_blend_mm", 0.0))
         moves = list(segments(points, speeds, robot.cfg.speed_cap_mm_s, robot.cfg.linear_max_segment_mm,
-                              float(getattr(robot.cfg, "linear_merge_tol_mm", 0.0))))
+                              float(getattr(robot.cfg, "linear_merge_tol_mm", 0.0)), planned_speed=True))
         if len(moves) < 2 or not 0 < blend <= MAX_BLEND_MM:
             return self.execute(points, speeds, ctl, on_tcp)              # nothing to blend: the usual stop-and-go path
         t_begin = time.perf_counter()
@@ -276,9 +285,11 @@ class LinearExecutor:
             settle_s = float(getattr(robot.cfg, "linear_settle_s", 0.1))
             packet, packet_at, fresh_seen = robot._rpc.robot_state_pkg, time.perf_counter(), False
             reached = 0                                     # the chord the arm is on; only ever moves forward
+            pre_check_s = time.perf_counter() - t_begin       # start pose, health, the inverse kinematics of every chord
             while sent < min(BLEND_LOOKAHEAD, len(plan)):
                 send(sent)
             started = time.perf_counter()
+            starved = 0                                     # looks at the arm with nothing queued beyond the chord it is on
             anchor, stable_at, worst_off = None, None, 0.0
             moving_seen, farthest = False, 0.0
             seen: dict = {}
@@ -316,6 +327,8 @@ class LinearExecutor:
                 j = int(np.argmin(d))
                 if j > 0 and d[j] < d[0] - ADVANCE_MARGIN_MM:
                     reached += j
+                if reached == sent - 1 and sent < len(plan):
+                    starved += 1
                 fa, fb = a_pts[reached], b_pts[reached]
                 ab = fb - fa
                 f = float(np.clip((p - fa) @ ab / max(float(ab @ ab), 1e-12), 0, 1))
@@ -347,6 +360,13 @@ class LinearExecutor:
                                   "effective_mm_s": round(total_len / total, 2) if total > 0 else None,
                                   "slowdown_factor": round(total / ideal, 2) if ideal > 0 else None,
                                   "off_path_max_mm": round(worst_off, 3),
+                                  # the same names as stop-and-go where they mean the same thing: the checks before the arm
+                                  # moves (here once per stroke), and where it really stopped compared with where it was told to
+                                  "gap_mean_s": round(pre_check_s, 3), "gap_max_s": round(pre_check_s, 3),
+                                  "queue_starved_looks": starved,
+                                  "end_error_z_mean_mm": round(float(p[2] - target[2]), 3),
+                                  "end_error_z_max_mm": round(abs(float(p[2] - target[2])), 3),
+                                  "end_error_xy_max_mm": round(float(np.linalg.norm(p[:2] - target[:2])), 3),
                                   "end_error_mm": round(float(np.linalg.norm(p - target)), 4)}
         except BaseException:
             if sent:

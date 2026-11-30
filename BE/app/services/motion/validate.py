@@ -210,7 +210,7 @@ def _check_plan(rep: Report, plan: PagePlan, frame: PaperFrame, cfg: MotionConfi
                 pi: int) -> None:
     lo = np.array(ws.box_min_mm) if ws.box_min_mm is not None else None
     hi = np.array(ws.box_max_mm) if ws.box_max_mm is not None else None
-    expect_seq = {"travel": {"plunge"}, "plunge": {"write"}, "write": {"retract"}, "retract": {"travel"}}
+    expect_seq = {"travel": {"plunge"}, "plunge": {"plunge", "write"}, "write": {"retract"}, "retract": {"travel"}}
     prev_kind: str | None = None
     for mv in plan.moves:
         if prev_kind is not None and mv.kind not in expect_seq[prev_kind]:
@@ -236,7 +236,10 @@ def _check_plan(rep: Report, plan: PagePlan, frame: PaperFrame, cfg: MotionConfi
             if len(gaps) and float(gaps.max()) > ds * 1.05 + 1e-9:
                 rep.err("POINT_JUMP", f"Hai điểm liên tiếp cách nhau {float(gaps.max()):.2f} mm.", pi, mv.stroke_index)
         elif mv.kind == "travel":
-            if np.any(lift < cfg.pen_up_clearance_mm - GEOM_TOL_MM):
+            low_ok = (cfg.near_hop_mm is not None and bool(np.all(lift >= cfg.near_hop_mm - GEOM_TOL_MM))
+                      and float(np.linalg.norm(np.diff(np.stack([u, w], axis=1), axis=0), axis=1).sum())
+                      <= cfg.near_hop_within_mm + GEOM_TOL_MM)
+            if np.any(lift < cfg.pen_up_clearance_mm - GEOM_TOL_MM) and not low_ok:
                 rep.err("PEN_DOWN_DURING_TRAVEL", "Bút thấp hơn độ cao nâng khi di chuyển giữa các nét.", pi, mv.stroke_index)
             if np.any(mv.speeds > cfg.travel_speed_mm_s + 1e-6):
                 rep.err("SPEED_ABOVE_TRAVEL_LIMIT", "Tốc độ di chuyển vượt giới hạn.", pi, mv.stroke_index)
@@ -245,7 +248,13 @@ def _check_plan(rep: Report, plan: PagePlan, frame: PaperFrame, cfg: MotionConfi
             along = float(np.dot(d, frame.normal))
             if np.linalg.norm(d - along * frame.normal) > GEOM_TOL_MM:
                 rep.err("PLUNGE_NOT_VERTICAL", "Hạ/nhấc bút không vuông góc mặt giấy.", pi, mv.stroke_index)
-            if np.any(mv.speeds > cfg.approach_speed_mm_s + 1e-6):
+            if mv.kind == "retract":
+                limit = cfg.retract_speed_mm_s or cfg.approach_speed_mm_s
+            elif cfg.plunge_slow_mm is not None and bool(np.all(lift >= cfg.plunge_slow_mm - GEOM_TOL_MM)):
+                limit = cfg.travel_speed_mm_s                   # the fast part of a plunge, entirely above the slow zone
+            else:
+                limit = cfg.approach_speed_mm_s
+            if np.any(mv.speeds > limit + 1e-6):
                 rep.err("SPEED_ABOVE_APPROACH_LIMIT", "Tốc độ hạ/nhấc bút vượt giới hạn.", pi, mv.stroke_index)
 
         # reach and box in the robot base frame

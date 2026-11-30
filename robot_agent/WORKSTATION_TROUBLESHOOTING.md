@@ -58,7 +58,14 @@ git merge-base --is-ancestor ef3f21a HEAD && echo "da co cac khoa moi cua agent"
 
 Hai số này do người đo. AI không điền thay.
 
-**Viết liền nét** (`fairino.linear_blend_mm`, chủ dự án chọn 2026-11-30, **mặc định 0 = tắt**): bán kính nối (mm) giữa các lệnh MoveL của một nét viết, từ 0 tới 0,5. Bật thì robot chạy cả nét thành một chuyển động liền, không dừng ở từng điểm (mô phỏng: phần viết nhanh khoảng 2–2,5 lần, tổng thời gian giảm khoảng 20 %); góc nét bị bo tối đa bằng bán kính này. Mọi nghiệm khớp của nét được tính và kiểm trước khi robot chạy, chỉ xếp sẵn tối đa 6 lệnh trước đầu bút, và nút dừng / tạm dừng gửi `StopMotion` (xoá hàng đợi của controller). Đổi số này làm đổi chữ ký chạy, nên phải **chạy thử nhấc bút REAL lại** trước khi viết. Lần đầu bật: đặt 0,1, có người đứng ở nút dừng khẩn, xem `motion_stats` (`blended`, `off_path_max_mm`) trong log lần chạy. Chưa thử trên robot thật.
+**Viết liền nét** (`fairino.linear_blend_mm`, chủ dự án chọn 2026-11-30, **mặc định 0 = tắt**): bán kính nối (mm) giữa các lệnh MoveL của một nét viết, từ 0 tới 0,5. Bật thì robot chạy cả nét thành một chuyển động liền, không dừng ở từng điểm (mô phỏng: phần viết nhanh khoảng 2–2,5 lần, tổng thời gian giảm khoảng 20 %); góc nét bị bo tối đa bằng bán kính này. Mọi nghiệm khớp của nét được tính và kiểm trước khi robot chạy, chỉ xếp sẵn tối đa 6 lệnh trước đầu bút, và nút dừng / tạm dừng gửi `StopMotion` (xoá hàng đợi của controller). Đổi số này làm đổi chữ ký chạy, nên phải **chạy thử nhấc bút REAL lại** trước khi viết. Lần đầu bật: đặt 0,1, có người đứng ở nút dừng khẩn, xem `motion_stats` (`blended`, `off_path_max_mm`) trong log lần chạy. Chưa thử trên robot thật. Chỉ nét viết và di chuyển trên không được nối; hạ bút và nhấc bút luôn dừng chính xác.
+
+**Nhấc / hạ bút nhanh** (khối `motion`, chủ dự án 2026-11-30, **bỏ trống = tắt**): `near_hop_mm` + `near_hop_within_mm` (nhấc thấp khi nét kế bên gần), `retract_speed_mm_s` (nhấc khỏi giấy nhanh), `plunge_slow_mm` (hạ nhanh tới độ cao này rồi hạ chậm). Giải thích và mô phỏng: `BE/docs/benchmarks/ROBOT_WRITING_FLOW_2026-11-30.md` mục 5 (bật cùng viết liền nét: lá thư mẫu từ 38 xuống khoảng 18 phút). Các số này là thông số vật lý: người vận hành chọn, AI không điền thay. Cách bật an toàn:
+
+1. Bắt đầu cao và chậm: `near_hop_mm` gần bằng `pen_up_clearance_mm`, `near_hop_within_mm` nhỏ, `plunge_slow_mm` cao hơn hẳn độ gợn của giấy, `retract_speed_mm_s` bằng `approach_speed_mm_s`.
+2. Chạy thử nhấc bút, rồi viết thử một tờ nháp, có người ở nút dừng khẩn. Xem bút có quệt giấy khi di chuyển thấp không (giấy cong, gợn).
+3. Mỗi lần chỉ đổi một số: hạ dần `near_hop_mm` (không thấp hơn độ gợn của giấy cộng 1 mm), tăng dần `retract_speed_mm_s`. Mỗi lần đổi phải chạy thử nhấc bút lại.
+4. Sai quan hệ giữa các số (ví dụ `near_hop_mm` cao hơn `pen_up_clearance_mm`) → `INVALID_CONFIG`, không lập kế hoạch.
 
 ### 2.4. `calibration.json` (mẫu ở `calibration.example.json`)
 

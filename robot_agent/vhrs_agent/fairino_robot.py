@@ -126,6 +126,9 @@ class _SDKWorker:
         self.requests.put(None)
 
 
+BLENDED_KINDS = frozenset({"write", "travel"})   # moves that blended writing may run as one continuous motion
+
+
 @dataclass(frozen=True)
 class FairinoConfig:
     ip: str                                    # measured on the robot's web page; never defaulted by us
@@ -498,7 +501,10 @@ class FairinoRobot(RobotPort):
         """Stream Cartesian targets, one per control period, spaced by the planned speed."""
         if self.cfg.motion_method == "movel":
             from vhrs_agent.linear_motion import LinearExecutor
-            if self.cfg.linear_blend_mm > 0:                  # owner 2026-11-30: one continuous motion per stroke (off by default)
+            # owner 2026-11-30: one continuous motion per stroke (off by default). Only the writing itself and the pen-up travel
+            # (split into 12 mm MoveLs when long); a plunge or a retract (pen meets / leaves the paper) always stops exactly, and so
+            # does a move the runner did not name (`move_kind`, set by the runner before each move).
+            if self.cfg.linear_blend_mm > 0 and getattr(self, "move_kind", "") in BLENDED_KINDS:
                 return LinearExecutor(self).execute_blended(points_mm, speeds_mm_s, ctl, on_tcp)
             return LinearExecutor(self).execute(points_mm, speeds_mm_s, ctl, on_tcp)
         dt = self.cfg.servo_cmd_period_s

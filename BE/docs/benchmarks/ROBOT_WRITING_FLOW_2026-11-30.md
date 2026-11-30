@@ -46,13 +46,43 @@ Mô hình viết liền nét làm đúng như agent: gia tốc của máy trạm
 - Rà soát Fable 5.2 (2026-11-30) tìm ra và đã sửa: (1) sau khi watchdog của runner gửi StopMotion, vòng lặp còn gửi tiếp MoveL làm đầy lại hàng đợi vừa bị xoá; nay mọi lệnh gửi đều kiểm tra dừng / tạm dừng ngay trước đó, và khi lỗi thì chờ lệnh dừng đang bay xong rồi gửi thêm một StopMotion sau MoveL cuối; (2) yêu cầu dừng trong lúc tính nghiệm khớp bị bỏ qua; nay kiểm tra ở mỗi lần tính; (3) nét khép kín (dấu chấm, vòng nhỏ) có thể bị coi là "đã tới đích" trước khi robot chạy vì điểm cuối trùng điểm đầu; nay chỉ nhận là xong khi đã thấy robot chuyển động (`done = 0`) hoặc đi xa điểm đầu ít nhất nửa tầm của nét; (4) giới hạn 6 lệnh xếp trước không giữ được với nét đi lại chồng lên nhau; nay vị trí trên nét chỉ tiến về phía trước và chỉ nhảy sang đoạn sau khi gần hơn rõ ràng (0,05 mm), nên nếu sai thì chỉ xếp ít hơn. Thời gian tối đa không còn ngắn hơn khi chạy – dừng; lỗi timeout kèm mã lỗi controller và vị trí cuối.
 - Test: `robot_agent/tests/test_blended_motion.py` (17, robot giả có hàng đợi lệnh, StopMotion xoá hàng đợi, kiểm thứ tự MoveL / StopMotion, nét khép kín với độ trễ khởi động, dừng trong lúc tính nghiệm, nét đi lại có nhiễu, timeout, MoveL bị từ chối giữa chừng). **Chưa thử trên robot thật**: cách controller V3.8 nối các lệnh, độ bo góc thật và độ trễ dừng cần người vận hành kiểm. Lần đầu: 0,1 mm, đứng ở nút dừng khẩn, xem `motion_stats` (`blended`, `off_path_max_mm`).
 
-## 5. Còn lại (chưa làm, cần chủ dự án chọn)
+## 5. Đã làm: nhấc / hạ bút nhanh (chủ dự án: "càng gần tốc độ người viết càng tốt", mặc định TẮT)
 
-1. **Nhấc bút giữa các nét** chiếm phần lớn thời gian còn lại và là đòn bẩy lớn hơn, an toàn hơn (mọi thứ ở trên không). Các cách: nhấc bút ở tốc độ di chuyển; hạ nhanh rồi chậm lại gần giấy; nhấc thấp hơn khi nét kế tiếp ở gần (vài mm thay vì 10 mm); nối "nhấc → di chuyển → hạ" thành một chuyển động bo tròn ở trên không (bán kính riêng, lớn hơn 0,5 mm), dừng hẳn lúc chạm giấy. Đều là thông số vật lý nên cần đo trên robot và chủ dự án chọn.
-2. **Tính nghiệm khớp của nét kế tiếp trong lúc đang di chuyển trên không**, thay vì trước khi bắt đầu nét.
-3. **Thời gian kiểm tra trước mỗi lệnh** (0,15–0,25 s) nên được đo thật từ `motion_stats.gap_mean_s` trong log các lần chạy để biết con số đúng.
+Bốn thông số **tuỳ chọn** trong khối `motion` của máy trạm (`plan.MotionConfig`). Bỏ trống thì kế hoạch, mã băm kế hoạch và mã `AUTHORIZE` giữ nguyên như trước. Đặt giá trị thì kế hoạch đổi, nên phải chạy thử nhấc bút lại.
+
+| Thông số | Ý nghĩa | Ràng buộc (sai → `INVALID_CONFIG`) |
+|---|---|---|
+| `near_hop_mm` | độ cao nhấc bút khi nét kế tiếp bắt đầu gần nét vừa viết (như người viết nhấc bút vài mm giữa các chữ) | ≤ `pen_up_clearance_mm`; đi cùng `near_hop_within_mm` |
+| `near_hop_within_mm` | "gần" là bao xa (khoảng cách trên giấy từ cuối nét tới đầu nét kế) | đi cùng `near_hop_mm` |
+| `retract_speed_mm_s` | tốc độ nhấc bút khỏi giấy (đi ra xa giấy) | ≤ `travel_speed_mm_s` |
+| `plunge_slow_mm` | hạ bút ở tốc độ di chuyển xuống tới độ cao này, rồi hạ chậm (`approach_speed`) đoạn cuối và lúc chạm giấy | < `pen_up_clearance_mm` |
+
+- Kế hoạch (`plan_page`): nét đầu trang và nét cuối trang luôn nhấc đủ `pen_up_clearance_mm`. Đoạn hạ nhanh và đoạn hạ chậm là **hai lệnh riêng**, nên tốc độ không bao giờ bị gộp (bộ gộp điểm thẳng hàng của agent lấy tốc độ cao nhất của đoạn gộp).
+- Bộ kiểm tra (`validate`) kiểm lại độc lập: di chuyển thấp hơn `pen_up_clearance_mm` chỉ được khi không thấp hơn `near_hop_mm` và quãng di chuyển không dài hơn `near_hop_within_mm`; hạ bút ở tốc độ di chuyển chỉ được khi cả đoạn ở trên `plunge_slow_mm`; nhấc bút không nhanh hơn `retract_speed_mm_s`.
+- Agent (`runner._join_air_moves`): đoạn di chuyển và đoạn hạ nhanh (cùng ở trên không) chạy thành **một** lệnh, robot không dừng phía trên đầu nét. Đoạn hạ chậm, lúc chạm giấy và lúc nhấc bút vẫn là lệnh riêng, dừng chính xác. Lần chạy thử nhấc bút nâng mọi đoạn di chuyển lên đủ `pen_up_clearance_mm` (`_at_least_clearance`), như phần viết.
+- Viết liền nét chỉ áp cho nét viết và di chuyển trên không (`BLENDED_KINDS`); hạ bút, nhấc bút, và lệnh không rõ loại luôn chạy – dừng. Khi viết liền, mỗi đoạn chạy ở tốc độ cho đúng thời gian của bộ lập kế hoạch trên đoạn đó, nên chỗ giảm tốc ở góc nét được giữ (Fable 5.2 chỉ ra bản trước bỏ mất). `motion_stats` của viết liền có thêm `gap_mean_s` (thời gian kiểm tra trước khi chạy), `queue_starved_looks` (số lần hàng đợi cạn), `end_error_*` như cách cũ.
+
+### Mô phỏng (cùng lá thư A5 427 nét, cùng máy trạm; `python scripts/simulate_robot_writing.py compare`)
+
+Giá trị nhấc bút **chỉ dùng cho mô hình**: `near_hop_mm` 2, `near_hop_within_mm` 15, `retract_speed_mm_s` 40, `plunge_slow_mm` 1.
+
+| Cấu hình | Tổng | Giây / nét |
+|---|---|---|
+| Hiện tại | 38,3 phút | 5,38 |
+| Viết liền nét | 29,4 phút | 4,14 |
+| Nhấc / hạ bút nhanh | 28,9 phút | 4,07 |
+| **Cả hai** | **17,7 phút** | **2,49** |
+| Cả hai, nghiệm khớp 0,08 s / đoạn | 19,8 phút | 2,79 |
+
+Nhanh khoảng 2,2 lần so với hiện tại. Một người viết tay lá thư này mất cỡ vài phút.
+
+## 6. Còn lại (chưa làm)
+
+Những thứ còn giữ robot chậm hơn người viết đều là **thông số an toàn của máy trạm**, không tự đổi:
+
+1. **Trần tốc độ 40 mm/s** (`speed_cap_mm_s`) và **gia tốc 100 mm/s²** (`linear_accel_mm_s2`, mức trần của adapter): giới hạn cả lúc viết lẫn lúc di chuyển.
+2. **Thời gian kiểm tra trước mỗi lệnh** (0,15–0,25 s, ước lượng): đo thật từ `motion_stats.gap_mean_s`. Có thể tính nghiệm khớp của nét kế tiếp trong lúc đang di chuyển trên không.
+3. **Tốc độ viết tối đa của bút** (`pen_types.v_max_mm_s`, ví dụ 30 mm/s cho bút gel): giới hạn chất lượng nét mực.
 4. Thứ tự nét giữ nguyên thứ tự đọc (chủ dự án chốt 2026-11-29), không tối ưu quãng đường.
 
-Cần kiểm trên robot thật trước khi bật: StopMotion có xoá hàng đợi MoveL thật không, ý nghĩa của `GetRobotMotionDone` khi còn lệnh trong hàng đợi, robot làm gì khi hàng đợi cạn giữa nét, độ bo góc và tốc độ thật, độ trễ dừng.
-
-Chạy lại mô phỏng: `cd BE && python scripts/simulate_robot_writing.py` (không cần database).
+Cần kiểm trên robot thật trước khi bật: StopMotion có xoá hàng đợi MoveL thật không, ý nghĩa của `GetRobotMotionDone` khi còn lệnh trong hàng đợi, robot làm gì khi hàng đợi cạn giữa nét, độ bo góc và tốc độ thật, độ trễ dừng, độ phẳng giấy với lần nhấc bút thấp.
