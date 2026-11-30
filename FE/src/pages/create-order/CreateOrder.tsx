@@ -554,7 +554,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const storedText = order?.inputs.find((i) => i.kind === 'TEXT_CONTENT')
   // Paragraph settings only fit the text they were stored with; the styles of parts are the form's own, cut to the text drawn.
   const previewLayout = JSON.stringify(layoutWithPlace(withSpans(storedText?.text === dPreview ? storedText.layout : null, spans, dPreview.slice(0, 2000)), dPlaceView))
-  const previewSrc = useStyledPreview(mode === 'text' ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet)
+  // With materials chosen the picture is drawn on that paper, in that pen and ink, as the order's sketch (BE 7z-15).
+  const previewSrc = useStyledPreview(mode === 'text' ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
   useEffect(() => {
     if (loading) return
     let live = true

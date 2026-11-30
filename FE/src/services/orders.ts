@@ -160,10 +160,18 @@ export type TextLayout = Record<string, unknown>
  * PNG preview that also follows the alignment, the letter height, the placement on the sheet (`layout`: margins, top /
  * middle / bottom, line spacing) and the sheet size (`POST /catalog/templates/{id}/preview`, public): the first page, as
  * the robot would write it. The plain GET above ignores all of these.
+ * With `materials` (any of paper, pen, ink) the page is drawn like the order's sketch: on that paper (its picture or its
+ * colour, its own size, its printed lines), with that pen's line and that ink, and without the faint margin frame.
  */
+export interface PreviewMaterials {
+  paperId: number | null
+  penId: number | null
+  inkId: number | null
+}
+
 export async function fetchStyledPreview(
   id: number, text: string, alignment: Alignment | null, fontSizeMm: number | null, signal: AbortSignal,
-  layout: TextLayout | null = null, paperSize: SheetSize = 'A5',
+  layout: TextLayout | null = null, paperSize: SheetSize = 'A5', materials: PreviewMaterials | null = null,
 ): Promise<Blob> {
   const res = await fetch(`${API_BASE}/catalog/templates/${id}/preview`, {
     method: 'POST',
@@ -173,6 +181,9 @@ export async function fetchStyledPreview(
       text: (text.trim() ? text : 'Nét Việt').slice(0, 2000),      // not trimmed: the layout's offsets count from the first character
       alignment: alignment ?? 'CENTER',
       paper_size: paperSize,
+      ...(materials?.paperId ? { paper_type_id: materials.paperId } : {}),
+      ...(materials?.penId ? { pen_type_id: materials.penId } : {}),
+      ...(materials?.inkId ? { ink_color_id: materials.inkId } : {}),
       ...(layout ? { layout } : {}),
       ...(fontSizeMm && fontSizeMm >= 4 && fontSizeMm <= 100 ? { font_size_mm: fontSizeMm } : {}),
     }),
