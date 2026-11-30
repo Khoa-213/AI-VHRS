@@ -12,6 +12,7 @@ import {
   type DeliveryAddress, type DeliveryMethod, type Order, type ShippingService,
 } from '../../services/orders'
 import type { Job } from '../../services/async'
+import { savedDeliveryAddress, type SavedAddress } from '../../services/auth'
 import { useProfile } from '../../store/store'
 import { fmt } from '../../utils/format'
 import { WORKSHOP_TZ, dayOf, noonOf, pickupDays, slotsOn } from '../../utils/pickupSlots'
@@ -31,9 +32,12 @@ interface Form {
 
 const EMPTY: Form = { receiver: '', phone: '', street: '', province: '', ward: '' }
 
-/** The address form starts from the address saved on the order, else from the account. */
-const formOf = (order: Order, name: string, phone: string): Form => {
-  const a = order.deliveryMethod === 'DELIVERY' ? order.deliveryAddress : null
+/**
+ * The address form starts from the address saved on the order, else from the address the customer chose for an earlier
+ * order (kept on the account, 2026-11-30), else from the account's name and phone.
+ */
+const formOf = (order: Order, name: string, phone: string, saved: SavedAddress | null): Form => {
+  const a = order.deliveryMethod === 'DELIVERY' ? order.deliveryAddress : saved
   return {
     receiver: a?.receiver ?? name, phone: a?.phone ?? phone, street: a?.street ?? '',
     province: a?.province_code ?? '', ward: a?.ward_code ?? '',
@@ -71,15 +75,16 @@ export default function Delivery({ id }: { id: string | null }) {
   const [seen, setSeen] = useState<number | null>(null)
 
   // The form starts from what the order already holds, once it arrives.
+  const savedAddress = useAsync(savedDeliveryAddress, [])
   useEffect(() => {
-    if (!order || form) return
-    setForm(formOf(order, profile.fullName, profile.phone))
+    if (!order || form || savedAddress.loading) return              // wait for the remembered address (an error: none)
+    setForm(formOf(order, profile.fullName, profile.phone, savedAddress.data ?? null))
     if (order.pickupStart) {
       setDay(dayOf(order.pickupStart))
       setSlot(Date.parse(order.pickupStart))
     }
     setPickupPhone((order.deliveryMethod === 'PICKUP' ? order.deliveryAddress?.phone : null) ?? profile.phone)
-  }, [order, form, profile.fullName, profile.phone])
+  }, [order, form, profile.fullName, profile.phone, savedAddress.loading, savedAddress.data])
 
   const f = form ?? EMPTY
   const set = (patch: Partial<Form>) => {

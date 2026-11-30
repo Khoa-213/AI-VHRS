@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -347,3 +347,21 @@ def set_refund_account(session: Session, customer: Account, order_id: int, refun
                  new={"order_id": order.id, "account": rr.mask_account(account.get("account_number"))}, ip=ip)
     return refund
 
+
+def last_refund_account(session: Session, customer: Account) -> dict[str, str] | None:
+    """The bank account this customer gave for their latest refund (owner 2026-11-30: not typed again). Only the backend
+    copies it onto a new refund; the customer is shown it masked (`mask_account`), as everywhere else."""
+    rows = session.scalars(select(Payment).join(Order, Order.id == Payment.order_id).where(
+        Order.customer_id == customer.id, Payment.type == PaymentType.REFUND).order_by(Payment.created_at.desc()).limit(50))
+    for row in rows:
+        acc = (row.gateway_payload or {}).get("refund_account")
+        if isinstance(acc, dict) and acc.get("account_number") and acc.get("bank_name") and acc.get("account_name"):
+            return {k: str(acc[k]) for k in ("bank_name", "account_number", "account_name")}
+    return None
+
+
+def saved_refund_account(session: Session, customer: Account) -> dict[str, str]:
+    acc = last_refund_account(session, customer)
+    if acc is None:
+        raise AppError(422, "NO_SAVED_REFUND_ACCOUNT", "Chưa có tài khoản nhận hoàn tiền nào từ lần trước; vui lòng nhập tài khoản.")
+    return acc

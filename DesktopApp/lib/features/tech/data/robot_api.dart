@@ -3,6 +3,7 @@ import 'dart:math';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/network_exceptions.dart';
+import '../domain/activity.dart';
 import '../domain/robot.dart';
 
 /// Robot control, one to one with FE `services/robot.ts`. The app never talks to the workstation:
@@ -36,6 +37,31 @@ class RobotApi {
         'params': params,
         'idempotency_key': _newKey(),
       }));
+
+  /// `GET /technician/robot-activity`: what my robots really did (runs, pen moves, refused commands), newest first, with a
+  /// REAL-only summary per workshop day. Default window: the last 30 days.
+  Future<ActivityPage> activity({
+    int? robotId,
+    bool realOnly = false,
+    DateTime? since,
+    DateTime? until,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    String day(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    return ActivityPage.fromJson(await _client.get<Map<String, dynamic>>('/technician/robot-activity', queryParameters: {
+      if (robotId != null) 'robot_id': robotId,
+      if (realOnly) 'real_only': true,
+      if (since != null) 'since': day(since),
+      if (until != null) 'until': day(until),
+      'page': page,
+      'page_size': pageSize,
+    }));
+  }
+
+  /// `GET /technician/jobs/{id}/writing-time`: how long the robot wrote this job (writing runs only).
+  Future<WritingTime> writingTime(int jobId) async =>
+      WritingTime.fromJson(await _client.get<Map<String, dynamic>>('${ApiConstants.technicianJobs}/$jobId/writing-time'));
 
   Future<RobotCommand> getCommand(String id) async => RobotCommand.fromJson(
       await _client.get<Map<String, dynamic>>('${ApiConstants.robotCommands}/${Uri.encodeComponent(id)}'));

@@ -342,8 +342,67 @@ def test_rejected_robot_command_ends_in_fault_and_never_approves_dry_run(tmp_pat
 def test_the_plan_digest_is_unchanged_while_the_optional_jerk_limit_is_off():
     """U7: adding the opt-in j_max field must not change any digest (so no AUTHORIZE code) of a station without it."""
     import hashlib
-    legacy = {k: v for k, v in CFG.__dict__.items() if k != "j_max_mm_s3"}
+    # the opt-in fields added since (U7 jerk limit; 2026-11-30 pen lifts) were not in the blob before they existed
+    legacy = {k: v for k, v in CFG.__dict__.items() if k not in ("j_max_mm_s3", "near_hop_mm", "near_hop_within_mm",
+                                                                  "retract_speed_mm_s", "plunge_slow_mm")}
     blob = json.dumps({"hash": HASH, "probes": PROBES, "cfg": legacy, "ws": WS.__dict__}, sort_keys=True, default=str)
     assert plan_digest(HASH, PROBES, CFG, WS) == hashlib.sha256(blob.encode()).hexdigest()
     jerk = MotionConfig(**{**CFG.__dict__, "j_max_mm_s3": 50000.0})
     assert plan_digest(HASH, PROBES, jerk, WS) != plan_digest(HASH, PROBES, CFG, WS)     # on: a different plan
+
+
+# ---------------------------------------------------------------- faster pen lifts (owner 2026-11-30)
+FAST = MotionConfig(**{**CFG.__dict__, "near_hop_mm": 2.0, "near_hop_within_mm": 15.0, "retract_speed_mm_s": 60.0,
+                       "plunge_slow_mm": 1.0})
+
+
+def _near_pages():
+    return [Page("A4", [Stroke([(20, 20), (30, 20)]), Stroke([(34, 20), (44, 20)]), Stroke([(48, 22), (58, 22)])])]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_low_hops_run_continuously_and_the_rehearsal_stays_at_full_height(tmp_path, dry_run):
+    """Every move starts where the previous one ended (a real controller refuses a MoveL 0.5 mm off its start). In the pen-up
+    rehearsal the writing is lifted to the full clearance, so the low hops are lifted with it."""
+    r, robot = runner(tmp_path)
+    sent = []
+    real_execute = robot.execute
+
+    def spy(points, speeds, ctl, on_tcp):
+        sent.append((getattr(robot, "move_kind", ""), np.asarray(points, float).copy()))
+        return real_execute(points, speeds, ctl, on_tcp)
+    robot.execute = spy
+    res = r.run(job_id=7, pages=_near_pages(), package_hash=HASH, probes=PROBES, cfg=FAST, ws=WS, dry_run=dry_run)
+    assert res.state == ("DRY_RUN_DONE" if dry_run else "DONE"), res
+    for (_, a), (_, b) in zip(sent, sent[1:]):
+        assert np.linalg.norm(b[0] - a[-1]) < 1e-6
+    travels = [[-depth(p) for p in pts] for kind, pts in sent if kind == "travel"]
+    if dry_run:
+        assert min(min(t) for t in travels) == pytest.approx(FAST.pen_up_clearance_mm, abs=1e-6)
+    else:
+        # the hop between near strokes is low, and it runs on, in the same move, down to where the slow plunge begins
+        hops = [t for t in travels if len(t) == 3]
+        assert len(hops) == 2
+        for t in hops:
+            assert t == pytest.approx([FAST.near_hop_mm, FAST.near_hop_mm, FAST.plunge_slow_mm], abs=1e-6)
+        slow = [pts for kind, pts in sent if kind == "plunge"]
+        assert all(-depth(pts[0]) <= FAST.plunge_slow_mm + 1e-6 for pts in slow[1:])   # only the slow part is a plunge
+    assert {k for k, _ in sent} <= {"travel", "plunge", "write", "retract"}
+
+
+# ---------------------------------------------------------------- writing time per run (owner 2026-11-30)
+def test_a_run_records_its_writing_time_apart_from_pen_up_and_waiting(tmp_path):
+    r, robot = runner(tmp_path, robot=SimRobot(START, speed_factor=20.0))
+    res = run(r)
+    assert res.state == "DONE"
+    assert res.writing_s > 0 and res.pen_up_s > 0 and res.wait_s >= 0
+    assert res.writing_s + res.pen_up_s + res.wait_s == pytest.approx(res.duration_s, abs=0.05)
+    assert res.first_write_at is not None and res.last_write_at >= res.first_write_at
+    end = next(e for e in events(tmp_path) if e["kind"] == "run_end")
+    assert end["writing_s"] == res.writing_s and end["first_write_at"] == res.first_write_at
+
+
+def test_a_pen_up_rehearsal_has_no_writing_time(tmp_path):
+    r, robot = runner(tmp_path, robot=SimRobot(START, speed_factor=20.0))
+    res = run(r, dry_run=True)
+    assert res.state == "DRY_RUN_DONE" and res.writing_s == 0 and res.pen_up_s > 0 and res.first_write_at is None

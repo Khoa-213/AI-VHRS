@@ -192,6 +192,27 @@ def test_a_payos_deposit_needs_an_account_and_the_customer_sees_it_masked(client
     assert next(x for x in listed if x["order_id"] == oid)["refund"]["account"]["account_number"] == "0123456789"
 
 
+def test_the_account_of_the_last_refund_is_used_again_without_typing_it(client, cust, staff, wcat):
+    """Owner 2026-11-30: the bank account is not typed again; the customer only ever sees it masked."""
+    assert client.get(f"{API}/me/refund-account", headers=cust).json() is None
+    oid, q, pay = _paid(client, cust, staff[0], wcat)
+    _sql("update payments set gateway='PAYOS' where id=:p returning 1", p=pay["id"])
+    none = _cancel(client, cust, oid, use_last_refund_account=True)
+    if none.status_code == 422 and _err(none) == "NO_SAVED_REFUND_ACCOUNT":                # a fresh customer: nothing yet
+        assert _cancel(client, cust, oid, refund_account=ACCOUNT).status_code == 200
+    else:
+        assert none.status_code == 200                                                    # an earlier test left one
+    saved = client.get(f"{API}/me/refund-account", headers=cust).json()
+    assert saved["bank_name"] and saved["account_number"].startswith("•") and len(saved["account_number"]) >= 6
+    oid2, q2, pay2 = _paid(client, cust, staff[0], wcat)
+    _sql("update payments set gateway='PAYOS' where id=:p returning 1", p=pay2["id"])
+    assert _cancel(client, cust, oid2, use_last_refund_account=True).status_code == 200
+    listed = client.get(f"{W}/refunds", headers=staff[0]).json()["refunds"]
+    full = next(x for x in listed if x["order_id"] == oid2)["refund"]["account"]
+    first = next(x for x in listed if x["order_id"] == oid)["refund"]["account"]
+    assert full == first and full["account_number"].isdigit()                            # Staff sees the whole number
+
+
 # ---- workshop cancel, refund list, confirmation ----------------------------------------------------------
 def test_the_workshop_cancels_with_a_full_refund_and_confirms_the_transfer(client, cust, staff, manager, wcat, mgr, robot,
                                                                           tech):
@@ -217,6 +238,9 @@ def test_the_workshop_cancels_with_a_full_refund_and_confirms_the_transfer(clien
 
     acc = client.put(f"{API}/orders/{oid}/refunds/{ref['id']}/account", headers=cust, json=ACCOUNT)
     assert acc.status_code == 200 and acc.json()["refund"]["account"]["account_number"] == "••••••6789"
+    # 2026-11-30: the account of the customer's last refund, used again without typing it (the same one here)
+    last = client.put(f"{API}/orders/{oid}/refunds/{ref['id']}/account/last", headers=cust)
+    assert last.status_code == 200 and last.json()["refund"]["account"]["account_number"].endswith("6789")
     confirm = f"{W}/refunds/{ref['id']}/confirm"
     assert client.post(confirm, headers=manager[0], json={"reference": "FT123"}).status_code == 403
     assert client.post(confirm, headers=other[0], json={"reference": "FT123"}).status_code == 404

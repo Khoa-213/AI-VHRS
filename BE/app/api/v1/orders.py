@@ -145,6 +145,9 @@ def provide_info(order_id: int, body: SubmitIn, svc: Svc) -> OrderDetailOut:
                      "mở yêu cầu hoàn tiền theo GET /orders/{id}/cancel-preview)")
 def cancel(order_id: int, body: CancelIn, svc: Svc) -> OrderDetailOut:
     account = body.refund_account.model_dump() if body.refund_account else None
+    if account is None and body.use_last_refund_account:
+        from app.services.refunds import saved_refund_account
+        account = saved_refund_account(svc.session, svc.customer)
     return _detail(svc, svc.cancel(order_id, body.reason, account))
 
 

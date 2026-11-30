@@ -23,7 +23,7 @@ from typing import Any, Callable
 import numpy as np
 
 from app.services.motion.frame import PaperFrame, build_frame, sheet_mismatch, sheet_mismatch_text
-from app.services.motion.plan import OPTIONAL, MotionConfig, PagePlan
+from app.services.motion.plan import OPTIONAL, MotionConfig, Move, PagePlan
 from app.services.motion.validate import Workspace, validate
 from app.services.stroke_ai.trajectory import Page
 
@@ -200,6 +200,14 @@ class RunResult:
     fault: str | None = None
     force_summary: dict[str, float] | None = None
     duration_s: float = 0.0
+    # Writing time (owner 2026-11-30: "thời gian robot viết từng job ... ghi thời gian viết thôi"): measured around every move of
+    # the arm. writing_s = pen on the paper (write moves); pen_up_s = lifting, travelling, lowering between strokes (and the
+    # approach); wait_s = the rest of the run (checks, a pause, a paper change). Clock times of the first and last pen-down.
+    writing_s: float = 0.0
+    pen_up_s: float = 0.0
+    wait_s: float = 0.0
+    first_write_at: float | None = None
+    last_write_at: float | None = None
 
 
 @dataclass
@@ -460,6 +468,7 @@ class JobRunner:
         self.log = RunLog(job_dir / f"run-{run_id}.jsonl")
         self.ctl = Control()
         self._forces = []
+        self._times = {"writing_s": 0.0, "pen_up_s": 0.0, "first_write_at": None, "last_write_at": None}
         self.snap = Snapshot(mode=self.robot.mode.value, job_id=job_id, state="PREFLIGHT")
         store = ProgressStore(job_dir / "progress.json")
         with ControllerLock(self.run_dir / "agent.lock"):
@@ -521,9 +530,15 @@ class JobRunner:
             finally:
                 self.ops.stop_heartbeat()
             result.duration_s = round(time.monotonic() - t0, 2)
+            tm = self._times
+            result.writing_s, result.pen_up_s = round(tm["writing_s"], 2), round(tm["pen_up_s"], 2)
+            result.wait_s = round(max(0.0, result.duration_s - result.writing_s - result.pen_up_s), 2)
+            result.first_write_at, result.last_write_at = tm["first_write_at"], tm["last_write_at"]
             self.log.write("run_end", **{k: v for k, v in result.__dict__.items()})
             self.ops.close_run(run_id, result=result.state, completed=result.completed_strokes, total=result.total_strokes,
                                summary={**(result.force_summary or {}), "duration_s": result.duration_s,
+                                        "writing_s": result.writing_s, "pen_up_s": result.pen_up_s, "wait_s": result.wait_s,
+                                        "first_write_at": _iso(result.first_write_at), "last_write_at": _iso(result.last_write_at),
                                         "reason": result.reason, "fault": result.fault, "force_sensing": self.gripper is not None,
                                         "dry_run_waived": bool(self.waive_dry_run and not dry_run and self.robot.mode == Mode.REAL)})
             return result
@@ -560,6 +575,20 @@ class JobRunner:
                     out.append(cur)
                     cur = []
         return out
+
+    def _timed(self, kind: str, fn, *args):
+        """One move of the arm, its time added to the run's writing time (pen down) or pen-up time, even when it is stopped."""
+        start, wall = time.monotonic(), time.time()
+        try:
+            return fn(*args)
+        finally:
+            spent = time.monotonic() - start
+            if kind == "write":
+                self._times["writing_s"] += spent
+                self._times["first_write_at"] = self._times["first_write_at"] or wall
+                self._times["last_write_at"] = wall + spent
+            else:
+                self._times["pen_up_s"] += spent
 
     def _execute(self, job_id: int, strokes: list[list[tuple[int, Any]]], frame: PaperFrame, cfg: MotionConfig,
                  monitor: SafetyMonitor, dry_run: bool, start: int, total: int, digest: str, store: ProgressStore,
@@ -631,7 +660,8 @@ class JobRunner:
                     self._event("PAUSE", by="link_lost")
                 store.save({**prog, "digest": digest, "job_id": job_id, "state": "RUNNING", "completed": completed,
                             "interrupted": si, "dry_run_ok": prog.get("dry_run_ok", False)})
-                for pi, mv in strokes[si]:
+                moves_si = _join_air_moves(strokes[si], cfg) if not dry_run else strokes[si]
+                for pi, mv in moves_si:
                     if mv.kind == "travel" and first_move:
                         continue                                            # replaced by the approach from the real pose
                     if pi != cur_page and mv.kind in ("travel", "plunge"):
@@ -645,8 +675,10 @@ class JobRunner:
                         pts_first = self._approach(frame, cfg, pts[0] if mv.kind == "plunge" else None, strokes[si], dry_run)
                         state["kind"], state["n"] = "travel", 0
                         self.log.write("command", move="approach", stroke=si, n_points=len(pts_first), mode=self.robot.mode.value)
+                        self.robot.move_kind = "travel"                     # tells a blending adapter what this move is
                         try:
-                            self.robot.execute(pts_first, np.full(len(pts_first), cfg.travel_speed_mm_s), self.ctl, on_tcp)
+                            self._timed("travel", self.robot.execute, pts_first, np.full(len(pts_first), cfg.travel_speed_mm_s),
+                                        self.ctl, on_tcp)
                         except StopRequested:
                             return self._stopped(job_id, si, completed, state, store, prog, digest, total)
                     if dry_run:
@@ -654,11 +686,15 @@ class JobRunner:
                             continue                                        # no vertical moves while the pen stays up
                         if mv.kind == "write":
                             pts = pts + lift_dry
+                        elif mv.kind == "travel":
+                            pts = _at_least_clearance(pts, frame, cfg.pen_up_clearance_mm)   # a low hop (near_hop_mm) too
                     state["kind"], state["n"] = mv.kind, 0
                     monitor.reset_contact()
                     self.log.write("command", move=mv.kind, stroke=si, n_points=len(pts), mode=self.robot.mode.value)
+                    self.robot.move_kind = mv.kind
                     try:
-                        self.robot.execute(pts, mv.speeds, self.ctl, on_tcp)
+                        # a rehearsal never puts the pen down: its "write" moves are pen-up time
+                        self._timed("travel" if dry_run else mv.kind, self.robot.execute, pts, mv.speeds, self.ctl, on_tcp)
                     except StopRequested:
                         return self._stopped(job_id, si, completed, state, store, prog, digest, total)
                     stats = getattr(self.robot, "motion_stats", None)
@@ -746,3 +782,40 @@ class JobRunner:
         rms = float(np.sqrt(np.mean((f - lim.f_target) ** 2)) / lim.f_target * 100.0)
         return {"f_mean": round(float(f.mean()), 4), "f_max": round(float(f.max()), 4), "rms_err_pct": round(rms, 2),
                 "in_band_pct": round(in_band, 2), "samples": float(len(f))}
+
+
+def _at_least_clearance(pts: np.ndarray, frame: PaperFrame, clearance: float) -> np.ndarray:
+    """Pen-up rehearsal: the writing is rehearsed at the full clearance height, so a travel planned lower (the low hop between near
+    strokes, `near_hop_mm`) is raised to it too, or it would not start where the rehearsed stroke ended."""
+    pts = np.asarray(pts, dtype=np.float64)
+    rel = pts - frame.origin
+    lift = rel @ frame.normal - frame.height(rel @ frame.x_axis, rel @ frame.y_axis)
+    return pts + np.outer(np.maximum(clearance - lift, 0.0), frame.normal)
+
+
+def _join_air_moves(stroke_moves: list[tuple[int, Any]], cfg: MotionConfig) -> list[tuple[int, Any]]:
+    """Owner 2026-11-30, faster writing: the pen-up travel and the FAST part of the plunge (`plunge_slow_mm`, at travel speed and
+    entirely in the air) run as one move, so the arm does not stop above the stroke's start before going down. The slow part and
+    the contact stay a move of their own, and so does the retract. Same points, same speeds: the validated plan is not changed,
+    only how many commands carry it. A page change between them keeps them apart (the operator confirms the new sheet first)."""
+    out: list[tuple[int, Any]] = []
+    i = 0
+    while i < len(stroke_moves):
+        pi, mv = stroke_moves[i]
+        if (mv.kind == "travel" and i + 1 < len(stroke_moves) and cfg.plunge_slow_mm is not None):
+            pj, nxt = stroke_moves[i + 1]
+            if (pj == pi and nxt.kind == "plunge" and np.allclose(nxt.speeds, cfg.travel_speed_mm_s)
+                    and np.allclose(nxt.points[0], mv.points[-1])):
+                joined = Move("travel", np.concatenate([mv.points, nxt.points[1:]]),
+                              np.concatenate([mv.speeds, nxt.speeds[1:]]), mv.stroke_index)
+                out.append((pi, joined))
+                i += 2
+                continue
+        out.append((pi, mv))
+        i += 1
+    return out
+
+
+def _iso(ts: float | None) -> str | None:
+    from datetime import datetime, timezone
+    return None if ts is None else datetime.fromtimestamp(ts, timezone.utc).isoformat()

@@ -40,6 +40,7 @@ _AGENT_ROUTES = (
     ("GET", re.compile(r"/technician/jobs/\d+/package$")),
     ("POST", re.compile(r"/technician/jobs/\d+/(calibration|simulation|events|runs)$")),
     ("PATCH", re.compile(r"/technician/runs/[^/]+$")),
+    ("POST", re.compile(r"/technician/jobs/\d+/(runs|pen-moves)/backfill$")),
     ("POST", re.compile(r"/technician/alerts$")),
     ("PUT", re.compile(r"/technician/robots/\d+/heartbeat$")),
 )
@@ -59,12 +60,29 @@ def _agent_principal(session: Session, token: str, request: Request) -> Principa
     m = _JOB_IN_PATH.search(path)
     acc = _technician_of_run(session, ident, _RUN_IN_PATH.search(path))
     if acc is None:
+        acc = _technician_of_backfill(session, ident, _BACKFILL_IN_PATH.search(path))
+    if acc is None:
         acc = technician_for_agent(session, ident.robot_id, int(m.group(1)) if m else None, ident.account_id)
     # TP-06: the agent acts AS this technician, so it must stop working the moment the account does (locked, disabled).
     if (acc is None or acc.status != AccountStatus.ACTIVE
             or (acc.locked_until and acc.locked_until > datetime.now(timezone.utc))):
         raise AppError(401, "AGENT_ACCOUNT_INACTIVE", "Tài khoản kỹ thuật viên của job này đã bị khoá hoặc vô hiệu hoá.")
     return Principal(account=acc, session_id=AGENT_SESSION, agent_robot_id=ident.robot_id)
+
+
+_BACKFILL_IN_PATH = re.compile(r"/technician/jobs/(\d+)/(runs|pen-moves)/backfill$")
+
+
+def _technician_of_backfill(session: Session, ident, match) -> Account | None:
+    """A run recorded only on the workstation, sent later (2026-11-30): its job has usually finished since, so the "live job"
+    rule cannot apply. The agent may send it for a job of ITS robot only; a session key still acts only for its own technician."""
+    if match is None:
+        return None
+    from app.models.ops import ProductionJob
+    job = session.get(ProductionJob, int(match.group(1)))
+    if job is None or job.robot_id != ident.robot_id or (ident.account_id is not None and job.technician_id != ident.account_id):
+        return None
+    return session.get(Account, job.technician_id)
 
 
 def _technician_of_run(session: Session, ident, match) -> Account | None:

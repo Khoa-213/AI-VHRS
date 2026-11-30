@@ -309,3 +309,31 @@ def test_concurrent_final_payment_starts_and_webhooks_settle_exactly_once(client
     assert _ost(oid) == "READY_TO_DELIVER"
     assert _sql("select count(*) from status_histories where order_id=:o and to_status='READY_TO_DELIVER'", o=oid) == 1
     assert json.loads(body)["amount"] == int(total - deposit + fee)
+
+
+def test_the_chosen_delivery_address_fills_the_next_order(client, cust, staff, mgr, wcat, robot, tech, store):
+    """Owner 2026-11-30: the address a customer chose is the default of their profile for the next order."""
+    oid = _final_stage(client, cust, staff, mgr, wcat, robot, tech, store)
+    _put(client, cust, oid, _delivery())
+    me = client.get(f"{API}/me", headers=cust).json()
+    first = me["addresses"][0]
+    assert first["is_default"] is True and {k: first[k] for k in ADDRESS} == ADDRESS
+    assert first["province_name"] and first["ward_name"]                               # names from the catalogue
+    _put(client, cust, oid, _delivery())                                                # the same address again
+    again = client.get(f"{API}/me", headers=cust).json()["addresses"]
+    assert sum(1 for a in again if a["street"] == ADDRESS["street"]) == 1
+
+
+def test_remembered_addresses_stay_unique_and_at_most_ten():
+    from types import SimpleNamespace
+
+    from app.services.delivery import remember_address
+    who = SimpleNamespace(addresses=[])
+    for i in range(12):
+        remember_address(who, {**ADDRESS, "street": f"{i} Lê Lợi"})
+    assert len(who.addresses) == 10 and who.addresses[0]["street"] == "11 Lê Lợi"
+    assert [a["is_default"] for a in who.addresses].count(True) == 1
+    remember_address(who, {**ADDRESS, "street": "5 Lê Lợi"})                           # chosen again: back to the top
+    assert who.addresses[0]["street"] == "5 Lê Lợi" and len(who.addresses) == 10
+    remember_address(who, {"receiver": "x"})                                            # incomplete: not stored
+    assert len(who.addresses) == 10

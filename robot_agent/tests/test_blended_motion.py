@@ -110,6 +110,7 @@ def brig(monkeypatch):
     robot = FairinoRobot(cfg, sdk_factory=lambda ip: rpc, stop_sender=rpc.StopMotion)
     robot.connect()
     robot._best_effort_stop = rpc.StopMotion            # synchronous here, so the order of MoveL / StopMotion is exact
+    robot.move_kind = "write"                           # what the runner says before each move
     wire = QueueWire(rpc, log)
     robot._linear_proxy = wire
     yield robot, rpc, wire, clock, log
@@ -253,6 +254,30 @@ def test_a_refused_movel_in_the_middle_stops_the_arm(brig):
     with pytest.raises(Exception):
         _run(robot, _curve(80))
     assert log[-1] == "StopMotion"
+
+
+@pytest.mark.parametrize("kind, blended", [("write", True), ("travel", True), ("plunge", False), ("retract", False), ("", False)])
+def test_only_writing_and_pen_up_travel_are_blended(brig, kind, blended):
+    """A plunge or a retract (the pen meets / leaves the paper) always stops exactly; so does a move nobody named."""
+    robot, rpc, wire, _, _ = brig
+    robot.move_kind = kind
+    _run(robot, _curve())
+    assert any(c[17] > 0 for c in wire.calls) is blended
+
+
+def test_blended_chords_keep_the_planners_slow_downs():
+    """Stop-and-go: every MoveL ends at rest, so a chord runs at the planner's cruise speed. Blended: no stop in between, so a
+    chord runs at the speed that takes the planner's own time over it (a corner planned at 5 mm/s stays slow)."""
+    pts = np.array([[300.0 + x, 0.0, 25.0] for x in np.linspace(0, 10, 51)] + [[310.0, y, 25.0] for y in np.linspace(0.2, 10, 50)])
+    v = np.full(len(pts), 30.0)
+    v[45:56] = 5.0                                      # slow through the corner, as plan.speed_profile makes it
+    cruise = list(segments(pts, v, 40, 12))
+    planned = list(segments(pts, v, 40, 12, planned_speed=True))
+    assert [s for *_, s in cruise] == [30.0, 30.0]
+    total = lambda segs: sum(float(np.linalg.norm(b - a)) / s for a, b, s in segs)   # noqa: E731
+    from app.services.motion.plan import duration_s
+    assert total(planned) == pytest.approx(duration_s(pts, v), rel=1e-6)            # the planner's own time
+    assert all(s < 30.0 for *_, s in planned)
 
 
 def test_a_blend_radius_outside_0_to_the_limit_is_refused():

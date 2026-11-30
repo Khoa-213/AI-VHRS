@@ -1,7 +1,7 @@
 """Request / response models for robot operations: runs, alerts, heartbeat, robot status, health, compliance."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -50,6 +50,154 @@ class RunCloseIn(BaseModel):
     def _size(self) -> "RunCloseIn":
         _bounded(self.summary)
         return self
+
+
+class RunBackfillIn(BaseModel):
+    """2026-11-30: a run the Robot Agent recorded only on the workstation, sent later from its run log (history only)."""
+    run_id: Annotated[str, StringConstraints(min_length=6, max_length=40, pattern=r"^[A-Za-z0-9_.:-]+$")]
+    mode: Mode
+    dry_run: bool = False
+    started_at: datetime
+    ended_at: datetime
+    result: RunResult
+    completed_strokes: int = Field(default=0, ge=0, le=1_000_000)
+    total_strokes: int = Field(default=0, ge=0, le=1_000_000)
+    plan_digest: Annotated[str, StringConstraints(max_length=64)] | None = None
+    agent_version: Short | None = None
+    summary: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _size(self) -> "RunBackfillIn":
+        _bounded(self.summary)
+        return self
+
+
+class PenMoveBackfillIn(BaseModel):
+    """2026-11-30: a pen move (to the start, or down to a sheet corner) made from the workstation's own console."""
+    move_id: Annotated[str, StringConstraints(min_length=6, max_length=60, pattern=r"^[A-Za-z0-9_.:-]+$")]
+    mode: Mode
+    corner: Literal["TL", "TR", "BL", "BR"] | None = None
+    started_at: datetime
+    ended_at: datetime
+    ok: bool
+    error_code: Annotated[str, StringConstraints(max_length=40)] | None = None
+    error_message: Annotated[str, StringConstraints(max_length=500)] | None = None
+    distance_mm: float | None = Field(default=None, ge=0, le=5000)
+
+
+class PenMoveBackfillOut(BaseModel):
+    command_id: str
+    created: bool
+
+
+class RunBackfillOut(BaseModel):
+    run: "RunOut"
+    created: bool = Field(description="false: the backend already had this run_id (kept as it was)")
+
+
+ActivityKind = Literal["WRITE", "DRY_RUN", "REFUSED", "PEN_TO_START", "PEN_TO_CORNER", "COMMAND_REFUSED"]
+
+
+class ActivityItemOut(BaseModel):
+    key: str = Field(description="run:<run_id> or cmd:<command id>")
+    kind: ActivityKind
+    at: datetime
+    ended_at: datetime | None
+    duration_s: float | None
+    robot_id: int
+    robot_code: str
+    job_id: int | None
+    order_id: int | None
+    order_code: str | None
+    mode: str | None = Field(description="REAL / SIM / MOCK; only REAL moved the arm")
+    result: str = Field(description="runs: DONE / STOPPED / FAULT / UNKNOWN / DRY_RUN_DONE / REFUSED / OPEN; pen moves: DONE / "
+                                    "NOT_MOVED / FAILED / PENDING / DELIVERED / EXPIRED")
+    completed_strokes: int | None
+    total_strokes: int | None
+    reason: str | None
+    by: str | None
+    run_id: str | None
+    command_id: str | None
+    corner: str | None
+    distance_mm: float | None
+    backfilled: bool = Field(description="sent later from the workstation's run log (history only)")
+    kind_detail: str | None = None
+    writing_s: float | None = Field(default=None, description="writing runs: time with the pen on the paper (null: not measured)")
+
+
+class WritingRunOut(BaseModel):
+    run_id: str
+    mode: str
+    counts: bool = Field(description="moved a real arm (REAL, or a robot marked simulated): part of the totals")
+    result: str
+    started_at: datetime
+    ended_at: datetime | None
+    completed_strokes: int
+    total_strokes: int
+    duration_s: float | None = Field(description="the whole run")
+    writing_s: float | None = Field(description="pen on the paper; null when the agent did not measure it yet")
+    pen_up_s: float | None = Field(description="lifting, travelling and lowering between strokes")
+    wait_s: float | None = Field(description="the rest of the run: checks, a pause, a paper change")
+    first_write_at: str | None
+    last_write_at: str | None
+    measured: bool
+    backfilled: bool
+    reason: str | None
+
+
+class WritingTotalOut(BaseModel):
+    runs: int
+    measured_runs: int
+    strokes_written: int
+    duration_s: float
+    writing_s: float
+    pen_up_s: float
+    wait_s: float
+    strokes_per_min: float | None = Field(description="strokes written per minute of pen-on-paper time")
+
+
+class WritingTimeOut(BaseModel):
+    job_id: int
+    runs: list[WritingRunOut]
+    total: WritingTotalOut
+    first_write_at: str | None
+    last_write_at: str | None
+
+
+class ActivityDayOut(BaseModel):
+    date: str
+    write_runs: int
+    strokes_written: int
+    write_seconds: float
+    dry_runs: int
+    pen_moves: int
+    refused: int
+    faults: int
+
+
+class ActivityTotalOut(BaseModel):
+    write_runs: int
+    strokes_written: int
+    write_seconds: float
+    dry_runs: int
+    pen_moves: int
+    refused: int
+    faults: int
+
+
+class ActivitySummaryOut(BaseModel):
+    real: ActivityTotalOut
+    by_day: list[ActivityDayOut]
+
+
+class ActivityOut(BaseModel):
+    since: date
+    until: date
+    summary: ActivitySummaryOut = Field(description="REAL motion only, over the whole window (not just this page)")
+    items: list[ActivityItemOut]
+    total: int
+    page: int
+    page_size: int
 
 
 class RunCloseOrphanIn(BaseModel):

@@ -10,6 +10,7 @@ import type { WorkOrder } from '../../services/workshop'
 import { useUser } from '../../store/store'
 import { fmt } from '../../utils/format'
 import { isManagerRole } from './RequireStaff'
+import { ReasonPicks } from './managerKit'
 
 /** Orders a Manager may close: the product exists but the order will not complete by itself. */
 const CLOSABLE = ['AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING']
@@ -83,6 +84,7 @@ export default function OrderExits({ order, onChanged }: { order: WorkOrder; onC
           <label className="vh-label">{t('ox.cancel.reason')}
             <textarea className="vh-textarea" rows={3} maxLength={500} value={reason} onChange={(ev) => setReason(ev.target.value)} />
           </label>
+          <ReasonPicks keys={['mgr.reason.cancel1', 'mgr.reason.cancel2']} onPick={setReason} />
           <div className="or-actions">
             <button type="button" className="vh-btn vh-btn--ghost vh-btn--md" disabled={busy} onClick={() => setOpen(false)}>{t('ov.back')}</button>
             <button type="button" className="vh-btn vh-btn--white vh-btn--md" disabled={busy || text.length < CANCEL_REASON_MIN}
@@ -114,6 +116,7 @@ export default function OrderExits({ order, onChanged }: { order: WorkOrder; onC
               <label className="vh-label">{t('ox.close.reason')}
                 <textarea className="vh-textarea" rows={3} maxLength={1000} value={reason} onChange={(ev) => setReason(ev.target.value)} />
               </label>
+              <ReasonPicks keys={['mgr.reason.close1', 'mgr.reason.close2', 'mgr.reason.cancel1']} onPick={setReason} />
             </>
           )}
           <div className="or-actions">

@@ -88,6 +88,19 @@ export const apiMe = async () => {
   return toUser(a)
 }
 
+/** A delivery address remembered on the account (2026-11-30: the backend keeps the one chosen last as the default). */
+export interface SavedAddress { receiver: string; phone: string; street: string; province_code: string; ward_code: string }
+
+/** The account's default delivery address, or null: it fills the next order's delivery form. */
+export const savedDeliveryAddress = async (): Promise<SavedAddress | null> => {
+  const a = await api<Account>('/me')
+  const list = (a.addresses ?? []) as Partial<SavedAddress & { is_default: boolean }>[]
+  const pick = list.find((x) => x.is_default) ?? list[0]
+  return pick && pick.street && pick.province_code && pick.ward_code && pick.receiver && pick.phone
+    ? { receiver: pick.receiver, phone: pick.phone, street: pick.street, province_code: pick.province_code, ward_code: pick.ward_code }
+    : null
+}
+
 /** `PATCH /me`: only the fields given change. */
 export const apiUpdateMe = async (patch: { full_name?: string; phone?: string | null }) =>
   toUser(await api<Account>('/me', { method: 'PATCH', body: patch }))

@@ -211,6 +211,8 @@ class DeliveryService:
             EtaService(self.session, self.customer, self.ip).apply(
                 order, proposed, f"Hãng {order.shipping_carrier} ({order.shipping_service_code}) dự kiến giao "
                                  f"{proposed.strftime('%d/%m/%Y')}")
+        if method == DeliveryMethod.DELIVERY:
+            remember_address(self.customer, order.delivery_address)
         audit.record(self.session, actor_id=self.customer.id, action="DELIVERY_CHOOSE", entity_type="order",
                      entity_id=order.id, new={"method": method.value, "carrier": order.shipping_carrier,
                                               "service": order.shipping_service_code}, ip=self.ip)
@@ -310,3 +312,22 @@ class PickupService:
                      entity_id=order.id, ip=self.ip)
         notifications.notify(self.session, account_id=order.customer_id, order_id=order.id, msg_code="ORDER_COMPLETED", code=order.code)
         return order
+
+
+ADDRESS_KEYS = ("receiver", "phone", "street", "province_code", "ward_code")
+MAX_SAVED_ADDRESSES = 10                     # the profile's own limit (schemas.ProfileIn.addresses)
+
+
+def remember_address(customer: Any, address: dict[str, Any] | None) -> None:
+    """Owner 2026-11-30: the delivery address a customer chose becomes the default of their profile (`accounts.addresses`,
+    the same shape), so their next order's delivery form is filled in. The same address is not stored twice; the oldest
+    goes when there are already ten."""
+    if customer is None or not address or not all(address.get(k) for k in ADDRESS_KEYS):
+        return
+    key = tuple(str(address.get(k)).strip().lower() for k in ADDRESS_KEYS)
+    kept = [dict(a) for a in (customer.addresses or [])
+            if tuple(str(a.get(k) or "").strip().lower() for k in ADDRESS_KEYS) != key]
+    for a in kept:
+        a["is_default"] = False
+    saved = {k: address.get(k) for k in (*ADDRESS_KEYS, "province_name", "ward_name") if address.get(k) is not None}
+    customer.addresses = [{**saved, "label": None, "is_default": True}, *kept][:MAX_SAVED_ADDRESSES]

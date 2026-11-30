@@ -86,11 +86,26 @@ const toRefund = (r: RawRefund, orderId?: number): Refund => ({
 export const cancelPreview = async (orderId: number) => toPreview(await api<RawPreview>(`/orders/${orderId}/cancel-preview`))
 
 /** Cancels after the deposit. `account` is required when the preview says `accountRequired` (payOS deposit). */
-export const cancelPaidOrder = async (orderId: number, reason: string, account?: RefundAccount | null): Promise<Order> =>
+/** `account`: typed now, `'last'`: the account of the customer's last refund (the backend copies it), or none. */
+export const cancelPaidOrder = async (orderId: number, reason: string, account?: RefundAccount | 'last' | null): Promise<Order> =>
   toOrder(await api<RawOrder>(`/orders/${orderId}/cancel`, {
     method: 'POST',
-    body: { reason, ...(account ? { refund_account: toRawAccount(account) } : {}) },
+    body: {
+      reason,
+      ...(account === 'last' ? { use_last_refund_account: true } : account ? { refund_account: toRawAccount(account) } : {}),
+    },
   }))
+
+/**
+ * The account of the customer's last refund (2026-11-30), masked as everywhere for the customer: shown as "use the account
+ * of last time", never typed back. Null when there was none.
+ */
+export const savedRefundAccount = async (): Promise<RefundAccount | null> =>
+  fromRawAccount(await api<{ bank_name: string; account_number: string; account_name: string } | null>('/me/refund-account'))
+
+/** This refund goes to the account of the customer's last refund (the backend copies it, the full number never comes here). */
+export const applyLastRefundAccount = (orderId: number, refundId: number) =>
+  api(`/orders/${orderId}/refunds/${refundId}/account/last`, { method: 'PUT' })
 
 /** The refund rows of an order, from `GET /orders/{id}/payments` (rows with `type = REFUND`). */
 export async function orderRefunds(orderId: number, workshop = false): Promise<Refund[]> {

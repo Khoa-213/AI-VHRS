@@ -311,3 +311,20 @@ def _as_test(table: str, row_id: int) -> None:
     """A row made with a system-given code is renamed to this session's test prefix, so the session clean-up removes it and
     no test row keeps a real-looking code (PAP-A8-001) that a later real row would count from."""
     _sql(f"update {table} set code = :c where id = :i returning id", c=fresh_code(), i=row_id)
+
+
+def test_the_manager_picks_a_template_font_from_a_list(client, mgr):
+    """2026-11-30: no font_uri to type; every font in the list is accepted by POST /templates."""
+    fonts = client.get(f"{M}/templates/fonts", headers=mgr)
+    assert fonts.status_code == 200, fonts.text
+    rows = fonts.json()
+    hershey = [f for f in rows if f["source"] == "hershey"]
+    assert {f["name"] for f in hershey} >= {"futural", "cursive", "scripts"}
+    assert all(f["font_uri"] == f"hershey:{f['name']}" and f["kind"] == "SINGLE_LINE_FONT" for f in hershey)
+    assert all(f["font_uri"].startswith("outline:fonts/") for f in rows if f["source"] == "outline")
+    pick = next(f for f in hershey if f["name"] == "cursive")
+    r = client.post(f"{M}/templates", headers=mgr, json={"name": "Mẫu chọn từ danh sách", "kind": pick["kind"], "font_uri": pick["font_uri"]})
+    assert r.status_code == 201, r.text
+    _as_test("templates", r.json()["id"])
+    again = {f["font_uri"]: f["used_by"] for f in client.get(f"{M}/templates/fonts", headers=mgr).json()}
+    assert again[pick["font_uri"]] == pick["used_by"] + 1

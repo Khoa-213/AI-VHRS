@@ -91,6 +91,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const [fontSize, setFontSize] = useState('')
   /** Where the text sits on the sheet: top / middle / bottom, the margins, the line spacing. */
   const [place, setPlace] = useState<Place>(DEFAULT_PLACE)
+  const placeChanged = alignment !== null || (Object.keys(DEFAULT_PLACE) as (keyof Place)[]).some((k) => place[k] !== DEFAULT_PLACE[k])
   /** Styles of parts of the text (italic, underline, strikethrough, a letter height of their own). */
   const [spans, setSpans] = useState<Span[]>([])
   const box = useRef<HTMLTextAreaElement | null>(null)
@@ -318,6 +319,18 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     setInkId(id)
     void patch({ ink_color_id: id })
   }
+  // Owner 2026-11-30: only one pen fits the paper (or one ink the pen): it is chosen at once, there is nothing to pick.
+  // Not while "the workshop chooses the rest" is on, and never over a choice already made.
+  const onlyPen = !loading && !suggest && !!paperId && !penId && !pens.loading && pens.data?.length === 1 ? pens.data[0].id : null
+  const onlyInk = !loading && !suggest && !!penId && !inkId && !inks.loading && inks.data?.length === 1 ? inks.data[0].id : null
+  useEffect(() => {
+    if (onlyPen !== null) pickPen(onlyPen)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlyPen])
+  useEffect(() => {
+    if (onlyInk !== null) pickInk(onlyInk)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlyInk])
   const toggleSuggest = (on: boolean) => {
     setSuggest(on)
     void patch({ workshop_suggest_materials: on })
@@ -988,6 +1001,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           </div>
                         </div>
 
+                        {/* 2026-11-30: every setting has a default, so they are folded away; open when one was changed */}
+                        <details className="co-more" open={placeChanged || undefined}>
+                          <summary>{t('co.place.more')}{placeChanged && <span className="co-sub-hint"> · {t('co.place.changed')}</span>}</summary>
                         <div className="co-group">
                           <span className="co-group-label">{t('co.align')}</span>
                           <div className="co-seg" role="group" aria-label={t('co.align')}>
@@ -1038,6 +1054,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           </div>
                           <span className="co-sub-hint">{t('co.place.note')}</span>
                         </div>
+                        </details>
 
                         <div className="co-live" aria-live="polite">
                           {previewSrc ? (

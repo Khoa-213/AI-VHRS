@@ -95,6 +95,7 @@ Mọi giá trị dưới đây hiện **chưa có**. Hệ thống từ chối ch
 | `spring_k_n_per_mm` | độ sâu viết Z = F/k | thí nghiệm E1–E2 tài liệu gripper (cân tiểu ly) | `frame_transform.motion` + `calibrations.force_curve` | đổi lò xo/nam châm; hàng tháng | từ chối |
 | `max_spring_travel_mm` | giới hạn cơ khí | đo hành trình tới chặn | `frame_transform.motion` | đổi gripper | từ chối |
 | `a_lat`, `a_tan` (mm/s²), `travel_speed`, `approach_speed` (mm/s) | hồ sơ vận tốc | chọn thận trọng khi chạy khô, tăng dần | `frame_transform.motion` | sau thử viết | từ chối |
+| Tuỳ chọn (2026-11-30, nhấc bút nhanh): `near_hop_mm` + `near_hop_within_mm` (nhấc thấp khi nét kế bên gần), `retract_speed_mm_s` (≤ `travel_speed`), `plunge_slow_mm` (< `pen_up_clearance_mm`) | gần tốc độ người viết | chọn khi chạy thử nhấc bút có người ở nút dừng khẩn, giảm dần độ cao, tăng dần tốc độ | `frame_transform.motion` | đổi giấy/bút/gripper | bỏ trống = như cũ; sai quan hệ → `INVALID_CONFIG` |
 | Bảng Hall→mN (≥ 2 điểm, đơn điệu) | Hall chưa phải lực | quy trình tài liệu gripper mục 7 (50 điểm, 5 chu kỳ) | NVS ESP32 + `calibrations.force_curve` | đổi lò xo/nam châm, trôi > 0,05 N, hàng tháng | cờ UNCAL → không viết |
 | Lực lúc nhấc bút (zero) | phát hiện trôi | TARE khi bút nhấc | cảm biến; Agent kiểm ±0,05 N | mỗi job | từ chối |
 | Khối lượng + tâm khối công cụ | payload controller | cân gripper + bút, tính tâm | cài trên robot | đổi bút | không chạy thật |

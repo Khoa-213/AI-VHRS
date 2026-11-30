@@ -250,6 +250,9 @@ class CancelIn(BaseModel):
     refund_account: RefundAccount | None = Field(
         default=None, description="Only when cancelling after the deposit: where to send the refund. Required when "
                                   "GET /orders/{id}/cancel-preview says account_required (deposit paid via payOS).")
+    use_last_refund_account: bool = Field(
+        default=False, description="2026-11-30: send the refund to the account of the customer's last refund "
+                                   "(`GET /me/refund-account`) instead of typing it; `refund_account` wins when both are sent.")
 
 
 class FileUrlOut(BaseModel):
