@@ -17,7 +17,8 @@ from app.models.order import HandwritingStyle, StyleStatus
 from app.core.errors import AppError
 from app.repositories.catalog import CatalogRepository
 from app.api.v1.orders import optional_storage
-from app.services.stroke_ai import outline_font, styled_text, text_to_stroke
+from app.services import paper_look
+from app.services.stroke_ai import outline_font, render_image, styled_text, text_to_stroke
 from app.services.stroke_ai.trajectory import render_card, render_preview
 
 router = APIRouter(prefix="/catalog", tags=["Catalog"])
@@ -68,17 +69,24 @@ PREVIEW_CACHE = "public, max-age=3600"        # the same template and words draw
 
 def _template_preview(tpl, text: str, *, size: float = 9.0, alignment: str = text_layout.DEFAULT_ALIGNMENT,
                       layout: dict | None = None, paper_size: str = "A5", fit: str = "page",
-                      cache: str | None = None) -> Response:
+                      cache: str | None = None, materials: tuple | None = None) -> Response:
     """PNG of the first page of `text` in a template, optionally with sizes and styles of parts of it and its placement
     (centred on the sheet unless chosen otherwise, as an order's text). A faint frame shows the margins. `fit="text"`:
     only the strokes, cut to the text (for the small picture of a style). Drawn from the same strokes as an order's
-    sketch and with no stroke-start dots: the customer sees only what the robot writes (owner 2026-11-27)."""
+    sketch and with no stroke-start dots: the customer sees only what the robot writes (owner 2026-11-27).
+    `materials` (paper, pen, ink rows; any may be None), 2026-11-30: the page is drawn on that paper with that pen and ink,
+    laid out on the paper's printed sheet (its size, decoration and ruling) exactly as an order's sketch would be, and the
+    margin frame is left out (the picture then shows only the sheet and the ink)."""
     try:
         placement = text_layout.parse(layout or {}, unicodedata.normalize("NFC", text)).with_defaults()
     except text_layout.TextLayoutError as exc:
         raise AppError(422, "INVALID_LAYOUT", exc.message, exc.details) from exc
     parsed = None if placement.is_plain else placement
-    where = {"margins": placement.page_margins, "vertical_align": placement.page_vertical_align}
+    paper, pen, ink = materials or (None, None, None)
+    if paper is not None:
+        paper_size = paper.size.value
+    where = {"margins": placement.page_margins, "vertical_align": placement.page_vertical_align,
+             "grid": paper_look.grid_of(paper)}
     if tpl.font_uri.startswith(outline_font.OUTLINE_PREFIX):
         # No shorter limit for outline fonts any more (2026-11-27): measured, 1,000 characters compose and draw in about
         # 15 ms; the only slow part is the first load of a font from storage (about 1 s), whatever the length.
@@ -94,8 +102,11 @@ def _template_preview(tpl, text: str, *, size: float = 9.0, alignment: str = tex
     else:
         pages = text_to_stroke.compose_text(text, font_name=name, source=source, paper_size=paper_size, font_size_mm=size,
                                             alignment=alignment, **where)
-    png = (render_card(pages[0]) if fit == "text" else
-           render_preview(pages[0], px_per_mm=4.0, margins=placement.page_margins, starts=False))
+    if materials is not None and fit != "text":
+        png = render_image.render_png(pages[0], **paper_look.render_args(paper, pen, ink))
+    else:
+        png = (render_card(pages[0]) if fit == "text" else
+               render_preview(pages[0], px_per_mm=4.0, margins=placement.page_margins, starts=False))
     return Response(png, media_type="image/png", headers={"Cache-Control": cache} if cache else None)
 
 
@@ -127,6 +138,11 @@ class PreviewIn(BaseModel):
     paper_size: Literal["A4", "A5", "A6"] = Field(default="A5", description="khổ giấy của tờ được vẽ (khổ của loại giấy đã chọn)")
     layout: dict[str, Any] | None = Field(default=None, description=(
         "Như `layout` của `PUT /orders/{id}/inputs/text` (kể cả `margins_mm`, `vertical_align`; mặc định căn giữa tờ giấy)."))
+    paper_type_id: int | None = Field(default=None, description=(
+        "2026-11-30: vẽ trên chính loại giấy này (ảnh mặt giấy hoặc màu giấy), dùng khổ của nó (bỏ qua `paper_size`), nới lề "
+        "theo hoạ tiết và đặt chữ lên dòng kẻ in sẵn như phác thảo của đơn. Khi có trường này ảnh không còn khung lề mờ."))
+    pen_type_id: int | None = Field(default=None, description="vẽ bằng nét của loại bút này (độ rộng, kiểu nét)")
+    ink_color_id: int | None = Field(default=None, description="vẽ bằng màu mực này")
 
 
 @router.post("/templates/{template_id}/preview", response_class=Response,
@@ -137,8 +153,19 @@ class PreviewIn(BaseModel):
                          "giấy (lề, trên / giữa / dưới, căn ngang), nghiêng / gạch chân / cỡ chữ trước khi lưu đơn. Ảnh vẽ từ chính "
                          "các nét robot sẽ viết, không có chấm đầu nét; khung mờ chỉ vùng trong lề, không phải nét viết.")
 def template_preview_styled(template_id: int, body: PreviewIn, session: SessionDep) -> Response:
+    materials = None
+    if body.paper_type_id or body.pen_type_id or body.ink_color_id:
+        repo = CatalogRepository(session)
+        paper = repo.paper(body.paper_type_id) if body.paper_type_id else None
+        pen = repo.pen(body.pen_type_id) if body.pen_type_id else None
+        ink = repo.ink(body.ink_color_id) if body.ink_color_id else None
+        for row, given, what in ((paper, body.paper_type_id, "loại giấy"), (pen, body.pen_type_id, "loại bút"),
+                                 (ink, body.ink_color_id, "màu mực")):
+            if given and (row is None or not row.is_active):
+                raise AppError(404, "MATERIAL_NOT_FOUND", f"Không tìm thấy {what} đã chọn.")
+        materials = (paper, pen, ink)
     return _template_preview(_active_template(session, template_id), body.text, size=body.font_size_mm,
-                             alignment=body.alignment, layout=body.layout, paper_size=body.paper_size)
+                             alignment=body.alignment, layout=body.layout, paper_size=body.paper_size, materials=materials)
 
 
 @router.get("/text-styles", summary="FR-08 Cỡ chữ và kiểu chữ được phép (để dựng thanh công cụ soạn chữ)",

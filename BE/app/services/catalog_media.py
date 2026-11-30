@@ -92,7 +92,7 @@ def _eight_bit(img: np.ndarray) -> np.ndarray:
     return cv2.normalize(img, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
 
 
-def normalise(data: bytes) -> tuple[bytes, int, int]:
+def normalise(data: bytes, *, max_side: int = MAX_SIDE) -> tuple[bytes, int, int]:
     """The stored form of an uploaded image: (WebP bytes, width, height). Refusals are AppError 422 with a Vietnamese message."""
     if not data:
         raise AppError(422, "INVALID_IMAGE", "Chưa có file ảnh.")
@@ -122,8 +122,8 @@ def normalise(data: bytes) -> tuple[bytes, int, int]:
     h, w = img.shape[:2]
     if min(h, w) < MIN_SIDE:
         raise AppError(422, "IMAGE_TOO_SMALL", f"Ảnh cần mỗi cạnh ít nhất {MIN_SIDE} điểm ảnh.", {"width": w, "height": h})
-    if max(h, w) > MAX_SIDE:
-        k = MAX_SIDE / max(h, w)
+    if max(h, w) > max_side:
+        k = max_side / max(h, w)
         img = cv2.resize(img, (max(1, round(w * k)), max(1, round(h * k))), interpolation=cv2.INTER_AREA)
         h, w = img.shape[:2]
     ok, out = cv2.imencode(".webp", img, [cv2.IMWRITE_WEBP_QUALITY, WEBP_QUALITY])
@@ -132,6 +132,6 @@ def normalise(data: bytes) -> tuple[bytes, int, int]:
     return out.tobytes(), w, h
 
 
-def object_path(material: str, row_id: int, stored: bytes) -> str:
-    """Where the image of one paper / pen / ink lives in the media bucket."""
-    return f"{FOLDERS[material]}/{row_id}/{hashlib.sha256(stored).hexdigest()[:16]}.webp"
+def object_path(material: str, row_id: int, stored: bytes, *, prefix: str = "") -> str:
+    """Where the image of one paper / pen / ink lives in the media bucket (`prefix` "face-": a paper's sheet picture)."""
+    return f"{FOLDERS[material]}/{row_id}/{prefix}{hashlib.sha256(stored).hexdigest()[:16]}.webp"

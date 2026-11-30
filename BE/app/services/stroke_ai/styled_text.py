@@ -19,7 +19,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from app.core.errors import AppError
-from app.domain.text_layout import CharStyle, Margins, TextLayout
+from app.domain.text_layout import CharStyle, Margins, PaperGrid, TextLayout
 from app.services.stroke_ai import text_to_stroke as tts
 from app.services.stroke_ai.trajectory import MAX_PAGES, PAPER_MM, Page, Stroke
 
@@ -87,6 +87,7 @@ def _cells(text: str, styles: list[CharStyle]) -> list[tuple[str, CharStyle]]:
 def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = None, source=None, paper_size: str,
                    font_size_mm: float = tts.DEFAULT_FONT_SIZE_MM, alignment: str = "LEFT", seed: int = 0,
                    variation: float = 0.015, margin_mm: float = tts.MARGIN_MM, margins: Margins | None = None,
+                   grid: PaperGrid | None = None,
                    vertical_align: str = "TOP") -> list[Page]:
     """`margins` and `vertical_align` as in `text_to_stroke.compose_text`."""
     source = source or tts.HersheySource(font_name)
@@ -94,7 +95,9 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
     cells = _cells(text, styles)
     base_k = font_size_mm / tts.CAP_UNITS
     width_mm, height_mm = PAPER_MM[paper_size]
-    m = tts.writing_area(margins or Margins.even(margin_mm), paper_size)
+    chosen = margins or Margins.even(margin_mm)
+    m = tts.writing_area(grid.margins(chosen) if grid else chosen, paper_size)
+    ruled = grid is not None and grid.ruled
     avail = width_mm - m.left - m.right
     page_avail = height_mm - m.top - m.bottom
 
@@ -187,11 +190,20 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
         if line.height > page_avail + EPS:
             raise AppError(422, "FONT_TOO_LARGE", "Cỡ chữ quá lớn so với khổ giấy.")
         before = line.space_before if used > EPS else 0.0
-        if used + before + line.height > page_avail + EPS:
-            page_no, used, before = page_no + 1, 0.0, 0.0
-        used += before
-        page_of.append((page_no, used))
-        used += line.height
+
+        def top_of(at: float) -> float:
+            """Where a line that would start `at` really starts: on a ruled sheet its baseline goes down to a printed line."""
+            if not ruled:
+                return at
+            ascent = (tts.CAP_UNITS + tts.HEADROOM_UNITS) * line.size / tts.CAP_UNITS
+            return grid.on_line(m.top + at + ascent) - ascent - m.top
+        top = top_of(used + before)
+        if top + line.height > page_avail + EPS:
+            page_no, top = page_no + 1, top_of(0.0)
+            if top + line.height > page_avail + EPS:            # the first printed line leaves too little of the sheet
+                raise AppError(422, "FONT_TOO_LARGE", "Cỡ chữ quá lớn so với khổ giấy.")
+        page_of.append((page_no, top))
+        used = top + line.height
     n_pages = page_no + 1
     if n_pages > MAX_PAGES:
         raise AppError(422, "TEXT_TOO_LONG", f"Nội dung cần {n_pages} trang, tối đa {MAX_PAGES} trang.")
@@ -275,5 +287,5 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
             y = baseline + (STRIKE_U - BASELINE_U) * run.k
             page.strokes.append(Stroke([(m.left + run.start, y), (m.left + run.end, y)], "base"))
     pages = [p for p in pages if p.strokes] or pages[:1]
-    tts.place_vertically(pages, vertical_align, m, height_mm)
+    tts.place_vertically(pages, vertical_align, m, height_mm, grid)
     return pages

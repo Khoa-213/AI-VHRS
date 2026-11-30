@@ -143,6 +143,9 @@ class PaperOut(_ORM):
     is_active: bool
     specs: dict[str, Any] = {}      # U6: {key: {value, source, unit?, note?}}
     image_url: str | None = None    # 0030: the workshop's photo (public URL), null: none yet
+    face_url: str | None = None     # 0039: the flat picture of one sheet the sketch is drawn on, null: none yet
+    tone_hex: str | None = None     # the sheet's colour (specs.tone_hex)
+    writing: dict[str, Any] | None = None   # what of the printed sheet the text follows (services/paper_look.writing)
 
 
 class PenIn(BaseModel):

@@ -37,6 +37,7 @@ from app.services import audit
 from app.services.handwriting_image import analyze_image, sniff_mime
 from app.services.orders import DEFAULTS as ORDER_DEFAULTS, OrderService, PricingService
 from app.services.pricing import count_text_chars
+from app.services import paper_look
 from app.services.stroke_ai import engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
 
 MODES = {"TEXT": OrderType.OT3_TEMPLATE, "RESTORE": OrderType.OT1_COPY_RESTORE}
@@ -442,7 +443,8 @@ class StudioService:
                 text or None, c.get("canvas"), font_uri=tpl.font_uri if tpl else None,
                 font_size_mm=c.get("font_size_mm"), alignment=c.get("alignment") or text_layout.DEFAULT_ALIGNMENT,
                 paper_size=size, seed=None, v_max_mm_s=v_max, pen_category=category, chars=chars,
-                font_loader=self.storage.read if self.storage else None, layout=layout)
+                font_loader=self.storage.read if self.storage else None, layout=layout,
+                grid=paper_look.grid_of(self.catalog.paper(c["paper_type_id"])) if c.get("paper_type_id") else None)
         store = self._storage()
         sources = []
         for img in c.get("images") or []:
@@ -518,9 +520,7 @@ class StudioService:
         paper = self.catalog.paper(c["paper_type_id"]) if c.get("paper_type_id") else None
         pen = self.catalog.pen(c["pen_type_id"]) if c.get("pen_type_id") else None
         ink = self.catalog.ink(c["ink_color_id"]) if c.get("ink_color_id") else None
-        img = render_image.render_jpeg(page, ink_hex=ink.hex_code if ink else None,
-                                       stroke_width_mm=float(pen.stroke_width_mm) if pen and pen.stroke_width_mm else None,
-                                       paper_surface=paper.surface if paper else None)
+        img = render_image.render_jpeg(page, **paper_look.render_args(paper, pen, ink))
         return watermark.apply_bytes(img, None, fmt="jpg")
 
     # ------------------------------------------------------------------ flags

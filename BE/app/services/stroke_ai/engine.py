@@ -153,12 +153,15 @@ def _order_ot1(pages: list[Page], regions: list) -> dict[str, Any]:
 def generate_ot3(text: str | None, canvas: dict | None, *, font_uri: str | None, font_size_mm: float | None,
                  alignment: str | None, paper_size: str, seed: int | None, v_max_mm_s: float, pen_category: str | None,
                  chars: int, font_loader: Callable[[str], bytes | None] | None = None,
-                 layout: dict[str, Any] | None = None, style: dict[str, Any] | None = None) -> Generated:
+                 layout: dict[str, Any] | None = None, style: dict[str, Any] | None = None,
+                 grid: text_layout.PaperGrid | None = None) -> Generated:
     """`style` (OT-2, Phase O3): {"id", "sha256", "glyph_set"} of the writer's approved style; it replaces the template font
     (`font_uri` is then ignored and the complexity is judged as OT-2).
     `layout` (domain/text_layout.py) carries sizes and styles of parts of the text and the placement on the page (margins,
     vertical alignment); without it the text is plain, 15 mm margins, from the top.
-    `seed` None (the normal case) = `content_seed` of the content; an explicit seed is a deliberate variant (Staff)."""
+    `seed` None (the normal case) = `content_seed` of the content; an explicit seed is a deliberate variant (Staff).
+    `grid` (2026-11-30): the printed sheet of the order's paper; the text keeps out of its decoration and, on a ruled
+    sheet, stands on the printed lines. The customer's own drawing (`canvas`) is left where the customer put it."""
     size = float(font_size_mm) if font_size_mm else text_to_stroke.DEFAULT_FONT_SIZE_MM
     if style is not None:
         font_uri = f"style:{style['id']}:{style['sha256'][:16]}"     # the seed follows the exact glyph set
@@ -198,7 +201,7 @@ def generate_ot3(text: str | None, canvas: dict | None, *, font_uri: str | None,
             name = None
         else:
             source, name = None, text_to_stroke.font_name_from_uri(font_uri)
-        where = {"margins": placement.page_margins, "vertical_align": placement.page_vertical_align}
+        where = {"margins": placement.page_margins, "vertical_align": placement.page_vertical_align, "grid": grid}
         plain_pages = text_to_stroke.compose_text(text, font_name=name, source=fresh() if fresh else source,
                                                   paper_size=paper_size,
                                                   font_size_mm=size, alignment=alignment or "LEFT", seed=seed, **where)
@@ -230,8 +233,10 @@ def generate_ot3(text: str | None, canvas: dict | None, *, font_uri: str | None,
         engine.update({"font_uri": None, "style_id": style["id"], "glyph_set_sha256": style["sha256"],
                        "style_scale": probe.scale_source, "letters": "separate"})
     if text and text.strip():
-        m = placement.page_margins
+        m = grid.margins(placement.page_margins) if grid else placement.page_margins
         engine["margins_mm"] = {"top": m.top, "bottom": m.bottom, "left": m.left, "right": m.right}
+        if grid is not None:                                # what of the printed sheet the layout followed
+            engine["paper_grid"] = grid.to_json()
         engine["vertical_align"] = placement.page_vertical_align
     engine["path_order"] = order_summary
     if styled:                                              # complexity (and so the price) deliberately ignores styles

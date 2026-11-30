@@ -1691,6 +1691,30 @@ Chủ dự án yêu cầu làm nốt ba phần còn lại của mục 7z-13 (ph�
 - `note`: dòng BE cho biết máy chủ có khoá của nhà cung cấp nào (không bao giờ trả khoá). **Khoá API vẫn ở biến môi trường.**
 - `value` / `server_value` của công tắc dạng chữ có thể là `null` (chưa đặt).
 
+## 7z-15. Phác thảo vẽ trên chính loại giấy đã chọn, nét theo loại bút, chữ đứng trên dòng kẻ in sẵn (2026-11-30, migration 0039)
+
+Chủ dự án yêu cầu: khách chọn giấy nào thì phác thảo phải là chính tờ giấy đó (giấy màu, giấy thư có hoa, có dòng kẻ), cùng với mẫu chữ, màu mực và kiểu nét bút; thành phẩm phải giống phác thảo. Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase; chưa viết thử trên giấy thật**.
+
+**BE tự làm, FE không phải đổi gì để thấy kết quả** (ảnh phác thảo vẫn là các URL cũ):
+- Ảnh phác thảo chính thức (`image_urls` của sketch), ảnh trang trong trình sửa của Staff / khách (`GET .../render`), ảnh xem trước của studio (`GET /studio/drafts/{id}/preview`): vẽ trên **ảnh mặt giấy** của loại giấy (`face_url`); chưa có ảnh thì trên **màu giấy** (`tone_hex`); chưa có cả hai thì nền gần trắng như cũ.
+- Mực **trong suốt**: màu mực nhân với màu giấy (mực xanh trên giấy cam ra màu sẫm, không còn là xanh trên trắng). Mực có `specs.opacity = OPAQUE` thì phủ lên giấy.
+- **Kiểu nét theo loại bút** (`pen.category`): bi nhạt hơn gel, bút kim mảnh, bút máy nét thanh nét đậm nhẹ theo hướng, bút lông thon ở đầu và cuối nét. Đây là **minh hoạ theo loại bút**, chưa có phép đo nào; khi xưởng đo hồ sơ vật tư (giấy + bút + mực: `line_width_mm`, `darkness`, `bleed_mm`) thì ảnh dùng số đo. Tầng ảnh (`preview_tier`: VISUAL / CALIBRATED / PRODUCTION_READY) vẫn nói rõ ảnh thuộc loại nào.
+- **Dàn chữ theo tờ giấy in sẵn** (đơn chữ theo mẫu và đơn theo bộ nét, OT-3 / OT-2): lề được nới theo vùng hoạ tiết của giấy; giấy có dòng kẻ thì **mọi dòng chữ đứng trên dòng kẻ in sẵn**. Cỡ chữ lớn hơn `writing.font_size_every_line_mm` thì chữ viết cách dòng (2, 3 dòng kẻ một dòng chữ). Căn dọc MIDDLE / BOTTOM dịch theo số nguyên dòng kẻ. `engine.paper_grid` của sketch ghi lại lưới đã dùng. Hình khách tự vẽ (canvas) và đơn chép nét từ ảnh (OT-1) giữ nguyên vị trí.
+- Phác thảo **đã sinh trước** không tự đổi: phải sinh lại phác thảo mới thấy giấy và bố cục mới.
+
+**Trường mới ở giấy** (`GET /catalog/papers`, `GET /manager/papers`, mọi nơi trả `PaperOut`):
+- `face_url`: ảnh phẳng của một tờ giấy (WebP, công khai), `null` nếu chưa có. Dùng làm ô xem giấy trên web cũng được.
+- `tone_hex`: màu giấy `#RRGGBB` (lấy từ `specs.tone_hex`), `null` nếu chưa nhập.
+- `writing`: `null` với giấy trơn; giấy in sẵn: `{safe_margins_mm?: {top, bottom, left, right}, line_pitch_mm?, first_line_mm?, font_size_every_line_mm?}`. FE nên gợi ý cỡ chữ `font_size_every_line_mm` khi khách chọn giấy có dòng kẻ, và không cho đặt lề nhỏ hơn `safe_margins_mm` (BE vẫn tự lấy lề lớn hơn trong hai giá trị).
+
+**Xem trước mẫu chữ trên giấy đã chọn**: `POST /catalog/templates/{id}/preview` nhận thêm `paper_type_id`, `pen_type_id`, `ink_color_id` (đều không bắt buộc). Có ít nhất một trường thì ảnh PNG được vẽ như phác thảo của đơn: trên giấy đó (dùng **khổ của loại giấy**, bỏ qua `paper_size`), nét của bút và màu mực đó, chữ dàn theo dòng kẻ của giấy, **không còn khung lề mờ**. Vật tư không tồn tại hoặc đã ngừng: `404 MATERIAL_NOT_FOUND`. Không gửi trường nào: ảnh như cũ (nền trắng, khung lề). `GET .../preview` (ảnh nhỏ của thẻ mẫu chữ) không đổi.
+
+**Manager**
+- `PUT /manager/papers/{id}/face` (thân request là file ảnh như `/image`): ảnh **cả một tờ giấy, đặt đứng, cắt sát bốn mép** (scan hoặc ảnh đã nắn phẳng). Tỉ lệ phải khớp khổ giấy, lệch quá 6% → `422 FACE_WRONG_SHAPE {width, height, paper_size}`. Lưu WebP, cạnh dài tối đa 1600 px. `DELETE` để gỡ.
+- Màu giấy và số đo tờ giấy in sẵn là thông số mở rộng (`PUT /manager/papers/{id}/specs`, danh sách trường ở `GET /manager/material-specs/fields`): `tone_hex`; `margin_top_mm` / `margin_bottom_mm` / `margin_left_mm` / `margin_right_mm` (hoạ tiết in sẵn lấn vào bao nhiêu từ mỗi mép); `line_pitch_mm` (khoảng cách hai dòng kẻ), `first_line_mm` (dòng kẻ đầu tiên tính từ mép trên). Mỗi giá trị có `source`.
+
+**Dữ liệu hiện có trên Supabase** (nạp bằng `scripts/prepare_paper_looks.py` từ ảnh của nhà bán, mọi giá trị đều `source = ASSUMED`): 8 giấy màu trơn có `tone_hex`; 7 giấy viết thư (lavender, hoa hồng, 3 kraft, 2 vintage) có ảnh mặt giấy và dòng kẻ ước lượng. **Chưa có**: thiệp sinh nhật A6 (ảnh là mặt trước của thiệp, chưa rõ robot viết mặt nào) và các loại giấy trắng. **Phải đo lại trước khi sản xuất trên giấy có dòng kẻ**: ảnh của nhà bán có thể lệch tỉ lệ vài phần trăm, nên vị trí dòng kẻ trên tờ giấy thật có thể lệch so với ảnh; cần đo khoảng cách dòng và dòng đầu trên tờ thật rồi sửa specs, và thay ảnh bằng bản scan.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
@@ -1772,6 +1796,8 @@ Chủ dự án yêu cầu làm nốt ba phần còn lại của mục 7z-13 (ph�
 | `PASSWORD_INCORRECT` | 403 | Admin nhập lại mật khẩu sai khi đổi công tắc liên quan tới tiền (7z-12) hoặc đặt mật khẩu cho người khác (7z-13) | báo sai mật khẩu, giữ form |
 | `LOGIN_NOT_LOCKED`, `ACCOUNT_NOT_ACTIVE`, `PROFILE_NOT_EDITABLE`, `ADMIN_PROTECTED`, `SELF_CHANGE` | 409 / 422 / 403 | Công cụ của Admin trên một tài khoản (7z-13) | hiện câu báo, tải lại danh sách |
 | `GATEWAY_DISABLED` | 503 | Admin đã tắt cổng thanh toán này (7z-13) | bảo khách chọn cổng khác, tải lại `GET /payments/gateways` |
+| `FACE_WRONG_SHAPE` | 422 | Ảnh mặt giấy không phải cả tờ đặt đứng đúng tỉ lệ khổ giấy (7z-15) | bảo Manager cắt ảnh sát bốn mép tờ giấy |
+| `MATERIAL_NOT_FOUND` | 404 | Xem trước mẫu chữ với giấy / bút / mực không tồn tại hoặc đã ngừng (7z-15) | bỏ lựa chọn đó, tải lại danh mục |
 | `MAINTENANCE` | 503 | Admin bật chế độ bảo trì và tài khoản này bị chặn (7z-14) | hiện màn hình bảo trì phủ toàn trang; `details.note` là lời nhắn của Admin |
 | `INVALID_AUDIENCE`, `ANNOUNCEMENT_EMPTY` | 422 | Thông báo chung thiếu vai trò nhận / tiêu đề / nội dung (7z-14) | báo điền đủ |
 | `SWITCH_NOT_AVAILABLE`, `INVALID_SWITCH_VALUE`, `SWITCH_NOT_FOUND` | 409 / 422 / 404 | Công tắc hệ thống: máy chủ thiếu khoá cho chế độ đó / giá trị sai / không có công tắc | hiện `message` (nêu máy chủ thiếu gì) / tải lại trang |

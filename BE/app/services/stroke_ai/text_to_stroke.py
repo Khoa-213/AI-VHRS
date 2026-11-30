@@ -18,7 +18,7 @@ from functools import lru_cache
 from HersheyFonts import HersheyFonts
 
 from app.core.errors import AppError
-from app.domain.text_layout import Margins, TextLayoutError, check_area
+from app.domain.text_layout import Margins, PaperGrid, TextLayoutError, check_area
 from app.services.stroke_ai.trajectory import MAX_PAGES, PAPER_MM, Page, Stroke
 
 Poly = list[tuple[float, float]]
@@ -213,19 +213,27 @@ def _break_long(word: _Word, max_width: float) -> list[_Word]:
 def compose_text(text: str, *, font_name: str | None = None, paper_size: str, font_size_mm: float = DEFAULT_FONT_SIZE_MM,
                  alignment: str = "LEFT", seed: int = 0, variation: float = 0.015,
                  margin_mm: float = MARGIN_MM, source=None, margins: Margins | None = None,
-                 vertical_align: str = "TOP") -> list[Page]:
+                 vertical_align: str = "TOP", grid: PaperGrid | None = None) -> list[Page]:
     """S0-S4: lay the text out on one or more pages of `paper_size` and return the pen strokes.
 
     `margins` (default: `margin_mm` on every side) bound the writing area; `alignment` places each line across it and
-    `vertical_align` places the text of each page up and down it."""
+    `vertical_align` places the text of each page up and down it. `grid` is the printed sheet (domain.text_layout.PaperGrid):
+    its decoration widens the margins and, on a ruled sheet, every baseline stands on a printed line."""
     text = _normalise(text)
     source = source or HersheySource(font_name)
     scale = font_size_mm / CAP_UNITS
     width_mm, height_mm = PAPER_MM[paper_size]
-    m = writing_area(margins or Margins.even(margin_mm), paper_size)
+    chosen = margins or Margins.even(margin_mm)
+    m = writing_area(grid.margins(chosen) if grid else chosen, paper_size)
     avail_units = (width_mm - m.left - m.right) / scale
-    pitch_mm = LINE_PITCH_FACTOR * font_size_mm
-    lines_per_page = int((height_mm - m.top - m.bottom) // pitch_mm)
+    line_mm = LINE_PITCH_FACTOR * font_size_mm                # what one line of this size needs
+    ascent_mm = (CAP_UNITS + HEADROOM_UNITS) * scale          # from the top of a line down to its baseline
+    pitch_mm, first_top = line_mm, m.top
+    if grid is not None and grid.ruled:
+        pitch_mm = grid.pitch(line_mm)
+        first_top = grid.on_line(m.top + ascent_mm) - ascent_mm
+    room = height_mm - m.bottom - first_top
+    lines_per_page = 1 + int((room - line_mm + 1e-6) // pitch_mm) if room >= line_mm - 1e-6 else 0
     if avail_units < 30 or lines_per_page < 1:
         raise AppError(422, "FONT_TOO_LARGE", "Cỡ chữ quá lớn so với khổ giấy.")
     space = source.space_units
@@ -264,7 +272,7 @@ def compose_text(text: str, *, font_name: str | None = None, paper_size: str, fo
             natural = avail_units
         start = {"LEFT": 0.0, "JUSTIFY": 0.0, "CENTER": (avail_units - natural) / 2,
                  "RIGHT": avail_units - natural}.get(alignment, 0.0)
-        line_top = m.top + row * pitch_mm
+        line_top = first_top + row * pitch_mm
         cursor = start
         for w in words:
             # S4 (2026-11-29): each letter is finished before the next one (body, then its t bar / i dot / circumflex /
@@ -287,7 +295,7 @@ def compose_text(text: str, *, font_name: str | None = None, paper_size: str, fo
                 pts = [(m.left + ux * scale, line_top + (uy + CAP_UNITS - 9.0 + HEADROOM_UNITS) * scale) for ux, uy in poly]
                 page.strokes.append(Stroke(pts, kind, word_group))
     pages = [p for p in pages if p.strokes] or pages[:1]
-    place_vertically(pages, vertical_align, m, height_mm)
+    place_vertically(pages, vertical_align, m, height_mm, grid)
     return pages
 
 
@@ -301,10 +309,12 @@ def writing_area(margins: Margins, paper_size: str) -> Margins:
     return margins
 
 
-def place_vertically(pages: list[Page], vertical_align: str, margins: Margins, height_mm: float) -> None:
+def place_vertically(pages: list[Page], vertical_align: str, margins: Margins, height_mm: float,
+                     grid: PaperGrid | None = None) -> None:
     """Move the text of each page up or down inside the margins. MIDDLE centres the ink between the top and bottom margins,
     BOTTOM puts the lowest ink on the bottom margin; TOP leaves the lines where the layout put them (from the top margin).
-    The shift never takes ink off the sheet."""
+    The shift never takes ink off the sheet. On a ruled sheet (`grid`) the move is cut to whole ruled lines, so the text
+    stays on the printed lines."""
     if vertical_align == "TOP":
         return
     for page in pages:
@@ -317,6 +327,8 @@ def place_vertically(pages: list[Page], vertical_align: str, margins: Margins, h
         else:
             shift = height_mm - margins.bottom - bottom
         shift = max(-top, min(shift, height_mm - bottom))
+        if grid is not None:
+            shift = grid.whole_lines(shift)
         for s in page.strokes:
             s.points = [(x, y + shift) for x, y in s.points]
 

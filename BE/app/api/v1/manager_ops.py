@@ -102,6 +102,23 @@ def paper_image(paper_id: int, data: ImageBody, svc: Svc, media: Media) -> Paper
     return PaperOut.model_validate(svc.set_image("paper", paper_id, data, media))
 
 
+@router.put("/papers/{paper_id}/face", response_model=PaperOut, openapi_extra=_IMAGE_BODY,
+            responses={422: {"model": ErrorOut, "description": "FACE_WRONG_SHAPE / UNSUPPORTED_FILE / FILE_TOO_LARGE / INVALID_IMAGE"}},
+            summary="Tải ảnh mặt giấy: ảnh phẳng của một tờ, làm nền cho phác thảo",
+            description=("Khác với ảnh sản phẩm (`/image`): đây là ảnh **cả một tờ giấy, đặt đứng, cắt sát bốn mép** (scan, hoặc "
+                         "ảnh chụp đã nắn phẳng). BE vẽ phác thảo và ảnh xem trước trên chính ảnh này, nên hoạ tiết và dòng kẻ in "
+                         "sẵn hiện đúng chỗ. Tỉ lệ ảnh phải khớp khổ giấy (lệch quá 6% → `422 FACE_WRONG_SHAPE`). Thân request là "
+                         "file ảnh như `/image`; lưu WebP, cạnh dài tối đa 1600 px. Phác thảo đã sinh trước đó không tự đổi."))
+def paper_face(paper_id: int, data: ImageBody, svc: Svc, media: Media) -> PaperOut:
+    return PaperOut.model_validate(svc.set_face(paper_id, data, media))
+
+
+@router.delete("/papers/{paper_id}/face", response_model=PaperOut, summary="Gỡ ảnh mặt giấy",
+               description="`face_url` thành null; phác thảo mới vẽ trên màu giấy (`specs.tone_hex`) hoặc nền gần trắng. Gọi lại không lỗi.")
+def paper_face_remove(paper_id: int, svc: Svc, media: Media) -> PaperOut:
+    return PaperOut.model_validate(svc.remove_face(paper_id, media))
+
+
 @router.delete("/papers/{paper_id}/image", response_model=PaperOut, summary="Gỡ ảnh của loại giấy", description=_IMAGE_GONE)
 def paper_image_remove(paper_id: int, svc: Svc, media: Media) -> PaperOut:
     return PaperOut.model_validate(svc.remove_image("paper", paper_id, media))

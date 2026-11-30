@@ -23,6 +23,14 @@ class PaperOut(_ORM):
     size: str
     unit_price: Decimal
     image_url: str | None = Field(default=None, description="ảnh thật của loại giấy do xưởng tải lên (WebP, công khai); null: chưa có")
+    face_url: str | None = Field(default=None, description=(
+        "0039: ảnh phẳng của MỘT tờ giấy (cả tờ, đặt đứng); phác thảo và ảnh xem trước được BE vẽ trên chính ảnh này. null: chưa "
+        "có, BE vẽ trên màu giấy `tone_hex` (hoặc nền gần trắng nếu cũng chưa có màu)"))
+    tone_hex: str | None = Field(default=None, description="màu của tờ giấy (#RRGGBB, từ `specs.tone_hex`); null: chưa nhập")
+    writing: dict[str, Any] | None = Field(default=None, description=(
+        "giấy in sẵn hoạ tiết / dòng kẻ: `{safe_margins_mm?: {top, bottom, left, right}, line_pitch_mm?, first_line_mm?, "
+        "font_size_every_line_mm?}`. BE tự nới lề theo `safe_margins_mm` và đặt chữ lên dòng kẻ; cỡ chữ lớn hơn "
+        "`font_size_every_line_mm` thì chữ viết cách dòng. null: giấy trơn"))
 
 
 class PenOut(_ORM):

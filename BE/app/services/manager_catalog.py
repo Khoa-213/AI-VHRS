@@ -36,6 +36,7 @@ IMAGE_OF = {"paper": (PaperType, "paper_type", "Không tìm thấy loại giấy
             "pen": (PenType, "pen_type", "Không tìm thấy loại bút."),
             "ink": (InkColor, "ink_color", "Không tìm thấy màu mực.")}
 IMAGE_MAX_AGE = 86400            # seconds a served photo may stay cached; a removed photo is gone everywhere within a day
+FACE_ASPECT_TOLERANCE = 0.06     # a sheet picture may be this far (relative) from the proportion of the paper's size
 
 PRICING_FIELDS = ("u_ot1", "u_ot2", "u_ot3", "w_min", "s_ot1", "s_ot2", "s_ot3", "k_simple", "k_medium", "k_complex",
                   "discount_tiers", "p_min_pct", "adjust_threshold_pct", "canvas_mm_per_char")
@@ -172,6 +173,49 @@ class ManagerCatalogService:
         self._audit("CATALOG_IMAGE_SET", entity, row.id, {"image_path": old},
                     {"image_path": path, "width": width, "height": height, "bytes": len(stored)})
         if old and old != path:
+            self._after_commit(lambda: media.delete(old))
+        return row
+
+    def set_face(self, paper_id: int, data: bytes, media: Any) -> Any:
+        """Store the flat picture of one sheet of a paper (migration 0039): the sketch is drawn on it. It must show the
+        WHOLE sheet upright and nothing else: a different proportion than the paper's size is refused, because a picture
+        of part of the sheet (or of a stack seen from the side) would put the printed lines in the wrong place."""
+        from app.services import paper_look
+        from app.services.stroke_ai.trajectory import PAPER_MM
+        row = self._locked(PaperType, paper_id, "Không tìm thấy loại giấy.")
+        if media is None:
+            raise AppError(503, "STORAGE_NOT_CONFIGURED", "Chưa cấu hình dịch vụ lưu trữ file.")
+        stored, width, height = catalog_media.normalise(data, max_side=paper_look.FACE_MAX_SIDE)
+        sheet_w, sheet_h = PAPER_MM[row.size.value]
+        off = abs(width / height - sheet_w / sheet_h) / (sheet_w / sheet_h)
+        if off > FACE_ASPECT_TOLERANCE:
+            raise AppError(422, "FACE_WRONG_SHAPE",
+                           f"Ảnh mặt giấy phải là cả tờ {row.size.value} đặt đứng ({sheet_w:g} × {sheet_h:g} mm, tỉ lệ "
+                           f"{sheet_w / sheet_h:.3f}); ảnh này {width} × {height} (tỉ lệ {width / height:.3f}). Hãy cắt ảnh "
+                           "sát bốn mép tờ giấy.", {"width": width, "height": height, "paper_size": row.size.value})
+        path = catalog_media.object_path("paper", row.id, stored, prefix="face-")
+        old = row.face_path
+        media.write(path, stored, catalog_media.CONTENT_TYPE, max_age=IMAGE_MAX_AGE)
+        row.face_path, row.face_updated_at = path, datetime.now(timezone.utc)
+        self.session.flush()
+        self.session.refresh(row)
+        self._audit("CATALOG_FACE_SET", "paper_type", row.id, {"face_path": old},
+                    {"face_path": path, "width": width, "height": height, "bytes": len(stored)})
+        if old and old != path:
+            self._after_commit(lambda: media.delete(old))
+        return row
+
+    def remove_face(self, paper_id: int, media: Any) -> Any:
+        """Take the sheet picture off a paper: its sketches are drawn on the paper's colour again."""
+        row = self._locked(PaperType, paper_id, "Không tìm thấy loại giấy.")
+        old = row.face_path
+        if old is None:
+            return row
+        row.face_path, row.face_updated_at = None, None
+        self.session.flush()
+        self.session.refresh(row)
+        self._audit("CATALOG_FACE_REMOVE", "paper_type", row.id, {"face_path": old}, {"face_path": None})
+        if media is not None:
             self._after_commit(lambda: media.delete(old))
         return row
 
