@@ -75,7 +75,7 @@ export interface Report {
   from: string
   to: string
   group: ReportGroup
-  revenue: { series: RevenuePoint[]; received: number; refunded: number; net: number }
+  revenue: { series: RevenuePoint[]; received: number; refunded: number; net: number; testPayments: number; testReceived: number }
   outputByType: OutputRow[]
   rates: { submitted: number; rejected: number; rejectRate: number | null; jobsWritten: number; rewrites: number; rewriteRate: number | null }
   robots: RobotRow[]
@@ -86,7 +86,7 @@ interface RawReport {
   from: string
   to: string
   group: ReportGroup
-  revenue: { series: RevenuePoint[]; received: number; refunded: number; net: number }
+  revenue: { series: RevenuePoint[]; received: number; refunded: number; net: number; test_payments_excluded?: { payments: number | string; received: number | string } }
   output_by_type: { order_type: string; orders: number; quantity: number; total_amount: number }[]
   rates: { submitted: number; rejected: number; reject_rate: number | null; jobs_written: number; rewrites: number; rewrite_rate: number | null }
   robots: { robot_id: number; robot_code: string; jobs_written: number; writing_minutes: number; incidents: number }[]
@@ -112,6 +112,8 @@ export async function managerReport(q: ReportQuery): Promise<Report> {
     revenue: {
       series: r.revenue.series.map((x) => ({ bucket: x.bucket, received: Number(x.received), refunded: Number(x.refunded), net: Number(x.net), payments: Number(x.payments) })),
       received: Number(r.revenue.received), refunded: Number(r.revenue.refunded), net: Number(r.revenue.net),
+      // 7z-16: simulated / sandbox payments are not revenue; how many were left out of the figures.
+      testPayments: Number(r.revenue.test_payments_excluded?.payments ?? 0), testReceived: Number(r.revenue.test_payments_excluded?.received ?? 0),
     },
     outputByType: r.output_by_type.map((x) => ({ orderType: x.order_type, orders: Number(x.orders), quantity: Number(x.quantity), totalAmount: Number(x.total_amount) })),
     rates: {

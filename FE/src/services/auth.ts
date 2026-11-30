@@ -1,5 +1,5 @@
 import type { Role, User } from '../types'
-import { api, setTokens } from './api'
+import { api, requirePasswordChange, setTokens } from './api'
 
 /** Account as the backend returns it (`AccountOut`). */
 export interface Account {
@@ -13,6 +13,8 @@ export interface Account {
   addresses: unknown[]
   created_at: string
   last_login_at: string | null
+  /** 7z-16: an account made by the Admin (or whose password the Admin set) must choose its own password first. */
+  must_change_password?: boolean
 }
 
 /** What a sign-in may ask the person to do next (`TokenOut.reminders`, 2026-11-26); usually nothing. */
@@ -30,6 +32,7 @@ export interface SignedIn { user: User; reminder: PhoneReminder | null }
 
 const signedIn = (r: TokenOut): SignedIn => {
   setTokens({ access: r.access_token, refresh: r.refresh_token })
+  if (r.account.must_change_password) requirePasswordChange()
   const reminder = (r.reminders ?? []).find((x): x is PhoneReminder => x === 'ADD_PHONE' || x === 'VERIFY_PHONE') ?? null
   return { user: toUser(r.account), reminder }
 }
@@ -79,7 +82,11 @@ export async function apiLogout() {
 }
 
 /** `GET /me` */
-export const apiMe = async () => toUser(await api<Account>('/me'))
+export const apiMe = async () => {
+  const a = await api<Account>('/me')
+  if (a.must_change_password) requirePasswordChange()
+  return toUser(a)
+}
 
 /** `PATCH /me`: only the fields given change. */
 export const apiUpdateMe = async (patch: { full_name?: string; phone?: string | null }) =>

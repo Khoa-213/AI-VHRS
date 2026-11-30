@@ -64,8 +64,14 @@ export async function listAccounts(f: { role?: string; status?: string; q?: stri
 export const allAccounts = async (f: { role?: string; status?: string; q?: string; loginLocked?: boolean } = {}): Promise<AdminAccount[]> =>
   newestFirst(await allPages((page) => listAccounts({ ...f, page, pageSize: 100 }), 100), (a) => a.createdAt)
 
-export const createAccount = async (b: { email: string; password: string; full_name: string; phone?: string; role: string }) =>
-  toAccount(await api<Account>('/admin/accounts', { method: 'POST', body: b }))
+/**
+ * `POST /admin/accounts` (7z-16): the password may be left out, then the backend makes a readable one and returns it once
+ * (`temporaryPassword`). Either way the person must change it at the first sign-in (`must_change_password`).
+ */
+export const createAccount = async (b: { email: string; password?: string; full_name: string; phone?: string; role: string }) => {
+  const r = await api<Account & { temporary_password?: string | null }>('/admin/accounts', { method: 'POST', body: b })
+  return { account: toAccount(r), temporaryPassword: r.temporary_password ?? null }
+}
 
 /**
  * Lock, unlock or change the role. The reason (up to 500 characters) goes into the audit log. An account that still holds

@@ -313,3 +313,8 @@
 .adm-robot-rows li>.adm-chip{justify-self:start;text-transform:capitalize}
 .adm-robot-rows li>b{font-size:16px;color:var(--t1)}
 .adm-robot-rows .adm-donut-share{grid-column:1 / -1}
+
+/* The temporary password the backend made for a new staff account: shown once, large and easy to read out. */
+.adm-temp p{margin:0}
+.adm-temp-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.adm-temp-pass{padding:10px 16px;border:1px dashed var(--fx-08);border-radius:10px;background:var(--field,transparent);font-family:"JetBrains Mono",ui-monospace,monospace;font-size:20px;font-weight:700;letter-spacing:.04em;user-select:all}

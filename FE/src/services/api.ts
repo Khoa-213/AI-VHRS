@@ -70,6 +70,15 @@ const maintenanceNote = (e: ApiError): string | null => {
   const note = (e.details as { note?: unknown } | null | undefined)?.note
   return typeof note === 'string' && note.trim() ? note : null
 }
+/**
+ * Called when this account must set its own password before anything else (7z-16): a call answered 403
+ * PASSWORD_CHANGE_REQUIRED, or a sign-in / `GET /me` with `must_change_password`.
+ */
+let onPasswordChange: (() => void) | null = null
+export const onPasswordChangeRequired = (fn: () => void) => {
+  onPasswordChange = fn
+}
+export const requirePasswordChange = () => onPasswordChange?.()
 export const onSessionExpired = (fn: () => void) => {
   onExpired = fn
 }
@@ -170,6 +179,7 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
     const e = await toError(res)
     logFailure(opts.method ?? 'GET', path, e)
     if (e.code === 'MAINTENANCE') onMaintenance?.(maintenanceNote(e))
+    if (e.code === 'PASSWORD_CHANGE_REQUIRED') onPasswordChange?.()
     throw e
   }
   if (res.status === 204) return undefined as T

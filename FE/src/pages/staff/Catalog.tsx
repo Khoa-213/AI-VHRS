@@ -44,20 +44,19 @@ function Templates() {
   const t = useT()
   const list = useAsync(adminTemplates, [])
   const { busy, err, run } = useRun(() => void list.reload())
-  const [form, setForm] = useState({ code: '', name: '', kind: 'SINGLE_LINE_FONT', font: 'hershey:' })
+  const [form, setForm] = useState({ name: '', kind: 'SINGLE_LINE_FONT', font: 'hershey:' })
   return (
     <section className="wk-block">
       <ErrorLine err={err} />
       <details className="wk-lines">
         <summary>{t('mg.add')}</summary>
         <div className="wk-form">
-          <label className="vh-label">{t('mg.code')}<input className="vh-input" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
           <label className="vh-label wk-grow">{t('mg.name')}<input className="vh-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label className="vh-label">{t('mg.kind')}
             <select className="vh-select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{TEMPLATE_KINDS.map((k) => <option key={k} value={k}>{t(`tpl.${k}`)}</option>)}</select>
           </label>
           <label className="vh-label wk-grow">{t('mg.fontUri')}<input className="vh-input" value={form.font} onChange={(e) => setForm({ ...form, font: e.target.value })} /></label>
-          <button className="vh-btn vh-btn--primary vh-btn--md" disabled={busy || !form.code || !form.name || form.font.length < 3} onClick={() => void run(() => createTemplate({ code: form.code, name: form.name, kind: form.kind, font_uri: form.font }))}>{t('mg.create')}</button>
+          <button className="vh-btn vh-btn--primary vh-btn--md" disabled={busy || !form.name || form.font.length < 3} onClick={() => void run(() => createTemplate({ name: form.name, kind: form.kind, font_uri: form.font }))}>{t('mg.create')}</button>
         </div>
         <p className="sd-sub">{t('mg.fontHint')}</p>
       </details>
@@ -112,7 +111,7 @@ function Robots() {
   const t = useT()
   const list = useAsync(adminRobots, [])
   const { busy, err, run } = useRun(() => void list.reload())
-  const [form, setForm] = useState({ code: '', station: '' })
+  const [form, setForm] = useState({ station: '' })
   const [moved, setMoved] = useState<{ code: string; jobs: number[] } | null>(null)
   const toggleCat = (r: AdminRobot, c: PenCategory) => {
     const has = r.penCategories.includes(c)
@@ -125,9 +124,8 @@ function Robots() {
       <details className="wk-lines">
         <summary>{t('mg.add')}</summary>
         <div className="wk-form">
-          <label className="vh-label">{t('mg.code')}<input className="vh-input" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
           <label className="vh-label wk-grow">{t('mg.station')}<input className="vh-input" value={form.station} maxLength={50} onChange={(e) => setForm({ ...form, station: e.target.value })} /></label>
-          <button className="vh-btn vh-btn--primary vh-btn--md" disabled={busy || form.code.length < 2} onClick={() => void run(() => createRobot({ code: form.code, station: form.station || null })).then((ok) => ok && setForm({ code: '', station: '' }))}>{t('mg.create')}</button>
+          <button className="vh-btn vh-btn--primary vh-btn--md" disabled={busy} onClick={() => void run(() => createRobot({ station: form.station || null })).then((ok) => ok && setForm({ station: '' }))}>{t('mg.create')}</button>
         </div>
       </details>
       <ul className="mg-rows">
