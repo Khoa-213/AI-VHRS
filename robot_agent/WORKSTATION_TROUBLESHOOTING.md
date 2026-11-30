@@ -58,6 +58,8 @@ git merge-base --is-ancestor ef3f21a HEAD && echo "da co cac khoa moi cua agent"
 
 Hai số này do người đo. AI không điền thay.
 
+**Viết liền nét** (`fairino.linear_blend_mm`, chủ dự án chọn 2026-11-30, **mặc định 0 = tắt**): bán kính nối (mm) giữa các lệnh MoveL của một nét viết, từ 0 tới 0,5. Bật thì robot chạy cả nét thành một chuyển động liền, không dừng ở từng điểm (mô phỏng: phần viết nhanh khoảng 2–2,5 lần, tổng thời gian giảm khoảng 20 %); góc nét bị bo tối đa bằng bán kính này. Mọi nghiệm khớp của nét được tính và kiểm trước khi robot chạy, chỉ xếp sẵn tối đa 6 lệnh trước đầu bút, và nút dừng / tạm dừng gửi `StopMotion` (xoá hàng đợi của controller). Đổi số này làm đổi chữ ký chạy, nên phải **chạy thử nhấc bút REAL lại** trước khi viết. Lần đầu bật: đặt 0,1, có người đứng ở nút dừng khẩn, xem `motion_stats` (`blended`, `off_path_max_mm`) trong log lần chạy. Chưa thử trên robot thật.
+
 ### 2.4. `calibration.json` (mẫu ở `calibration.example.json`)
 
 | Yêu cầu | Lỗi khi sai |
@@ -73,6 +75,14 @@ Sau khi gửi hiệu chuẩn mới lên máy chủ phải **ghi lại kết qu�
 ## 3. Mã lỗi: nguyên nhân và việc cần làm
 
 Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web, **AI** = AI được làm (chỉ việc đọc, kiểm, giải thích), **CDA** = chủ dự án.
+
+### 3.0. Viết liền nét (`linear_blend_mm` > 0)
+
+| Mã | Nguyên nhân | Việc cần làm | Ai |
+|---|---|---|---|
+| `BLEND_OFF_PATH` | Đầu bút lệch quá 1 mm khỏi đường nét trong lúc viết liền: controller bo góc rộng hơn dự kiến, hàng đợi lệnh bị lệch, hoặc robot bị va. Robot đã được dừng | Kiểm tờ giấy và bút; đặt `linear_blend_mm` nhỏ hơn hoặc về 0 (cách cũ, dừng từng đoạn), chạy thử nhấc bút lại; báo log cho chủ dự án | VH, CDA |
+| `LINEAR_MOVE_TIMEOUT` kèm `sent`, `on_segment`, `controller_errors`, `last_pose_mm` | Nét viết liền chưa xong trong thời gian cho phép (không ngắn hơn thời gian của cách cũ): hàng đợi controller cạn hoặc controller dừng vì lỗi riêng. Robot đã được dừng | Đọc `controller_errors`; so `on_segment` với `sent`. Nếu lặp lại: đặt `linear_blend_mm` về 0 và báo log cho chủ dự án | VH, CDA |
+| `JOINT_BRANCH_CHANGE` / `JOINT_LIMIT` / `INVALID_IK` kèm `segment` | Một điểm trong nét viết liền không có nghiệm khớp an toàn; bị phát hiện **trước khi** robot chạy, nét chưa được viết | Như lỗi cùng tên ở cách cũ: kiểm vị trí tờ giấy trong vùng làm việc | VH |
 
 ### 3.1. Cổng REAL của agent
 

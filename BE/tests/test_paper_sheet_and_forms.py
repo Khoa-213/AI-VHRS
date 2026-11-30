@@ -236,6 +236,9 @@ def test_fu01_a_robot_can_be_halted_during_maintenance(client, robot, tech, swit
                          (manager, f"{M}/robots/{robot}/live")):
             r = client.get(url, headers=who)
             assert r.status_code != 503, (url, r.text)
+        # the desktop app renews the agent's key every 3 h, maintenance or not (Fable review 2026-11-30)
+        r = client.post(f"{T}/robots/{robot}/agent-session", headers=tech[0], json={"instance_id": "pytest-desktop-01"})
+        assert r.status_code != 503, r.text
         r = client.get(f"{T}/jobs", headers=tech[0])
         assert r.status_code == 503 and _err(r) == "MAINTENANCE"                   # everything else still waits
         r = client.get(f"{M}/robot-charts", headers=manager)
@@ -243,6 +246,30 @@ def test_fu01_a_robot_can_be_halted_during_maintenance(client, robot, tech, swit
     finally:
         client.put(f"{A}/runtime-switches/maintenance_mode", headers=admin,
                    json={"value": "off", "reason": WHY, "password": PASSWORD})
+
+
+def test_a_technician_whose_password_was_reset_can_still_halt_the_robot(client, robot, tech, switches):
+    """Fable review 2026-11-30: an Admin resets a technician's password in the middle of a run."""
+    admin = {"Authorization": f"Bearer {login(client, make_account('ADMIN'))['access_token']}"}
+    _give(robot, tech[1])
+    _sql("update accounts set must_change_password = true where id = :i returning id", i=tech[1])
+    try:
+        halt = client.post(f"{T}/robot-commands", headers=tech[0], json={"kind": "STOP", "robot_id": robot})
+        assert _err(halt) != "PASSWORD_CHANGE_REQUIRED", halt.text
+        run = client.post(f"{T}/robot-commands", headers=tech[0], json={"kind": "RUN", "robot_id": robot})
+        assert run.status_code == 403 and _err(run) == "PASSWORD_CHANGE_REQUIRED"
+        assert client.get(f"{T}/robot-status", headers=tech[0]).status_code == 200
+        r = client.get(f"{T}/jobs", headers=tech[0])
+        assert r.status_code == 403 and _err(r) == "PASSWORD_CHANGE_REQUIRED"
+        client.put(f"{A}/runtime-switches/maintenance_mode", headers=admin,
+                   json={"value": "all", "reason": WHY, "password": PASSWORD})
+        r = client.post(f"{API}/me/change-password", headers=tech[0], json={"current_password": PASSWORD,
+                                                                             "new_password": PASSWORD})
+        assert r.status_code != 503 and _err(r) == "SAME_PASSWORD", r.text      # reaches the route during the maintenance
+    finally:
+        client.put(f"{A}/runtime-switches/maintenance_mode", headers=admin,
+                   json={"value": "off", "reason": WHY, "password": PASSWORD})
+        _sql("update accounts set must_change_password = false where id = :i returning id", i=tech[1])
 
 
 @pytest.mark.parametrize("key, value", [("motion_validation_required", False), ("max_failed_logins", 20),

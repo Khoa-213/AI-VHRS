@@ -112,6 +112,12 @@ def _password_change_gate(request: Request, acc: Account) -> None:
     path = request.url.path.rstrip("/")
     if path.startswith("/api/v1/auth/") or (request.method, path) in _PASSWORD_CHANGE_OPEN:
         return
+    # Fable review 2026-11-30: an Admin may reset a technician's password in the middle of a run; PAUSE / STOP and watching
+    # the arm must still work until the password is changed (a run command other than a halt is refused by the route below)
+    if acc.role.code in (RoleCode.TECHNICAL_STAFF.value, RoleCode.MANAGER.value) and _halts_or_watches(request):
+        if request.method == "POST" and any(r.match(request.url.path) for r in _HALT_ROUTES):
+            request.state.password_hold = True
+        return
     raise AppError(403, "PASSWORD_CHANGE_REQUIRED", "Bạn cần đổi mật khẩu do Admin cấp trước khi dùng hệ thống.",
                    {"change_password": "/api/v1/me/change-password"})
 
@@ -135,7 +141,17 @@ _WATCH_ROUTES = (
     ("POST", re.compile(r"^/api/v1/technician/alerts/?$")),
     ("POST", re.compile(r"^/api/v1/(technician|manager)/alerts/\d+/(ack|resolve)/?$")),
     ("GET", re.compile(r"^/api/v1/technician/jobs/\d+/robot-commands/?$")),
+    # Fable review 2026-11-30: the desktop app renews the agent's session key every 3 h (it lives 4 h). Refused during a long
+    # maintenance window, the agent went offline and a STOP then failed with AGENT_OFFLINE.
+    ("POST", re.compile(r"^/api/v1/technician/robots/\d+/agent-session/?$")),
 )
+
+
+def _halts_or_watches(request: Request) -> bool:
+    """A route that halts a robot, reads a halt back, or watches a robot and its alerts (FU-01, FU-11)."""
+    path, method = request.url.path, request.method
+    return ((method == "POST" and any(r.match(path) for r in _HALT_ROUTES)) or (method == "GET" and bool(_HALT_READ.match(path)))
+            or any(method == m and r.match(path) for m, r in _WATCH_ROUTES))
 
 
 def _maintenance_gate(request: Request, acc: Account) -> None:
@@ -155,6 +171,8 @@ def _maintenance_gate(request: Request, acc: Account) -> None:
     path = request.url.path
     if path.startswith(_MAINTENANCE_OPEN):
         return
+    if getattr(acc, "must_change_password", False) and (request.method, path.rstrip("/")) in _PASSWORD_CHANGE_OPEN:
+        return                                      # an Admin-set password can still be changed during the maintenance
     note = runtime_switches.value("maintenance_message")
     if role in (RoleCode.TECHNICAL_STAFF.value, RoleCode.MANAGER.value):
         if request.method == "POST" and any(r.match(path) for r in _HALT_ROUTES):
@@ -173,6 +191,9 @@ def maintenance_allows(request: Request, kind: str) -> None:
     if held is not None and kind not in ("PAUSE", "STOP"):
         raise AppError(503, "MAINTENANCE", held["note"] or MAINTENANCE_DEFAULT,
                        {**held, "allowed": ["PAUSE", "STOP"]})
+    if getattr(request.state, "password_hold", False) and kind not in ("PAUSE", "STOP"):
+        raise AppError(403, "PASSWORD_CHANGE_REQUIRED", "Bạn cần đổi mật khẩu do Admin cấp trước khi dùng hệ thống.",
+                       {"change_password": "/api/v1/me/change-password", "allowed": ["PAUSE", "STOP"]})
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
