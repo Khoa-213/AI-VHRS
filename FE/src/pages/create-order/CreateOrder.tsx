@@ -25,6 +25,8 @@ import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
 import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
+import PaperShelf from './PaperShelf'
+import Shelf from './Shelf'
 import TextStyleBar from './TextStyleBar'
 import { DEFAULT_PLACE, MARGIN_SIDES, VERTICAL_ALIGNS, hasParagraphs, layoutWithPlace, placeFromLayout, placeKey, type Place } from './textPlace'
 import { length as textLength, remapSpans, spansForApi, spansFromLayout, spansKey, type Span } from './textSpans'
@@ -918,14 +920,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             placeholder={t('co.placeholder')}
                             onChange={(e) => changeText(e.target.value)}
                           />
-                          <p id="co-text-format-hint" className="co-fmt-selection-hint">
-                            <strong>{t('co.fmt.selectionPurpose')}</strong>
-                            <span>{t('co.fmt.selectionSteps')}</span>
-                          </p>
                           <div className="co-meta vh-mono">
                             <span>{t('co.chars', { n: text.length })}</span>
                             <span>{est ? t('co.charsCounted', { min: est.charsMin, max: est.charsMax }) : ''}</span>
                           </div>
+                          <p id="co-text-format-hint" className="co-fmt-selection-hint">
+                            <strong>{t('co.fmt.selectionPurpose')}</strong>
+                            <span>{t('co.fmt.selectionSteps')}</span>
+                          </p>
                           {!!text.trim() && <TextStyleBar box={box} text={text} spans={spans} onChange={setSpans} />}
                           {!text.trim() && (
                             <div className="co-try">
@@ -950,18 +952,28 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             <p className="co-sub-hint">{t('co.t.2.sub')}</p>
                           </div>
                         </div>
-                        <div className="co-tray co-tray--3 co-tray--keep" role="group" aria-label={t('co.styleLabel')}>
-                          {(templates.data ?? []).map((s) => (
-                            <TemplateCard
-                              key={s.id}
-                              template={s}
-                              text={dText || t('co.fontSample')}
-                              on={templateId === s.id}
-                              onPick={() => setTemplateId(s.id)}
-                              onBroken={() => setBroken((b) => (b.includes(s.id) ? b : [...b, s.id]))}
-                              broken={broken.includes(s.id)}
-                            />
-                          ))}
+                        <div role="group" aria-label={t('co.styleLabel')}>
+                          {/* One row per kind of style (as the backend names them); "+N" opens the whole kind. */}
+                          <Shelf
+                            groups={[...new Set((templates.data ?? []).map((s) => s.kind))].map((kind) => ({
+                              key: kind, label: t(`tpl.${kind}`), items: (templates.data ?? []).filter((s) => s.kind === kind),
+                            }))}
+                            tile={176}
+                            peek={{ w: 132, h: 54 }}
+                            keyOf={(s) => s.id}
+                            isOn={(s) => s.id === templateId}
+                            render={(s) => (
+                              <TemplateCard
+                                tile
+                                template={s}
+                                text={dText || t('co.fontSample')}
+                                on={templateId === s.id}
+                                onPick={() => setTemplateId(s.id)}
+                                onBroken={() => setBroken((b) => (b.includes(s.id) ? b : [...b, s.id]))}
+                                broken={broken.includes(s.id)}
+                              />
+                            )}
+                          />
                           {templates.loading && <span className="co-hint">{t('co.loading')}</span>}
                           {!!templates.error && <span className="co-hint">{errText(t, orderErrorKey(templates.error))}</span>}
                         </div>
@@ -1175,18 +1187,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                         </button>
                       ))}
                     </div>
-                    <div className="co-tray co-tray--4">
-                      {(papers.data ?? []).filter((o) => !sizeFilter || o.size === sizeFilter).map((o) => (
-                        <button key={o.id} className={`co-opt co-opt--row${paperId === o.id ? ' on' : ''}`} onClick={() => pickPaper(o.id)} aria-pressed={paperId === o.id}>
-                          <PaperThumb photo={o.imageUrl} />
-                          <span className="co-choice-text">
-                            <span className="co-opt-name">{o.name}</span>
-                            <span className="co-opt-sub">{t('co.paperSpec', { gsm: o.gsm, surface: t(`surface.${o.surface}`), size: o.size })}</span>
-                            <span className="co-price">{t('co.perSheet', { price: fmt(o.unitPrice) })}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                    <PaperShelf papers={(papers.data ?? []).filter((o) => !sizeFilter || o.size === sizeFilter)} paperId={paperId} onPick={pickPaper} />
                     {papers.loading && <span className="co-hint">{t('co.loading')}</span>}
                     {!!papers.error && <span className="co-hint">{errText(t, orderErrorKey(papers.error))}</span>}
                   </div>

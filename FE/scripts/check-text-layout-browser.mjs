@@ -168,7 +168,7 @@ try {
   /** Types into a React-controlled field (`node` is an expression giving the element). */
   const type = (node, value) => evaluate(`(() => { const el = ${node}; const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
-  const card = (name) => `[...document.querySelectorAll('.co-tray--3 .co-font')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`
+  const card = (name) => `[...document.querySelectorAll('.co-shelf .co-ftile')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`
   const seg = (group, n) => `document.querySelectorAll('.co-sub .co-group')[${group}].querySelectorAll('.co-seg button')[${n}]`
   const field = (n) => `document.querySelectorAll('.co-place-grid input')[${n}]`
   const lastPut = () => state.puts.at(-1)
@@ -176,7 +176,7 @@ try {
 
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1500, deviceScaleFactor: 1, mobile: false })
   await command('Page.navigate', { url: `http://127.0.0.1:${port}/create-order#mode=text` })
-  await wait(`!!document.querySelector('textarea') && document.querySelectorAll('.co-tray--3 .co-font').length === 3`, 'the form and three writing styles')
+  await wait(`!!document.querySelector('textarea') && document.querySelectorAll('.co-shelf .co-ftile').length === 3`, 'the form and three writing styles')
 
   // ---- cards: the first line of the customer's words, cut to the words; a style with nothing to show is off
   await type(`document.querySelector('textarea')`, LETTER)
@@ -318,8 +318,8 @@ try {
 
   // ---- paper photos: selection updates both previews, missing/broken photos remain selectable.
   await evaluate(`document.querySelectorAll('.co-steps .co-step')[1].click()`)
-  await wait(`document.querySelectorAll('.co-opt .co-paper-thumb').length === 3`, 'paper thumbnails')
-  const paperChoice = (name) => `[...document.querySelectorAll('.co-opt')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`
+  await wait(`document.querySelectorAll('.co-ptile .co-paper-thumb').length === 3`, 'paper thumbnails')
+  const paperChoice = (name) => `[...document.querySelectorAll('.co-ptile')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`
   await evaluate(`${paperChoice('Plain A5')}.click()`)
   await wait(`document.querySelector('.co-rail .co-paper-photo summary')?.textContent.includes('Plain A5')`, 'selected paper beside the preview')
   await evaluate(`document.querySelector('.co-rail .co-paper-photo summary').click()`)

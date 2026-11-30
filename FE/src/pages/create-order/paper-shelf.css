@@ -1,0 +1,26 @@
+/* A paper on the shelf (PaperShelf.tsx): a small sheet in ISO proportions, drawn in the paper's own colour (or plain
+   paper white) in both themes, as a real sheet would look. A folded corner, lifted on hover, raised with a tick when chosen. */
+.co-ptile{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;min-width:0;padding:0;border:0;background:none;color:var(--t1);font:inherit;text-align:center;cursor:pointer}
+.co-ptile-paper{--sheet:#fbfaf5;position:relative;display:block;width:84px;aspect-ratio:1/1.414;overflow:hidden;border-radius:3px;background:var(--sheet);box-shadow:0 1px 2px var(--sh-5),0 6px 14px color-mix(in srgb,var(--sh-5) 60%,transparent);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+.co-ptile-paper::after{content:'';position:absolute;top:0;right:0;width:14px;height:14px;background:linear-gradient(225deg,var(--bg) 50%,color-mix(in srgb,#000 14%,var(--sheet)) 50%);pointer-events:none}
+.co-ptile-paper img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.co-ptile-paper .co-paper-thumb{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;background:var(--sheet)}
+.co-ptile-paper .co-paper-thumb img{object-fit:cover}
+.co-ptile-paper .co-paper-thumb--empty{background:repeating-linear-gradient(135deg,var(--sheet) 0 6px,color-mix(in srgb,#000 6%,var(--sheet)) 6px 7px)}
+.co-shelf-dialog .co-ptile-paper::after{background:linear-gradient(225deg,var(--pop) 50%,color-mix(in srgb,#000 14%,var(--sheet)) 50%)}
+.co-ptile-size{position:absolute;left:5px;bottom:5px;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.82);color:#1a1d26;font-size:10px;font-weight:700;line-height:14px}
+.co-ptile-check{position:absolute;top:6px;left:6px;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--accent);color:var(--on-accent)}
+.co-ptile-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.co-ptile-price{font-size:11.5px;white-space:nowrap;color:var(--t5)}
+
+.co-ptile:hover .co-ptile-paper{transform:translateY(-5px) rotate(-2deg);box-shadow:0 2px 4px var(--sh-5),0 14px 24px color-mix(in srgb,var(--sh-5) 80%,transparent)}
+.co-ptile.on .co-ptile-paper{transform:translateY(-7px);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent),0 16px 26px color-mix(in srgb,var(--sh-5) 90%,transparent)}
+.co-ptile.on .co-ptile-name{color:var(--accent-text)}
+.co-ptile:focus-visible{outline:none}
+.co-ptile:focus-visible .co-ptile-paper{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+
+@media (max-width:640px){.co-ptile-paper{width:74px}}
+@media (prefers-reduced-motion:reduce){
+  .co-ptile-paper{transition:none}
+  .co-ptile:hover .co-ptile-paper,.co-ptile.on .co-ptile-paper{transform:none}
+}

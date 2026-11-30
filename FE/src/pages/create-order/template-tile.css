@@ -1,0 +1,21 @@
+/* A writing style on a shelf (TemplateCard tile): a slip of paper with the customer's words, as the backend drew them.
+   The slip is paper white in both themes; lifted on hover, raised with a tick when chosen, like the paper sheets. */
+.co-ftile{display:flex;flex-direction:column;align-items:center;gap:7px;width:100%;min-width:0;padding:0;border:0;background:none;color:var(--t1);font:inherit;text-align:center;cursor:pointer}
+.co-ftile-slip{position:relative;display:block;width:100%;aspect-ratio:5/2;padding:8px 12px;overflow:hidden;border-radius:4px;background:#fbfaf5;box-sizing:border-box;box-shadow:0 1px 2px var(--sh-5),0 6px 14px color-mix(in srgb,var(--sh-5) 60%,transparent);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+.co-ftile-slip::before{content:'';position:absolute;left:10px;right:10px;bottom:22%;border-bottom:1px dashed rgba(26,29,38,.12);pointer-events:none}
+.co-ftile-slip img{position:relative;display:block;width:100%;height:100%;object-fit:contain;object-position:center}
+.co-ftile-slip .co-font-none{display:grid;place-items:center;height:100%;font-size:11px;line-height:1.3;color:#6b6b6b}
+.co-ftile-check{position:absolute;top:6px;left:6px;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--accent);color:var(--on-accent)}
+.co-ftile-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+
+.co-ftile:hover:not(:disabled) .co-ftile-slip{transform:translateY(-5px) rotate(-1.5deg);box-shadow:0 2px 4px var(--sh-5),0 14px 24px color-mix(in srgb,var(--sh-5) 80%,transparent)}
+.co-ftile.on .co-ftile-slip{transform:translateY(-6px);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent),0 16px 26px color-mix(in srgb,var(--sh-5) 90%,transparent)}
+.co-ftile.on .co-ftile-name{color:var(--accent-text)}
+.co-ftile.off{opacity:.5;cursor:not-allowed}
+.co-ftile:focus-visible{outline:none}
+.co-ftile:focus-visible .co-ftile-slip{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+
+@media (prefers-reduced-motion:reduce){
+  .co-ftile-slip{transition:none}
+  .co-ftile:hover:not(:disabled) .co-ftile-slip,.co-ftile.on .co-ftile-slip{transform:none}
+}

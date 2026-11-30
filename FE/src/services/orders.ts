@@ -68,6 +68,12 @@ export interface Paper {
   unitPrice: number
   /** Public photo supplied by the workshop; absent on older catalog responses. */
   imageUrl: string | null
+  /** Flat picture of one sheet, the one the sketch is drawn on (`face_url`, BE 7z-15); null: none. */
+  faceUrl: string | null
+  /** Colour of the sheet, #RRGGBB (`tone_hex`); null: not entered. */
+  toneHex: string | null
+  /** The sheet has printed lines the text stands on (`writing.line_pitch_mm`). */
+  ruled: boolean
 }
 
 export interface Pen {
@@ -98,14 +104,19 @@ export interface Template {
 
 export const num = (s: string | number | null | undefined): number | null => (s === null || s === undefined || s === '' ? null : Number(s))
 
-interface RawPaper { id: number; code: string; name: string; gsm: number; surface: string; size: string; unit_price: string; image_url?: string | null }
+interface RawPaper {
+  id: number; code: string; name: string; gsm: number; surface: string; size: string; unit_price: string; image_url?: string | null
+  face_url?: string | null; tone_hex?: string | null; writing?: { line_pitch_mm?: number | null } | null
+}
 interface RawPen { id: number; code: string; name: string; category: string; stroke_width_mm: string; surcharge: string }
 interface RawInk { id: number; pen_type_id: number; name: string; hex_code: string | null; unit_price: string }
 interface RawTemplate { id: number; code: string; name: string; kind: string; preview_url?: string | null }
 
 export const getPapers = async (): Promise<Paper[]> =>
   (await api<RawPaper[]>('/catalog/papers', { auth: false })).map((p) => ({
-    ...p, unitPrice: num(p.unit_price) ?? 0, imageUrl: p.image_url ?? null,
+    id: p.id, code: p.code, name: p.name, gsm: p.gsm, surface: p.surface, size: p.size,
+    unitPrice: num(p.unit_price) ?? 0, imageUrl: p.image_url ?? null,
+    faceUrl: p.face_url ?? null, toneHex: p.tone_hex ?? null, ruled: !!p.writing?.line_pitch_mm,
   }))
 
 export const getPens = async (paperId?: number | null): Promise<Pen[]> =>
