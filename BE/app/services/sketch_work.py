@@ -45,6 +45,7 @@ from app.repositories.catalog import CatalogRepository
 from app.repositories.orders import OrderRepository
 from app.services import audit
 from app.services import sketch_geometry as geo
+from app.services import material_profiles, paper_look
 from app.services.stroke_ai import render_image, trajectory as tj, watermark
 
 TEXT_TYPES = (OrderType.OT3_TEMPLATE, OrderType.OT2_LEARNED_STYLE)    # orders whose sketch is composed text (words)
@@ -380,9 +381,11 @@ class SketchWorkService:
         paper = self.catalog.paper(m["paper_type_id"]) if m.get("paper_type_id") else None
         ink = self.catalog.ink(m["ink_color_id"]) if m.get("ink_color_id") else None
         pen = self.catalog.pen(m["pen_type_id"]) if m.get("pen_type_id") else None
-        img = render_image.render_jpeg(pages[page - 1], ink_hex=ink.hex_code if ink else None,
-                                       stroke_width_mm=float(pen.stroke_width_mm) if pen and pen.stroke_width_mm else None,
-                                       paper_surface=paper.surface if paper else None)
+        # measured values only for the order's own materials: a proposal's other materials have their own profile
+        profile = material_profiles.profile_for(self.session, m.get("paper_type_id"), m.get("pen_type_id"), m.get("ink_color_id"))
+        if profile is not None and (profile.status not in material_profiles.USABLE or not profile.line_width_mm):
+            profile = None
+        img = render_image.render_jpeg(pages[page - 1], **paper_look.render_args(paper, pen, ink, profile))
         return watermark.apply_bytes(img, order.code, fmt="jpg")
 
 

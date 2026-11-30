@@ -32,7 +32,8 @@ USABLE = ("MEASURED", "VERIFIED")
 FIELDS = ("line_width_mm", "darkness", "bleed_mm", "v_max_mm_s", "method", "evidence_uri", "note")
 MEASURES = ("line_width_mm", "darkness", "bleed_mm", "v_max_mm_s")
 TIER_NOTES = {
-    "VISUAL": "Ảnh minh hoạ: nét vẽ theo độ rộng danh định của bút, chưa đo trên giấy và mực thật.",
+    "VISUAL": "Ảnh minh hoạ: vẽ trên ảnh hoặc màu của đúng loại giấy đã chọn, nét theo độ rộng danh định và kiểu của loại bút; "
+              "chưa đo trên giấy và mực thật.",
     "CALIBRATED": "Ảnh đã hiệu chuẩn: độ rộng nét lấy từ phép đo thật của đúng loại giấy, bút và mực này.",
     "PRODUCTION_READY": "Ảnh sát thành phẩm: vật tư đã hiệu chuẩn và được xác nhận, gói sản xuất đã khoá đúng phác thảo này.",
 }

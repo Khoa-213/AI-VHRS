@@ -24,6 +24,7 @@ change, paragraph settings follow the paragraphs that were kept or edited in pla
 from __future__ import annotations
 
 import difflib
+import math
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -72,6 +73,56 @@ class Margins:
     @classmethod
     def even(cls, mm: float) -> "Margins":
         return cls(mm, mm, mm, mm)
+
+
+@dataclass(frozen=True)
+class PaperGrid:
+    """What a printed sheet asks of the layout (owner 2026-11-30): stay out of its decoration and stand on its ruled lines.
+
+    `safe`: the least margins, the printed decoration lies outside them (the customer's own margins still apply when they
+    are larger). `line_pitch_mm` and `first_line_mm`: the ruling, as the distance between two printed lines and the place
+    of the first one from the top edge of the sheet. With a ruling every baseline is put on a printed line: the line pitch
+    becomes the smallest whole number of ruled lines that still holds the text, and moving the text up or down the sheet
+    (MIDDLE, BOTTOM) goes by whole lines. A plain sheet has no grid at all (None is passed, not an empty grid)."""
+    safe: Margins | None = None
+    line_pitch_mm: float | None = None
+    first_line_mm: float | None = None
+
+    @property
+    def ruled(self) -> bool:
+        return bool(self.line_pitch_mm and self.line_pitch_mm > 0 and self.first_line_mm is not None)
+
+    def margins(self, chosen: Margins) -> Margins:
+        if self.safe is None:
+            return chosen
+        return Margins(*(max(getattr(chosen, s), getattr(self.safe, s)) for s in SIDES))
+
+    def on_line(self, y_mm: float) -> float:
+        """The first printed line at or below `y_mm` (y grows down the sheet)."""
+        if not self.ruled:
+            return y_mm
+        k = max(0, math.ceil((y_mm - self.first_line_mm) / self.line_pitch_mm - 1e-6))
+        return self.first_line_mm + k * self.line_pitch_mm
+
+    def pitch(self, needed_mm: float) -> float:
+        """The line pitch for text that needs `needed_mm`: a whole number of ruled lines."""
+        if not self.ruled:
+            return needed_mm
+        return max(1, math.ceil(needed_mm / self.line_pitch_mm - 1e-6)) * self.line_pitch_mm
+
+    def whole_lines(self, shift_mm: float) -> float:
+        """A move up or down the sheet, cut to whole ruled lines (towards no move)."""
+        if not self.ruled:
+            return shift_mm
+        return math.trunc(shift_mm / self.line_pitch_mm + (1e-6 if shift_mm >= 0 else -1e-6)) * self.line_pitch_mm
+
+    def to_json(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.safe is not None:
+            out["safe_margins_mm"] = {s: getattr(self.safe, s) for s in SIDES}
+        if self.ruled:
+            out["line_pitch_mm"], out["first_line_mm"] = self.line_pitch_mm, self.first_line_mm
+        return out
 
 
 @dataclass(frozen=True)

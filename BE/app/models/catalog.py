@@ -40,10 +40,27 @@ class PaperType(Base):
     specs: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")     # U6
     image_path: Mapped[str | None] = mapped_column(Text)        # 0030: the workshop's photo, path in the public media bucket
     image_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    face_path: Mapped[str | None] = mapped_column(Text)         # 0039: flat picture of one sheet, drawn under the sketch
+    face_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def image_url(self) -> str | None:
         return media.public_url(self.image_path)
+
+    @property
+    def face_url(self) -> str | None:
+        return media.public_url(self.face_path)
+
+    @property
+    def tone_hex(self) -> str | None:
+        """The sheet's colour (`specs.tone_hex`), for the web app to show a swatch; the sketch is drawn with it."""
+        item = (self.specs or {}).get("tone_hex")
+        return item.get("value") if isinstance(item, dict) else None
+
+    @property
+    def writing(self) -> dict[str, Any] | None:
+        from app.services import paper_look
+        return paper_look.writing(self)
 
 
 class PenType(Base):

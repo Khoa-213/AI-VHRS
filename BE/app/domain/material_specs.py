@@ -22,6 +22,15 @@ FIELDS: dict[str, dict[str, tuple[str, Any, str | None, str]]] = {
         "thickness_mm": ("num", (0.01, 2.0), "mm", "Độ dày"),
         "absorbency": ("enum", ("LOW", "MEDIUM", "HIGH"), None, "Độ thấm mực"),
         "tone_hex": ("hex", None, None, "Màu giấy"),
+        # 2026-11-30: what a printed sheet asks of the text (services/paper_look.py). The margins: how far the printed
+        # decoration reaches in from each edge. The ruling: the distance between two printed lines and the first line
+        # from the top edge. On a ruled sheet the text stands on the lines.
+        "margin_top_mm": ("num", (0, 150), "mm", "Lề trên tránh hoạ tiết in sẵn"),
+        "margin_bottom_mm": ("num", (0, 150), "mm", "Lề dưới tránh hoạ tiết in sẵn"),
+        "margin_left_mm": ("num", (0, 150), "mm", "Lề trái tránh hoạ tiết in sẵn"),
+        "margin_right_mm": ("num", (0, 150), "mm", "Lề phải tránh hoạ tiết in sẵn"),
+        "line_pitch_mm": ("num", (3, 40), "mm", "Khoảng cách giữa hai dòng kẻ in sẵn"),
+        "first_line_mm": ("num", (0, 300), "mm", "Dòng kẻ đầu tiên, tính từ mép trên tờ giấy"),
         "texture": ("enum", ("SMOOTH", "VELLUM", "LAID", "ROUGH"), None, "Bề mặt"),
         "brand": ("text", 80, None, "Hãng"),
         "supplier_sku": ("text", 60, None, "Mã nhà cung cấp"),

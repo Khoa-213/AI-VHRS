@@ -21,7 +21,7 @@ from app.models.studio import StudioDraft, StudioRevision
 from app.repositories.catalog import CatalogRepository
 from app.repositories.orders import OrderRepository
 from app.repositories.workshop import SketchRepository
-from app.services import audit, material_profiles, sketch_compare
+from app.services import audit, material_profiles, paper_look, sketch_compare
 from app.services import sketch_geometry as geo
 from app.services.certificates import CertificateService
 from app.services.stroke_ai import backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
@@ -85,16 +85,13 @@ class SketchService:
         ink = self.catalog.ink(order.ink_color_id) if order.ink_color_id else None
         pen = self.catalog.pen(order.pen_type_id) if order.pen_type_id else None
         profile = material_profiles.render_profile(self.session, order)          # U6: measured width when known
-        width = profile.line_width_mm if profile else (pen.stroke_width_mm if pen else None)
+        look = paper_look.render_args(paper, pen, ink, profile)      # the order's own paper, pen and ink (2026-11-30)
         image_paths: list[str] = []
         for i, page in enumerate(pages, start=1):
             page.preview_path = f"{base}/preview_p{i}.png"
             store.write(page.preview_path,                         # U2: visible AI mark, never in the strokes
                         watermark.apply_bytes(tj.render_preview(page), order.code, fmt="png"), "image/png")
-            img = render_image.render_jpeg(
-                page, ink_hex=ink.hex_code if ink else None,
-                stroke_width_mm=float(width) if width else None,
-                paper_surface=paper.surface if paper else None)
+            img = render_image.render_jpeg(page, **look)
             image_paths.append(f"{base}/sketch_p{i}.jpg")
             store.write(image_paths[-1], watermark.apply_bytes(img, order.code, fmt="jpg"), "image/jpeg")
         raw = tj.dumps(tj.to_dict(pages, eng))
@@ -542,7 +539,9 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
             seed=seed, v_max_mm_s=v_max, pen_category=category,
             chars=order.char_count or 0, font_loader=store.read,
             layout=first.layout if first else None,             # the first text row starts the joined text: offsets hold
-            style=style)
+            style=style,
+            # the printed sheet of the order's paper: the text keeps out of its decoration and stands on its lines
+            grid=paper_look.grid_of(catalog.paper(order.paper_type_id)) if order.paper_type_id else None)
 
 
 def learned_style(session: Session, store: ObjectStorage, order: Order, inputs) -> dict[str, Any]:
