@@ -230,8 +230,16 @@ def test_fu01_a_robot_can_be_halted_during_maintenance(client, robot, tech, swit
             run = client.post(url, headers=who, json={"kind": "RUN", "robot_id": robot})
             assert run.status_code == 503 and _err(run) == "MAINTENANCE"
             assert run.json()["error"]["details"]["allowed"] == ["PAUSE", "STOP"]
+        # FU-11: watching the robots and their alerts goes on (the desktop E-Stop takeover reads robot-status)
+        for who, url in ((tech[0], f"{T}/robot-status"), (tech[0], f"{T}/robots"), (tech[0], f"{T}/robots/{robot}/live"),
+                         (tech[0], f"{T}/alerts"), (manager, f"{M}/robot-status"), (manager, f"{M}/alerts"),
+                         (manager, f"{M}/robots/{robot}/live")):
+            r = client.get(url, headers=who)
+            assert r.status_code != 503, (url, r.text)
         r = client.get(f"{T}/jobs", headers=tech[0])
         assert r.status_code == 503 and _err(r) == "MAINTENANCE"                   # everything else still waits
+        r = client.get(f"{M}/robot-charts", headers=manager)
+        assert r.status_code == 503 and _err(r) == "MAINTENANCE"
     finally:
         client.put(f"{A}/runtime-switches/maintenance_mode", headers=admin,
                    json={"value": "off", "reason": WHY, "password": PASSWORD})

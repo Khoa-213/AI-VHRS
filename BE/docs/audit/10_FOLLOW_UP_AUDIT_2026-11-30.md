@@ -40,7 +40,7 @@ Không thấy lỗi bảo mật nghiêm trọng mới. Có **2 vấn đề quan 
 - **Công tắc hệ thống tới tích hợp**: SMS, vận chuyển, cổng thanh toán, nhà cung cấp AI đều đọc cấu hình mỗi lần dùng, nên đổi công tắc có tác dụng ngay (không có đối tượng nào giữ cấu hình từ lúc khởi động, trừ CORS và cảnh báo độ dài JWT_SECRET, không phải công tắc).
 - **Test**: BE 1.292 đạt / 5 bỏ qua, robot agent 233 đạt / 3 bỏ qua (Postgres cục bộ, cùng ngày).
 
-## 4. Chưa làm trong đợt này
+## 4. Chưa làm trong đợt này (ba mục đầu đã làm ở mục 6)
 
 - Đối chiếu từng trường request / response giữa web và BE (mới đối chiếu đường dẫn và phương thức).
 - Phần giao diện của DesktopApp (`DesktopApp/lib`, khoảng 18.300 dòng): mới đọc phần lưu token, mật khẩu và khởi động agent.
@@ -64,3 +64,51 @@ Không thấy lỗi bảo mật nghiêm trọng mới. Có **2 vấn đề quan 
 | FU-10 | Có đường sửa: Manager nhập lề và dòng kẻ đo trên tờ thật (`writing` khi thêm / sửa giấy, `source = MEASURED`; form vùng viết của 0040); dữ liệu hiện có vẫn là ước lượng cho tới khi đo. | `services/manager_catalog.py` |
 
 Test: `tests/test_paper_sheet_and_forms.py` (FU-01, 02, 04, 06), `tests/test_api_admin_reports.py` (FU-03), `robot_agent/tests/test_server_api.py` (FU-09). Chạy trên Postgres cục bộ; chưa chạy trên Supabase.
+
+## 6. Ba mục còn lại của mục 4 (cùng ngày, chỉ đọc)
+
+Cách làm: không sửa code, không ghi DB; trên Supabase chỉ chạy truy vấn đọc trong giao dịch `read only`. Script kiểm nằm ngoài repo (thư mục tạm của phiên).
+
+### 6.1 Đối chiếu từng trường giữa web và BE
+
+Dùng trình kiểm kiểu TypeScript của web để lấy chính xác, ở mỗi lời gọi `api<T>(...)` trong `FE/src`, các trường web gửi đi (kiểu của `body`), các trường web đọc về (kiểu `T`, kể cả một tầng lồng nhau) và giá trị enum; rồi so với schema OpenAPI của BE ở nhánh `BE` (0043).
+
+- 253 lời gọi. Đường dẫn: tất cả có route; 10 đường dẫn ghép động (`/catalog/pens${q}`, `/orders/${id}/sketch/${undo|redo}`, `/manager/reviews/${id}/${hide|unhide}`, danh sách chat...) kiểm tay, đều có route và đúng tên tham số query.
+- **Thân request: 109 / 109 khớp**: không trường nào bị BE bỏ qua, không thiếu trường bắt buộc. 27 trường enum web gửi đều nằm trong enum của BE. 17 tham số query đều có.
+- **Response: 197 kiểu kiểm được**, không trường bắt buộc nào web đọc mà BE không gửi. Các chỗ máy báo đều không gây lỗi: web dùng một kiểu `Order` cho mọi lời gọi (danh sách và kết quả các thao tác không có `inputs`, `warnings`, `pickup_cancel_at`), nhưng sau mỗi thao tác web bỏ kết quả và tải lại đơn; `inputs[].file_url`, `download_url`, `language` của chính sách là trường thừa (web có đường dự phòng).
+- Nhãn hiển thị: đủ khoá dịch cho cả 15 trạng thái đơn, 11 trạng thái sản xuất, 3 loại đơn của BE.
+
+### 6.2 DesktopApp
+
+Đã đọc: lớp gọi API (`tech_api.dart`, `robot_api.dart`, `auth_repository.dart`, `notification_api.dart`), xử lý lỗi (`error_handler.dart`), 33 hàm `fromJson`, màn dừng khẩn (`estop.dart`), màn điều khiển robot (`robot_control_screen.dart`). Chưa đọc từng màn còn lại (giao diện danh sách, ảnh, kho).
+
+- **48 / 48 lời gọi tới BE khớp** đường dẫn, phương thức, trường gửi đi và trường bắt buộc. **31 bộ đọc JSON khớp** schema trả về (3 chỗ máy báo: ghép nhầm schema hoặc trường không bắt buộc, `avatar_url` là trường thừa).
+- App hiện nguyên câu báo lỗi tiếng Việt của BE, nên các mã mới (`MAINTENANCE`, `PASSWORD_CHANGE_REQUIRED`, `SAVED_POSITION_MISFIT`...) vẫn đọc được lý do.
+- PAUSE một chạm là gửi; STOP có hộp xác nhận vì là kết thúc lần chạy (hợp lý, PAUSE và nút dừng khẩn trên robot vẫn tức thì).
+
+### 6.3 Migration 0002–0032
+
+- Phần `upgrade` không có lệnh xoá bảng, xoá cột, xoá dữ liệu hay đổi kiểu cột.
+- 8 lệnh DROP trong `upgrade` đều là xoá rồi tạo lại có chủ đích: mở rộng ràng buộc (0006, 0013, 0022), tạo lại trigger (0008, 0016, 0017), thay unique index bằng bản hẹp hơn (0012: chỉ khoá Manager là duy nhất; 0031: một đơn có nhiều cuộc trò chuyện).
+- Trên Supabase có đủ 24 bảng, 40 index, 15 ràng buộc, 3 trigger, 4 hàm do các migration này tạo; 2 index không còn là 2 cái đã được 0012 và 0031 thay.
+- `downgrade` có mất dữ liệu ở vài chỗ (0012 xoá khoá phiên, 0031 không chạy được khi đơn đã có hai cuộc trò chuyện); đều đã ghi trong mô tả của migration.
+
+### 6.4 Phát hiện mới
+
+| Mã | Mức | Vấn đề | Đề xuất |
+|---|---|---|---|
+| FU-11 | **Quan trọng** | Bảo trì mức `all` chặn cả các route Technical Staff / Manager dùng để **theo dõi** robot: `GET /technician/robot-status` (màn phủ "Bấm E-Stop ngay" của app desktop lấy cảnh báo từ đây), màn xem trực tiếp, xác nhận cảnh báo. Bản sửa FU-01 mới chỉ mở lệnh PAUSE / STOP. Trong lúc bảo trì, cảnh báo E-Stop mới không hiện trên app (bộ an toàn của agent và nút dừng khẩn trên robot vẫn hoạt động). | Cho Technical Staff và Manager đi qua bảo trì ở các route chỉ đọc trạng thái robot / cảnh báo và route xác nhận cảnh báo. |
+| FU-12 | Thấp | Tài khoản phải đổi mật khẩu (0042): web và app desktop chưa tự chuyển sang màn đổi mật khẩu, chỉ hiện câu báo lỗi; app desktop có màn đổi mật khẩu trong Cài đặt. Agent đăng nhập bằng tài khoản đó cũng nhận 403 tới khi đổi. | Web và app desktop bắt `PASSWORD_CHANGE_REQUIRED` và mở màn đổi mật khẩu (đã ghi ở `FE_API_GUIDE.md` 7z-16). |
+| FU-13 | Thấp | App desktop: khi một lệnh điều khiển (ví dụ PAUSE) đang chờ kết quả, các nút điều khiển khác, kể cả STOP, bị khoá tới khi lệnh trước trả lời hoặc hết hạn (`_controlBusy`). | Cho STOP gửi ngay cả khi lệnh trước đang chờ. |
+| FU-14 | Ghi nhận | Web và app desktop chưa dùng các trường của 0040–0043 (khổ mới, chiều giấy, `save_position`, `ruled_lines`); form giấy của web chỉ có A6 / A5 / A4. Không làm hỏng dữ liệu: form sửa giấy chỉ gửi `is_active` và `unit_price`. | Phiên FE và DesktopApp làm theo `FE_API_GUIDE.md` 7z-16. |
+
+## 7. Đã xử lý FU-11 … FU-14 (cùng ngày, chủ dự án: "Sửa hết và commit đi")
+
+| Mã | Kết quả | Sửa ở đâu |
+|---|---|---|
+| FU-11 | Đã sửa. Lúc bảo trì, Technical Staff và Manager vẫn đọc trạng thái robot, màn xem trực tiếp, cảnh 3D, danh sách cảnh báo, xác nhận / đóng cảnh báo và báo cảnh báo; biểu đồ và mọi việc khác vẫn chờ bảo trì. | `BE/app/api/deps.py` (`_WATCH_ROUTES`), test `test_fu01_a_robot_can_be_halted_during_maintenance` |
+| FU-12 | Đã sửa. Web: màn phủ "Đặt mật khẩu của riêng bạn" khi đăng nhập trả `must_change_password` hoặc API trả `PASSWORD_CHANGE_REQUIRED`; form tạo tài khoản của Admin cho để trống mật khẩu và hiện mật khẩu tạm một lần (nút chép). App desktop: chuyển thẳng tới Cài đặt với dòng nhắc, chỉ Cài đặt mở được tới khi đổi. **Thêm một lỗi sẵn có đã sửa**: sau khi đổi mật khẩu trong app desktop, app vẫn khởi động agent bằng mật khẩu cũ (agent bị từ chối); nay dùng mật khẩu mới. | `FE/src/components/ui/PasswordChangeScreen.tsx`, `store.ts`, `api.ts`, `pages/admin/Accounts.tsx`; `DesktopApp/lib/.../user.dart`, `auth_notifier.dart`, `desktop_router.dart`, `settings_screen.dart` |
+| FU-13 | Đã sửa. STOP gửi được cả khi một lệnh điều khiển trước (PAUSE) còn chờ kết quả. | `DesktopApp/lib/.../robot_control_screen.dart` |
+| FU-14 | Đã làm. Web: form giấy có khổ mới (A4 … SQ150), chiều giấy, số đo thật (bắt buộc với giấy mới), lề và dòng kẻ, sửa được trên giấy đã có; không còn ô mã ở giấy / bút / mẫu chữ / robot; bút để trống lực thì dùng mẫu và hiện nhãn "lực ấn theo mẫu, chưa đo". App desktop: bước hiệu chuẩn bằng file có ô "lưu luôn 4 góc làm toạ độ" (`save_position`), hiện tờ giấy của job và toạ độ robot của từng dòng kẻ. | `FE/src/pages/staff/Materials.tsx`, `Catalog.tsx`, `services/manage.ts`; `DesktopApp/lib/.../job_setup.dart`, `job.dart` |
+
+Kèm theo: công cụ sinh chữ của app desktop (`DesktopApp/tool/gen_i18n.dart`) hỏng từ commit `04a7c0a` của web (dòng dịch có giá trị là hằng số); đã cho nó bỏ qua các dòng đó và sinh lại. Kiểm: web `tsc -b`, `i18n:check`, `build` đạt; app desktop `flutter analyze` (3 ghi chú cũ ở `real_switch.dart`), `flutter test` 167 đạt; BE xem PROJECT_STATUS. Chưa thử trên trình duyệt / máy trạm thật.

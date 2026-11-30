@@ -121,6 +121,24 @@ void main() {
       expect(p(const WritingArea(marginTopMm: 45, linePitchMm: 8, firstLineMm: 30)), WritingAreaProblem.rulingOutside);
     });
 
+    test('0041: with the Manager orientation the form checks the class lying that way, as the backend does', () {
+      expect(nominalMm('A5', 'PORTRAIT'), (148.0, 210.0));
+      expect(nominalMm('A8', 'LANDSCAPE'), (74.0, 52.0));
+      expect(nominalMm('SQ150', 'LANDSCAPE'), (150.0, 150.0));
+      final (lw, lh) = nominalMm('A5', 'LANDSCAPE');
+      WritingAreaProblem? land(double w, double h) =>
+          WritingArea(sheetWidthMm: w, sheetHeightMm: h).problem(standardWidthMm: lw, standardHeightMm: lh, orientation: 'LANDSCAPE');
+      expect(land(200, 140), isNull);
+      expect(land(140, 200), WritingAreaProblem.orientation, reason: 'a landscape sheet is wider than high');
+      expect(land(219, 150), isNull, reason: 'up to 10 mm over the class on a side');
+      expect(land(221, 150), WritingAreaProblem.overClass);
+      final (pw, ph) = nominalMm('A5', 'PORTRAIT');
+      expect(const WritingArea(sheetWidthMm: 210, sheetHeightMm: 148).problem(standardWidthMm: pw, standardHeightMm: ph, orientation: 'PORTRAIT'),
+          WritingAreaProblem.orientation, reason: 'turned a quarter it is no longer the portrait paper the Manager entered');
+      expect(PaperOnRobot.fromJson({'id': 1, 'name': 'x', 'size': 'A5', 'orientation': 'LANDSCAPE'}).orientation, 'LANDSCAPE');
+      expect(PaperOnRobot.fromJson({'id': 1, 'name': 'x', 'size': 'A5'}).orientation, isNull, reason: 'an older server');
+    });
+
     test('a sheet is named as the backend names it', () {
       expect(sheetKeyOf(112, 165), '112x165');
       expect(sheetKeyOf(112.3, 165), '112.5x165');

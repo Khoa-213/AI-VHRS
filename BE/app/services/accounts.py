@@ -1,5 +1,5 @@
 """Profile (FR-02) and account administration (FR-51, BR-01)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, select
@@ -9,12 +9,16 @@ from app.core import security
 from app.core.errors import AppError
 from app.integrations.locations import normalize_address
 from app.models.account import AuthSession, Account, AccountStatus, RoleCode
+from app.models.ops import JobStatus, ProductionJob, RobotAgent
 from app.repositories.accounts import AccountRepository
 from app.repositories.sessions import SessionRepository
 from app.services import audit, phone_reminders
 
 # BR-01: Admin creates internal accounts; Admin itself is system-provisioned.
 INTERNAL_ROLES = {RoleCode.STAFF.value, RoleCode.TECHNICAL_STAFF.value, RoleCode.MANAGER.value}
+# 2026-11-30 (owner): a technician whose desktop app is connected counts as "using the app" while its agent key was seen this
+# recently (the agent inside the app syncs every few seconds and writes last_seen_at every 10 s).
+APP_IN_USE_S = 120
 
 
 class ProfileService:
@@ -175,6 +179,8 @@ class AccountAdminService:
         if acc.role.code not in INTERNAL_ROLES:
             raise AppError(422, "ROLE_NOT_ALLOWED", "Chỉ đặt được mật khẩu cho tài khoản Staff, Technical Staff hoặc Manager. "
                            "Với khách hàng, hãy gửi email đặt lại mật khẩu.")
+        if acc.role.code == RoleCode.TECHNICAL_STAFF.value:
+            self._refuse_while_in_app(acc)
         reason = (reason or "").strip()
         if len(reason) < 10:
             raise AppError(422, "REASON_REQUIRED", "Đặt mật khẩu cho người khác cần ghi lý do (ít nhất 10 ký tự).")
@@ -187,6 +193,29 @@ class AccountAdminService:
         audit.record(self.session, actor_id=self.actor.id, action="ACCOUNT_PASSWORD_SET", entity_type="account",
                      entity_id=acc.id, new={"sessions_revoked": True}, reason=reason, ip=self.ip)
         return acc
+
+    def _refuse_while_in_app(self, acc: Account) -> None:
+        """2026-11-30 (owner): a new password signs the account out everywhere, so it is not set for a technician who is using
+        the desktop app: its agent was seen in the last APP_IN_USE_S seconds, or one of their jobs is writing or paused on the
+        robot. Technicians only; the Admin waits until the technician closes the app (or the job ends)."""
+        since = datetime.now(timezone.utc) - timedelta(seconds=APP_IN_USE_S)
+        seen = self.session.scalar(select(func.max(RobotAgent.last_seen_at)).where(
+            RobotAgent.account_id == acc.id, RobotAgent.kind == "SESSION", RobotAgent.revoked_at.is_(None),
+            RobotAgent.last_seen_at >= since))
+        jobs = list(self.session.scalars(select(ProductionJob.id).where(
+            ProductionJob.technician_id == acc.id, ProductionJob.status.in_([JobStatus.WRITING, JobStatus.PAUSED]))
+            .order_by(ProductionJob.id)))
+        if seen is None and not jobs:
+            return
+        why = []
+        if seen is not None:
+            why.append("ứng dụng máy trạm của kỹ thuật viên đang kết nối")
+        if jobs:
+            why.append("đang có job viết hoặc tạm dừng trên robot (" + ", ".join(f"#{j}" for j in jobs) + ")")
+        raise AppError(409, "TECHNICIAN_IN_APP", "Không đặt mật khẩu khi kỹ thuật viên đang dùng ứng dụng: " + "; ".join(why)
+                       + ". Đổi mật khẩu sẽ đăng xuất họ giữa chừng; chờ họ đóng ứng dụng rồi thử lại.",
+                       {"app_seen_at": seen.isoformat() if seen else None, "active_jobs": jobs,
+                        "in_use_window_s": APP_IN_USE_S})
 
     def update(self, account_id: int, *, status: AccountStatus | None, role_code: str | None,
                reason: str | None, force: bool = False, full_name: str | None = None, phone: str | None = None,

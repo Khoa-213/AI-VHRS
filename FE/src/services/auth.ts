@@ -13,6 +13,8 @@ export interface Account {
   addresses: unknown[]
   created_at: string
   last_login_at: string | null
+  /** 0042: the Admin chose the password; every other call answers 403 PASSWORD_CHANGE_REQUIRED until it is changed. */
+  must_change_password?: boolean
 }
 
 /** What a sign-in may ask the person to do next (`TokenOut.reminders`, 2026-11-26); usually nothing. */
@@ -53,6 +55,7 @@ export function toUser(a: Account): User {
     phoneVerified: a.phone_verified,
     apiRole: a.role,
     role,
+    mustChangePassword: !!a.must_change_password,
   }
 }
 

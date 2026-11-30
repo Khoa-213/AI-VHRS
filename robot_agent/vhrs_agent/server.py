@@ -713,7 +713,7 @@ class AgentService:
     def real_gate(self, job_id: int) -> dict[str, Any]:
         f = self.cfg.run_dir / REAL_ENABLE_FILE
         hint = ("Bấm 'Bật REAL' cho job này trên màn hình máy trạm, hoặc chạy: "
-                f"python -m vhrs_agent.cli real-enable --job {job_id} --minutes 30")
+                f"python -m vhrs_agent.cli real-enable --job {job_id} --minutes {REAL_ENABLE_MAX_MINUTES}")
         if not f.exists():
             raise ApiError(403, "REAL_NOT_ENABLED_ON_SITE", "Chạy robot thật cần người ở máy trạm bật cho đúng job này. " + hint)
         try:

@@ -6,15 +6,17 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/widgets.dart';
+import '../../data/agent_process.dart';
 import '../../data/providers.dart';
 import '../../domain/calibration.dart';
 import '../../domain/job.dart';
+import '../../domain/paper_position.dart';
 import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
+import '../screens/robot_screen.dart';
 import 'job_flow.dart';
 import 'job_widgets.dart';
 import 'my_robots.dart';
-import 'real_switch.dart';
 import 'tech_ui.dart';
 
 // ─── Steps ───────────────────────────────────────────────────────────
@@ -55,7 +57,7 @@ List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotComma
     JobStep('prepare', done: prepared, why: j.downloadedAt == null || !verified ? 'tw.why.download' : j.robotId == null ? 'tw.why.robot' : null),
     JobStep('calibrate', done: started || calibrated, why: prepared ? null : 'tw.why.prepare'),
     JobStep('load', done: loaded, why: calibrated ? null : 'tw.why.calibrate'),
-    JobStep('real', manual: true, why: prepared ? null : 'tw.why.prepare'),
+    JobStep('real', manual: true, why: loaded ? null : 'tw.why.load'),
     JobStep('preflight', done: checked, why: loaded ? null : 'tw.why.load'),
     JobStep('simulate', done: simulated, why: calibrated ? null : 'tw.why.calibrate'),
     JobStep('dryRun', done: finished || ran(CommandKind.dryRun), why: simulated ? null : 'tw.why.simulate'),
@@ -66,11 +68,12 @@ List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotComma
 }
 
 /// Steps done on the robot control page: robot control opens when one of them is the job's current step.
-const robotSteps = {'load', 'preflight', 'simulate', 'dryRun', 'write'};
+const robotSteps = {'load', 'real', 'preflight', 'simulate', 'dryRun', 'write'};
 
 /// The workstation command that allows the real arm for this job: shown where the app does not run that robot's agent.
-/// On the workstation itself the REAL step is a button (`RealSwitch`, the agent's local API; still no backend API).
-String realEnableCommand(int jobId) => 'real-enable --config agent.json --job $jobId --minutes 30';
+/// On the workstation itself the REAL step is a button on the robot control page, after LOAD (`RealSwitch`, the agent's
+/// local API; still no backend API).
+String realEnableCommand(int jobId) => 'real-enable --config agent.json --job $jobId --minutes $realMinutes';
 
 /// Vertical list of the job's steps: ✓ for done, the current step in ink, a lock and the reason for one that waits.
 class JobStepList extends ConsumerWidget {
@@ -186,9 +189,7 @@ class _StepRow extends ConsumerWidget {
                       ),
                     if (s.manual && !locked) ...[
                       const SizedBox(height: 4),
-                      Text(t('tw.realHelp'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
-                      const SizedBox(height: 8),
-                      RealSwitch(jobId: jobId, robotId: robotId, fallback: CopyCommand(command: realEnableCommand(jobId))),
+                      Text(t('dk.ctl.here'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
                     ],
                   ],
                 ),
@@ -396,12 +397,16 @@ class CalibrationCard extends ConsumerStatefulWidget {
 }
 
 class _CalibrationCardState extends ConsumerState<CalibrationCard> {
-  /// 'saved', 'file' or 'manual'.
-  late String _mode = widget.detail.savedPosition != null ? 'saved' : 'file';
+  /// 'saved', 'corners', 'file' or 'manual'. Without a saved position for the sheet, measuring its 4 corners with the robot
+  /// comes first (0041).
+  late String _mode = widget.detail.savedPosition != null ? 'saved' : (widget.detail.job.robotId != null ? 'corners' : 'file');
+  String? _cornersError;
   bool get _manual => _mode == 'manual';
   String? _fileName;
   Map<String, dynamic>? _fileBody;
   String? _fileError;
+  /// backend 0041: the file's first four points are the sheet's corners; save them as the robot's position for this sheet
+  bool _savePosition = false;
 
   final Map<String, bool> _checks = {for (final k in calibrationChecklist) k: false};
   final _offset = TextEditingController();
@@ -459,6 +464,100 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
     );
   }
 
+  /// 0041: reads the four corners of the order's sheet in a dialog; on Save the job is calibrated on them
+  /// (`save_position: true`) and they become the robot's position for that sheet.
+  Future<void> _measureCorners() async {
+    final t = ref.read(tProvider);
+    final d = widget.detail;
+    final robot = d.job.robotId;
+    final offset = _savedOffset ?? 0.0;
+    if (robot == null || offset.isNaN) return;
+    final clears = d.job.simulationPassed != null || d.calibration != null;
+    if (clears && !await confirmAction(context, t, t('td.cal.confirmRedo'))) return;
+    if (!mounted) return;
+    setState(() => _cornersError = null);
+    final RobotPapers data;
+    try {
+      data = await ref.read(techApiProvider).paperPositions(robot);
+    } catch (e) {
+      if (mounted) setState(() => _cornersError = techErrorText(t, e));
+      return;
+    }
+    if (!mounted) return;
+    final s = d.sheet;
+    final key = s?.sheet ?? d.paperSize;
+    PaperKind? kind;
+    for (final k in data.sizes) {
+      if (k.size == key) kind = k;
+    }
+    if (kind == null && s != null && s.widthMm > 0 && s.heightMm > 0) {
+      kind = PaperKind(size: s.sheet, widthMm: s.widthMm, heightMm: s.heightMm);
+    }
+    if (kind == null) {
+      setState(() => _cornersError = t('dk.cal.c.noSheet'));
+      return;
+    }
+    final paper = kind;
+    final checks = Map.of(_checks);
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => MeasurePaperDialog(
+        data: data,
+        paper: paper,
+        saveForJob: (corners, motion) => ref.read(techApiProvider).calibrateCorners(d.job.id,
+            checklist: checks, forceZeroOffset: offset, corners: corners, frameTransform: motion),
+      ),
+    );
+    if (saved == true && mounted) {
+      ref.invalidate(paperPositionsProvider(robot));
+      await widget.run(() async {});                       // loads the job again
+    }
+  }
+
+  /// The corners mode: why the corners are measured, the checklist, the force zero and the button to the dialog.
+  List<Widget> _cornersPart(T t, bool off, List<Widget> checklist, Widget offsetField) {
+    const small = TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4);
+    final d = widget.detail;
+    if (d.job.robotId == null) {
+      return [Text(t('dk.cal.noRobot'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4))];
+    }
+    final offset = _savedOffset;
+    final badOffset = offset != null && offset.isNaN;
+    return [
+      Text(t('dk.cal.c.help'), style: small),
+      if (d.savedPosition != null) ...[
+        const SizedBox(height: 4),
+        Text(t('dk.cal.c.replaces'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
+      ],
+      const SizedBox(height: 12),
+      ...checklist,
+      const SizedBox(height: 8),
+      offsetField,
+      if (badOffset) ...[
+        const SizedBox(height: 8),
+        Text(t('td.cal.number'), style: const TextStyle(fontSize: 13, color: AppColors.error, height: 1.4)),
+      ],
+      if (_cornersError != null) ...[
+        const SizedBox(height: 8),
+        Semantics(
+          liveRegion: true,
+          child: Text(_cornersError!, style: const TextStyle(fontSize: 13, color: AppColors.error, height: 1.4)),
+        ),
+      ],
+      const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TechButton(
+          t('dk.cal.c.open'),
+          key: const ValueKey('cal-corners-open'),
+          small: true,
+          onPressed: off || badOffset || _checks.values.any((v) => !v) ? null : _measureCorners,
+        ),
+      ),
+    ];
+  }
+
   Future<void> _send(Map<String, dynamic> body) async {
     final t = ref.read(tProvider);
     final d = widget.detail;
@@ -490,15 +589,15 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
           const SizedBox(height: 6),
           Text(t('dk.cal.savedNoneHint'), style: small),
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TechButton(
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            TechButton(t('dk.cal.c.mode'), small: true, onPressed: off ? null : () => setState(() => _mode = 'corners')),
+            TechButton(
               t('dk.cal.savedGo'),
               small: true,
               style: CustomButtonStyle.outline,
               onPressed: () => context.go('/tech/robot?robot=$robot${d.paperSize == null ? '' : '&size=${d.paperSize}'}'),
             ),
-          ),
+          ]),
         ],
       ];
     }
@@ -598,16 +697,49 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
             t('tw.step.calibrate'),
             tag: cal == null ? null : t(cal.isValid ? 'td.api.passed' : 'td.api.notPassed'),
           ),
+          if (widget.detail.sheet != null) ...[
+            Text(
+              t(widget.detail.sheet!.measured ? 'dk.cal.sheetMeasured' : 'dk.cal.sheetStandard', {
+                'w': widget.detail.sheet!.widthMm.toStringAsFixed(1),
+                'h': widget.detail.sheet!.heightMm.toStringAsFixed(1),
+              }),
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (widget.detail.ruledLines.isNotEmpty) ...[
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(t('dk.cal.lines', {'n': widget.detail.ruledLines.length}), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              subtitle: Text(t('dk.cal.linesHint'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              children: [
+                for (final l in widget.detail.ruledLines)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: MonoText(
+                      '${l.no.toString().padLeft(2)}  y ${l.yMm.toStringAsFixed(1)} mm   '
+                      '(${l.start.x.toStringAsFixed(2)}, ${l.start.y.toStringAsFixed(2)}, ${l.start.z.toStringAsFixed(2)}) → '
+                      '(${l.end.x.toStringAsFixed(2)}, ${l.end.y.toStringAsFixed(2)}, ${l.end.z.toStringAsFixed(2)})',
+                      size: 12,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           Text(t('td.cal.clears'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
             modeButton(t('dk.cal.saved'), _mode == 'saved', () => setState(() => _mode = 'saved')),
+            modeButton(t('dk.cal.c.mode'), _mode == 'corners', () => setState(() => _mode = 'corners')),
             modeButton(t('td.cal.file'), _mode == 'file', () => setState(() => _mode = 'file')),
             modeButton(t('td.cal.manual'), _manual, () => setState(() => _mode = 'manual')),
           ]),
           const SizedBox(height: 16),
           if (_mode == 'saved')
             ..._savedPart(t, off, checklist, offsetField)
+          else if (_mode == 'corners')
+            ..._cornersPart(t, off, checklist, offsetField)
           else if (_mode == 'file') ...[
             Text(t('td.cal.help'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
             const SizedBox(height: 12),
@@ -616,7 +748,7 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
               TechButton(
                 t('td.cal.send'),
                 small: true,
-                onPressed: off || _fileBody == null ? null : () => _send(_fileBody!),
+                onPressed: off || _fileBody == null ? null : () => _send({..._fileBody!, if (_savePosition) 'save_position': true}),
               ),
             ]),
             if (_fileError != null || _fileBody != null) ...[
@@ -629,6 +761,19 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
                 ),
               ),
             ],
+            if (_fileBody != null && (_fileBody!['probe_points'] as List).length >= 4)
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  value: _savePosition,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(t('dk.cal.savePosition', {'sheet': widget.detail.paperSize ?? ''}), style: const TextStyle(fontSize: 14)),
+                  subtitle: Text(t('dk.cal.savePositionHint'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  onChanged: off ? null : (v) => setState(() => _savePosition = v ?? false),
+                ),
+              ),
           ] else ...[
             ...checklist,
             const SizedBox(height: 8),
