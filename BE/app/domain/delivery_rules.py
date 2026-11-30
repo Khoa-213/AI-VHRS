@@ -26,7 +26,10 @@ class DeliveryRuleError(ValueError):
 
 # ---------------------------------------------------------------------------------------------- assumptions (kept in one place)
 # SRS FR-21: "hộp phẳng A5/A4, ống cứng cho poster". The paper is at most A4 (LI-06), so no poster tube is ever needed here.
-PACKAGE_BY_PAPER = {"A6": "FLAT_BOX_A5", "A5": "FLAT_BOX_A5", "A4": "FLAT_BOX_A4"}
+PACKAGE_BY_PAPER = {"A6": "FLAT_BOX_A5", "A5": "FLAT_BOX_A5", "A4": "FLAT_BOX_A4",
+                    # 0041: the flat A5 box is 23 x 17 cm inside the carrier's sizes (carrier_rules.BOX); B5 (17.6 x 25 cm) is not
+                    "A7": "FLAT_BOX_A5", "A8": "FLAT_BOX_A5", "B6": "FLAT_BOX_A5", "DL": "FLAT_BOX_A5", "SQ150": "FLAT_BOX_A5",
+                    "B5": "FLAT_BOX_A4"}
 PICKUP_MIN_MINUTES, PICKUP_MAX_MINUTES = 15, 240      # length of the appointment window
 PICKUP_HORIZON_DAYS = 30                              # how far ahead a pickup can be booked
 MONEY_STEP = Decimal(100)

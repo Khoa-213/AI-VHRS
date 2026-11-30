@@ -1,15 +1,16 @@
 """Schemas for the workshop side (Staff / Manager): queue, intake, sketches, quotations, messages, privacy."""
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.api.order_schemas import InputOut, OrderOut, _ORM
 from app.models.order import ComplexityLevel, OrderStatus, OrderType
 from app.models.sketch import AdjustmentStatus, QuotationStatus
 
-PaperSizeLit = Literal["A6", "A5", "A4"]
+# 0040 / 0041: a sheet, "A4" / "A5" / "A6" or "WxH" in mm (stroke_ai.trajectory.sheet_key), as the sketch pages name it
+PaperSizeLit = Annotated[str, StringConstraints(pattern=r"^(A4|A5|A6|[0-9]{2,3}(\.5)?x[0-9]{2,3}(\.5)?)$")]
 RejectReasonLit = Literal["TOO_OLD", "DAMAGED", "MISSING_CONTENT", "PROHIBITED_CONTENT", "OTHER"]
 
 

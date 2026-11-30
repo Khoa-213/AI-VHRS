@@ -305,6 +305,19 @@ def _margins(raw: Any) -> Margins | None:
     return Margins(**values)
 
 
+def fit_small_sheet(margins: Margins, width_mm: float, height_mm: float) -> Margins:
+    """0041 (2026-11-30): the default 15 mm margins leave less than the minimum writing area on a small card (an A8 card is
+    52 mm across). Along each direction where both margins are still the default and the area would be too small, both
+    shrink evenly to what leaves exactly the minimum (never under MARGIN_MIN_MM). Margins chosen otherwise are kept, and
+    the paper's printed decoration (PaperGrid.safe) is applied after this."""
+    top, bottom, left, right = margins.top, margins.bottom, margins.left, margins.right
+    if top == bottom == MARGIN_DEFAULT_MM and height_mm - top - bottom < MIN_WRITING_AREA_MM:
+        top = bottom = max(MARGIN_MIN_MM, (height_mm - MIN_WRITING_AREA_MM) / 2)
+    if left == right == MARGIN_DEFAULT_MM and width_mm - left - right < MIN_WRITING_AREA_MM:
+        left = right = max(MARGIN_MIN_MM, (width_mm - MIN_WRITING_AREA_MM) / 2)
+    return Margins(top, bottom, left, right)
+
+
 def check_area(margins: Margins, width_mm: float, height_mm: float, paper_size: str) -> None:
     """The margins must leave a writing area on the sheet (the sheet is known only when the sketch or preview is made)."""
     w, h = width_mm - margins.left - margins.right, height_mm - margins.top - margins.bottom

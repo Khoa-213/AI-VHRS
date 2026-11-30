@@ -40,6 +40,9 @@ FIELDS: dict[str, dict[str, tuple[str, Any, str | None, str]]] = {
         "ink_base": ("enum", ("OIL", "GEL", "WATER", "PIGMENT", "ALCOHOL"), None, "Gốc mực"),
         "line_life_m": ("num", (1, 100000), "m", "Độ dài nét viết được"),
         "needs_priming": ("bool", None, None, "Cần mồi mực trước khi viết"),
+        # 2026-11-30: the force band and speed of a pen added without them are its category's preset (PRESET) until somebody
+        # types the pen's own values (MEASURED)
+        "force_profile": ("enum", ("PRESET", "MEASURED"), None, "Lực ấn và tốc độ"),
         "brand": ("text", 80, None, "Hãng"),
         "supplier_sku": ("text", 60, None, "Mã nhà cung cấp"),
     },

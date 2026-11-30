@@ -21,6 +21,12 @@ class PaperOut(_ORM):
     gsm: int
     surface: str
     size: str
+    orientation: str = Field(default="PORTRAIT", description="0041: PORTRAIT (dọc) / LANDSCAPE (ngang): chiều viết của tờ giấy")
+    sheet: str = Field(default="", description=(
+        "0040 / 0041: tờ giấy BE dùng để vẽ phác thảo và robot viết: `A4` / `A5` / `A6` hoặc `RỘNGxCAO` mm (ví dụ `75x51`): "
+        "số đo thật nếu đã đo, không thì kích thước chuẩn của khổ theo chiều viết"))
+    sheet_mm: list[float] = Field(default_factory=list, description="[rộng, cao] mm của `sheet`")
+    sheet_measured: bool = Field(default=False, description="true: `sheet` là số đo thật của tờ giấy")
     unit_price: Decimal
     image_url: str | None = Field(default=None, description="ảnh thật của loại giấy do xưởng tải lên (WebP, công khai); null: chưa có")
     face_url: str | None = Field(default=None, description=(

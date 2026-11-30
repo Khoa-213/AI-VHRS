@@ -26,7 +26,7 @@ Mô hình robot là URDF + STL **của hãng** (`FAIR-INNOVATION/frcobot_ros2`, 
 
 ## Chạy đúng kiến trúc: gọi RA BE (khuyến nghị, đường chính)
 
-Máy trạm không cần mở cổng nào. **Cách chính: đăng nhập technical staff** (`VHRS_TECH_EMAIL`, `VHRS_TECH_PASSWORD`; thêm `"robot_id"` vào `agent.json` nếu phụ trách nhiều robot): agent tự xin khoá phiên ~4 giờ, tự gia hạn êm, bị từ chối `ROBOT_IN_USE` nếu robot đang do app khác điều khiển, và trả khoá khi thoát. Cách phụ: Manager cấp khoá cố định (`POST /manager/robots/{id}/agent-key`, hiện một lần) rồi đặt `VHRS_AGENT_KEY`. `agent.json` cần `backend_url`, `modes`, `run_dir` (và `"lan_server": false` nếu không muốn trang LAN); khoá đặt bằng biến môi trường, không ghi vào file:
+Máy trạm không cần mở cổng nào. **Cách chính: đăng nhập technical staff** (`VHRS_TECH_EMAIL`, `VHRS_TECH_PASSWORD`; thêm `"robot_id"` vào `agent.json` nếu phụ trách nhiều robot): agent tự xin khoá phiên ~4 giờ, tự gia hạn êm, bị từ chối `ROBOT_IN_USE` nếu robot đang do app khác điều khiển, và trả khoá khi thoát. Cách phụ: Manager cấp khoá cố định (`POST /manager/robots/{id}/agent-key`, hiện một lần) rồi đặt `VHRS_AGENT_KEY`. `agent.json` cần `backend_url`, `modes`, `run_dir` (và `"lan_server": false` nếu không muốn trang LAN); trang máy trạm chỉ trả lời khi mở bằng `localhost` hoặc địa chỉ IP, muốn mở bằng tên máy (ví dụ `robot-pc.local`) thì thêm tên đó vào `"allowed_hosts"` (audit FU-09); khoá đặt bằng biến môi trường, không ghi vào file:
 ```powershell
 $env:VHRS_AGENT_KEY = "vhrs_ak_..."
 .simenv\python.exe -m vhrs_agent.cli serve --config agent.json      # in "Backend link ON"

@@ -1728,6 +1728,47 @@ Chủ dự án yêu cầu: khách chọn giấy nào thì phác thảo phải l�
 
 **Dữ liệu hiện có trên Supabase** (nạp bằng `scripts/prepare_paper_looks.py` từ ảnh của nhà bán, mọi giá trị đều `source = ASSUMED`): 8 giấy màu trơn có `tone_hex`; 7 giấy viết thư (lavender, hoa hồng, 3 kraft, 2 vintage) có ảnh mặt giấy và dòng kẻ ước lượng. **Chưa có**: thiệp sinh nhật A6 (ảnh là mặt trước của thiệp, chưa rõ robot viết mặt nào) và các loại giấy trắng. **Phải đo lại trước khi sản xuất trên giấy có dòng kẻ**: ảnh của nhà bán có thể lệch tỉ lệ vài phần trăm, nên vị trí dòng kẻ trên tờ giấy thật có thể lệch so với ảnh; cần đo khoảng cách dòng và dòng đầu trên tờ thật rồi sửa specs, và thay ảnh bằng bản scan.
 
+## 7z-16. Khổ giấy (thêm A7, A8, khổ đặc biệt), chiều giấy, số đo thật; hiệu chuẩn theo tờ thật và toạ độ dòng kẻ; form thêm mới rút gọn; audit bổ sung (2026-11-30, migration 0041 + 0042)
+
+Chủ dự án yêu cầu: Manager xếp loại giấy theo khổ, chọn **ngang / dọc** rồi nhập **số đo thật** của tờ giấy (thiệp A8 chuẩn 74 × 52 có thể đo được 75 × 51), cùng lề và khoảng cách dòng kẻ; phác thảo, robot và bước hiệu chuẩn của kỹ thuật viên dùng đúng số đo đó. Phần này **xây tiếp trên migration 0040** của đồng đội (tờ giấy bất kỳ kích thước, xem đoạn "Đổi 2026-11-30 (migration 0040...)" ở trên): tên tờ giấy vẫn là `"A4"` / `"A5"` / `"A6"` hoặc `"RỘNGxCAO"`, và số đo vẫn nằm ở `sheet_width_mm` / `sheet_height_mm`. Đã có test trên Postgres cục bộ; **chưa chạy bộ test trên Supabase; chưa thử trên robot / giấy thật**.
+
+**Khổ (`size` của loại giấy) giờ là khổ Manager chọn để xếp loại**: `A4`, `A5`, `A6`, thêm `A7` (74 × 105), `A8` (52 × 74), và các khổ đặc biệt `B5` (176 × 250), `B6` (125 × 176), `DL` (99 × 210, thiệp dài), `SQ150` (150 × 150, thiệp vuông). Kích thước ghi theo chiều dọc.
+
+**Chiều giấy** `orientation`: `PORTRAIT` (dọc, mặc định) | `LANDSCAPE` (ngang). Số đo nhập theo chiều viết (rộng × cao). **Tờ giấy BE dùng** (`sheet`): số đo thật nếu đã đo; chưa đo thì kích thước chuẩn của khổ theo chiều đã chọn (A4 / A5 / A6 dọc giữ tên cũ; A8 dọc chưa đo là `"52x74"`, nằm ngang là `"74x52"`). Mọi giấy cũ là dọc nên tờ của chúng không đổi.
+
+**Giấy (Manager)** `POST /manager/papers`, `PATCH /manager/papers/{id}`:
+- `code` **không bắt buộc**: bỏ trống thì BE cấp `PAP-<khổ>-001`, `PAP-A8-002`... (mã cũ giữ nguyên, mã không bao giờ đổi).
+- `orientation`, rồi `sheet_width_mm` + `sheet_height_mm` (số đo thật, 0,1 mm, gửi cả hai hoặc bỏ cả hai). **Form nên cho chọn chiều trước rồi mới nhập số đo, và nên bắt buộc nhập số đo với giấy mới.** Số đo phải hợp khổ và chiều: chọn dọc mà rộng > cao (hoặc ngược lại), hoặc một cạnh lớn hơn khổ quá 10 mm → `422 SHEET_SIZE_NOT_IN_CLASS`. Tờ nhỏ hơn khổ thì được (thư 112 × 165 xếp vào A5).
+- `writing` (không bắt buộc, mm): `{margin_top_mm, margin_bottom_mm, margin_left_mm, margin_right_mm, first_line_mm, line_pitch_mm}`. Giấy có dòng kẻ: gửi **cả** `first_line_mm` (dòng kẻ đầu tính từ mép trên) **và** `line_pitch_mm` (khoảng cách hai dòng). Ghi vào `specs` với `source = MEASURED`; trường không gửi thì giữ nguyên. Lề để lại dưới 10 mm → `422 MARGINS_TOO_LARGE`; dòng đầu ngoài tờ → `422 RULING_OFF_SHEET`. (Form vùng viết của 0040, `PUT .../papers/{id}/writing-area`, vẫn dùng được; nay số đo ở đó cũng phải hợp khổ + chiều của loại giấy, sai → `422 SHEET_LARGER_THAN_SIZE`.)
+- `PATCH`: thêm `clear_measured_size: true` để bỏ số đo. Đổi khổ / chiều thì số đo đang lưu phải còn hợp, không thì gửi số đo mới cùng lúc.
+- **Đầu ra** (`PaperOut` của Manager và `GET /catalog/papers`): thêm `orientation`, `sheet` (tên tờ), `sheet_mm` (`[rộng, cao]`), `sheet_measured`; Manager có thêm `sheet_width_mm`, `sheet_height_mm`. Ảnh mặt giấy (`PUT .../face`) phải đúng tỉ lệ của tờ **theo chiều viết**.
+
+**Phác thảo**: dàn trên tờ thật như 0040. Thêm: trên thiệp nhỏ (A7, A8), lề mặc định 15 mm tự thu lại để còn vùng viết tối thiểu 30 mm; lề khách tự chọn khác 15 mm và lề hoạ tiết của giấy giữ nguyên. Báo giá từ chối phác thảo dàn cho tờ khác với tờ của giấy trong báo giá (`409 PAPER_SIZE_MISMATCH`, so theo tên tờ, gồm cả số đo và chiều).
+
+**Hiệu chuẩn (kỹ thuật viên)**:
+- Toạ độ đã lưu vẫn theo (robot, tờ giấy) như 0040. **Giấy chưa có toạ độ: đo 4 góc trong job.** `POST /technician/jobs/{id}/calibration` nhận thêm `save_position` (mặc định `false`). `true`: `probe_points` là **4 góc** P0 trên-trái, P1 trên-phải, P2 dưới-trái, P3 dưới-phải (rồi các điểm thêm nếu có). BE kiểm với tờ thật của giấy trong đơn (lỗi như khi lưu toạ độ: `SHEET_SIZE_MISMATCH`, `CORNER_OFF_RECTANGLE`...). Hiệu chuẩn dùng hình chữ nhật đã khớp, và **lưu luôn làm toạ độ của robot cho tờ đó** (`positions[]` có ghi chú "Đo khi hiệu chuẩn job N").
+- **Giấy đã có toạ độ**: `POST .../calibration/saved` như cũ, nhưng các góc đã lưu được **khớp lại với tờ thật** của giấy trong đơn mỗi lần. Không khớp (lệch quá 3 mm ở một góc hoặc sai khổ, ví dụ toạ độ cũ đo trước 0038 chưa được kiểm) → `409 SAVED_POSITION_MISFIT` (`details.cause`): đo 4 góc cho job (`save_position: true`).
+- `GET /technician/jobs/{id}` thêm `sheet: {sheet, size, orientation, width_mm, height_mm, measured}` và `ruled_lines`: với giấy có dòng kẻ và đã hiệu chuẩn, mỗi dòng kẻ là `{no, y_mm, x_from_mm, x_to_mm, start: {x,y,z}, end: {x,y,z}}`, toạ độ robot nơi đầu bút chạm hai đầu dòng kẻ (trong lề hoạ tiết). App kỹ thuật nên hiện để người vận hành dò thử dòng 1 trước khi viết.
+
+**Bút (Manager)** `POST /manager/pens`: `code` không bắt buộc (`PEN-BAL-`, `PEN-GEL-`, `PEN-FIN-`, `PEN-FTN-`, `PEN-BRS-`, `PEN-MRK-` + số). Bốn mức lực (`f_min_n`, `f_target_n`, `f_max_n`, `f_hard_n`) và `v_max_mm_s` **không bắt buộc**. Bỏ trống cả bốn mức lực thì lấy **mẫu theo loại bút** (giá trị của bút mẫu cùng loại trong dữ liệu gốc) và đánh dấu `specs.force_profile = {value: "PRESET", source: "ASSUMED"}`; khi Manager sửa lực / tốc độ, dấu đổi thành `MEASURED`. FE nên hiện nhãn "lực ấn theo mẫu, chưa đo" khi `PRESET`. Bút lông (`BRUSH`) và bút dạ (`MARKER`) chưa có mẫu → `422 PEN_PRESET_MISSING`, phải nhập tay. Gửi một phần trong bốn mức lực → `422`.
+
+**Mẫu chữ, robot (Manager)**: `code` không bắt buộc (`TPL-001`, `ROB-01`).
+
+**Mã cũ đã được đổi** (migration 0043): giấy `PLAIN80_A4` → `PAP-A4-001`..., bút `GEL05` → `PEN-GEL-001`..., mẫu chữ `HERSHEY_SIMPLEX` → `TPL-001`..., robot `FR3-01` → `ROB-01` (bảng đầy đủ: `app/domain/catalog_codes.py` `LEGACY_CODES`). Mọi API vẫn dùng `id`, nên FE không phải đổi gì, trừ chỗ nào **so sánh theo mã cố định** (ví dụ tìm mẫu chữ `HERSHEY_SIMPLEX` theo `code`): đổi sang `id` hoặc mã mới. Gói sản xuất đã khoá và báo giá cũ vẫn hiện mã lúc tạo.
+
+**Tài khoản nhân viên (Admin)** `POST /admin/accounts`:
+- `password` không bắt buộc. Bỏ trống thì BE tạo mật khẩu dễ đọc dạng `Vhrs-482731`, trả trong `temporary_password` **một lần duy nhất**; FE hiện cho Admin chép hoặc đọc cho nhân viên.
+- Dù Admin tự gõ hay để BE tạo, tài khoản có `must_change_password = true` (có trong `AccountOut`, `/me`, kết quả đăng nhập).
+- Đến khi đổi mật khẩu, mọi API khác trả `403 PASSWORD_CHANGE_REQUIRED`, trừ `/auth/*`, `GET /me` và `POST /me/change-password`. FE chuyển thẳng tới màn đổi mật khẩu.
+- Admin đặt lại mật khẩu cho người khác (7z-13) cũng bật cờ này. Mật khẩu mới trùng mật khẩu cũ → `422 SAME_PASSWORD`.
+
+**Audit bổ sung** (`docs/audit/10_FOLLOW_UP_AUDIT_2026-11-30.md`):
+- **Bảo trì mức `all`**: Technical Staff và Manager vẫn gửi được lệnh PAUSE / STOP (`POST /technician/robot-commands`, `POST /manager/robots/{id}/robot-commands`) và xem lại lệnh đó (`GET /technician/robot-commands/{id}`). Lệnh khác → `503 MAINTENANCE` với `details.allowed = ["PAUSE", "STOP"]`. App kỹ thuật nên giữ nút dừng khi gặp màn bảo trì.
+- **Công tắc cần mật khẩu và lý do** (như `rate_limit_enabled`; có `sensitive = true` trong danh sách công tắc): `motion_validation_required`, `max_failed_logins`, `lockout_minutes`, `access_token_ttl_min`, `refresh_token_ttl_days`, `otp_ttl_seconds`, `otp_max_attempts`, `otp_resend_seconds`, `otp_daily_limit`.
+- **Báo cáo của Manager** (`GET /manager/reports`): doanh thu chỉ tính tiền thật. Giao dịch giả lập / sandbox và hoàn tiền của chúng tách ra `revenue.test_payments_excluded = {payments, received}`.
+- **Thông báo chung có email**: quá 300 người nhận → `422 TOO_MANY_EMAIL_RECIPIENTS {recipients, email_max}`. Bỏ chọn email để chỉ thông báo trong ứng dụng.
+- **Máy trạm robot (agent)** chỉ trả lời khi mở bằng `localhost`, một địa chỉ IP, hoặc tên có trong `allowed_hosts` của `agent.json`; khác thì `421 HOST_NOT_ALLOWED`. App desktop dùng `127.0.0.1`, không phải đổi gì.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
@@ -1810,6 +1851,10 @@ Chủ dự án yêu cầu: khách chọn giấy nào thì phác thảo phải l�
 | `LOGIN_NOT_LOCKED`, `ACCOUNT_NOT_ACTIVE`, `PROFILE_NOT_EDITABLE`, `ADMIN_PROTECTED`, `SELF_CHANGE` | 409 / 422 / 403 | Công cụ của Admin trên một tài khoản (7z-13) | hiện câu báo, tải lại danh sách |
 | `GATEWAY_DISABLED` | 503 | Admin đã tắt cổng thanh toán này (7z-13) | bảo khách chọn cổng khác, tải lại `GET /payments/gateways` |
 | `FACE_WRONG_SHAPE` | 422 | Ảnh mặt giấy không phải cả tờ đặt đứng đúng tỉ lệ khổ giấy (7z-15) | bảo Manager cắt ảnh sát bốn mép tờ giấy |
+| `SHEET_SIZE_NOT_IN_CLASS`, `RULING_OFF_SHEET`, `PEN_PRESET_MISSING` | 422 | Số đo giấy không khớp khổ / chiều, dòng kẻ ngoài tờ, bút chưa có mẫu lực (7z-16) | gắn lỗi vào form |
+| `SAVED_POSITION_MISFIT` | 409 | Toạ độ đã lưu không khớp tờ thật của giấy trong job (7z-16) | mở bước đo 4 góc cho job (`save_position: true`) |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | Mật khẩu do Admin cấp, chưa đổi (7z-16) | chuyển tới màn đổi mật khẩu |
+| `SAME_PASSWORD`, `TOO_MANY_EMAIL_RECIPIENTS` | 422 | Mật khẩu mới trùng cũ; thông báo email quá nhiều người nhận (7z-16) | hiện `message` |
 | `MATERIAL_NOT_FOUND` | 404 | Xem trước mẫu chữ với giấy / bút / mực không tồn tại hoặc đã ngừng (7z-15) | bỏ lựa chọn đó, tải lại danh mục |
 | `MAINTENANCE` | 503 | Admin bật chế độ bảo trì và tài khoản này bị chặn (7z-14) | hiện màn hình bảo trì phủ toàn trang; `details.note` là lời nhắn của Admin |
 | `INVALID_AUDIENCE`, `ANNOUNCEMENT_EMPTY` | 422 | Thông báo chung thiếu vai trò nhận / tiêu đề / nội dung (7z-14) | báo điền đủ |

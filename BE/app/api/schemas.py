@@ -143,6 +143,9 @@ class AccountOut(BaseModel):
     addresses: list[dict[str, Any]]
     created_at: datetime
     last_login_at: datetime | None
+    must_change_password: bool = Field(default=False, description=(
+        "0042: mật khẩu do Admin đặt. Mọi API khác trả 403 PASSWORD_CHANGE_REQUIRED cho tới khi gọi "
+        "POST /me/change-password; FE mở ngay màn hình đổi mật khẩu."))
 
 
 class TokenOut(BaseModel):
@@ -172,10 +175,17 @@ class ProfileUpdateIn(BaseModel):
 
 class AdminAccountCreateIn(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=72)
+    password: str | None = Field(default=None, min_length=8, max_length=72, description=(
+        "2026-11-30: leave out and the system makes a readable one (`temporary_password` in the reply, shown once). "
+        "Either way the person must change it at the first sign-in."))
     full_name: str = Field(min_length=1, max_length=150)
     phone: str | None = Field(default=None, pattern=_PHONE)
     role: str
+
+
+class AdminAccountCreatedOut(AccountOut):
+    temporary_password: str | None = Field(default=None, description=(
+        "2026-11-30: the password the system made when none was sent; shown ONLY in this reply. null: the Admin typed one."))
 
 
 class AdminAccountOut(AccountOut):
@@ -239,4 +249,5 @@ def account_out(acc: Any) -> AccountOut:
     return AccountOut(
         id=acc.id, email=acc.email, full_name=acc.full_name, phone=acc.phone,
         phone_verified=acc.phone_verified_at is not None, role=acc.role.code, status=acc.status,
-        addresses=acc.addresses or [], created_at=acc.created_at, last_login_at=acc.last_login_at)
+        addresses=acc.addresses or [], created_at=acc.created_at, last_login_at=acc.last_login_at,
+        must_change_password=bool(getattr(acc, "must_change_password", False)))

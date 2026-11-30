@@ -110,14 +110,17 @@ def prepare(job_id: int, svc: Svc) -> JobOut:
 def calibration(job_id: int, body: CalibrationIn, svc: Svc) -> CalibrationOut:
     return CalibrationOut.model_validate(svc.calibrate(
         job_id, checklist=body.checklist, force_zero_offset=body.force_zero_offset, probe_points=body.probe_points,
-        frame_transform=body.frame_transform, height_map=body.height_map, force_curve=body.force_curve))
+        frame_transform=body.frame_transform, height_map=body.height_map, force_curve=body.force_curve,
+        save_position=body.save_position))
 
 
 @router.post("/jobs/{job_id}/calibration/saved", response_model=CalibrationOut, status_code=status.HTTP_201_CREATED,
              summary="Hiệu chuẩn job bằng toạ độ đã lưu của loại giấy trong đơn trên robot của job (không đo lại)",
              description=("Lấy toạ độ đang dùng của (robot của job, loại giấy của đơn) làm hiệu chuẩn của job. Chỉ toạ độ được dùng "
                           "lại: checklist là của riêng job này, và mô phỏng, chạy thử, mã cho phép vẫn phải làm lại như sau mọi lần "
-                          "hiệu chuẩn. `409 PAPER_POSITION_MISSING` khi giấy này chưa được đo trên robot này."),
+                          "hiệu chuẩn. `409 PAPER_POSITION_MISSING` khi giấy này chưa được đo trên robot này. 0041: các góc đã lưu được khớp lại "
+                          "với kích thước đo thật của giấy trong đơn; không khớp (lệch quá giới hạn) → `409 SAVED_POSITION_MISFIT`, "
+                          "đo 4 góc cho job này."),
              responses={**CONFLICT, 422: {"model": ErrorOut, "description": "CHECKLIST_INCOMPLETE / SHEET_SIZE_MISMATCH"}})
 def calibration_from_saved(job_id: int, body: CalibrationFromSavedIn, svc: Svc) -> CalibrationOut:
     return CalibrationOut.model_validate(svc.calibrate_from_saved(

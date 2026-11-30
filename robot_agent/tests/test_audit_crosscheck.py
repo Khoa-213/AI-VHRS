@@ -167,7 +167,7 @@ def test_the_real_robot_is_switched_on_and_started_from_the_workstation_only(tmp
     from vhrs_agent.server import create_server_app
 
     svc, here, _ = real_service(tmp_path)
-    far = TestClient(create_server_app(svc), client=("192.168.1.50", 50000))            # another computer on the LAN
+    far = TestClient(create_server_app(svc), client=("192.168.1.50", 50000), base_url="http://192.168.1.10:8765")            # another computer on the LAN
 
     loaded_far = far.post("/api/jobs/12/load", headers=auth()).json()
     assert "authorization_token" not in loaded_far and loaded_far["plan_digest"]       # everything but the code
@@ -213,7 +213,7 @@ def test_resuming_a_real_run_is_for_the_technician_at_the_workstation(tmp_path):
     from vhrs_agent.server import create_server_app
 
     svc, here, _ = real_service(tmp_path)
-    far = TestClient(create_server_app(svc), client=("192.168.1.50", 50000))
+    far = TestClient(create_server_app(svc), client=("192.168.1.50", 50000), base_url="http://192.168.1.10:8765")
     svc.current = {"job_id": 12, "mode": "real", "dry_run": False}                     # a REAL run is going on
 
     for path in ("/api/resume", "/api/paper-changed"):

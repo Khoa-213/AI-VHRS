@@ -44,7 +44,7 @@ def test_staff_get_one_background_per_photo_and_it_is_kept(client, cust, staff, 
     again = client.get(f"{W}/orders/{oid}/sketch-backdrops", headers=sh, params={"paper_size": "A4"}).json()
     assert again[0]["url"]                                             # second call reads the stored picture
     assert client.get(f"{W}/orders/{oid}/sketch-backdrops", headers=sh,
-                      params={"paper_size": "B5"}).status_code == 422
+                      params={"paper_size": "A3"}).status_code == 422
 
 
 def test_no_background_for_an_order_without_photos(client, cust, staff, wcat, store):

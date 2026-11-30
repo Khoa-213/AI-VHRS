@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from app.api.deps import SessionDep, client_ip, require_roles
 from app.api.schemas import ErrorOut
 from app.core.ratelimit import rate_limit
-from app.api.schemas import (AccountOut, AdminAccountCreateIn, AdminAccountOut, AdminAccountUpdateIn, AdminReasonIn,
+from app.api.schemas import (AccountOut, AdminAccountCreatedOut, AdminAccountCreateIn, AdminAccountOut, AdminAccountUpdateIn, AdminReasonIn,
                              AdminSessionOut, AdminSetPasswordIn, AuditLogOut, Page, account_out, admin_account_out)
 from app.integrations.mailer import Mailer, get_mailer
 from app.models.account import Account, AccountStatus, RoleCode
@@ -38,12 +38,13 @@ def list_accounts(admin: AdminDep, session: SessionDep, role: str | None = None,
     return Page(items=[admin_account_out(a, security[a.id]) for a in rows], total=total, page=page, page_size=page_size)
 
 
-@router.post("/accounts", response_model=AccountOut, status_code=status.HTTP_201_CREATED,
-             summary="UC-48 Tạo tài khoản nội bộ (BR-01)")
-def create_account(body: AdminAccountCreateIn, admin: AdminDep, session: SessionDep, request: Request) -> AccountOut:
+@router.post("/accounts", response_model=AdminAccountCreatedOut, status_code=status.HTTP_201_CREATED,
+             summary="UC-48 Tạo tài khoản nội bộ (BR-01). Bỏ trống mật khẩu: hệ thống tạo mật khẩu tạm, hiện một lần")
+def create_account(body: AdminAccountCreateIn, admin: AdminDep, session: SessionDep, request: Request) -> AdminAccountCreatedOut:
     svc = AccountAdminService(session, admin, client_ip(request))
-    return account_out(svc.create_internal(email=body.email, password=body.password, full_name=body.full_name,
-                                           phone=body.phone, role_code=body.role))
+    acc = svc.create_internal(email=body.email, password=body.password, full_name=body.full_name, phone=body.phone,
+                              role_code=body.role)
+    return AdminAccountCreatedOut(**account_out(acc).model_dump(), temporary_password=getattr(acc, "temporary_password", None))
 
 
 @router.patch("/accounts/{account_id}", response_model=AccountOut, summary="UC-48 Khoá/mở khoá, đổi vai trò")

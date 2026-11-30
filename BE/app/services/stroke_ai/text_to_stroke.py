@@ -18,7 +18,7 @@ from functools import lru_cache
 from HersheyFonts import HersheyFonts
 
 from app.core.errors import AppError
-from app.domain.text_layout import Margins, PaperGrid, TextLayoutError, check_area
+from app.domain.text_layout import Margins, PaperGrid, TextLayoutError, check_area, fit_small_sheet
 from app.services.stroke_ai.trajectory import MAX_PAGES, sheet_mm, Page, Stroke
 
 Poly = list[tuple[float, float]]
@@ -223,7 +223,7 @@ def compose_text(text: str, *, font_name: str | None = None, paper_size: str, fo
     source = source or HersheySource(font_name)
     scale = font_size_mm / CAP_UNITS
     width_mm, height_mm = sheet_mm(paper_size)
-    chosen = margins or Margins.even(margin_mm)
+    chosen = fit_small_sheet(margins or Margins.even(margin_mm), width_mm, height_mm)     # 0041: a small card keeps room
     m = writing_area(grid.margins(chosen) if grid else chosen, paper_size)
     avail_units = (width_mm - m.left - m.right) / scale
     line_mm = LINE_PITCH_FACTOR * font_size_mm                # what one line of this size needs

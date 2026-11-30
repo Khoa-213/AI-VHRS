@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.models.catalog import PaperSize, TemplateKind
+from app.models.catalog import PaperOrientation, PaperSize, TemplateKind
 from app.models.ops import IncidentType, JobEventType, JobStatus, PaymentGateway, PaymentStatus, PaymentType, RobotStatus
 from app.models.order import StyleStatus
 
@@ -108,16 +108,50 @@ class WebhookResult(BaseModel):
 
 
 # ---------------------------------------------------------------- manager: materials
+SheetMm = Annotated[Decimal, Field(ge=30, le=297, decimal_places=1)]
+SpecMm = Annotated[Decimal, Field(ge=0, le=300, decimal_places=1)]
+
+
+class PaperWritingIn(BaseModel):
+    """2026-11-30: the printed sheet as the Manager measured it, mm (stored as material specs with source MEASURED). The
+    margins keep the text off the printed decoration; on a ruled sheet `first_line_mm` (from the top edge) and
+    `line_pitch_mm` place every printed line, and the text stands on them."""
+    margin_top_mm: SpecMm | None = None
+    margin_bottom_mm: SpecMm | None = None
+    margin_left_mm: SpecMm | None = None
+    margin_right_mm: SpecMm | None = None
+    first_line_mm: SpecMm | None = None
+    line_pitch_mm: Annotated[Decimal, Field(ge=3, le=40, decimal_places=1)] | None = None
+
+    @model_validator(mode="after")
+    def _ruling(self) -> "PaperWritingIn":
+        if (self.first_line_mm is None) != (self.line_pitch_mm is None):
+            raise ValueError("giấy có dòng kẻ cần cả first_line_mm (dòng đầu tính từ mép trên) và line_pitch_mm (khoảng cách dòng)")
+        return self
+
+
 class PaperIn(BaseModel):
-    code: Code
+    """0041 (owner 2026-11-30): the class (`size`), how the sheet lies (`orientation`, chosen first) and its measured size
+    that way round; the printed margins and ruling. `code` is given by the system when left out (PAP-<size>-001)."""
+    code: Code | None = None
     name: Name
     gsm: int = Field(gt=0, le=1000)
     surface: Surface
     size: PaperSize
+    orientation: PaperOrientation = PaperOrientation.PORTRAIT
+    sheet_width_mm: SheetMm | None = Field(default=None, description="Measured width as written on (with sheet_height_mm).")
+    sheet_height_mm: SheetMm | None = Field(default=None, description="Measured height as written on (with sheet_width_mm).")
+    writing: PaperWritingIn | None = None
     unit_price: Money
     stock_qty: int = Field(default=0, ge=0)
     min_qty: int | None = Field(default=None, ge=0, le=1_000_000, description="Minimum level (0033); null = default")
     is_active: bool = True
+
+    @model_validator(mode="after")
+    def _measured(self) -> "PaperIn":
+        if (self.sheet_width_mm is None) != (self.sheet_height_mm is None):
+            raise ValueError("nhập cả chiều rộng và chiều cao đo được, hoặc bỏ trống cả hai")
+        return self
 
 
 class PaperPatch(BaseModel):
@@ -125,9 +159,20 @@ class PaperPatch(BaseModel):
     gsm: int | None = Field(default=None, gt=0, le=1000)
     surface: Surface | None = None
     size: PaperSize | None = None
+    orientation: PaperOrientation | None = None
+    sheet_width_mm: SheetMm | None = None
+    sheet_height_mm: SheetMm | None = None
+    clear_measured_size: bool = Field(default=False, description="0041: true = forget the measured size (the class's nominal).")
+    writing: PaperWritingIn | None = None
     unit_price: Money | None = None
     is_active: bool | None = None
     min_qty: int | None = Field(default=None, ge=0, le=1_000_000)
+
+    @model_validator(mode="after")
+    def _measured(self) -> "PaperPatch":
+        if (self.sheet_width_mm is None) != (self.sheet_height_mm is None):
+            raise ValueError("nhập cả chiều rộng và chiều cao đo được")
+        return self
 
 
 class PaperOut(_ORM):
@@ -137,6 +182,12 @@ class PaperOut(_ORM):
     gsm: int
     surface: str
     size: PaperSize
+    orientation: PaperOrientation = PaperOrientation.PORTRAIT      # 0041
+    sheet_width_mm: Decimal | None = None                          # 0040: measured, as written on; null = the class's nominal
+    sheet_height_mm: Decimal | None = None
+    sheet: str = ""                 # 0040 / 0041: the sheet the sketch and the robot use, "A4" / "A5" / "A6" or "WxH" mm
+    sheet_mm: list[float] = []      # [width, height] of `sheet`
+    sheet_measured: bool = False
     unit_price: Decimal
     stock_qty: int
     min_qty: int = 0
@@ -149,15 +200,18 @@ class PaperOut(_ORM):
 
 
 class PenIn(BaseModel):
-    code: Code
+    """2026-11-30: `code` is given by the system when left out (PEN-<category>-001). The force band and the speed may be
+    left out too: they are then the preset of the category (services/manager_catalog.PEN_PRESETS), marked in the specs as a
+    preset not measured on this pen (`specs.force_profile`)."""
+    code: Code | None = None
     name: Name
     category: PenCategory
     stroke_width_mm: Decimal = Field(gt=0, le=20, decimal_places=2)
-    f_target_n: Decimal = Field(ge=Decimal("0.3"), le=2, decimal_places=2)
-    f_min_n: Decimal = Field(gt=0, decimal_places=2)
-    f_max_n: Decimal = Field(gt=0, decimal_places=2)
-    f_hard_n: Decimal = Field(gt=0, decimal_places=2)
-    v_max_mm_s: Decimal = Field(gt=0, le=9999, decimal_places=1)
+    f_target_n: Decimal | None = Field(default=None, ge=Decimal("0.3"), le=2, decimal_places=2)
+    f_min_n: Decimal | None = Field(default=None, gt=0, decimal_places=2)
+    f_max_n: Decimal | None = Field(default=None, gt=0, decimal_places=2)
+    f_hard_n: Decimal | None = Field(default=None, gt=0, decimal_places=2)
+    v_max_mm_s: Decimal | None = Field(default=None, gt=0, le=9999, decimal_places=1)
     surcharge: Money = 0
     stock_qty: int = Field(default=0, ge=0)
     min_qty: int | None = Field(default=None, ge=0, le=1_000_000, description="Minimum level (0033); null = default")
@@ -165,6 +219,11 @@ class PenIn(BaseModel):
 
     @model_validator(mode="after")
     def _force_band(self) -> "PenIn":
+        given = [self.f_min_n, self.f_target_n, self.f_max_n, self.f_hard_n]
+        if all(v is None for v in given):
+            return self                                   # the category's preset
+        if any(v is None for v in given):
+            raise ValueError("nhập đủ 4 mức lực (F_min, F_target, F_max, F_hard) hoặc bỏ trống cả 4 để dùng mẫu của loại bút")
         if not (0 < self.f_min_n < self.f_target_n < self.f_max_n < self.f_hard_n):
             raise ValueError("cần 0 < F_min < F_target < F_max < F_hard")
         return self
@@ -315,7 +374,8 @@ class CompatOut(_ORM):
 # ---------------------------------------------------------------- manager: templates / styles
 class TemplateIn(BaseModel):
     code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=40,
-                                           pattern=r"^[A-Za-z0-9][A-Za-z0-9_\-]*$")]
+                                           pattern=r"^[A-Za-z0-9][A-Za-z0-9_\-]*$")] | None = Field(
+        default=None, description="2026-11-30: leave out and the system gives one (TPL-001).")
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
     kind: TemplateKind
     font_uri: str = Field(min_length=3, max_length=500, examples=["hershey:scripts"])
@@ -354,7 +414,7 @@ class StyleOut(_ORM):
 
 # ---------------------------------------------------------------- manager: robots
 class RobotIn(BaseModel):
-    code: Code
+    code: Code | None = Field(default=None, description="2026-11-30: leave out and the system gives one (ROB-01).")
     robot_type: str = Field(default="FAIRINO_FR3", min_length=1, max_length=50)
     station: str | None = Field(default=None, max_length=50)
     status: RobotStatus = RobotStatus.AVAILABLE
@@ -623,7 +683,10 @@ def _bounded(v: Any) -> Any:
 
 
 class CalibrationIn(BaseModel):
-    """FR-44: checklist, force zero, paper probe points (P0, P1, P2 + optional grid), paper-to-robot transform."""
+    """FR-44: checklist, force zero, paper probe points (P0, P1, P2 + optional grid), paper-to-robot transform.
+    0041: `save_position` = the points are the 4 corners (P0 top-left, P1 top-right, P2 bottom-left, P3 bottom-right): they
+    are fitted to the real sheet of the order's paper and saved as the robot's position for that sheet."""
+    save_position: bool = False
     checklist: dict[str, bool]
     force_zero_offset: float = Field(allow_inf_nan=False, ge=-1000, le=1000, description="N, mean over 1 s with the pen in the air.")
     probe_points: list[dict[str, float]] = Field(max_length=400, description="[{x,y,z}, ...] in robot-base mm; the first three are P0, P1, P2.")
@@ -969,6 +1032,11 @@ class TechJobDetail(JobOut):
     paper_name: str | None = None
     paper_type_id: int | None = None
     paper_size: str | None = None
+    sheet: dict[str, Any] | None = Field(default=None, description=(
+        "0041: the sheet the job calibrates and writes on: {sheet, size, orientation, width_mm, height_mm, measured}."))
+    ruled_lines: list[dict[str, Any]] = Field(default_factory=list, description=(
+        "0041: on a ruled paper with a valid calibration, each printed line in robot coordinates "
+        "[{no, y_mm, x_from_mm, x_to_mm, start: {x,y,z}, end: {x,y,z}}] (where the pen tip meets the line's two ends)."))
     saved_position: SavedPositionInfo | None = Field(default=None, description="0036: the position saved for this job's paper on "
                                                      "this job's robot; `POST .../calibration/saved` takes it as the calibration.")
     pen_name: str | None = None

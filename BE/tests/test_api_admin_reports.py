@@ -128,6 +128,12 @@ def test_reports_count_the_cash_received(client, cust, staff, wcat):
     oid, q, p = _paid(client, cust, staff[0], wcat)
     after = received()
     paid = int(_sql("select amount from payments where id=:p", p=p["id"]))
+    # audit FU-03: the test gateway's money is not revenue, it is counted apart
+    assert after["revenue"]["received"] == before["revenue"]["received"]
+    excluded = after["revenue"]["test_payments_excluded"]["received"] - before["revenue"]["test_payments_excluded"]["received"]
+    assert excluded == paid
+    _sql("update payments set gateway_payload = jsonb_set(gateway_payload, '{mode}', '\"LIVE\"') where id=:p returning id", p=p["id"])
+    after = received()                                             # the same payment, had it been real money
     assert after["revenue"]["received"] - before["revenue"]["received"] == paid
     assert after["revenue"]["net"] == after["revenue"]["received"] - after["revenue"]["refunded"]
     assert after["rates"]["submitted"] >= before["rates"]["submitted"] + 1

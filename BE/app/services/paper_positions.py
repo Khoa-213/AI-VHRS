@@ -40,7 +40,7 @@ from app.services.motion.frame import (FrameChecks, FrameError, SheetFit, build_
                                        sheet_mismatch_text)
 from app.services.robot_ops import RobotOpsService
 from app.domain import material_specs
-from app.services.stroke_ai.trajectory import PAPER_MM, is_sheet, sheet_key, sheet_mm
+from app.services.stroke_ai.trajectory import PAPER_MM, class_mismatch, is_sheet, nominal_mm, sheet_key, sheet_mm
 
 MIN_POINTS = 4                 # P0, P1, P2 and at least one check point: three points always lie on one plane
 MOTION_SCHEMA = "vhrs-motion/1"
@@ -213,7 +213,7 @@ class PaperPositionService:
 
     # ------------------------------------------------------------------ writes
     def save(self, robot_id: int, *, probe_points: list[Any], frame_transform: dict[str, Any] | None, note: str | None,
-             paper_size: str | None = None, paper_type_id: int | None = None) -> PaperPosition:
+             paper_size: str | None = None, paper_type_id: int | None = None, from_job: int | None = None) -> PaperPosition:
         """Saves the corners of one size. The client sends `paper_size`, or (0036 clients) a `paper_type_id`, which stands
         for its size; when both are sent they must agree."""
         robot = self._robots._robot(robot_id, write=True)
@@ -247,7 +247,7 @@ class PaperPositionService:
                      entity_id=row.id, new={"robot_id": robot.id, "paper_size": size, "paper_type_id": row.paper_type_id,
                                             "probes": len(probe_points), "replaces": old.id if old else None,
                                             "max_corner_deviation_mm": round(fit.max_mm, 2),
-                                            "has_motion": _has_motion(frame_transform)},
+                                            "has_motion": _has_motion(frame_transform), "from_job": from_job},
                      ip=self.ip)
         return row
 
@@ -272,11 +272,16 @@ class PaperPositionService:
             except ValueError as exc:
                 raise bad("SHEET_SIZE_INVALID", f"Kích thước tờ giấy không dùng được: {exc}.", sheet_width_mm=w,
                           sheet_height_mm=h) from None
-            if not _fits(sheet, paper.size.value):
-                raise bad("SHEET_LARGER_THAN_SIZE", f"Tờ {w:g} × {h:g} mm không nằm vừa khổ {paper.size.value} của loại giấy "
-                          f"{paper.name}. Manager đổi khổ của loại giấy trước.", sheet=sheet, paper_size=paper.size.value)
+            # 0041: the class and the way the sheet lies are the Manager's; the measured sheet must suit them
+            orient = getattr(paper.orientation, "value", paper.orientation) or "PORTRAIT"
+            why = class_mismatch(paper.size, float(w), float(h), orient)
+            if why is not None:
+                raise bad("SHEET_LARGER_THAN_SIZE", f"Tờ {w:g} × {h:g} mm không hợp với khổ {paper.size.value} "
+                          f"({'ngang' if orient == 'LANDSCAPE' else 'dọc'}) của loại giấy {paper.name}: {why}. Manager đổi "
+                          "khổ hoặc chiều của loại giấy trước.", sheet=sheet, paper_size=paper.size.value, orientation=orient)
         else:
-            sheet = paper.size.value
+            orient = getattr(paper.orientation, "value", paper.orientation) or "PORTRAIT"
+            sheet = sheet_key(*nominal_mm(paper.size, orient))
         width, height = sheet_mm(sheet)
 
         vals = {k: area.get(k) for k in AREA_SPECS}
@@ -339,6 +344,47 @@ def _fit_of(measured: Any, size: str) -> dict[str, Any] | None:
         return fit_sheet(measured, *sheet_mm(size)).to_dict()
     except FrameError:
         return None
+
+
+def fit_for_job(pos: PaperPosition, sheet: str) -> SheetFit:
+    """0041 (owner 2026-11-30): a job always calibrates on the real sheet of ITS paper. The saved corners (as measured) are
+    fitted again to that sheet; refused (409 SAVED_POSITION_MISFIT) when they do not fit it: measure the corners for the job."""
+    corners = pos.measured_points if isinstance(pos.measured_points, list) and len(pos.measured_points) >= 4 else pos.probe_points
+    try:
+        return check_points(corners, sheet)
+    except AppError as exc:
+        if exc.code not in ("SHEET_SIZE_MISMATCH", "CORNER_OFF_RECTANGLE"):
+            raise
+        w, h = sheet_mm(sheet)
+        raise AppError(409, "SAVED_POSITION_MISFIT", f"Toạ độ đã lưu không khớp tờ giấy của đơn này ({w:g} × {h:g} mm): "
+                       f"{exc.message} Đo 4 góc tờ giấy cho job này (và lưu lại toạ độ).",
+                       {"position_id": pos.id, "sheet": sheet, "cause": exc.code, "details": exc.details}) from exc
+
+
+def ruled_lines(probe_points: list[Any], paper: Any) -> list[dict[str, Any]]:
+    """0041 (owner 2026-11-30): every printed line of a ruled paper in robot base coordinates, from the job's calibration:
+    where the pen tip meets the start and the end of each line (inside the printed decoration's margins), so the
+    technician can check line 1 on the real sheet before writing. Empty for a plain sheet or corners that make no frame."""
+    from app.services import paper_look
+    grid = paper_look.grid_of(paper)
+    if grid is None or not grid.ruled or not probe_points or len(probe_points) < 3:
+        return []
+    width, height = sheet_mm(paper.sheet)
+    try:
+        frame = build_frame(probe_points)
+    except FrameError:
+        return []
+    safe = grid.safe
+    left, right = (safe.left if safe else 0.0), width - (safe.right if safe else 0.0)
+    bottom = height - (safe.bottom if safe else 0.0)
+    out, y, n = [], float(grid.first_line_mm), 1
+    while y <= bottom + 1e-6 and n <= 200:
+        a, b = frame.to_base([[left, y], [right, y]])
+        out.append({"no": n, "y_mm": round(y, 2), "x_from_mm": round(left, 2), "x_to_mm": round(right, 2),
+                    "start": {k: round(float(v), 3) for k, v in zip("xyz", a)},
+                    "end": {k: round(float(v), 3) for k, v in zip("xyz", b)}})
+        y, n = y + float(grid.line_pitch_mm), n + 1
+    return out
 
 
 def _has_motion(frame_transform: Any) -> bool:

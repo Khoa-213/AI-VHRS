@@ -6,9 +6,10 @@ the public media bucket.
     .venv/bin/python scripts/upload_catalog_images.py --templates [--apply]
 
 Folder layout (jpg / jpeg / png / webp; the file name without its extension names the row):
-    papers/<paper code>.jpg          e.g. papers/ART120_A4.jpg
-    pens/<pen code>.png              e.g. pens/GEL05.png
-    inks/<pen code>/<ink>.jpg        <ink> = the ink's id, or its name (upper / lower case does not matter), e.g. inks/GEL05/Đen.jpg
+    papers/<paper code>.jpg          e.g. papers/PAP-A4-002.jpg
+    pens/<pen code>.png              e.g. pens/PEN-GEL-001.png
+    inks/<pen code>/<ink>.jpg        <ink> = the ink's id, or its name (upper / lower case does not matter), e.g. inks/PEN-GEL-001/Đen.jpg
+    A folder still named by an old code (ART120_A4, GEL05: renamed by migration 0043) is found too (catalog_codes.current).
 
 Every file goes through the same rules as `PUT /manager/papers|pens|inks/{id}/image` (services.catalog_media: real type,
 5 MB, upright, at most 800 px, WebP, no EXIF) and is recorded in the audit log (`--actor-email`: the Manager it is done for;
@@ -33,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy import select  # noqa: E402
 
 from app.core.errors import AppError  # noqa: E402
+from app.domain import catalog_codes  # noqa: E402
 from app.db.session import _factory  # noqa: E402
 from app.integrations.storage import get_media_storage, get_storage  # noqa: E402
 from app.models.account import Account  # noqa: E402
@@ -58,10 +60,10 @@ def resolve(session, root: Path, file: Path) -> tuple[str, int, str] | str:
     stem = _nfc(file.stem)
     if len(parts) == 2 and parts[0] in ("papers", "pens"):
         model, material = (PaperType, "paper") if parts[0] == "papers" else (PenType, "pen")
-        row = session.scalar(select(model).where(model.code == stem))
+        row = session.scalar(select(model).where(model.code == catalog_codes.current(stem)))
         return (material, row.id, f"{row.code} ({row.name})") if row else f"no {material} with code '{stem}'"
     if len(parts) == 3 and parts[0] == "inks":
-        pen = session.scalar(select(PenType).where(PenType.code == parts[1]))
+        pen = session.scalar(select(PenType).where(PenType.code == catalog_codes.current(parts[1])))
         if pen is None:
             return f"no pen with code '{parts[1]}'"
         inks = list(session.scalars(select(InkColor).where(InkColor.pen_type_id == pen.id)))

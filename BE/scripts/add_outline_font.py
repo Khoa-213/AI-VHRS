@@ -1,6 +1,6 @@
 """Add an outline (TTF/OTF) font as a writing template: checks, thins every glyph, stores the files, inserts the template.
 
-    .venv/Scripts/python.exe scripts/add_outline_font.py --code PLAYPEN_SANS --name "Playpen Sans" ^
+    .venv/Scripts/python.exe scripts/add_outline_font.py --code TPL-016 --name "Playpen Sans" ^
         --font C:\\path\\PlaypenSans.ttf --license-file C:\\path\\OFL.txt --license OFL-1.1 --source-url https://... --slug playpen-sans
         [--apply]
 
@@ -41,7 +41,7 @@ SAMPLE = "Xin chào Việt Nam\nPhở bò, ắ ề ỗ ử ặ\nHÀ NỘI ĐÀ L
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--code", required=True, help="templates.code, e.g. PLAYPEN_SANS")
+    ap.add_argument("--code", required=True, help="templates.code, e.g. TPL-016 (the next free TPL- number)")
     ap.add_argument("--name", required=True)
     ap.add_argument("--slug", required=True)
     ap.add_argument("--font", required=True)

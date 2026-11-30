@@ -187,6 +187,7 @@ class AuthService:
         "your password was changed" e-mail."""
         security.validate_password_strength(new_password)
         self._set_password(acc, new_password)
+        acc.must_change_password = True                  # 0042: a password someone else knows
 
     def confirm_password_reset_code(self, email: str, code: str, new_password: str) -> None:
         """The 6-digit code of the reset e-mail (2026-11-26). Wrong guesses are counted (5, then the code is burned)."""
@@ -213,6 +214,7 @@ class AuthService:
     def _set_password(self, acc: Account, new_password: str) -> None:
         acc.password_hash = security.hash_password(new_password)
         acc.failed_login_count, acc.locked_until = 0, None
+        acc.must_change_password = False                 # 0042: the owner chose it (an Admin's choice sets it again)
         self.sessions.revoke_all(acc.id)  # a reset must sign out every device
         # the link stands alone on its line: the HTML part shows it as a "Đăng nhập" button (mail_html.BUTTON_LABELS);
         # /login on the web app opens the sign-in dialog (owner request 2026-11-27)

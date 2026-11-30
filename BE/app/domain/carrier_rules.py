@@ -109,7 +109,8 @@ def map_ghn_status(raw: str | None) -> S | None:
 
 # ---------------------------------------------------------------------------------------------- the parcel (FR-21)
 # ASSUMPTIONS (SRS: "kích thước gói suy ra từ khổ giấy và số bản"): a flat box per paper size, sheets weigh area x gsm.
-_PAPER_MM = {"A6": (105, 148), "A5": (148, 210), "A4": (210, 297)}                 # same sizes as the trajectory pages
+_PAPER_MM = {"A6": (105, 148), "A5": (148, 210), "A4": (210, 297),                 # same sizes as the trajectory pages
+             "A7": (74, 105), "A8": (52, 74), "B5": (176, 250), "B6": (125, 176), "DL": (99, 210), "SQ150": (150, 150)}   # 0041
 BOX = {"FLAT_BOX_A5": (23, 17, 3, 60), "FLAT_BOX_A4": (32, 23, 3, 90)}             # length, width, height (cm), tare (g)
 DECLARED_VALUE_CAP = 5_000_000
 

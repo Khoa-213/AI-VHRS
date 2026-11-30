@@ -90,7 +90,7 @@ def make(tmp_path, *, modes=("mock", "sim"), robot_factory=None, speed=None, wat
                        robot_factory=robot_factory or (lambda mode: SimRobot(DEMO_START, speed_factor=None)),
                        gripper_factory=gripper_factory)
     # the tests act as a person at the workstation (D03 / 1a: REAL is switched on and started from this computer only)
-    return svc, TestClient(create_server_app(svc), client=("127.0.0.1", 50000)), backend
+    return svc, TestClient(create_server_app(svc), client=("127.0.0.1", 50000), base_url="http://127.0.0.1:8765"), backend
 
 
 def auth(tok="tech-token"):
@@ -614,3 +614,16 @@ def test_the_screen_sign_in_continues_the_apps_session_and_never_repeats_a_refus
     for _ in range(4):
         assert c.post("/api/screen-login", json={"code": code}).status_code == 401
     assert [p for _, p, _ in be.calls].count("/auth/login") == 1
+
+
+def test_the_console_answers_only_to_localhost_an_ip_address_or_a_listed_name(tmp_path):
+    """Audit FU-09: a page on another site that points its own host name at 127.0.0.1 (DNS rebinding) gets nothing."""
+    from vhrs_agent.server import host_allowed
+    assert host_allowed("127.0.0.1:8765") and host_allowed("localhost:8765") and host_allowed("[::1]:8765")
+    assert host_allowed("192.168.1.10:8765")
+    assert not host_allowed("evil.example.com:8765") and not host_allowed(None) and not host_allowed("")
+    assert host_allowed("robot-pc.local:8765", ["robot-pc.local"])
+    svc, client, _ = make(tmp_path)
+    assert client.get("/api/agent").status_code == 200
+    bad = client.get("/api/agent", headers={"host": "evil.example.com:8765"})
+    assert bad.status_code == 421 and bad.json()["error"]["code"] == "HOST_NOT_ALLOWED"

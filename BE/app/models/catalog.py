@@ -16,6 +16,19 @@ class PaperSize(str, enum.Enum):
     A6 = "A6"
     A5 = "A5"
     A4 = "A4"
+    # 0041 (owner 2026-11-30): the common small sizes and a few special ones; nominal sizes in stroke_ai/trajectory.CLASS_MM
+    A7 = "A7"
+    A8 = "A8"
+    B5 = "B5"
+    B6 = "B6"
+    DL = "DL"
+    SQ150 = "SQ150"
+
+
+class PaperOrientation(str, enum.Enum):
+    """0041: how the sheet lies while it is written on."""
+    PORTRAIT = "PORTRAIT"
+    LANDSCAPE = "LANDSCAPE"
 
 
 class TemplateKind(str, enum.Enum):
@@ -46,14 +59,30 @@ class PaperType(Base):
     # holds it (price, stock, parcel). Both NULL = the sheet is `size` itself.
     sheet_width_mm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
     sheet_height_mm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
+    # 0041 (owner 2026-11-30): `size` is the class the Manager files the paper under (A4 ... A8, B5, B6, DL, SQ150) and this
+    # is how the sheet lies while written on; the measured size above is given that way round (width across).
+    orientation: Mapped[PaperOrientation] = mapped_column(Enum(PaperOrientation, name="paper_orientation", create_type=False),
+                                                          default=PaperOrientation.PORTRAIT, server_default="PORTRAIT")
 
     @property
     def sheet(self) -> str:
-        """The sheet the robot writes on: "A4" / "A5" / "A6" or "WxH" (stroke_ai.trajectory.sheet_key)."""
+        """The sheet the robot writes on: "A4" / "A5" / "A6" or "WxH" (stroke_ai.trajectory.sheet_key): the measured size,
+        else the class's nominal size lying as chosen (an upright A4 / A5 / A6 keeps its name, as before 0041)."""
+        from app.services.stroke_ai.trajectory import nominal_mm, sheet_key
         if self.sheet_width_mm is not None and self.sheet_height_mm is not None:
-            from app.services.stroke_ai.trajectory import sheet_key
             return sheet_key(float(self.sheet_width_mm), float(self.sheet_height_mm))
-        return self.size.value
+        orient = getattr(self.orientation, "value", self.orientation) or "PORTRAIT"
+        return sheet_key(*nominal_mm(self.size, orient))
+
+    @property
+    def sheet_measured(self) -> bool:
+        return self.sheet_width_mm is not None and self.sheet_height_mm is not None
+
+    @property
+    def sheet_mm(self) -> list[float]:
+        """[width, height] of `sheet` in mm."""
+        from app.services.stroke_ai.trajectory import sheet_mm
+        return list(sheet_mm(self.sheet))
 
     @property
     def image_url(self) -> str | None:

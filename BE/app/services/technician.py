@@ -195,7 +195,7 @@ class TechnicianJobService:
         pen = self.catalog.pen(order.pen_type_id) if order.pen_type_id else None
         ink = self.catalog.ink(order.ink_color_id) if order.ink_color_id else None
         cal = self.calibrations.valid(job.id)
-        from app.services.paper_positions import _has_motion, active_position        # late: it imports robot_ops
+        from app.services.paper_positions import _has_motion, active_position, ruled_lines   # late: it imports robot_ops
         pos = active_position(self.session, job.robot_id, paper.sheet if paper else None)
         saved = None if pos is None else {
             "id": pos.id, "paper_size": pos.sheet, "paper_type_id": pos.paper_type_id,
@@ -205,6 +205,13 @@ class TechnicianJobService:
             "note": pos.note}
         return {"order_type": order.order_type.value, "quantity": order.quantity, "eta": order.eta,
                 "paper_type_id": order.paper_type_id, "paper_size": paper.sheet if paper else None,
+                # 0041: the sheet the job calibrates and writes on, and on a ruled paper each printed line in robot coordinates
+                # from this job's calibration
+                "sheet": ({"sheet": paper.sheet, "size": paper.size.value,
+                           "orientation": getattr(paper.orientation, "value", paper.orientation),
+                           "width_mm": paper.sheet_mm[0], "height_mm": paper.sheet_mm[1], "measured": paper.sheet_measured}
+                          if paper else None),
+                "ruled_lines": ruled_lines(cal.probe_points, paper) if (cal and paper) else [],
                 "saved_position": saved,
                 "copies_written": len(self._written_runs(job.id)),
                 "open_run": self._open_run_info(job.id),
@@ -365,7 +372,12 @@ class TechnicianJobService:
 
     def calibrate(self, job_id: int, *, checklist: dict[str, bool], force_zero_offset: float,
                   probe_points: list[dict[str, float]], frame_transform: dict[str, Any] | None,
-                  height_map: Any, force_curve: Any, saved_position_id: int | None = None) -> Calibration:
+                  height_map: Any, force_curve: Any, saved_position_id: int | None = None,
+                  save_position: bool = False) -> Calibration:
+        """FR-44. 0041 (owner 2026-11-30): with `save_position` the points are the four CORNERS of the order's sheet (P0
+        top-left, P1 top-right, P2 bottom-left, P3 bottom-right, then any extra points): they are checked against the paper's
+        real sheet, the calibration takes the sheet-sized rectangle fitted to them, and they are saved as the robot's position
+        for that sheet (the next job on it calibrates from it). A paper without a position is measured like this."""
         job = self._job(job_id, lock=True)
         order = self._order(job)
         self._require_open(job, order)
@@ -375,6 +387,17 @@ class TechnicianJobService:
             jr.check_probe_points(probe_points)
         except jr.JobRuleError as exc:
             raise _rule_error(exc) from exc
+        if save_position:
+            from app.services.paper_positions import PaperPositionService, check_points   # late: it imports robot_ops
+            paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
+            if paper is None:
+                raise AppError(422, "PAPER_REQUIRED", "Đơn chưa có loại giấy nên không lưu được toạ độ của tờ giấy.")
+            measured = probe_points
+            probe_points = check_points(measured, paper.sheet).points
+            pos = PaperPositionService(self.session, self.tech, self.ip).save(
+                job.robot_id, probe_points=measured, frame_transform=frame_transform, paper_type_id=paper.id,
+                note=f"Đo khi hiệu chuẩn job {job.id}", from_job=job.id)
+            saved_position_id = pos.id
         self.calibrations.invalidate_all(job.id)
         row = self.calibrations.add(Calibration(
             job_id=job.id, robot_id=job.robot_id, technician_id=self.tech.id, paper_type_id=order.paper_type_id,
@@ -400,7 +423,7 @@ class TechnicianJobService:
         """0036/0037: the job takes the saved position of its paper's size on its robot as its calibration, instead of being measured
         again. Only the coordinates are reused. The checklist is this job's own (the sheet is clamped, the pen is in), and
         everything after it is unchanged: simulation, rehearsal and the operator's authorisation are done again."""
-        from app.services.paper_positions import active_position, check_points       # late: it imports robot_ops
+        from app.services.paper_positions import active_position, fit_for_job        # late: it imports robot_ops
         job = self._job(job_id)
         order = self.orders.get(job.order_id)
         paper = self.catalog.paper(order.paper_type_id) if order and order.paper_type_id else None
@@ -410,11 +433,12 @@ class TechnicianJobService:
                            f"{paper.sheet if paper else 'giấy của đơn'}. Đo các góc giấy rồi lưu toạ độ, hoặc hiệu chuẩn riêng cho job.",
                            {"robot_id": job.robot_id, "paper_type_id": order.paper_type_id if order else None,
                             "paper_size": paper.sheet if paper else None})
-        # the corners still span the size they were saved for; a saved row is not refused again for a corner off its rectangle
-        # (0038 rows are the fitted rectangle; rows saved before keep the corners as they were measured)
-        check_points(pos.probe_points, pos.sheet, refuse_off=False)
+        # 0041: the saved corners (as measured, 0038; the stored ones before) are fitted again to THIS paper's real sheet, so
+        # the job's writing area is the sheet on the table; corners that do not fit it (a sheet of another size, a corner set
+        # down wrong before 0038 checked them) are refused and measured for the job
+        fit = fit_for_job(pos, paper.sheet)
         return self.calibrate(job_id, checklist=checklist, force_zero_offset=force_zero_offset,
-                              probe_points=pos.probe_points, frame_transform=pos.frame_transform, height_map=None,
+                              probe_points=fit.points, frame_transform=pos.frame_transform, height_map=None,
                               force_curve=None, saved_position_id=pos.id)
 
     # ------------------------------------------------------------------ UC-34: simulation result

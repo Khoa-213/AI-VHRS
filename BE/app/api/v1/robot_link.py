@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
-from app.api.deps import PrincipalDep, SessionDep, client_ip, require_roles
+from app.api.deps import PrincipalDep, SessionDep, client_ip, maintenance_allows, require_roles
 from app.api.link_schemas import (AgentCommand, AgentInfoOut, AgentKeyOut, AgentResultIn, AgentSyncIn, AgentSyncOut, CommandIn,
                                   CommandOut, LiveOut, SceneOut, SessionKeyIn, SessionKeyOut)
 from app.api.schemas import ErrorOut
@@ -42,7 +42,8 @@ Mgr = Annotated[RobotLinkService, Depends(_mgr)]
 # ---------------------------------------------------------------------------------------------- Technical Staff
 @technician_router.post("/robot-commands", response_model=CommandOut, status_code=status.HTTP_201_CREATED, responses=ERR,
                         summary="Gửi lệnh robot tới Robot Agent: LOAD, PREFLIGHT, DRY_RUN, RUN, PAUSE, RESUME, STOP, PAPER_CHANGED, IDENTIFY")
-def create_command(body: CommandIn, svc: Tech) -> CommandOut:
+def create_command(body: CommandIn, svc: Tech, request: Request) -> CommandOut:
+    maintenance_allows(request, body.kind)
     return CommandOut.model_validate(svc.create_command(robot_id=body.robot_id, job_id=body.job_id, kind=body.kind,
                                                         params=body.params, idempotency_key=body.idempotency_key))
 
@@ -86,7 +87,8 @@ def release_session(robot_id: int, svc: Tech, instance_id: Annotated[str, Query(
 # ---------------------------------------------------------------------------------------------- Manager
 @manager_router.post("/robots/{robot_id}/robot-commands", response_model=CommandOut, status_code=status.HTTP_201_CREATED, responses=ERR,
                      summary="Quản lý: chỉ PAUSE, RESUME, STOP (không bắt đầu chạy)")
-def manager_command(robot_id: int, body: CommandIn, svc: Mgr) -> CommandOut:
+def manager_command(robot_id: int, body: CommandIn, svc: Mgr, request: Request) -> CommandOut:
+    maintenance_allows(request, body.kind)
     return CommandOut.model_validate(svc.create_command(robot_id=robot_id, job_id=body.job_id, kind=body.kind, params=body.params,
                                                         idempotency_key=body.idempotency_key))
 
