@@ -1773,6 +1773,10 @@ Chủ dự án yêu cầu: Manager xếp loại giấy theo khổ, chọn **ngan
 - **Máy trạm robot (agent)** chỉ trả lời khi mở bằng `localhost`, một địa chỉ IP, hoặc tên có trong `allowed_hosts` của `agent.json`; khác thì `421 HOST_NOT_ALLOWED`. App desktop dùng `127.0.0.1`, không phải đổi gì.
 
 
+### 7z-16b. Chọn font cho mẫu chữ mới (2026-11-30)
+
+`GET /manager/templates/fonts` → `[{font_uri, source, name, kind, used_by}]`: các font một nét có sẵn (`source: "hershey"`, `name` = tên ngắn, FE dịch bằng `mg.font.<name>`, `kind: "SINGLE_LINE_FONT"`), rồi các file font đã có mẫu dùng (`source: "outline"`, `name` = tên file, `kind: "TYPOGRAPHY"`). `kind` chỉ là gợi ý mặc định. Gửi `font_uri` của dòng đã chọn vào `POST /manager/templates` như trước; Manager không còn gõ `hershey:<tên>`.
+
 ### 7z-17. Nhật ký robot: robot thật đã làm gì (2026-11-30, không đổi DB)
 
 Chủ dự án: "ghi nhận khi robot chạy thật ... không biết được robot đã làm được những gì". Dữ liệu đã có (`robot_runs`, `robot_commands`); đây là một dòng thời gian đọc từ đó, cộng đường gửi bù cho việc chỉ máy trạm biết.

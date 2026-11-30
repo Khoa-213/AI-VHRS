@@ -341,6 +341,9 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-11-30 – Rút gọn nhập liệu của Manager (không đổi DB)** (chủ dự án: "Các nhập liệu khác ở những role khác còn gì có thể đơn giản hoá không ... trừ role customer"; rà Staff / Manager / Admin, phần lớn đã gọn; chọn: chọn font từ danh sách, lý do soạn sẵn).
+  - BE: `GET /manager/templates/fonts` (font một nét có sẵn + file font đang dùng, kèm loại gợi ý); FE_API_GUIDE 7z-16b. Test `test_paper_sheet_and_forms.py` (+1).
+  - Web: thêm mẫu chữ chọn font từ danh sách (không gõ `hershey:<tên>`), loại mẫu tự điền theo font; các ô lý do của Manager có câu soạn sẵn bấm để điền, vẫn sửa được và vẫn bắt buộc (`ReasonPicks`, `mgr.reason.*`).
 - **2026-11-30 – Thời gian viết trên web Manager; rút gọn nhập liệu của kỹ thuật viên ở app desktop (không đổi DB, không đổi API)** (chủ dự án: "Thêm thẻ thời gian viết vào web Manager", rồi chọn: tự chọn robot, bỏ ô lực zero, gộp 3 ô kiểm tra, nạp + kiểm tra 1 nút, 2 nút viết tiếp).
   - Web: chi tiết job ở `/staff/robots` có khối thời gian viết (`GET /manager/jobs/{id}/writing-time`).
   - App desktop:
