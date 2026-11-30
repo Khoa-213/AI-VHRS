@@ -826,7 +826,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
           </div>
         )}
 
-        <div className={`co-shell${aiOn ? ' co-shell--ai' : ''}`}>
+        <div className={`co-shell ${aiOn ? 'co-shell--ai' : 'co-shell--manual'}`}>
           <div className="co-main">
             <div className="co-steps">
               {STEPS.map((key, i) => {
@@ -913,9 +913,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             value={text}
                             maxLength={20000}
                             aria-label={t('co.message')}
+                            aria-describedby="co-text-format-hint"
                             placeholder={t('co.placeholder')}
                             onChange={(e) => changeText(e.target.value)}
                           />
+                          <p id="co-text-format-hint" className="co-fmt-selection-hint">
+                            <strong>{t('co.fmt.selectionPurpose')}</strong>
+                            <span>{t('co.fmt.selectionSteps')}</span>
+                          </p>
                           <div className="co-meta vh-mono">
                             <span>{t('co.chars', { n: text.length })}</span>
                             <span>{est ? t('co.charsCounted', { min: est.charsMin, max: est.charsMax }) : ''}</span>
@@ -1339,7 +1344,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 onConsentNeeded={consentNeeded}
               />
             ) : (
-              <aside className="co-rail">
+              <aside className="co-rail" aria-labelledby="co-preview-title">
+                <h2 id="co-preview-title" className="co-h3 co-preview-title">{t('oa.sketchTitle')}</h2>
                 <div className="co-preview">
                   {/* In upload mode the restoration sits under the photos; this box keeps the original for comparison. */}
                   {order && sketch && mode !== 'upload' ? (
