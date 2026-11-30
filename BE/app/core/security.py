@@ -20,6 +20,13 @@ def validate_password_strength(password: str) -> None:
                        "Mật khẩu cần 8–72 ký tự, gồm ít nhất một chữ cái và một chữ số.")
 
 
+def readable_password() -> str:
+    """2026-11-30: a first password the Admin can read out or copy: Vhrs- and six digits (letter + digit, 11 characters).
+    One in a million to guess, the sign-in lock after a few wrong tries, and it must be changed at the first sign-in."""
+    import secrets
+    return f"Vhrs-{secrets.randbelow(1_000_000):06d}"
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=10)).decode()
 

@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0040 (alembic head), generated 2026-11-30 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0042 (alembic head), generated 2026-11-30 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0040);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0040;
+--      baseline schema and every migration up to 0042);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0042;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -23,8 +23,8 @@
 -- PostgreSQL database dump
 --
 
--- Dumped from database version 18.1
--- Dumped by pg_dump version 18.1
+-- Dumped from database version 18.7 (Homebrew)
+-- Dumped by pg_dump version 18.7 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -235,13 +235,28 @@ CREATE TYPE public.order_type AS ENUM (
 );
 
 --
+-- Name: paper_orientation; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.paper_orientation AS ENUM (
+    'PORTRAIT',
+    'LANDSCAPE'
+);
+
+--
 -- Name: paper_size; Type: TYPE; Schema: public; Owner: -
 --
 
 CREATE TYPE public.paper_size AS ENUM (
     'A6',
     'A5',
-    'A4'
+    'A4',
+    'A7',
+    'A8',
+    'B5',
+    'B6',
+    'DL',
+    'SQ150'
 );
 
 --
@@ -704,9 +719,16 @@ CREATE TABLE public.accounts (
     last_login_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    must_change_password boolean DEFAULT false NOT NULL,
     CONSTRAINT accounts_addresses_check CHECK ((jsonb_typeof(addresses) = 'array'::text)),
     CONSTRAINT chk_accounts_failed_login CHECK ((failed_login_count >= 0))
 );
+
+--
+-- Name: COLUMN accounts.must_change_password; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.accounts.must_change_password IS 'The password was chosen by someone else (Admin): only a password change, the own profile and signing out until it is changed';
 
 --
 -- Name: accounts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -819,7 +841,7 @@ CREATE TABLE public.ai_proposals (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     decided_at timestamp with time zone,
     CONSTRAINT chk_ai_proposals_decided CHECK ((((status)::text = 'PENDING'::text) = (decided_at IS NULL))),
-    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPLIED'::character varying, 'REJECTED'::character varying])::text[])))
+    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('APPLIED'::character varying)::text, ('REJECTED'::character varying)::text])))
 );
 
 --
@@ -863,7 +885,7 @@ CREATE TABLE public.ai_sessions (
     title character varying(120),
     deleted_at timestamp with time zone,
     deleted_reason character varying(12),
-    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY ((ARRAY['CUSTOMER'::character varying, 'RETENTION'::character varying])::text[]))))),
+    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY (ARRAY[('CUSTOMER'::character varying)::text, ('RETENTION'::character varying)::text]))))),
     CONSTRAINT chk_ai_sessions_target CHECK ((num_nonnulls(draft_id, order_id) = 1))
 );
 
@@ -1642,12 +1664,19 @@ CREATE TABLE public.paper_types (
     face_updated_at timestamp with time zone,
     sheet_width_mm numeric(5,1),
     sheet_height_mm numeric(5,1),
+    orientation public.paper_orientation DEFAULT 'PORTRAIT'::public.paper_orientation NOT NULL,
     CONSTRAINT chk_paper_min_qty CHECK ((min_qty >= 0)),
-    CONSTRAINT ck_paper_types_sheet CHECK ((((sheet_width_mm IS NULL) AND (sheet_height_mm IS NULL)) OR (((sheet_width_mm >= (30)::numeric) AND (sheet_width_mm <= (297)::numeric)) AND ((sheet_height_mm >= (30)::numeric) AND (sheet_height_mm <= (297)::numeric))))),
+    CONSTRAINT ck_paper_types_sheet CHECK ((((sheet_width_mm IS NULL) AND (sheet_height_mm IS NULL)) OR ((sheet_width_mm >= (30)::numeric) AND (sheet_width_mm <= (297)::numeric) AND ((sheet_height_mm >= (30)::numeric) AND (sheet_height_mm <= (297)::numeric))))),
     CONSTRAINT paper_types_gsm_check CHECK ((gsm > 0)),
     CONSTRAINT paper_types_stock_qty_check CHECK ((stock_qty >= 0)),
     CONSTRAINT paper_types_unit_price_check CHECK ((unit_price >= (0)::numeric))
 );
+
+--
+-- Name: COLUMN paper_types.size; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_types.size IS 'Size class the Manager files the paper under (A4, A5, A6, A7, A8, B5, B6, DL, SQ150)';
 
 --
 -- Name: COLUMN paper_types.image_path; Type: COMMENT; Schema: public; Owner: -
@@ -1684,6 +1713,12 @@ COMMENT ON COLUMN public.paper_types.sheet_width_mm IS 'Real sheet width (mm) wh
 --
 
 COMMENT ON COLUMN public.paper_types.sheet_height_mm IS 'Real sheet height (mm) when the sheet is not its whole size; NULL = the size itself';
+
+--
+-- Name: COLUMN paper_types.orientation; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.paper_types.orientation IS 'How the sheet lies while written on (PORTRAIT / LANDSCAPE); sheet_width_mm / sheet_height_mm are given that way round';
 
 --
 -- Name: paper_types_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -2709,10 +2744,10 @@ CREATE TABLE public.stock_movements (
     actor_id bigint,
     reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY ((ARRAY['ISSUE'::character varying, 'RETURN'::character varying])::text[])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'RETURN'::character varying])::text[])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY ((ARRAY['PAPER'::character varying, 'PEN'::character varying, 'INK'::character varying])::text[]))),
-    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'ISSUE'::character varying, 'RETURN'::character varying, 'ADJUST'::character varying])::text[]))),
+    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY (ARRAY[('ISSUE'::character varying)::text, ('RETURN'::character varying)::text])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('RETURN'::character varying)::text])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY (ARRAY[('PAPER'::character varying)::text, ('PEN'::character varying)::text, ('INK'::character varying)::text]))),
+    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('ISSUE'::character varying)::text, ('RETURN'::character varying)::text, ('ADJUST'::character varying)::text]))),
     CONSTRAINT stock_movements_quantity_check CHECK ((quantity <> 0)),
     CONSTRAINT stock_movements_shortfall_check CHECK ((shortfall >= 0)),
     CONSTRAINT stock_movements_stock_after_check CHECK ((stock_after >= 0))
@@ -5617,7 +5652,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0040');
+INSERT INTO alembic_version (version_num) VALUES ('0042');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

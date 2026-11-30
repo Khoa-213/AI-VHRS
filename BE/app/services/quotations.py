@@ -457,13 +457,16 @@ class QuotationService:
         and sent to the robot for an order on A6 paper. Checked here, while the Staff can still regenerate the sketch."""
         try:
             raw = self.storage.read(sketch.trajectory_uri)
-            sizes = {p.paper_size for p in tj.parse(json.loads(raw))} if raw is not None else set()
+            pages = tj.parse(json.loads(raw)) if raw is not None else []
         except (AppError, ValueError):
-            sizes = set()
+            pages = []
+        sizes = {p.paper_size for p in pages}
         if not sizes:
             return                                                     # unreadable: the job package check still stands
+        # 0040 / 0041: the pages name the SHEET ("A5", "112x165", "75x51"): the paper's real size lying as it is written on,
+        # so a card measured or turned after the sketch was made is caught here too
         papers = [self.catalog.paper(o["paper"]["id"]) for o in q.price_snapshot.get("options", [])]
-        wrong = [{"paper": pp.name, "size": pp.size.value} for pp in papers if pp is not None and {pp.size.value} != sizes]
+        wrong = [{"paper": pp.name, "size": pp.sheet} for pp in papers if pp is not None and {pp.sheet} != sizes]
         if wrong:
             raise AppError(409, "PAPER_SIZE_MISMATCH",
                            f"Phác thảo được dàn cho khổ {', '.join(sorted(sizes))} nhưng giấy trong báo giá có khổ khác. Sinh lại "

@@ -32,6 +32,42 @@ TRAVEL_SPEED_MM_S = 100.0     # pen-up travel between strokes
 PEN_CYCLE_SEC = 0.5           # lift + lower per stroke
 
 
+# 0041 (owner 2026-11-30): the size classes a Manager files a paper under, nominal and upright (width, height). The common
+# small sizes A7, A8 and a few special ones (B5, B6, DL the long card, SQ150 the square card) besides A4 / A5 / A6. A class
+# only names the paper: the sheet the robot writes on is its measured size (`paper_types.sheet_width_mm / height_mm`, 0040)
+# lying as chosen (`orientation`), or the class's nominal size that way round. Only A4 / A5 / A6 have a sheet NAME
+# (sheet_key); a nominal A8 sheet is "52x74".
+CLASS_MM = {**PAPER_MM, "A7": (74.0, 105.0), "A8": (52.0, 74.0), "B5": (176.0, 250.0), "B6": (125.0, 176.0),
+            "DL": (99.0, 210.0), "SQ150": (150.0, 150.0)}
+ORIENTATIONS = ("PORTRAIT", "LANDSCAPE")
+# How far a measured sheet may go beyond its class on a side: a card sold as A8 (52 x 74) measures 51 x 75. A smaller
+# sheet may be filed under the class that holds it (a 112 x 165 letter as A5). A chosen limit, not a measured one.
+CLASS_TOLERANCE_MM = 10.0
+
+
+def nominal_mm(size: Any, orientation: str = "PORTRAIT") -> tuple[float, float]:
+    """The class's nominal (width, height) as the sheet lies: LANDSCAPE puts the long side across."""
+    w, h = CLASS_MM[getattr(size, "value", size)]
+    return (max(w, h), min(w, h)) if orientation == "LANDSCAPE" else (min(w, h), max(w, h))
+
+
+def class_mismatch(size: Any, width_mm: float, height_mm: float, orientation: str) -> str | None:
+    """Why a measured sheet (width x height as written on) cannot be filed under `size` lying `orientation`; None when it
+    can: the orientation agrees with the sides, and each side is within the class plus the tolerance."""
+    size = getattr(size, "value", size)
+    if not (math.isfinite(width_mm) and math.isfinite(height_mm)) or width_mm <= 0 or height_mm <= 0:
+        return "kích thước phải là số dương"
+    if orientation == "LANDSCAPE" and width_mm < height_mm:
+        return f"giấy nằm ngang cần chiều rộng ≥ chiều cao (đang nhập {width_mm:g} × {height_mm:g} mm)"
+    if orientation == "PORTRAIT" and width_mm > height_mm:
+        return f"giấy dọc cần chiều rộng ≤ chiều cao (đang nhập {width_mm:g} × {height_mm:g} mm)"
+    nw, nh = nominal_mm(size, orientation)
+    if width_mm > nw + CLASS_TOLERANCE_MM or height_mm > nh + CLASS_TOLERANCE_MM:
+        return (f"tờ {width_mm:g} × {height_mm:g} mm lớn hơn khổ {size} ({nw:g} × {nh:g} mm) quá "
+                f"{CLASS_TOLERANCE_MM:g} mm")
+    return None
+
+
 def sheet_key(width_mm: float, height_mm: float) -> str:
     """The name of a sheet of this size: "A4" / "A5" / "A6" when it is one, else "WxH" in mm (half millimetres).
     Raises ValueError for a sheet the robot cannot write on (each side 30 mm or more, fits inside an A4)."""

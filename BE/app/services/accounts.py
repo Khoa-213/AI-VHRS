@@ -36,7 +36,10 @@ class ProfileService:
         if not security.verify_password(current, acc.password_hash):
             raise AppError(400, "WRONG_PASSWORD", "Mật khẩu hiện tại không đúng.")
         security.validate_password_strength(new)
+        if security.verify_password(new, acc.password_hash):
+            raise AppError(422, "SAME_PASSWORD", "Mật khẩu mới phải khác mật khẩu hiện tại.")
         acc.password_hash = security.hash_password(new)
+        acc.must_change_password = False                  # 0042
 
 
 class AccountAdminService:
@@ -44,10 +47,15 @@ class AccountAdminService:
         self.session, self.actor, self.ip = session, actor, ip
         self.repo = AccountRepository(session)
 
-    def create_internal(self, *, email: str, password: str, full_name: str, phone: str | None,
+    def create_internal(self, *, email: str, password: str | None, full_name: str, phone: str | None,
                         role_code: str) -> Account:
+        """UC-48. 2026-11-30: without `password` the system makes a readable one (`acc.temporary_password`, for the reply
+        only, never stored in clear). The person must change it at the first sign-in (0042)."""
         if role_code not in INTERNAL_ROLES:
             raise AppError(422, "ROLE_NOT_ALLOWED", "Chỉ tạo được tài khoản Staff, Technical Staff hoặc Manager.")
+        generated = password is None
+        if generated:
+            password = security.readable_password()
         security.validate_password_strength(password)
         if self.repo.get_by_email(email):
             raise AppError(409, "EMAIL_TAKEN", "Email đã được đăng ký.")
@@ -55,9 +63,10 @@ class AccountAdminService:
         assert role is not None
         acc = self.repo.add(Account(
             role_id=role.id, email=email.strip(), password_hash=security.hash_password(password),
-            full_name=full_name.strip(), phone=phone, created_by=self.actor.id))
+            full_name=full_name.strip(), phone=phone, created_by=self.actor.id, must_change_password=True))
         audit.record(self.session, actor_id=self.actor.id, action="ACCOUNT_CREATE", entity_type="account",
-                     entity_id=acc.id, new={"email": acc.email, "role": role_code}, ip=self.ip)
+                     entity_id=acc.id, new={"email": acc.email, "role": role_code, "password_generated": generated}, ip=self.ip)
+        acc.temporary_password = password if generated else None       # not a column: shown to the Admin once
         return acc
 
     def open_work(self, account_id: int) -> dict[str, list[int]]:

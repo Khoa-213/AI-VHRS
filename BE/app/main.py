@@ -86,6 +86,9 @@ async def _lifespan(_: FastAPI):
     if len(_settings.jwt_secret.encode()) < 32:             # SR-04 (audit 2026-11-27): a warning, not a refusal to start
         logging.getLogger("app").warning("JWT_SECRET is shorter than 32 bytes (HS256 wants at least 32): set a longer random "
                                          "value; changing it signs every user out once")
+    # audit FU-05: the run-time switches are read once here, off the event loop, so no request waits for that first load
+    from app.core import runtime_switches
+    await run_in_threadpool(runtime_switches.overrides)
     task = asyncio.create_task(_jobs_loop())
     yield
     task.cancel()
@@ -104,7 +107,9 @@ _DOCS_PATHS = frozenset({"/docs", "/redoc", "/openapi.json", "/docs/oauth2-redir
 
 @app.middleware("http")
 async def _docs_gate(request, call_next):                   # noqa: ANN001
-    if request.url.path in _DOCS_PATHS and not get_settings().enable_docs:
+    # audit FU-05: reading the switches may load them from the database (first read, or right after an Admin changed one):
+    # never on the event loop
+    if request.url.path in _DOCS_PATHS and not await run_in_threadpool(lambda: get_settings().enable_docs):
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=404, content={"detail": "Not Found"})
     return await call_next(request)

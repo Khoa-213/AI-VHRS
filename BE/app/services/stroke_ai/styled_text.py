@@ -19,7 +19,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from app.core.errors import AppError
-from app.domain.text_layout import CharStyle, Margins, PaperGrid, TextLayout
+from app.domain.text_layout import CharStyle, Margins, PaperGrid, TextLayout, fit_small_sheet
 from app.services.stroke_ai import text_to_stroke as tts
 from app.services.stroke_ai.trajectory import MAX_PAGES, sheet_mm, Page, Stroke
 
@@ -95,7 +95,7 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
     cells = _cells(text, styles)
     base_k = font_size_mm / tts.CAP_UNITS
     width_mm, height_mm = sheet_mm(paper_size)
-    chosen = margins or Margins.even(margin_mm)
+    chosen = fit_small_sheet(margins or Margins.even(margin_mm), width_mm, height_mm)     # 0041: a small card keeps room
     m = tts.writing_area(grid.margins(chosen) if grid else chosen, paper_size)
     ruled = grid is not None and grid.ruled
     avail = width_mm - m.left - m.right

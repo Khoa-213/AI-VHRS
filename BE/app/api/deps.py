@@ -98,11 +98,32 @@ def current_principal(request: Request, session: SessionDep, token: Annotated[st
             or (acc.locked_until and acc.locked_until > datetime.now(timezone.utc))):
         raise AppError(401, "NOT_AUTHENTICATED", "Phiên đăng nhập không còn hiệu lực.")
     _maintenance_gate(request, acc)
+    _password_change_gate(request, acc)
     return Principal(account=acc, session_id=sid)
+
+
+# 0042 (2026-11-30): an account whose password the Admin chose may only do this until it changes the password
+_PASSWORD_CHANGE_OPEN = {("POST", "/api/v1/me/change-password"), ("GET", "/api/v1/me")}
+
+
+def _password_change_gate(request: Request, acc: Account) -> None:
+    if not getattr(acc, "must_change_password", False):
+        return
+    path = request.url.path.rstrip("/")
+    if path.startswith("/api/v1/auth/") or (request.method, path) in _PASSWORD_CHANGE_OPEN:
+        return
+    raise AppError(403, "PASSWORD_CHANGE_REQUIRED", "Bạn cần đổi mật khẩu do Admin cấp trước khi dùng hệ thống.",
+                   {"change_password": "/api/v1/me/change-password"})
 
 
 MAINTENANCE_DEFAULT = "Hệ thống đang bảo trì. Vui lòng quay lại sau."
 _MAINTENANCE_OPEN = ("/api/v1/auth/",)        # signing out (and the token refresh) must keep working
+# Audit FU-01 (2026-11-30): halting a robot never waits for the maintenance to end. These routes create a robot command (the
+# kind is only known from the body, so the route itself refuses everything but PAUSE / STOP: `maintenance_allows`) or read
+# one back to see that the robot stopped.
+_HALT_ROUTES = (re.compile(r"^/api/v1/technician/robot-commands/?$"),
+                re.compile(r"^/api/v1/manager/robots/\d+/robot-commands/?$"))
+_HALT_READ = re.compile(r"^/api/v1/technician/robot-commands/[^/]+/?$")
 
 
 def _maintenance_gate(request: Request, acc: Account) -> None:
@@ -110,7 +131,8 @@ def _maintenance_gate(request: Request, acc: Account) -> None:
 
     Checked here, where the account is known, so it covers every signed-in route at once. Never kept out: the Admin, a robot
     agent (its key does not come through here: a robot in the middle of a page must be able to report), anything without a
-    sign-in (payment and carrier callbacks, the public catalogue, signing in itself) and the auth routes."""
+    sign-in (payment and carrier callbacks, the public catalogue, signing in itself), the auth routes, and a Technical Staff
+    or Manager halting a robot (PAUSE / STOP, audit FU-01)."""
     from app.core import runtime_switches
     mode = runtime_switches.value("maintenance_mode")
     if mode not in ("customers", "all"):
@@ -118,10 +140,25 @@ def _maintenance_gate(request: Request, acc: Account) -> None:
     role = acc.role.code
     if role == RoleCode.ADMIN.value or (mode == "customers" and role != RoleCode.CUSTOMER.value):
         return
-    if request.url.path.startswith(_MAINTENANCE_OPEN):
+    path = request.url.path
+    if path.startswith(_MAINTENANCE_OPEN):
         return
     note = runtime_switches.value("maintenance_message")
+    if role in (RoleCode.TECHNICAL_STAFF.value, RoleCode.MANAGER.value):
+        if request.method == "POST" and any(r.match(path) for r in _HALT_ROUTES):
+            request.state.maintenance = {"scope": mode, "note": note}       # the route lets only PAUSE / STOP through
+            return
+        if request.method == "GET" and _HALT_READ.match(path):
+            return
     raise AppError(503, "MAINTENANCE", note or MAINTENANCE_DEFAULT, {"scope": mode, "note": note})
+
+
+def maintenance_allows(request: Request, kind: str) -> None:
+    """The second half of the FU-01 gate, in the command routes: during maintenance only a halt (PAUSE / STOP) goes through."""
+    held = getattr(request.state, "maintenance", None)
+    if held is not None and kind not in ("PAUSE", "STOP"):
+        raise AppError(503, "MAINTENANCE", held["note"] or MAINTENANCE_DEFAULT,
+                       {**held, "allowed": ["PAUSE", "STOP"]})
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]

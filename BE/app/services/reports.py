@@ -105,14 +105,23 @@ class ReportService:
         s = self.session
         p = {"a": start, "b": end, "g": group}
         local = f"at time zone '{TZ}'"
+        # Audit FU-03 (2026-11-30): the Admin switches the payment mode at run time, so test money (MOCK / SANDBOX, or a refund
+        # of it) and real money can sit in one database. Only real money is revenue; the test payments are counted apart.
+        paid = f"""
+            select p.type, p.amount, p.paid_at,
+                   coalesce(p.gateway_payload->>'mode', src.gateway_payload->>'mode', '') in ('MOCK', 'SANDBOX') as is_test
+            from payments p left join payments src on src.id = p.refund_of_id
+            where p.status::text = 'SUCCESS' and p.paid_at is not null and (p.paid_at {local})::date between :a and :b"""
         revenue = _rows(s, f"""
             select (date_trunc(:g, paid_at {local}))::date as bucket,
                    sum(case when type::text <> 'REFUND' then amount else 0 end) as received,
                    sum(case when type::text = 'REFUND' then amount else 0 end) as refunded,
                    count(*) filter (where type::text <> 'REFUND') as payments
-            from payments where status::text = 'SUCCESS' and paid_at is not null
-              and (paid_at {local})::date between :a and :b
+            from ({paid}) x where not is_test
             group by 1 order by 1""", **p)
+        tests = s.execute(text(f"""select count(*) filter (where type::text <> 'REFUND') as payments,
+                   coalesce(sum(case when type::text <> 'REFUND' then amount else 0 end), 0) as received
+            from ({paid}) x where is_test"""), p).first()
         for r in revenue:
             r["received"], r["refunded"] = _num(r["received"]), _num(r["refunded"])
             r["net"] = r["received"] - r["refunded"]
@@ -153,7 +162,8 @@ class ReportService:
         return {
             "from": start, "to": end, "group": group,
             "revenue": {"series": revenue, "received": sum(r["received"] for r in revenue),
-                        "refunded": sum(r["refunded"] for r in revenue), "net": sum(r["net"] for r in revenue)},
+                        "refunded": sum(r["refunded"] for r in revenue), "net": sum(r["net"] for r in revenue),
+                        "test_payments_excluded": {"payments": _num(tests.payments), "received": _num(tests.received)}},
             "output_by_type": by_type,
             "rates": {"submitted": submitted, "rejected": rejected,
                       "reject_rate": round(rejected / submitted, 4) if submitted else None,

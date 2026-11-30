@@ -189,19 +189,22 @@ def test_the_background_jobs_follow_the_switch(client, admin, switches):
 def test_a_number_switch_has_its_range_and_is_in_force_at_once(client, admin, switches):
     """The limits of signing in lived in the environment only. As a number switch: a whole number inside its range."""
     row = _row(client, admin, "max_failed_logins")
-    assert (row["kind"], row["min"], row["max"], row["unit"], row["group"], row["sensitive"]) == ("int", 3, 20, "times", "security", False)
+    # audit FU-02 (2026-11-30): it can loosen the lock against guessing passwords, so it asks for the password and a reason
+    assert (row["kind"], row["min"], row["max"], row["unit"], row["group"], row["sensitive"]) == ("int", 3, 20, "times", "security", True)
     assert row["value"] == env_settings().max_failed_logins and row["overridden"] is False
+    assert _err(_put(client, admin, "max_failed_logins", 3)) == "REASON_REQUIRED"
+    asked = {"reason": WHY, "password": PASSWORD}
     for bad in (2, 21, True, "5", 4.5):
-        r = _put(client, admin, "max_failed_logins", bad)
+        r = _put(client, admin, "max_failed_logins", bad, **asked)
         assert r.status_code == 422 and _err(r) == "INVALID_SWITCH_VALUE", bad
-    assert _put(client, admin, "max_failed_logins", 3).json()["value"] == 3
+    assert _put(client, admin, "max_failed_logins", 3, **asked).json()["value"] == 3
     assert get_settings().max_failed_logins == 3 and get_settings().lockout_minutes == env_settings().lockout_minutes
 
     email = make_account("STAFF")                               # the third wrong password locks, not the fifth
     for _ in range(3):
         assert client.post(f"{API}/auth/login", json={"email": email, "password": "Wrong-pass-1"}).status_code == 401
     assert client.post(f"{API}/auth/login", json={"email": email, "password": PASSWORD}).status_code == 423
-    assert client.post(f"{A}/runtime-switches/max_failed_logins/reset", headers=admin, json={}).json()["overridden"] is False
+    assert client.post(f"{A}/runtime-switches/max_failed_logins/reset", headers=admin, json=asked).json()["overridden"] is False
 
 
 def test_every_switch_names_its_group_and_a_number_switch_overrides_a_number(client, admin, switches):

@@ -71,6 +71,28 @@ def at_workstation(conn: HTTPConnection) -> bool:
     return host in LOOPBACK and not any(h in conn.headers for h in FORWARDED)
 
 
+def host_allowed(host_header: str | None, extra: list[str] | tuple[str, ...] = ()) -> bool:
+    """Audit FU-09 (2026-11-30), DNS rebinding: a web page on another site can make the browser send requests to this console
+    under the page's own host name. The console answers only to localhost, a bare IP address (127.0.0.1, or the workstation's
+    LAN address when it is opened for the LAN) and the names listed in `allowed_hosts`."""
+    import ipaddress
+    if not host_header:
+        return False
+    name = host_header.strip().lower()
+    if name.startswith("["):                                   # [::1]:8765
+        name = name[1:name.find("]")] if "]" in name else name[1:]
+    elif name.count(":") == 1:
+        name = name.split(":", 1)[0]
+    name = name.rstrip(".")
+    if name == "localhost" or name in {h.strip().lower().rstrip(".") for h in extra}:
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str, details: Any = None):
         super().__init__(message)
@@ -105,6 +127,7 @@ class ServerConfig:
     production_public_keys: dict[str, str] | None = None  # U1: {key_id: base64 Ed25519 public key} of the backend (scripts/production_key.py public)
     require_signed_packages: bool = False                 # U1: refuse packages without a signed snapshot (after the legacy jobs are done)
     station_limits: dict[str, float] | None = None        # RB-02: {z_floor_mm, max_press_mm} of THIS workstation; REAL refuses without them
+    allowed_hosts: list[str] = field(default_factory=list)   # FU-09: host names (besides localhost and IP addresses) this console answers to
 
     @classmethod
     def from_file(cls, path: str | Path) -> "ServerConfig":
@@ -849,6 +872,14 @@ class AgentService:
 # ---------------------------------------------------------------------------------------------- the web app
 def create_server_app(service: AgentService) -> FastAPI:
     app = create_app(service.hub)
+
+    @app.middleware("http")
+    async def _host_check(request: Request, call_next):                       # noqa: ANN001 - audit FU-09
+        if not host_allowed(request.headers.get("host"), service.cfg.allowed_hosts):
+            return JSONResponse({"error": {"code": "HOST_NOT_ALLOWED", "message": "Máy trạm chỉ trả lời khi mở bằng localhost, "
+                                 "địa chỉ IP, hoặc tên có trong allowed_hosts của agent.json.", "details": None}}, status_code=421)
+        return await call_next(request)
+
     if service.cfg.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=service.cfg.cors_origins, allow_methods=["*"], allow_headers=["*"])
 

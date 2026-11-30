@@ -10,6 +10,7 @@
   "modes": ["mock", "sim"],
   "run_dir": "runs",
   "cors_origins": [],
+  "allowed_hosts": [],
   "tls_certfile": null,
   "tls_keyfile": null,
   "sim": {"tool_offset_mm": 250.0, "table_z_mm": 19.0, "start_mm": [-350.0, 0.0, 80.0], "speed_factor": 1.0, "yaw_deg": 0.0},

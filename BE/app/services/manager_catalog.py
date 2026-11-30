@@ -11,11 +11,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable
 
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.domain import pricing_config_rules
+from app.domain import catalog_codes, pricing_config_rules
 from app.models.account import Account
 from app.models.catalog import InkColor, PaperPenCompat, PaperType, PenType, PricingConfig, Template
 from app.models.ops import ACTIVE_JOB_STATUSES, Robot, RobotStatus
@@ -43,6 +43,23 @@ FACE_READ_NOTE = "Tự lấy từ ảnh mặt giấy đã tải lên, chưa đo 
 READ_NOTES = ("Tự lấy từ ảnh mặt giấy", "Lấy từ ảnh của nhà bán")
 FACE_READ_KEYS = ("tone_hex", "line_pitch_mm", "first_line_mm", "margin_top_mm", "margin_bottom_mm", "margin_left_mm",
                   "margin_right_mm")
+
+# 2026-11-30: force band (N) and top speed (mm/s) a pen gets when the Manager leaves them out: the values the workshop's seed
+# pens of the same category carry (database/AI-VHRS_database_full.sql, pen_types), F_min = 0.6 x F_target, F_max = 1.4 x.
+# They are presets, not measurements of the new pen: the pen is marked `specs.force_profile = PRESET` until its own values
+# are typed. BRUSH and MARKER have no seed pen, so no preset: their values must be typed.
+PEN_PRESETS: dict[str, dict[str, Decimal]] = {
+    "BALLPOINT": {"f_target_n": Decimal("1.00"), "f_min_n": Decimal("0.60"), "f_max_n": Decimal("1.40"),
+                  "f_hard_n": Decimal("4.00"), "v_max_mm_s": Decimal("40")},
+    "GEL": {"f_target_n": Decimal("0.60"), "f_min_n": Decimal("0.36"), "f_max_n": Decimal("0.84"),
+            "f_hard_n": Decimal("3.00"), "v_max_mm_s": Decimal("30")},
+    "FINELINER": {"f_target_n": Decimal("0.40"), "f_min_n": Decimal("0.24"), "f_max_n": Decimal("0.56"),
+                  "f_hard_n": Decimal("2.00"), "v_max_mm_s": Decimal("25")},
+    "FOUNTAIN": {"f_target_n": Decimal("0.30"), "f_min_n": Decimal("0.18"), "f_max_n": Decimal("0.42"),
+                 "f_hard_n": Decimal("2.00"), "v_max_mm_s": Decimal("20")},
+}
+FORCE_FIELDS = ("f_target_n", "f_min_n", "f_max_n", "f_hard_n", "v_max_mm_s")
+PRESET_NOTE = "Mẫu của loại bút (giá trị của bút mẫu cùng loại), chưa đo trên bút này."
 
 PRICING_FIELDS = ("u_ot1", "u_ot2", "u_ot3", "w_min", "s_ot1", "s_ot2", "s_ot3", "k_simple", "k_medium", "k_complex",
                   "discount_tiers", "p_min_pct", "adjust_threshold_pct", "canvas_mm_per_char")
@@ -85,27 +102,136 @@ class ManagerCatalogService:
         if self.catalog.code_taken(model, code):
             raise AppError(409, "CODE_TAKEN", f"Mã '{code}' đã tồn tại.")
 
+    def _give_code(self, model: Any, prefix: str) -> str:
+        """2026-11-30: the next free code of a group (domain/catalog_codes.py). Two Managers adding to the same group at once
+        wait for each other here (a lock held until the end of the transaction), so they never get the same number."""
+        self.session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"catalog-code:{prefix}"})
+        taken = self.session.scalars(select(model.code).where(func.upper(model.code).like(prefix.upper() + "%")))
+        return catalog_codes.next_code(prefix, taken)
+
+    # ------------------------------------------------------------------ the sheet as measured (0040 / 0041)
+    WRITING_NOTE = "Manager nhập khi thêm / sửa loại giấy (đo trên tờ thật)."
+
+    @staticmethod
+    def _sheet_after(size: Any, orientation: Any, width: Any, height: Any) -> None:
+        """A measured size must suit the class and orientation it is filed under (trajectory.class_mismatch) and be a sheet the
+        robot can write on (trajectory.sheet_key: 30 mm a side or more, inside an A4)."""
+        from app.services.stroke_ai.trajectory import class_mismatch, sheet_key
+        if width is None or height is None:
+            return
+        size = size.value if hasattr(size, "value") else str(size)
+        orient = orientation.value if hasattr(orientation, "value") else str(orientation or "PORTRAIT")
+        why = class_mismatch(size, float(width), float(height), orient)
+        if why is None:
+            try:
+                sheet_key(float(width), float(height))
+            except ValueError as exc:
+                why = str(exc)
+        if why is not None:
+            raise AppError(422, "SHEET_SIZE_NOT_IN_CLASS", f"Số đo không khớp khổ đã chọn: {why}. Kiểm tra lại khổ, chiều "
+                           "giấy (ngang / dọc) và số đo.", {"size": size, "orientation": orient,
+                                                             "width_mm": float(width), "height_mm": float(height)})
+
+    def _put_writing(self, row: PaperType, writing: dict[str, Any] | None) -> dict[str, Any]:
+        """The Manager's measurements of the printed sheet (margins, first line, line spacing) into the paper's specs, with
+        source MEASURED. A value left out is not touched. Checked against the sheet's real size. Returns what changed."""
+        from app.services.stroke_ai.trajectory import sheet_mm
+        if not writing:
+            return {}
+        given = {k: float(v) for k, v in writing.items() if v is not None}
+        if not given:
+            return {}
+        specs = dict(row.specs or {})
+        for key, value in given.items():
+            specs[key] = {"value": value, "source": "MEASURED", "unit": "mm", "note": self.WRITING_NOTE}
+        width_mm, height_mm = sheet_mm(row.sheet)
+        num = {k: float(v["value"]) for k, v in specs.items() if isinstance(v, dict) and k in material_specs.FIELDS["paper"]
+               and k.endswith("_mm") and isinstance(v.get("value"), (int, float))}
+        if num.get("margin_top_mm", 0) + num.get("margin_bottom_mm", 0) > height_mm - 10 or \
+                num.get("margin_left_mm", 0) + num.get("margin_right_mm", 0) > width_mm - 10:
+            raise AppError(422, "MARGINS_TOO_LARGE", f"Lề để lại dưới 10 mm để viết trên tờ {width_mm:g} × "
+                           f"{height_mm:g} mm.", {"sheet": [width_mm, height_mm]})
+        if "first_line_mm" in num and num["first_line_mm"] >= height_mm:
+            raise AppError(422, "RULING_OFF_SHEET", f"Dòng kẻ đầu ({num['first_line_mm']:g} mm) nằm ngoài tờ cao "
+                           f"{height_mm:g} mm.")
+        try:
+            row.specs = material_specs.validate("paper", specs)
+        except material_specs.SpecError as exc:
+            raise AppError(422, "INVALID_SPECS", exc.message, {"key": exc.key}) from exc
+        return given
+
     # ------------------------------------------------------------------ papers
     def create_paper(self, data: dict[str, Any]) -> PaperType:
+        """0041: the Manager files the paper under a size class and orientation and types the sheet's measured size; the
+        printed margins and ruling (`writing`) go into the specs as MEASURED. No code: the system gives one."""
         data = {k: v for k, v in data.items() if not (k == "min_qty" and v is None)}     # null: the column default
-        self._new_code(PaperType, data["code"])
+        writing = data.pop("writing", None)
+        self._sheet_after(data["size"], data.get("orientation"), data.get("sheet_width_mm"), data.get("sheet_height_mm"))
+        if data.get("code"):
+            self._new_code(PaperType, data["code"])
+        else:
+            data["code"] = self._give_code(PaperType, catalog_codes.paper_prefix(_plain(data["size"])))
         row = self.catalog.add(PaperType(**data))
-        self._audit("CATALOG_PAPER_CREATE", "paper_type", row.id, new=_snapshot(row, list(data)))
+        filled = self._put_writing(row, writing)
+        if filled:
+            self.session.flush()
+        self._audit("CATALOG_PAPER_CREATE", "paper_type", row.id, new={**_snapshot(row, list(data)), "writing": filled})
         self._opening_stock("PAPER", row)
         return row
 
     def update_paper(self, paper_id: int, changes: dict[str, Any]) -> PaperType:
+        """0041: also the size class, orientation, measured size (or `clear_measured_size`) and the printed sheet's
+        measurements (`writing`, a value left out is kept). The measured size is checked against the class it ends up in."""
         row = self._locked(PaperType, paper_id, "Không tìm thấy loại giấy.")
-        old, new = self._apply(row, changes, ("name", "gsm", "surface", "size", "unit_price", "is_active", "min_qty"))
+        writing = changes.pop("writing", None)
+        clear = changes.pop("clear_measured_size", False)
+        fields = ("name", "gsm", "surface", "size", "orientation", "sheet_width_mm", "sheet_height_mm", "unit_price", "is_active",
+                  "min_qty")
+        old, new = {}, {}
+        for f in fields:
+            if changes.get(f) is not None and changes[f] != getattr(row, f):      # null = field not provided
+                old[f], new[f] = _snapshot(row, [f])[f], _plain(changes[f])
+                setattr(row, f, changes[f])
+        if clear and row.sheet_width_mm is not None and "sheet_width_mm" not in new:
+            old.update(_snapshot(row, ["sheet_width_mm", "sheet_height_mm"]))
+            new.update({"sheet_width_mm": None, "sheet_height_mm": None})
+            row.sheet_width_mm = row.sheet_height_mm = None
+        self._sheet_after(row.size, row.orientation, row.sheet_width_mm, row.sheet_height_mm)
+        filled = self._put_writing(row, writing)
+        if filled:
+            new["writing"] = filled
+        if not new:
+            raise AppError(422, "NO_CHANGES", "Không có thay đổi nào để lưu.")
+        self.session.flush()
+        self.session.refresh(row)
         self._audit("CATALOG_PAPER_UPDATE", "paper_type", row.id, old, new)
         return row
 
     # ------------------------------------------------------------------ pens / inks
     def create_pen(self, data: dict[str, Any]) -> PenType:
         data = {k: v for k, v in data.items() if not (k == "min_qty" and v is None)}     # null: the column default
-        self._new_code(PenType, data["code"])
+        preset = all(data.get(f) is None for f in FORCE_FIELDS[:4])
+        if preset:
+            values = PEN_PRESETS.get(data["category"])
+            if values is None:
+                raise AppError(422, "PEN_PRESET_MISSING", f"Chưa có mẫu lực ấn cho loại bút {data['category']}: nhập 4 mức lực "
+                               "và tốc độ tối đa của bút.", {"category": data["category"]})
+            data.update(values)
+        elif data.get("v_max_mm_s") is None:
+            values = PEN_PRESETS.get(data["category"])
+            if values is None:
+                raise AppError(422, "PEN_PRESET_MISSING", "Nhập tốc độ tối đa của bút (chưa có mẫu cho loại này).")
+            data["v_max_mm_s"] = values["v_max_mm_s"]
+        if data.get("code"):
+            self._new_code(PenType, data["code"])
+        else:
+            data["code"] = self._give_code(PenType, catalog_codes.pen_prefix(_plain(data["category"])))
         row = self.catalog.add(PenType(**data))
-        self._audit("CATALOG_PEN_CREATE", "pen_type", row.id, new=_snapshot(row, list(data)))
+        row.specs = {**(row.specs or {}), "force_profile": {
+            "value": "PRESET" if preset else "MEASURED", "source": "ASSUMED" if preset else "MEASURED",
+            "note": PRESET_NOTE if preset else "Manager nhập khi thêm bút."}}
+        self.session.flush()
+        self._audit("CATALOG_PEN_CREATE", "pen_type", row.id, new={**_snapshot(row, list(data)), "force_preset": preset})
         self._opening_stock("PEN", row)
         return row
 
@@ -117,6 +243,11 @@ class ManagerCatalogService:
             raise AppError(422, "INVALID_FORCE_PROFILE", "Cần 0 < F_min < F_target < F_max < F_hard.")
         old, new = self._apply(row, changes, ("name", "category", "stroke_width_mm", "f_target_n", "f_min_n", "f_max_n",
                                               "f_hard_n", "v_max_mm_s", "surcharge", "is_active", "min_qty"))
+        if any(f in new for f in FORCE_FIELDS) and (row.specs or {}).get("force_profile", {}).get("value") == "PRESET":
+            # the pen's own values were typed: no longer the category's preset
+            row.specs = {**row.specs, "force_profile": {"value": "MEASURED", "source": "MEASURED",
+                                                        "note": "Manager nhập giá trị của chính bút này."}}
+            self.session.flush()
         self._audit("CATALOG_PEN_UPDATE", "pen_type", row.id, old, new)
         return row
 
@@ -236,7 +367,7 @@ class ManagerCatalogService:
         off = abs(width / height - sheet_w / sheet_h) / (sheet_w / sheet_h)
         if off > FACE_ASPECT_TOLERANCE:
             raise AppError(422, "FACE_WRONG_SHAPE",
-                           f"Ảnh mặt giấy phải là cả tờ {row.sheet} đặt đứng ({sheet_w:g} × {sheet_h:g} mm, tỉ lệ "
+                           f"Ảnh mặt giấy phải là cả tờ {row.sheet} theo chiều viết ({sheet_w:g} × {sheet_h:g} mm, tỉ lệ "
                            f"{sheet_w / sheet_h:.3f}); ảnh này {width} × {height} (tỉ lệ {width / height:.3f}). Hãy cắt ảnh "
                            "sát bốn mép tờ giấy.", {"width": width, "height": height, "paper_size": row.sheet})
         path = catalog_media.object_path("paper", row.id, stored, prefix="face-")
@@ -335,7 +466,10 @@ class ManagerCatalogService:
                            "'outline:fonts/<tên>/<file>.ttf'.", {"supported": sorted(SUPPORTED_FONTS)})
 
     def create_template(self, data: dict[str, Any]) -> Template:
-        self._new_code(Template, data["code"])
+        if data.get("code"):
+            self._new_code(Template, data["code"])
+        else:
+            data["code"] = self._give_code(Template, catalog_codes.TEMPLATE_PREFIX)
         self._check_font(data["font_uri"])
         row = self.catalog.add(Template(created_by=self.manager.id, **data))
         self._audit("TEMPLATE_CREATE", "template", row.id, new=_snapshot(row, ["code", "name", "kind", "font_uri",
@@ -412,6 +546,8 @@ class ManagerCatalogService:
 
     # ------------------------------------------------------------------ robots (FR-39)
     def create_robot(self, data: dict[str, Any]) -> Robot:
+        if not data.get("code"):
+            data["code"] = self._give_code(Robot, catalog_codes.ROBOT_PREFIX)
         if self.robots.by_code(data["code"]) is not None:
             raise AppError(409, "CODE_TAKEN", f"Mã robot '{data['code']}' đã tồn tại.")
         if data.get("status") == RobotStatus.BUSY:

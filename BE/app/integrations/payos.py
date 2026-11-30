@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
@@ -35,6 +36,8 @@ from app.core.errors import AppError
 from app.integrations.payment_gateway import GatewayResult, InvalidSignature, MalformedCallback, PaymentLink
 
 log = logging.getLogger(__name__)
+_txn_lock = threading.Lock()
+_last_txn = 0                     # the last orderCode handed out by this process (new_txn_id)
 
 MODE = "LIVE"                      # payOS has no test environment: every payment moves real money
 DESCRIPTION_MAX = 25
@@ -79,7 +82,14 @@ class PayosGateway:
 
     def new_txn_id(self) -> str:
         """payOS's orderCode: an integer, unique per attempt, within JavaScript's safe range (16 digits at most)."""
-        return str(int(time.time()) * 1_000_000 + secrets.randbelow(1_000_000))   # seconds x 10^6: ~1.8e15, one in a million per second to clash
+        # seconds x 10^6 + a random part: ~1.8e15. Audit FU-04: two codes drawn in the same second clashed one time in a
+        # million; within this process every code is now larger than the one before, so they never do.
+        global _last_txn
+        code = int(time.time()) * 1_000_000 + secrets.randbelow(1_000_000)
+        with _txn_lock:
+            code = max(code, _last_txn + 1)
+            _last_txn = code
+        return str(code)
 
     # ---- HTTP ----------------------------------------------------------------------------------------------------
     def _call(self, method: str, path: str, **kw: Any) -> dict[str, Any]:

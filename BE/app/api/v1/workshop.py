@@ -219,7 +219,8 @@ def compare_sketches(order_id: int, svc: Sketches, from_version: Annotated[int, 
             responses={409: {"description": "BACKDROP_NOT_AVAILABLE (không phải OT-1, hoặc engine không phải v2)"},
                        503: {"description": "STORAGE_NOT_CONFIGURED"}})
 def sketch_backdrops(order_id: int, svc: Sketches,
-                     paper_size: Annotated[Literal["A6", "A5", "A4"], Query()]) -> list[SketchBackdropOut]:
+                     paper_size: Annotated[str, Query(pattern=r"^(A4|A5|A6|[0-9]{2,3}(\.5)?x[0-9]{2,3}(\.5)?)$",
+                                                     description="0040: the sheet of the pages, A4 / A5 / A6 or WxH mm")]) -> list[SketchBackdropOut]:
     return [SketchBackdropOut.model_validate(b) for b in svc.backdrops(order_id, paper_size)]
 
 
@@ -299,7 +300,7 @@ def list_quotations(order_id: int, svc: Quotes) -> list[QuotationOut]:
 def material_suggestions(order_id: int, svc: Quotes,
                          paper_type_id: Annotated[int | None, Query(description="chỉ tổ hợp có giấy này")] = None,
                          pen_type_id: Annotated[int | None, Query(description="chỉ tổ hợp có bút này")] = None,
-                         size: Annotated[Literal["A4", "A5", "A6"] | None, Query(description="khổ giấy")] = None,
+                         size: Annotated[Literal["A4", "A5", "A6", "A7", "A8", "B5", "B6", "DL", "SQ150"] | None, Query(description="khổ giấy")] = None,
                          surface: Annotated[Literal["PLAIN", "ART", "GLOSSY", "COATED", "CARD", "OTHER"] | None,
                                             Query(description="mặt giấy")] = None,
                          limit: Annotated[int, Query(ge=1, le=500)] = 200,

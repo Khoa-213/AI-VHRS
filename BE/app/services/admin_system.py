@@ -208,6 +208,10 @@ class AdminSystemService:
 
     # ---- announcements (2026-11-30, third batch)
     ANNOUNCE_ROLES = ("CUSTOMER", "STAFF", "TECHNICAL_STAFF", "MANAGER", "ADMIN")
+    # Audit FU-06 (2026-11-30): the e-mails of one announcement go out one after another through the workshop's SMTP account,
+    # and a mailbox provider caps a day's mail (a Gmail account: about 500). Above this the announcement is sent in the app
+    # only; a chosen limit, not a measured one.
+    ANNOUNCE_EMAIL_MAX = 300
 
     def announce(self, *, title: str, body: str, roles: list[str], email: bool, password: str | None) -> dict[str, Any]:
         """One message from the Admin to every active account of the chosen roles: in the app, and by e-mail when asked.
@@ -227,7 +231,13 @@ class AdminSystemService:
                          reason="sai mật khẩu xác nhận", ip=self.ip)
             self.session.commit()               # keep the trail although the request fails
             raise AppError(403, "PASSWORD_INCORRECT", "Mật khẩu xác nhận không đúng.")
-        sent = notifications.broadcast(self.session, self._audience(roles), title=title, body=body, email=email)
+        audience = self._audience(roles)
+        if email and len(audience) > self.ANNOUNCE_EMAIL_MAX:
+            raise AppError(422, "TOO_MANY_EMAIL_RECIPIENTS", f"Gửi email cho {len(audience)} người vượt giới hạn "
+                           f"{self.ANNOUNCE_EMAIL_MAX} email mỗi lần (hộp thư gửi đi bị giới hạn số thư mỗi ngày). Bỏ chọn "
+                           "gửi email để chỉ thông báo trong ứng dụng, hoặc chọn ít vai trò hơn.",
+                           {"recipients": len(audience), "email_max": self.ANNOUNCE_EMAIL_MAX})
+        sent = notifications.broadcast(self.session, audience, title=title, body=body, email=email)
         audit.record(self.session, actor_id=self.admin.id, action="ANNOUNCEMENT_SEND", entity_type="system", entity_id=None,
                      new={"title": title, "body": body, "roles": roles, "email": email, "recipients": sent}, ip=self.ip)
         return {"recipients": sent, "email": email, "roles": roles}
