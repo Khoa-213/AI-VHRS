@@ -44,6 +44,23 @@ def test_a_class_and_orientation_name_the_sheet_and_the_layout_uses_it():
     assert tj.parse(tj.to_dict(pages, {"name": "test"}))[0].paper_size == "75x51"
 
 
+def test_the_old_codes_are_renamed_by_one_table():
+    """Migration 0043 and the scripts (catalog_codes.LEGACY_CODES) carry the same old -> new table."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0043_catalog_codes.py"
+    spec = importlib.util.spec_from_file_location("m0043", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.RENAMES == catalog_codes.LEGACY_CODES
+    assert catalog_codes.current("GEL05") == "PEN-GEL-001" and catalog_codes.current("gel05") == "PEN-GEL-001"
+    assert catalog_codes.current("PEN-GEL-001") == "PEN-GEL-001" and catalog_codes.current("whatever") == "whatever"
+    for table, pairs in catalog_codes.LEGACY_CODES.items():
+        prefix = {"paper_types": "PAP-", "pen_types": "PEN-", "templates": "TPL-", "robots": "ROB-"}[table]
+        assert all(new.startswith(prefix) and catalog_codes.next_code(new.rsplit("-", 1)[0] + "-", [new]) != new
+                   for new in pairs.values())
+
+
 def test_codes_follow_the_owner_format_and_never_fill_a_gap():
     assert catalog_codes.next_code("PAP-A8-", []) == "PAP-A8-001"
     assert catalog_codes.next_code("PAP-A8-", ["PAP-A8-001", "PAP-A8-007", "PAP-A4-020", "A8-OLD"]) == "PAP-A8-008"

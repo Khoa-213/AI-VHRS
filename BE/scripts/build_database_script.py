@@ -67,6 +67,17 @@ def baseline_seed() -> str:
     return sql[i:sql.rindex("COMMIT;")].rstrip() + "\n"
 
 
+def code_renames_seed() -> str:
+    """Migration 0043 renamed the hand-typed catalogue codes; the baseline still inserts the old pen codes (BALL07 ...)."""
+    sys.path.insert(0, str(BE))
+    from app.domain.catalog_codes import LEGACY_CODES
+    lines = []
+    for table, pairs in LEGACY_CODES.items():
+        for old, new in pairs.items():
+            lines.append(f"UPDATE {table} SET code = '{new}' WHERE code = '{old}';")
+    return "\n".join(lines) + "\n"
+
+
 def settings_seed() -> str:
     spec = importlib.util.spec_from_file_location("m0002", VERSIONS / "0002_fixes.py")
     mod = importlib.util.module_from_spec(spec)
@@ -138,6 +149,8 @@ INSERT INTO alembic_version (version_num) VALUES ('{head}');
 -- =====================================================================================================================
 BEGIN;
 {baseline_seed()}
+-- Catalogue codes in the system's format (migration 0043)
+{code_renames_seed()}
 -- Default system settings (migration 0002)
 {settings_seed()}
 -- Robot alert catalogue (migration 0008): level 4 = press the physical E-Stop now

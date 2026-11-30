@@ -75,6 +75,8 @@ def material_drift(locked: dict[str, Any], live: dict[str, Any]) -> list[str]:
     for kind in ("paper", "pen", "ink") + (("profile",) if "profile" in locked else ()):
         a, b = locked.get(kind) or {}, live.get(kind) or {}
         for key in sorted(set(a) | set(b)):
+            if key == "code":
+                continue                    # a label, not a production value (codes were renamed once, migration 0043)
             if a.get(key) != b.get(key):
                 out.append(f"{kind}.{key}: đã khoá {a.get(key)!r}, danh mục hiện tại {b.get(key)!r}")
     return out

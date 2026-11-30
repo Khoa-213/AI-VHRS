@@ -1754,6 +1754,8 @@ Chủ dự án yêu cầu: Manager xếp loại giấy theo khổ, chọn **ngan
 
 **Mẫu chữ, robot (Manager)**: `code` không bắt buộc (`TPL-001`, `ROB-01`).
 
+**Mã cũ đã được đổi** (migration 0043): giấy `PLAIN80_A4` → `PAP-A4-001`..., bút `GEL05` → `PEN-GEL-001`..., mẫu chữ `HERSHEY_SIMPLEX` → `TPL-001`..., robot `FR3-01` → `ROB-01` (bảng đầy đủ: `app/domain/catalog_codes.py` `LEGACY_CODES`). Mọi API vẫn dùng `id`, nên FE không phải đổi gì, trừ chỗ nào **so sánh theo mã cố định** (ví dụ tìm mẫu chữ `HERSHEY_SIMPLEX` theo `code`): đổi sang `id` hoặc mã mới. Gói sản xuất đã khoá và báo giá cũ vẫn hiện mã lúc tạo.
+
 **Tài khoản nhân viên (Admin)** `POST /admin/accounts`:
 - `password` không bắt buộc. Bỏ trống thì BE tạo mật khẩu dễ đọc dạng `Vhrs-482731`, trả trong `temporary_password` **một lần duy nhất**; FE hiện cho Admin chép hoặc đọc cho nhân viên.
 - Dù Admin tự gõ hay để BE tạo, tài khoản có `must_change_password = true` (có trong `AccountOut`, `/me`, kết quả đăng nhập).

@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0042 (alembic head), generated 2026-11-30 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0043 (alembic head), generated 2026-11-30 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0042);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0042;
+--      baseline schema and every migration up to 0043);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0043;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -5652,7 +5652,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0042');
+INSERT INTO alembic_version (version_num) VALUES ('0043');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9
@@ -5694,6 +5694,53 @@ INSERT INTO pen_types (code, name, category, stroke_width_mm, f_target_n, f_min_
   ('FOUNT',   'Fountain pen',     'FOUNTAIN',  0.60, 0.30, 0.18, 0.42, 2.00, 20),
   ('BRUSH',   'Brush pen',        'BRUSH',     2.00, 0.80, 0.48, 1.12, 3.50, 15);
 -- [GIẢ ĐỊNH] độ rộng nét bút máy 0.6 mm và bút lông 2.0 mm (report không ghi).
+
+-- Catalogue codes in the system's format (migration 0043)
+UPDATE paper_types SET code = 'PAP-A4-001' WHERE code = 'PLAIN80_A4';
+UPDATE paper_types SET code = 'PAP-A4-002' WHERE code = 'ART120_A4';
+UPDATE paper_types SET code = 'PAP-A4-003' WHERE code = 'COATED150_A4';
+UPDATE paper_types SET code = 'PAP-A4-004' WHERE code = 'MAU_CAM_A4';
+UPDATE paper_types SET code = 'PAP-A4-005' WHERE code = 'MAU_DO_A4';
+UPDATE paper_types SET code = 'PAP-A4-006' WHERE code = 'MAU_HONGPHAN_A4';
+UPDATE paper_types SET code = 'PAP-A4-007' WHERE code = 'MAU_TIM_A4';
+UPDATE paper_types SET code = 'PAP-A4-008' WHERE code = 'MAU_VANGNHAT_A4';
+UPDATE paper_types SET code = 'PAP-A4-009' WHERE code = 'MAU_XAM_A4';
+UPDATE paper_types SET code = 'PAP-A4-010' WHERE code = 'MAU_XANHDUONG_A4';
+UPDATE paper_types SET code = 'PAP-A4-011' WHERE code = 'MAU_XANHNGOC_A4';
+UPDATE paper_types SET code = 'PAP-A5-001' WHERE code = 'PLAIN80_A5';
+UPDATE paper_types SET code = 'PAP-A5-002' WHERE code = 'ART120_A5';
+UPDATE paper_types SET code = 'PAP-A5-003' WHERE code = 'CARD250_A5';
+UPDATE paper_types SET code = 'PAP-A5-004' WHERE code = 'PHIENVAICAC_A5';
+UPDATE paper_types SET code = 'PAP-A5-005' WHERE code = 'THU_LAVENDER_A5';
+UPDATE paper_types SET code = 'PAP-A5-006' WHERE code = 'THU_HOAHONG_A5';
+UPDATE paper_types SET code = 'PAP-A5-007' WHERE code = 'KRAFT_VINTAGE1_A5';
+UPDATE paper_types SET code = 'PAP-A5-008' WHERE code = 'KRAFT_VINTAGE2_A5';
+UPDATE paper_types SET code = 'PAP-A5-009' WHERE code = 'KRAFT_VINTAGE3_A5';
+UPDATE paper_types SET code = 'PAP-A5-010' WHERE code = 'VINTAGE_CO1_A5';
+UPDATE paper_types SET code = 'PAP-A5-011' WHERE code = 'VINTAGE_CO2_A5';
+UPDATE paper_types SET code = 'PAP-A6-001' WHERE code = 'CARD250_A6';
+UPDATE paper_types SET code = 'PAP-A6-002' WHERE code = 'THIEP_CMSN1_A6';
+UPDATE pen_types SET code = 'PEN-BAL-001' WHERE code = 'BALL07';
+UPDATE pen_types SET code = 'PEN-GEL-001' WHERE code = 'GEL05';
+UPDATE pen_types SET code = 'PEN-FIN-001' WHERE code = 'FINE03';
+UPDATE pen_types SET code = 'PEN-FTN-001' WHERE code = 'FOUNT';
+UPDATE pen_types SET code = 'PEN-BRS-001' WHERE code = 'BRUSH';
+UPDATE templates SET code = 'TPL-001' WHERE code = 'HERSHEY_SIMPLEX';
+UPDATE templates SET code = 'TPL-002' WHERE code = 'HERSHEY_ROMAN';
+UPDATE templates SET code = 'TPL-003' WHERE code = 'HERSHEY_SCRIPT';
+UPDATE templates SET code = 'TPL-004' WHERE code = 'HERSHEY_CURSIVE';
+UPDATE templates SET code = 'TPL-005' WHERE code = 'PLAYPEN_SANS';
+UPDATE templates SET code = 'TPL-006' WHERE code = 'PANGOLIN';
+UPDATE templates SET code = 'TPL-007' WHERE code = 'PATRICK_HAND';
+UPDATE templates SET code = 'TPL-008' WHERE code = 'MALI_LIGHT';
+UPDATE templates SET code = 'TPL-009' WHERE code = 'ITIM';
+UPDATE templates SET code = 'TPL-010' WHERE code = 'MERIENDA';
+UPDATE templates SET code = 'TPL-011' WHERE code = 'GREAT_VIBES';
+UPDATE templates SET code = 'TPL-012' WHERE code = 'DANCING_SCRIPT';
+UPDATE templates SET code = 'TPL-013' WHERE code = 'MS_MADI';
+UPDATE templates SET code = 'TPL-014' WHERE code = 'PACIFICO';
+UPDATE templates SET code = 'TPL-015' WHERE code = 'ALLURA';
+UPDATE robots SET code = 'ROB-01' WHERE code = 'FR3-01';
 
 -- Default system settings (migration 0002)
 INSERT INTO system_settings (key, value, description) VALUES

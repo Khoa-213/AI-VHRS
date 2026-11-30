@@ -228,7 +228,9 @@ def test_the_manager_stores_a_sheet_picture_and_the_catalogue_tells_the_web_app(
 
 
 def _template_id(client) -> int:
-    return next(t["id"] for t in client.get(f"{API}/catalog/templates").json() if t["code"] == "HERSHEY_SIMPLEX")
+    # the single-line upright Hershey template: HERSHEY_SIMPLEX, TPL-001 since migration 0043
+    from app.domain.catalog_codes import current
+    return next(t["id"] for t in client.get(f"{API}/catalog/templates").json() if current(t["code"]) == "TPL-001")
 
 
 def test_the_template_preview_is_drawn_on_the_chosen_paper_with_its_lines(client, mgr, bucket):

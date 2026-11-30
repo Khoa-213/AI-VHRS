@@ -24,37 +24,37 @@ from app.db.session import get_engine  # noqa: E402
 
 # (code, name, gsm, surface, size, unit_price VND, stock)
 PAPERS = [
-    ("PLAIN80_A4", "Giấy trắng 80 gsm A4", 80, "PLAIN", "A4", 1000, 500),
-    ("PLAIN80_A5", "Giấy trắng 80 gsm A5", 80, "PLAIN", "A5", 600, 500),
-    ("ART120_A4", "Giấy mỹ thuật 120 gsm A4", 120, "ART", "A4", 15000, 200),
-    ("ART120_A5", "Giấy mỹ thuật 120 gsm A5", 120, "ART", "A5", 8000, 300),
-    ("COATED150_A4", "Giấy couché bóng 150 gsm A4", 150, "COATED", "A4", 6000, 100),
-    ("CARD250_A5", "Giấy thiệp 250 gsm A5", 250, "CARD", "A5", 12000, 200),
-    ("CARD250_A6", "Giấy thiệp 250 gsm A6", 250, "CARD", "A6", 7000, 300),
+    ("PAP-A4-001", "Giấy trắng 80 gsm A4", 80, "PLAIN", "A4", 1000, 500),
+    ("PAP-A5-001", "Giấy trắng 80 gsm A5", 80, "PLAIN", "A5", 600, 500),
+    ("PAP-A4-002", "Giấy mỹ thuật 120 gsm A4", 120, "ART", "A4", 15000, 200),
+    ("PAP-A5-002", "Giấy mỹ thuật 120 gsm A5", 120, "ART", "A5", 8000, 300),
+    ("PAP-A4-003", "Giấy couché bóng 150 gsm A4", 150, "COATED", "A4", 6000, 100),
+    ("PAP-A5-003", "Giấy thiệp 250 gsm A5", 250, "CARD", "A5", 12000, 200),
+    ("PAP-A6-001", "Giấy thiệp 250 gsm A6", 250, "CARD", "A6", 7000, 300),
 ]
 # pen code -> (surcharge VND, stock); only applied while the pen is still untouched (surcharge = 0, stock = 0)
-PEN_PRICES = {"BALL07": (2000, 100), "GEL05": (5000, 100), "FINE03": (6000, 100), "FOUNT": (10000, 100),
-              "BRUSH": (15000, 100)}
+PEN_PRICES = {"PEN-BAL-001": (2000, 100), "PEN-GEL-001": (5000, 100), "PEN-FIN-001": (6000, 100), "PEN-FTN-001": (10000, 100),
+              "PEN-BRS-001": (15000, 100)}
 # pen code -> [(ink name, hex)]
 INKS = {
-    "BALL07": [("Đen", "#000000"), ("Xanh dương", "#1F3A93"), ("Đỏ", "#C0392B")],
-    "GEL05": [("Đen", "#000000"), ("Xanh dương", "#1F3A93"), ("Đỏ", "#C0392B")],
-    "FINE03": [("Đen", "#000000"), ("Xanh dương", "#1F3A93")],
-    "FOUNT": [("Đen", "#000000"), ("Xanh đen", "#1B2A49")],
-    "BRUSH": [("Đen", "#000000")],
+    "PEN-BAL-001": [("Đen", "#000000"), ("Xanh dương", "#1F3A93"), ("Đỏ", "#C0392B")],
+    "PEN-GEL-001": [("Đen", "#000000"), ("Xanh dương", "#1F3A93"), ("Đỏ", "#C0392B")],
+    "PEN-FIN-001": [("Đen", "#000000"), ("Xanh dương", "#1F3A93")],
+    "PEN-FTN-001": [("Đen", "#000000"), ("Xanh đen", "#1B2A49")],
+    "PEN-BRS-001": [("Đen", "#000000")],
 }
 # single-line fonts (Hershey, public domain); font_uri is resolved by services/stroke_ai/text_to_stroke.py
 TEMPLATES = [
-    ("HERSHEY_SIMPLEX", "Nét đơn – Đứng thanh", "hershey:futural", "SINGLE_LINE_FONT", None),
-    ("HERSHEY_ROMAN", "Nét đơn – La Mã", "hershey:rowmans", "SINGLE_LINE_FONT", None),
-    ("HERSHEY_SCRIPT", "Nét đơn – Thư pháp ngả", "hershey:scripts", "SINGLE_LINE_FONT", None),
-    ("HERSHEY_CURSIVE", "Nét đơn – Viết tay liền nét", "hershey:cursive", "SINGLE_LINE_FONT", None),
+    ("TPL-001", "Nét đơn – Đứng thanh", "hershey:futural", "SINGLE_LINE_FONT", None),
+    ("TPL-002", "Nét đơn – La Mã", "hershey:rowmans", "SINGLE_LINE_FONT", None),
+    ("TPL-003", "Nét đơn – Thư pháp ngả", "hershey:scripts", "SINGLE_LINE_FONT", None),
+    ("TPL-004", "Nét đơn – Viết tay liền nét", "hershey:cursive", "SINGLE_LINE_FONT", None),
     # Outline fonts (SIL OFL) thinned to pen strokes. The font file, LICENSE.txt, glyph cache and preview.png must exist in Storage under
     # fonts/<slug>/: upload them with `scripts/add_outline_font.py --apply` (it also inserts these rows). Registry: app/assets/fonts/REGISTRY.md
-    ("PLAYPEN_SANS", "Playpen Sans", "outline:fonts/playpen-sans/PlaypenSans.ttf", "TYPOGRAPHY", "fonts/playpen-sans/preview.png"),
-    ("PANGOLIN", "Pangolin", "outline:fonts/pangolin/Pangolin-Regular.ttf", "TYPOGRAPHY", "fonts/pangolin/preview.png"),
-    ("PATRICK_HAND", "Patrick Hand", "outline:fonts/patrick-hand/PatrickHand-Regular.ttf", "TYPOGRAPHY", "fonts/patrick-hand/preview.png"),
-    ("MALI_LIGHT", "Mali Light", "outline:fonts/mali-light/Mali-Light.ttf", "TYPOGRAPHY", "fonts/mali-light/preview.png"),
+    ("TPL-005", "Playpen Sans", "outline:fonts/playpen-sans/PlaypenSans.ttf", "TYPOGRAPHY", "fonts/playpen-sans/preview.png"),
+    ("TPL-006", "Pangolin", "outline:fonts/pangolin/Pangolin-Regular.ttf", "TYPOGRAPHY", "fonts/pangolin/preview.png"),
+    ("TPL-007", "Patrick Hand", "outline:fonts/patrick-hand/PatrickHand-Regular.ttf", "TYPOGRAPHY", "fonts/patrick-hand/preview.png"),
+    ("TPL-008", "Mali Light", "outline:fonts/mali-light/Mali-Light.ttf", "TYPOGRAPHY", "fonts/mali-light/preview.png"),
 ]
 SETTINGS = {
     # LI-10 / Phiếu đăng ký: Creative writing (OT-2) is R&D, so customers can only order OT-1 and OT-3 for now.
@@ -80,7 +80,7 @@ SETTINGS = {
 
 # Phase 3. ASSUMPTION: one Fairino FR3 at one writing station (the project's robot); the Manager edits or adds robots.
 # This is only a database row: nothing here talks to the robot.
-ROBOTS = [("FR3-01", "FAIRINO_FR3", "Bàn viết 1")]
+ROBOTS = [("ROB-01", "FAIRINO_FR3", "Bàn viết 1")]
 SETTINGS.update({
     "working_hours": ({"days": [1, 2, 3, 4, 5, 6], "start": "08:00", "end": "17:00", "utc_offset_min": 420},
                       "Giờ làm việc của xưởng cho lập lịch sản xuất (ISO weekday 1=T2; giờ địa phương = UTC + utc_offset_min). "
@@ -94,7 +94,7 @@ SETTINGS.update({
 
 def compatible(gsm: int, surface: str, pen_category: str) -> tuple[bool, str | None]:
     """BR-06 default compatibility rules."""
-    if gsm <= 80 and pen_category in ("BRUSH", "MARKER"):
+    if gsm <= 80 and pen_category in ("PEN-BRS-001", "MARKER"):
         return False, "Giấy ≤ 80 gsm: bút lông/bút dạ đậm làm thấm, rách giấy (BR-06)"
     if surface in ("GLOSSY", "COATED") and pen_category == "FOUNTAIN":
         return False, "Giấy bóng/couché: mực bút máy không bám (BR-06)"

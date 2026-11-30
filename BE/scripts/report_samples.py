@@ -54,9 +54,9 @@ def make(start: date, days: int, group: str, n_late: int, scale: int, robots: li
 
 TYPES = ["OT1_COPY_RESTORE", "OT3_TEMPLATE"]
 SETS = {
-    "small": make(date(2026, 11, 2), 7, "day", 3, 1, ["FR3-01"], TYPES),
-    "large": make(date(2025, 11, 15), 366, "day", 500, 400, ["FR3-01", "FR3-02", "FR3-03"], TYPES + ["OT2_LEARNED_STYLE"]),
-    "month": make(date(2025, 12, 1), 350, "month", 40, 60, ["FR3-01", "FR3-02"], TYPES),
+    "small": make(date(2026, 11, 2), 7, "day", 3, 1, ["ROB-01"], TYPES),
+    "large": make(date(2025, 11, 15), 366, "day", 500, 400, ["ROB-01", "ROB-02", "ROB-03"], TYPES + ["OT2_LEARNED_STYLE"]),
+    "month": make(date(2025, 12, 1), 350, "month", 40, 60, ["ROB-01", "ROB-02"], TYPES),
     "empty": make(date(2026, 10, 1), 31, "week", 0, 1, [], [], empty=True),
     "long": make(date(2026, 10, 1), 28, "week", 12, 2500,
                  ["FR3-XUONG-NET-VIET-CHI-NHANH-THU-DUC-ROBOT-SO-01-DU-PHONG"], TYPES + ["OT9_LOAI_DON_MOI_CHUA_CO_NHAN_HIEN_THI"]),

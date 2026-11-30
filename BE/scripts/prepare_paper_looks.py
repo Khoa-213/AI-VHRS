@@ -37,15 +37,15 @@ NOTE = "Lấy từ ảnh của nhà bán (scripts/prepare_paper_looks.py), chưa
 #   solid: one colour, only the tone is taken        flat: the picture IS the sheet, flat and upright
 #   stack: a product photo of a stack on a white table, straightened to the sheet
 PAPERS = {
-    "MAU_CAM_A4": ("cam.jpg", "solid"), "MAU_DO_A4": ("do.jpg", "solid"), "MAU_HONGPHAN_A4": ("hongphan.jpg", "solid"),
-    "MAU_TIM_A4": ("tim.jpg", "solid"), "MAU_VANGNHAT_A4": ("vangnhat.jpg", "solid"), "MAU_XAM_A4": ("xam.jpg", "solid"),
-    "MAU_XANHDUONG_A4": ("xanhduong.jpg", "solid"), "MAU_XANHNGOC_A4": ("xanhngoc.jpg", "solid"),
-    "THU_LAVENDER_A5": ("lavender.jpg", "flat"), "THU_HOAHONG_A5": ("rose.jpg", "flat"),
-    "KRAFT_VINTAGE1_A5": ("vintage1.jpg", "stack"), "KRAFT_VINTAGE2_A5": ("vintage2.jpg", "stack"),
-    "KRAFT_VINTAGE3_A5": ("vintage3.jpg", "stack"), "VINTAGE_CO1_A5": ("vintageold.jpg", "stack"),
-    "VINTAGE_CO2_A5": ("vintageold2.jpg", "stack"),
+    "PAP-A4-004": ("cam.jpg", "solid"), "PAP-A4-005": ("do.jpg", "solid"), "PAP-A4-006": ("hongphan.jpg", "solid"),
+    "PAP-A4-007": ("tim.jpg", "solid"), "PAP-A4-008": ("vangnhat.jpg", "solid"), "PAP-A4-009": ("xam.jpg", "solid"),
+    "PAP-A4-010": ("xanhduong.jpg", "solid"), "PAP-A4-011": ("xanhngoc.jpg", "solid"),
+    "PAP-A5-005": ("lavender.jpg", "flat"), "PAP-A5-006": ("rose.jpg", "flat"),
+    "PAP-A5-007": ("vintage1.jpg", "stack"), "PAP-A5-008": ("vintage2.jpg", "stack"),
+    "PAP-A5-009": ("vintage3.jpg", "stack"), "PAP-A5-010": ("vintageold.jpg", "stack"),
+    "PAP-A5-011": ("vintageold2.jpg", "stack"),
 }
-SIZES = {c: c.rsplit("_", 1)[1] for c in PAPERS}
+SIZES = {c: c.split("-")[1] for c in PAPERS}          # PAP-<size>-NNN (catalog_codes, 0043)
 FACE_HEIGHT_PX = 1050            # A5 at 5 px/mm, the size a sketch is drawn at
 
 
