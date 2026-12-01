@@ -111,3 +111,36 @@ def test_a_sheet_with_dim_corners_on_a_dark_cloth_is_found_whole():
     mask = paper_mod.bright_mask(img)
     assert mask is not None
     assert (mask[sheet] > 0).mean() > 0.95 and (mask[~sheet] > 0).mean() < 0.02
+
+
+def test_recoveries_run_one_at_a_time(monkeypatch):
+    """Render's 512 MB instance restarted (2026-12-01): two recoveries of phone photos at once went over. A second call
+    waits for the first."""
+    import threading
+    import time
+    running, overlap = [0], [False]
+
+    def slow(*_a, **_k):
+        running[0] += 1
+        overlap[0] |= running[0] > 1
+        time.sleep(0.05)
+        running[0] -= 1
+        return None, None, None
+
+    monkeypatch.setattr(R2, "_recover_page", slow)
+    threads = [threading.Thread(target=R2.recover_page, args=(b"",), kwargs={"paper_size": "A4"}) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not overlap[0]
+
+
+def test_paper_checks_run_on_a_reduced_copy_of_a_large_photo():
+    """The sheet checks binarise the photo: on a 12 MP photo they ran at full size (~200 MB). Photos up to DETECT_SIDE are
+    checked exactly as before."""
+    big = np.zeros((4032, 3024, 3), np.uint8)
+    small_img, small_mask = paper_mod._detect_copy(big, np.zeros((4032, 3024), np.uint8))
+    assert max(small_img.shape[:2]) == paper_mod.DETECT_SIDE and small_mask.shape == small_img.shape[:2]
+    same = np.zeros((1500, 1000, 3), np.uint8)
+    assert paper_mod._detect_copy(same, np.zeros((1500, 1000), np.uint8))[0] is same

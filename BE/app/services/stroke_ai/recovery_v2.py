@@ -33,6 +33,7 @@ R4:
 """
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 import cv2
@@ -368,9 +369,21 @@ def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | N
     return out | ((~seen[comp]) * 255).astype(np.uint8)
 
 
+# 2026-12-01 (Render "exceeded memory limit", 512 MB instance): one recovery of a 12 MP phone photo needs ~175 MB of image
+# arrays on top of the ~200 MB app; two at once (a customer rotating a photo while a Staff redraws) went over. Recoveries
+# in one process run one at a time; the others wait (a few seconds each).
+_ONE_AT_A_TIME = threading.Lock()
+
+
 def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_box: dict[str, Any] | None = None,
                  margin_mm: float = 10.0) -> tuple[Page, v1.RecoveryStats, dict]:
     """Like `recovery.recover_page`; the third value describes the geometry (benchmark: map strokes back to the photo)."""
+    with _ONE_AT_A_TIME:
+        return _recover_page(data, paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box, margin_mm=margin_mm)
+
+
+def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: dict[str, Any] | None,
+                  margin_mm: float) -> tuple[Page, v1.RecoveryStats, dict]:
     img = image_guard.decode(data, cv2.IMREAD_COLOR)
     if img is None:
         raise AppError(422, "INVALID_IMAGE", "Không đọc được ảnh. Vui lòng tải lại file jpg/png.")

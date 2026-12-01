@@ -210,3 +210,6 @@ robot_agent/runs/agent_stderr.log
 # Ảnh vật tư gốc của chủ dự án (đã nạp vào danh mục trên Supabase, không thuộc mã nguồn)
 /material/
 /material.zip
+
+# Ảnh chữ viết tay chủ dự án gửi để đo phục dựng OT-1 (tải từ mạng, có logo / watermark, không thuộc mã nguồn)
+/Ảnh chữ viết tay/
