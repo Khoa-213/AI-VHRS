@@ -1275,6 +1275,8 @@ export const vi: Record<Key, string> = {
   "co.resubmit": "Gửi lại đơn đã bổ sung →",
   "co.sending": "Đang gửi…",
   "co.previewAlt": "Xem thử nội dung của bạn theo mẫu chữ đã chọn",
+  "co.closeUp": "Cận cảnh nét chữ",
+  "co.closeUpAlt": "Phần có chữ của bản xem trước, phóng to để thấy nét bút và màu mực",
   "co.previewEmpty": "Bản xem thử sẽ hiện ở đây.",
   "co.chars.label": "Số ký tự tính giá",
   "co.range": "Giá ước tính",
