@@ -165,16 +165,13 @@ try {
   await wait(`!!document.querySelector('.co-drop')`, 'upload mode')
   assert.equal(await evaluate(`!!document.querySelector('.co-restore')`), false, 'no panel before a photo')
 
-  // 2. One JPG: the panel offers "Preview restoration"; the right box shows the original photo, not a sketch.
+  // 2-3. One JPG: the restoration is drawn by itself once the photo is in (owner 2026-12-01: the customer sees it in the
+  // chosen materials and the workshop gets it as version 1), with discard_edits, under the photos; nothing is clicked.
   await upload('letter.jpg', 'image/jpeg')
-  await wait(`!!document.querySelector('.co-restore') && !!${restoreBtn} && !${restoreBtn}.disabled`, 'restore button on')
-  assert.equal((await text('.co-restore-head button')).trim(), 'Preview restoration')
-  assert.equal(await evaluate(`!!document.querySelector('.co-restore .oa-view')`), false, 'nothing restored yet')
+  await wait(`!!document.querySelector('.co-restore')`, 'restore panel')
   await shot('restore-1-before.png')
-
-  // 3. Restore: generate with discard_edits, the sketch under the photos, the engine's note, the button turns to "Restore again".
-  await evaluate(`${restoreBtn}.click()`)
-  await wait(`!!document.querySelector('.co-restore .oa-view img.oa-view-img')`, 'restored sketch shown')
+  await wait(`!!document.querySelector('.co-restore .oa-view img.oa-view-img')`, 'restoration drawn by itself')
+  assert.equal(state.generate.length, 1, 'drawn once, by itself')
   assert.deepEqual(state.generate.at(-1), { discard_edits: true })
   assert.ok((await text('.co-restore-notes')).includes(NOTE), 'engine note shown as received')
   assert.equal((await text('.co-restore-head button')).trim(), 'Restore again')
@@ -188,6 +185,8 @@ try {
   await evaluate(`${restoreBtn}.click()`)
   await wait(`!document.querySelector('.co-restore .oa-stale') && document.querySelector('.co-restore-head button').textContent.trim() === 'Restore again'`, 'fresh again')
   assert.equal(state.generate.length, 2)
+  await sleep(1200)
+  assert.equal(state.generate.length, 2, 'a restoration is not drawn again by itself once there is one')
 
   // 5. A reload reads the saved restoration back (GET /sketch), without the notes of the drawing.
   assert.equal(await evaluate('location.pathname'), '/create-order/draft/88')
@@ -258,7 +257,7 @@ try {
   }
 
   assert.deepEqual(errors, [], errors.join('\n'))
-  console.log('PASS: upload-mode restoration (panel after upload, generate with discard_edits, sketch under the photos, original kept on the right at step 1, restoration in the chosen materials at the materials step, a refused photo holds the order, engine notes, stale after rotation, restore again, reload reads it back, engine error, PDF disables it, vi/ja at 1440 and 390). All API calls intercepted.')
+  console.log('PASS: upload-mode restoration (panel after upload, restoration drawn by itself with discard_edits, sketch under the photos, original kept on the right at step 1, restoration in the chosen materials at the materials step, a refused photo holds the order, engine notes, stale after rotation, restore again, reload reads it back, engine error, PDF disables it, vi/ja at 1440 and 390). All API calls intercepted.')
 } finally {
   try { ws?.close() } catch { /* closing */ }
   browser?.kill()

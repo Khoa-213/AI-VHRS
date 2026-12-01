@@ -622,6 +622,22 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     }
   }
 
+  // Upload mode draws the restoration by itself once the photos are in and usable (owner 2026-12-01), as the text mode draws
+  // its preview: the customer sees it in the chosen paper, pen and ink, and the order reaches the workshop with it (the
+  // Staff's version 1 is the customer's sketch). Tried once per set of photos, so a failure is not retried in a loop; the
+  // button draws it again. With the assistant the restoration is the assistant's turn.
+  const autoRestoredFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (aiOn || mode !== 'upload' || sketch || !canRestore || !photoSig || autoRestoredFor.current === photoSig) return
+    const timer = window.setTimeout(() => {
+      autoRestoredFor.current = photoSig
+      void restore()
+    }, 800)
+    return () => window.clearTimeout(timer)
+    // `restore` is a new function every render; it reads the same values listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiOn, mode, sketch, canRestore, photoSig])
+
   // The sketch follows the form. Paper, pen and ink only change how it looks: the picture is asked for again (`sketchLook`).
   // The words, their layout, the drawing, the photos (rotation, crop) and the paper size change the strokes: once that change
   // is saved and the server says the sketch is out of date, it is drawn again. Strokes the customer or the assistant edited
