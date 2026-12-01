@@ -11,7 +11,7 @@ import {
   type AiEvent, type AiMessage, type AiProposal, type AiSelection, type AiSession, type AiStatus, type AttachPhotos, type EnsureOrder, type ReloadOrder,
   type SketchInfo,
 } from '../../../services/orderAi'
-import { ACCEPTED_UPLOADS, errText, orderErrorKey, type PhotoIssue } from '../../../services/orders'
+import { ACCEPTED_UPLOADS, errText, orderErrorKey, type PhotoBlock, type PhotoIssue } from '../../../services/orders'
 import ProposalCard, { type ProposalAction } from './ProposalCard'
 import RichText from './RichText'
 import StaffChat from './StaffChat'
@@ -43,7 +43,7 @@ const newRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
  * turn comes back with the strokes restored from them. The assistant never sees the picture itself: the workshop's
  * restoration engine reads it, and the assistant edits the restored strokes by named commands.
  */
-export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded }: {
+export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, photoBlocks, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded }: {
   orderId: number | null
   /** The draft on the server; it is created when the first message is sent. */
   ensureOrder: EnsureOrder
@@ -54,6 +54,8 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
   photoCount: number
   /** Photos the backend's quality check warns about (`n`: the photo's number on the form), with what is wrong with each. */
   photoWarnings: { n: number; issues: PhotoIssue[] }[]
+  /** Photos the restoration cannot use (photo gate): the order is not sent until they are replaced. */
+  photoBlocks: { n: number; codes: PhotoBlock[] }[]
   /** A photo is on its way to the server. */
   uploading: boolean
   /** Uploads photos as the order's photos; answers how many were added (0 when the customer cancelled or all failed). */
@@ -530,6 +532,13 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
           <div className="oa-note" role="status">
             <span>{t('oa.outdated')}</span>
             <button type="button" className="oa-link" disabled={busy || orderId === null} onClick={() => move('redraw')}>{t('oa.redraw')}</button>
+          </div>
+        )}
+        {photoMode && photoBlocks.length > 0 && (
+          <div className="oa-note oa-note--block oa-note--photo" role="alert">
+            {photoBlocks.map((b) => (
+              <span key={b.n}>{t('oa.photoBlocked', { n: b.n, why: b.codes.map((code) => t(`co.quality.short.${code}`)).join(', ') })}</span>
+            ))}
           </div>
         )}
         {photoMode && photoWarnings.length > 0 && (

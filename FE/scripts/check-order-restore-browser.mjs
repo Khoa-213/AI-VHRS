@@ -24,7 +24,7 @@ const now = '2026-11-26T00:00:00Z'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 const NOTE = 'Ảnh hơi nghiêng; đã nắn lại trước khi dò nét.'
 
-const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE], previews: 0 }
+const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE], previews: 0, blockNext: false }
 const log = []
 const newOrder = () => ({
   id: 88, code: 'VH-RS-1', order_type: 'OT1_COPY_RESTORE', order_status: 'DRAFT', production_status: 'NOT_STARTED',
@@ -82,7 +82,9 @@ function answer(method, host, path, postData) {
   const confirm = /^\/orders\/88\/inputs\/(\d+)\/confirm$/.exec(path)
   if (confirm) {
     const p = state.inputs.find((i) => i.id === Number(confirm[1]))
-    p.quality_result = { ok: true }
+    p.quality_result = state.blockNext ? { analysed: true, issues: ['BLURRY'], blocking: ['TOO_BLURRY'] } : { ok: true, blocking: [] }
+    p.is_quality_warning = state.blockNext
+    state.blockNext = false
     if (state.sketch) state.sketch.changed = true
     return [p]
   }
@@ -211,6 +213,21 @@ try {
   await firstStep()
   assert.equal(await evaluate(`!!document.querySelector('.co-rail .co-preview .oa-view')`), false, 'first step: the right box keeps the original')
 
+  // 5c. Photo gate: a photo the backend refuses (quality_result.blocking) says why in a red block, holds the order at the
+  // first step and turns "Restore" off; removing it lets the order go on.
+  await firstStep()
+  state.blockNext = true
+  await upload('blurred.jpg', 'image/jpeg')
+  await wait(`!!document.querySelector('.co-quality--block')`, 'refused photo block')
+  assert.match(await text('.co-quality--block'), /cannot be used/i)
+  assert.equal(await evaluate(`document.querySelector('.co-next').disabled`), true, 'Continue is off with a refused photo')
+  assert.equal(await evaluate(`${restoreBtn}.disabled`), true, 'no restoration from a refused photo')
+  assert.ok((await text('.co-restore')).includes('cannot be used'), 'the restore panel says why')
+  await shot('restore-2c-refused.png', '.co-photo:last-of-type')
+  await evaluate(`[...document.querySelectorAll('.co-photo')].at(-1).querySelector('.co-photo-head button').click()`)
+  await wait(`!document.querySelector('.co-quality--block')`, 'refused photo removed')
+  assert.equal(await evaluate(`document.querySelector('.co-next').disabled`), false, 'Continue is on again')
+
   // 6. An engine failure shows the error and keeps the button.
   state.failGenerate = true
   await evaluate(`${restoreBtn}.click()`)
@@ -241,7 +258,7 @@ try {
   }
 
   assert.deepEqual(errors, [], errors.join('\n'))
-  console.log('PASS: upload-mode restoration (panel after upload, generate with discard_edits, sketch under the photos, original kept on the right at step 1, restoration in the chosen materials at the materials step, engine notes, stale after rotation, restore again, reload reads it back, engine error, PDF disables it, vi/ja at 1440 and 390). All API calls intercepted.')
+  console.log('PASS: upload-mode restoration (panel after upload, generate with discard_edits, sketch under the photos, original kept on the right at step 1, restoration in the chosen materials at the materials step, a refused photo holds the order, engine notes, stale after rotation, restore again, reload reads it back, engine error, PDF disables it, vi/ja at 1440 and 390). All API calls intercepted.')
 } finally {
   try { ws?.close() } catch { /* closing */ }
   browser?.kill()

@@ -177,6 +177,7 @@
 .oa-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:12px;line-height:1.45;color:var(--t3)}
 .oa-note span{flex:1 1 180px}
 .oa-note--warn{color:var(--warn)}
+.oa-note--block{color:var(--danger)}
 .oa-note--photo{flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:2px}
 .oa-note--photo span{flex:none}
 .oa-note--photo .oa-note-tail{color:var(--t3)}

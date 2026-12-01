@@ -121,6 +121,9 @@ SPECS: dict[str, Spec] = {
     # (owner), "v1" = the old recovery, kept for rollback
     "ot1_recovery_engine": Spec(_choice("v1", "v2"), "v2",
                                 "Bộ phục dựng ảnh OT-1 (v1: cũ; v2: tìm tờ giấy, bỏ dòng kẻ / nếp gấp / mép giấy)"),
+    # owner 2026-12-01: an OT-1 photo the recovery cannot restore faithfully (too small, blurred, shaken, pixelated, no
+    # writing; app/services/photo_gate.py) stops the order at the order step; off = the reasons are only measured
+    "ot1_photo_gate": Spec(_bool, True, "Chặn ảnh không phục dựng được ngay khi khách đặt đơn chép lại (OT-1)"),
     "htr_enabled": Spec(_bool, False, "Bật đọc chữ trên ảnh thư (OT-1) bằng AI để gợi ý chữ cho từng vùng"),
     "htr_daily_pages": Spec(_int(0, 100_000), 100, "Số trang ảnh AI đọc tối đa mỗi ngày (toàn hệ thống)"),
 }

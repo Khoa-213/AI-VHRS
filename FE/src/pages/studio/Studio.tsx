@@ -9,7 +9,7 @@ import { useDebounced } from '../../hooks/useDebounced'
 import { useLocale, useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
-  ACCEPTED_UPLOADS, MAX_UPLOAD_MB, errText, getInks, getPapers, getPens, getTemplates, orderErrorKey,
+  ACCEPTED_UPLOADS, MAX_UPLOAD_MB, errText, getInks, getPapers, getPens, getTemplates, orderErrorKey, photoBlocking,
   type Alignment, type Pen,
 } from '../../services/orders'
 import {
@@ -471,9 +471,18 @@ export function StudioEditor({ id }: { id: number }) {
                 <h2 id="stu-img-h" className="stu-h2">{t('stu.images')}</h2>
                 {!c.images.length && <p className="stu-hint">{t('stu.images.empty')}</p>}
                 <ul className="stu-images">
-                  {c.images.map((img, n) => (
+                  {c.images.map((img, n) => {
+                    const blocks = photoBlocking({ quality: img.quality_result ?? null })
+                    return (
                     <li key={img.id}>
-                      <span>{t('stu.image.n', { n: n + 1 })}</span>
+                      <span>
+                        {t('stu.image.n', { n: n + 1 })}
+                        {blocks.length > 0 && (
+                          <span className="stu-img-block" role="alert">
+                            {t('stu.image.blocked', { why: blocks.map((code) => t(`co.quality.short.${code}`)).join(', ') })}
+                          </span>
+                        )}
+                      </span>
                       <span className="stu-images-act">
                         <button className="co-btn co-btn--line co-btn--sm" disabled={!open || saving} onClick={() => void run(() => rotateDraftImage(draft.id, img.id, (((img.rotation_deg ?? 0) + 90) % 360) as 0 | 90 | 180 | 270))}>
                           <ArrowClockwise size={16} aria-hidden />{t('stu.rotate')}
@@ -483,7 +492,8 @@ export function StudioEditor({ id }: { id: number }) {
                         </button>
                       </span>
                     </li>
-                  ))}
+                    )
+                  })}
                 </ul>
                 <input ref={file} type="file" hidden accept={ACCEPTED_UPLOADS.join(',')} onChange={(e) => void onUpload(e.target.files?.[0])} />
                 <button className="co-btn co-btn--line co-btn--sm stu-upload" disabled={!open || uploading} onClick={() => file.current?.click()}>

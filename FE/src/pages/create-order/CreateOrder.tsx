@@ -9,7 +9,7 @@ import { useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
   ACCEPTED_UPLOADS, MAX_UPLOAD_MB, createOrder, deleteInput, editPhoto, estimate, getInks, getOrder, getPapers, getPens, getTemplates,
-  incompleteFields, orderErrorKey, patchOrder, photoIssues, provideInfo, putText, submitOrder, uploadOriginal,
+  incompleteFields, orderErrorKey, patchOrder, photoBlocking, photoIssues, provideInfo, putText, submitOrder, uploadOriginal,
   type Alignment, type CropBox, type Estimate, type Order, type OrderPatch, type OrderType, type SheetSize, type TextLayout, errText } from '../../services/orders'
 import { useUser } from '../../store/store'
 import type { InputMode } from '../../types'
@@ -595,8 +595,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const canvas = order?.inputs.find((i) => i.kind === 'CANVAS')
   // The backend restores JPG / PNG only: one PDF among the photos and the engine refuses the order (PDF_NOT_SUPPORTED_AI).
   const hasPdf = photos.some((p) => p.mime === 'application/pdf')
+  // Photo gate (owner 2026-12-01): a photo the restoration cannot use stops the order until it is replaced.
+  const blockedPhotos = photos.map((p, i) => ({ n: i + 1, codes: photoBlocking(p) })).filter((b) => b.codes.length > 0)
+  const photoBlocked = blockedPhotos.length > 0
   const photoSig = photos.map((p) => `${p.id}:${p.rotation}:${JSON.stringify(p.cropBox)}`).join('|')
-  const canRestore = !!order && !restoring && !busy && uploading === 0 && !hasPdf && photos.some((p) => p.quality !== null)
+  const canRestore = !!order && !restoring && !busy && uploading === 0 && !hasPdf && !photoBlocked && photos.some((p) => p.quality !== null)
   // The server's own flag covers a reload; the local one covers photos changed in this visit.
   const restoreStale = !!sketch && !sketch.inputsChanged && restoredFor !== null && restoredFor !== photoSig
 
@@ -680,7 +683,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const materialsOk = suggest || !!(paperId && penId && inkId)
 
   const valid = (i: number) => {
-    if (i === 0) return mode === 'text' ? text.trim().length > 0 && templateId !== null : mode === 'upload' ? photos.length > 0 : strokes > 0
+    if (i === 0) return mode === 'text' ? text.trim().length > 0 && templateId !== null : mode === 'upload' ? photos.length > 0 && !photoBlocked : strokes > 0
     if (i === 1) return materialsOk && qty >= 1
     return true
   }
@@ -688,7 +691,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const aiLocked = aiOn && aiBusy
   const ok = valid(step) && !busy && uploading === 0 && !aiBusy
   const hints = [
-    t(aiOn
+    t(mode === 'upload' && photoBlocked ? 'co.hint0.photoBlocked' : aiOn
       ? (mode === 'upload' ? 'oa.hintPhoto' : 'oa.hint')
       : mode === 'text'
       ? (!text.trim() ? 'co.hint0.textEmpty' : 'co.hint0.textStyle')
@@ -1074,6 +1077,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             </button>
                           </div>
                           {hasPdf && <p className="co-hint">{t('co.restore.pdf')}</p>}
+                          {photoBlocked && <p className="co-hint">{t('co.restore.blocked')}</p>}
                           {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
                           {sketch && (
                             <div className="co-restore-stage">
@@ -1308,7 +1312,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 sketch={sketch}
                 photoMode={mode === 'upload'}
                 photoCount={photos.length}
-                photoWarnings={photos.map((p, i) => ({ n: i + 1, issues: photoIssues(p) })).filter((w) => w.issues.length > 0)}
+                photoWarnings={photos.map((p, i) => ({ n: i + 1, issues: photoBlocking(p).length ? [] : photoIssues(p) })).filter((w) => w.issues.length > 0)}
+                photoBlocks={blockedPhotos}
                 uploading={uploading > 0}
                 onAttach={attachForAi}
                 selection={selection}
@@ -1339,7 +1344,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
                     {sketch && restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
-                    {!sketch && <p className="co-hint">{t(hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
+                    {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
                     {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
                     {(!sketch || restoreStale || sketch.inputsChanged) && (
                       <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>

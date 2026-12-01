@@ -126,7 +126,7 @@ class StudioTools:
             out.update({"restoration_mode": c.get("restoration_mode"),
                         "images": [{"n": n + 1, "quality_warning": bool(i.get("is_quality_warning")),
                                     "quality": {k: v for k, v in (i.get("quality_result") or {}).items()
-                                                if k in ("analysed", "sharpness", "brightness", "contrast", "chars_min", "chars_max", "reason")}}
+                                                if k in ("analysed", "sharpness", "brightness", "contrast", "chars_min", "chars_max", "reason", "issues", "blocking")}}
                                    for n, i in enumerate(c.get("images") or [])]})
         return out
 

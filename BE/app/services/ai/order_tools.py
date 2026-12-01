@@ -202,7 +202,7 @@ class OrderTools:
             out["images"] = [{"n": n + 1, "quality_warning": bool(r.is_quality_warning),
                               "is_pdf": r.mime_type == "application/pdf",
                               "quality": {k: v for k, v in (r.quality_result or {}).items()
-                                          if k in ("analysed", "sharpness", "brightness", "contrast", "reason", "issues")}}
+                                          if k in ("analysed", "sharpness", "brightness", "contrast", "reason", "issues", "blocking")}}
                              for n, r in enumerate(x for x in inputs if x.kind == OrderInputKind.ORIGINAL_IMAGE)]
         else:
             row = self._text_row(order)

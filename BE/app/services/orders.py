@@ -27,6 +27,7 @@ from app.repositories.ops import PaymentRepository
 from app.repositories.orders import OrderRepository
 from app.repositories.workshop import QuotationRepository
 from app.services import audit, gateway_checkout as checkout
+from app.services import photo_gate
 from app.services.handwriting_image import analyze_image, sniff_mime
 from app.services.pricing import (MaterialPrices, PricingParams, canvas_chars, compute_price, count_text_chars,
                                   parse_tiers)
@@ -411,14 +412,18 @@ class OrderService:
                                                file_size_bytes=size_bytes, sort_order=pages))
         return row, self.storage.create_upload_target(path)
 
-    def _analyse_row(self, row: OrderInput, data: bytes) -> None:
+    def _analyse_row(self, order: Order, row: OrderInput, data: bytes) -> None:
         if row.mime_type == "application/pdf":  # PDF pages are stored but not analysed in this phase
             row.quality_result = {"analysed": False, "reason": "PDF_NOT_ANALYSED"}
             row.is_quality_warning = False
             return
         result = analyze_image(data, rotation_deg=row.rotation_deg or 0, crop_box=row.crop_box)
-        row.quality_result = result.as_quality_result()
-        row.is_quality_warning = result.warning  # MSG04: warn, but still allow submit (BR-04)
+        # photo gate (owner 2026-12-01): an OT-1 original the recovery cannot restore faithfully stops the order
+        enforce = (order.order_type == OrderType.OT1_COPY_RESTORE and row.kind == OrderInputKind.ORIGINAL_IMAGE
+                   and photo_gate.enforced(self.catalog))
+        row.quality_result = result.as_quality_result(enforce=enforce)
+        # MSG04: the other findings only warn (BR-04); a refused photo is a warning as well
+        row.is_quality_warning = result.warning or bool(row.quality_result["blocking"])
 
     def confirm_upload(self, order_id: int, input_id: int) -> OrderInput:
         order = self._get_editable(order_id)
@@ -435,7 +440,7 @@ class OrderService:
             self.orders.delete_input(row)
             raise AppError(422, "INVALID_FILE", "File phải là jpg, png hoặc pdf và không quá dung lượng cho phép.")
         row.mime_type, row.file_size_bytes = real_mime, len(data)
-        self._analyse_row(row, data)
+        self._analyse_row(order, row, data)
         self._touch_and_price(order)
         return row
 
@@ -451,7 +456,7 @@ class OrderService:
         if row.quality_result is not None and row.file_url:   # already uploaded: re-run the analysis
             data = self._read_object(row.file_url)
             if data is not None:
-                self._analyse_row(row, data)
+                self._analyse_row(order, row, data)
         self._touch_and_price(order)
         return row
 
@@ -488,6 +493,8 @@ class OrderService:
         t = order.order_type
         if t == OrderType.OT1_COPY_RESTORE and OrderInputKind.ORIGINAL_IMAGE not in kinds:
             problems.append({"field": "inputs", "message": "Vui lòng tải ảnh bản gốc."})
+        if t == OrderType.OT1_COPY_RESTORE and photo_gate.enforced(self.catalog):
+            problems.extend(photo_gate.problems(self._numbered_photos(inputs)))
         if t == OrderType.OT2_LEARNED_STYLE:
             texts = [r for r in inputs if r.kind == OrderInputKind.TEXT_CONTENT]
             has_style = any(r.handwriting_style_id for r in texts)
@@ -504,6 +511,12 @@ class OrderService:
             problems.append({"field": "materials", "message": "Vui lòng chọn đủ giấy, bút và màu mực."})  # BR-07
         if problems:
             raise AppError(422, "ORDER_INCOMPLETE", "Vui lòng nhập đầy đủ thông tin bắt buộc.", problems)  # MSG01
+
+    @staticmethod
+    def _numbered_photos(inputs: list[OrderInput]) -> list[tuple[int, dict[str, Any] | None]]:
+        """The order's photos as the customer counts them (upload order), with their quality results."""
+        photos = sorted((r for r in inputs if r.kind in IMAGE_KINDS), key=lambda r: (r.sort_order, r.id))
+        return [(n, r.quality_result) for n, r in enumerate(photos, 1)]
 
     def submit(self, order_id: int, *, terms_accepted: bool, confirm_right_to_use: bool) -> Order:
         order = self._get_editable(order_id)

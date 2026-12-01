@@ -1823,6 +1823,23 @@ Chủ dự án: "ghi nhận khi robot chạy thật ... không biết được r
 - `POST /technician/jobs/{id}/pen-moves/backfill` `{move_id, mode, corner?, started_at, ended_at, ok, error_code?, error_message?, distance_mm?}` → `{command_id, created}`: lần đưa bút làm từ trang điều khiển của agent ở máy trạm (không qua máy chủ); lưu thành một `ALIGN_START` đã kết thúc, `params.source = "workstation"`, không bao giờ được giao cho agent chạy.
 - Người dùng đăng nhập gọi hai route này → `403 RUN_REPORT_AGENT_ONLY`.
 
+### 7z-18. Chặn ảnh không phục dựng được ngay khi đặt đơn chép lại (2026-12-01, không đổi DB)
+
+Chủ dự án 2026-12-01: ảnh mà bộ phục dựng OT-1 không vẽ lại trung thành được thì **yêu cầu khách đổi ảnh ngay ở bước đặt đơn**; Staff chỉ còn đánh giá và từ chối những trường hợp hệ thống không phát hiện được. Đo và chọn ngưỡng: `docs/benchmarks/OT1_PHOTO_GATE_2026-12-01.md`.
+
+- `quality_result` của ảnh gốc đơn OT-1 (và ảnh trong bản nháp studio RESTORE) thêm:
+  - `blocking: string[]`: lý do ảnh **không dùng được**; rỗng = dùng được. Giá trị: `NO_WRITING` (không thấy chữ), `TOO_SMALL` (cạnh ngắn dưới 300 px), `TOO_BLURRY` (quá mờ so với bề rộng nét), `MOTION_BLUR` (rung tay, nét bị kéo theo một hướng), `PIXELATED` (vỡ hạt: ảnh nhỏ phóng to theo khối).
+  - `gate_issues: string[]`: cùng các mã, luôn đo (kể cả khi công tắc tắt hoặc ảnh không thuộc đơn OT-1); `gate_signals` (số đo) và `gate_method = "photo-gate-v1"` để Staff / Admin tra cứu.
+  - `issues` (cảnh báo cũ: `BLURRY`, `TOO_DARK`, ...) giữ nguyên, vẫn chỉ cảnh báo. Ảnh bị chặn có `is_quality_warning = true`.
+- Ảnh bị chặn **vẫn nằm trong đơn** (để khách thấy ảnh nào, vì sao), nhưng:
+  - `POST /orders/{id}/submit` (và `provide-info`) trả `422 ORDER_INCOMPLETE`, trong `details[]` có mục `{field: "inputs", code: "PHOTO_UNUSABLE", photo: <số thứ tự ảnh, từ 1>, reasons: [...], message}`.
+  - `POST /orders/{id}/sketch/generate` (nút "Xem bản phục hồi", trợ lý AI) trả `422 PHOTO_UNUSABLE` (`details` cùng dạng): không vẽ bản phục hồi từ ảnh không dùng được.
+  - Studio: `POST /studio/{id}/check` có problem `{field: "images", code: "PHOTO_UNUSABLE", ...}`; xem trước trả `422 PHOTO_UNUSABLE`; gửi bản nháp bị chặn như đơn.
+  - Xoay / cắt ảnh (`PATCH .../inputs/{id}`) đo lại; khách xoá ảnh rồi tải ảnh khác là đi tiếp được.
+- Tham số Admin `ot1_photo_gate` (bool, mặc định `true`, nhóm cùng `ot1_recovery_engine`): `false` = chỉ đo (`gate_issues`), không chặn gì (`blocking` rỗng cho ảnh tải lên sau đó; bước gửi đơn cũng bỏ qua).
+- Giới hạn đã đo (nói rõ cho khách / Staff, đừng hứa hơn): bắt được ảnh quá nhỏ, mờ nặng, rung tay, vỡ hạt nặng chưa bị nén lại; **không** bắt được mờ nhẹ, vỡ hạt vừa, ảnh nén JPEG quá nặng, ảnh qua app chat bị thu nhỏ rồi phóng to mượt (bắt được khoảng 1/4). Những ảnh đó vẫn tới Staff như trước.
+- FE: `photoBlocking()` trong `services/orders.ts`; `PhotoRow` hiện khối đỏ (`co.block.*`), bước 1 không cho đi tiếp, nút phục hồi tắt; trợ lý AI nhận `quality.blocking` và nói khách đổi ảnh.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
@@ -1836,6 +1853,7 @@ Chủ dự án: "ghi nhận khi robot chạy thật ... không biết được r
 | `PRIVACY_REQUIRED` | 403 | Chưa đồng ý chính sách | chuyển tới màn chính sách |
 | `QUOTATION_NOT_OPEN`, `QUOTATION_EXPIRED` | 409 | Báo giá không còn hiệu lực | tải lại đơn |
 | `SKETCH_VERSION_STALE` | 409 | Phác thảo đã đổi trong lúc khách xem (U2) | tải lại báo giá, cho khách xem ảnh mới rồi duyệt |
+| `PHOTO_UNUSABLE` | 422 | Ảnh gốc OT-1 không dùng được để phục dựng (7z-18); cũng là `details[].code` của `ORDER_INCOMPLETE` | chỉ ra ảnh `photo` và `reasons`, mời khách xoá ảnh đó và tải ảnh khác |
 | `INFERRED_NOT_ALLOWED` | 409 | Đơn OT-1 chế độ trung thành không được có vùng suy đoán (U4) | Staff vẽ lại theo ảnh (RESTORED) hoặc hỏi khách đổi sang ASSISTED |
 | `SKETCH_VERSION_CONFLICT` | 409 | Phác thảo đã có phiên bản mới hơn (U4) | mở phiên bản `details.latest_version` rồi sửa |
 | `WATERMARK_MANDATORY_OT1` | 422 | Khách tắt dòng xác thực của đơn OT-1 (U8) | ẩn / khoá công tắc với OT-1 |

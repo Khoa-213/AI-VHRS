@@ -259,6 +259,19 @@ export function photoIssues(input: { quality: Record<string, unknown> | null; qu
   return named.length ? named : ['UNKNOWN']
 }
 
+/**
+ * Why a photo cannot be used for the restoration (photo gate, owner 2026-12-01, `quality_result.blocking`). Unlike the
+ * warnings above, the backend refuses to send the order (`ORDER_INCOMPLETE` with `PHOTO_UNUSABLE`) and to restore from it
+ * until the photo is removed. Empty when the photo is usable or the Admin switched the gate off.
+ */
+export type PhotoBlock = 'NO_WRITING' | 'TOO_SMALL' | 'TOO_BLURRY' | 'MOTION_BLUR' | 'PIXELATED'
+const PHOTO_BLOCKS: PhotoBlock[] = ['NO_WRITING', 'TOO_SMALL', 'TOO_BLURRY', 'MOTION_BLUR', 'PIXELATED']
+
+export function photoBlocking(input: { quality: Record<string, unknown> | null }): PhotoBlock[] {
+  const raw = input.quality?.blocking
+  return Array.isArray(raw) ? PHOTO_BLOCKS.filter((code) => raw.includes(code)) : []
+}
+
 export interface OrderInput {
   id: number
   kind: InputKind
@@ -835,6 +848,7 @@ const ERROR_KEYS: Record<string, string> = {
   VALIDATION_ERROR: 'auth.err.validation',
   UPLOAD_FAILED: 'err.uploadFailed',
   ORDER_INCOMPLETE: 'err.incomplete',
+  PHOTO_UNUSABLE: 'err.photoUnusable',
   ORDER_NOT_FOUND: 'err.notFound',
   STATE_CONFLICT: 'err.stateConflict',
   ORDER_TYPE_SUSPENDED: 'err.typeSuspended',
