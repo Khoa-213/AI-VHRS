@@ -1290,6 +1290,8 @@ export const en = {
   "co.resubmit": "Send updated order →",
   "co.sending": "Sending…",
   "co.previewAlt": "Preview of your words in the chosen style",
+  "co.closeUp": "Close-up of the writing",
+  "co.closeUpAlt": "The written part of the preview, enlarged to show the pen line and the ink",
   "co.previewEmpty": "Your preview appears here.",
   "co.chars.label": "Characters priced",
   "co.range": "Estimated price",

@@ -25,6 +25,7 @@ import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
 import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
+import CloseUp from './CloseUp'
 import PaperShelf from './PaperShelf'
 import Shelf from './Shelf'
 import TextStyleBar from './TextStyleBar'
@@ -1368,7 +1369,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 <div className="co-preview">
                   {/* In upload mode the restoration sits under the photos; this box keeps the original for comparison. */}
                   {order && sketch && mode !== 'upload' ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} />
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
                   ) : order && order.inputs.length ? (
@@ -1377,6 +1378,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <span className="co-hint">{t('co.previewEmpty')}</span>
                   )}
                 </div>
+                {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
+                {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} />}
                 {/* After step 1 the customer sees the words on the chosen paper: letter height and style change here too. */}
                 {mode === 'text' && step > 0 && !!templates.data?.length && (
                   <QuickTextStyle

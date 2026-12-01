@@ -1274,6 +1274,8 @@ export const ja: Record<Key, string> = {
   "co.resubmit": "修正した注文を送信 →",
   "co.sending": "送信中…",
   "co.previewAlt": "選んだ書体でのプレビュー",
+  "co.closeUp": "筆跡の拡大",
+  "co.closeUpAlt": "プレビューの文字部分を拡大し、ペンの線とインクの色を表示",
   "co.previewEmpty": "ここにプレビューが表示されます。",
   "co.chars.label": "料金計算の文字数",
   "co.range": "概算料金",
