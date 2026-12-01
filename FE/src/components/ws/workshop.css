@@ -175,7 +175,9 @@
 .ws .wk-tabs button{display:inline-flex;align-items:center;gap:6px}
 .ws .wk-editor-pages button[role=tab]{padding:7px 14px;border:none;border-radius:18px;background:#fff;color:var(--ink2);font-family:inherit;font-size:13px;font-weight:600}
 .ws .wk-editor-pages button[role=tab].on{background:var(--ink);color:#fff}
-.ws .wk-paper{display:block;width:100%;max-width:560px;max-height:70vh;align-self:center;background:#fbfaf5;border-radius:6px;box-shadow:var(--shadow);touch-action:none;cursor:crosshair;user-select:none}
+/* The box keeps the page's own proportions (width from --page-ratio = w/h), so the page fills it edge to edge and a pointer
+   on the box is a pointer on the page; a max-height alone would letterbox the page inside a taller box. */
+.ws .wk-paper{display:block;width:min(100%,560px,calc(70vh * var(--page-ratio,.7071)));height:auto;align-self:center;background:#fbfaf5;border-radius:6px;box-shadow:var(--shadow);touch-action:none;cursor:crosshair;user-select:none}
 .ws .wk-paper.erase{cursor:pointer}
 .ws .wk-stroke{fill:none;stroke:#1b2a4a;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .ws .wk-stroke.keep{stroke:#3b4a6b}
