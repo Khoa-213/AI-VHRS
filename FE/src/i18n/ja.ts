@@ -1003,6 +1003,7 @@ export const ja: Record<Key, string> = {
   "oa.sketchEmpty": "アシスタントがスケッチを作成すると、ここに表示されます。",
   "oa.sketchTitle": "注文のスケッチ",
   "oa.paperPick": "ここで用紙を選べます。選んだ用紙に文字が描き直されます。",
+  "oa.reviewLocked": "確認の段階です。変更する行の「編集」を押してください。",
   "oa.openSketch": "スケッチを大きく見る",
   "oa.compare": "元の写真と比べる",
   "oa.compareLoading": "元の写真を開いています...",

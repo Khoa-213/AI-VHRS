@@ -1315,7 +1315,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 </div>
                 <div className={`co-sketch-stage${aiBusy ? ' busy' : ''}`} aria-busy={aiBusy}>
                   {order && sketch ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy}
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy || step === 2}
                       photos={mode === 'upload' ? photos : undefined} />
                   ) : mode === 'text' && previewSrc ? (
                     // No sketch yet: the words are drawn by the backend on the chosen paper, in the chosen pen and ink, so a
@@ -1369,6 +1369,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 papers={papers.data ?? []}
                 paperId={paperId}
                 onPickPaper={pickPaper}
+                locked={step === 2}
               />
             ) : (
               <aside className="co-rail" aria-labelledby="co-preview-title">
@@ -1401,8 +1402,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     )}
                   </div>
                 )}
-                {/* After step 1 the customer sees the words on the chosen paper: letter height and style change here too. */}
-                {mode === 'text' && step > 0 && !!templates.data?.length && (
+                {/* On Materials the customer sees the words on the chosen paper: letter height, style and layout change here too. Not on
+                    Review: there a change starts with Edit on its line (it opens that step). */}
+                {mode === 'text' && step === 1 && !!templates.data?.length && (
                   <QuickTextStyle
                     fontSize={fontSize}
                     onFontSize={setFontSize}

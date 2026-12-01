@@ -1019,6 +1019,7 @@ export const en = {
   "oa.sketchEmpty": "The sketch appears here once the assistant has drawn it.",
   "oa.sketchTitle": "Your sketch",
   "oa.paperPick": "Pick a paper here: the words are drawn again on the sheet you choose.",
+  "oa.reviewLocked": "You are on Review: press Edit on a line to change it.",
   "oa.openSketch": "View the sketch larger",
   "oa.compare": "Compare with your photo",
   "oa.compareLoading": "Opening your photo...",

@@ -356,6 +356,16 @@ try {
   await wait(`document.querySelector('.co-step.cur')?.textContent.includes('3')`, 'step 3')
   assert.equal(await evaluate(`!!document.querySelector('.oa')`), true, 'the chat stays at the review step')
   assert.equal(await evaluate(`document.querySelector('.co-next').disabled`), false, 'the order can be sent')
+  // Review changes nothing until Edit is pressed on a line (owner 2026-12-01): the chat is read only there.
+  assert.equal(await evaluate(`document.querySelector('.oa textarea').disabled`), true, 'no message on the review step')
+  assert.match(await evaluate(`document.querySelector('.oa textarea').placeholder`), /press Edit/)
+  assert.equal(await evaluate(`!!document.querySelector('.oa-paper')`), false, 'no paper shelf on the review step')
+  await evaluate(`[...document.querySelectorAll('.co-sum-row .vh-link')][0].click()`)          // Edit on the first line
+  await wait(`document.querySelector('.co-step.cur')?.textContent.includes('1')`, 'Edit opens that step')
+  assert.equal(await evaluate(`document.querySelector('.oa textarea').disabled`), false, 'the chat writes again after Edit')
+  await clickSel('.co-next')
+  await clickSel('.co-next')
+  await wait(`document.querySelector('.co-step.cur')?.textContent.includes('3')`, 'step 3 again')
   await clickSel('.co-back')
   await clickSel('.co-back')
   assert.ok(state.bodies.every((b) => b.from_order === true), 'no message builds on a proposal left over from earlier')

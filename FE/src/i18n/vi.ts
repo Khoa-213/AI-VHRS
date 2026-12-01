@@ -1004,6 +1004,7 @@ export const vi: Record<Key, string> = {
   "oa.sketchEmpty": "Phác thảo sẽ hiện ở đây khi trợ lý tạo xong.",
   "oa.sketchTitle": "Phác thảo của đơn",
   "oa.paperPick": "Chọn giấy ngay tại đây: chữ sẽ được vẽ lại trên tờ bạn chọn.",
+  "oa.reviewLocked": "Đang ở bước Xác nhận: bấm \"Sửa\" ở dòng cần đổi để chỉnh tiếp.",
   "oa.openSketch": "Xem phác thảo cỡ lớn",
   "oa.compare": "So sánh với ảnh gốc",
   "oa.compareLoading": "Đang mở ảnh gốc...",

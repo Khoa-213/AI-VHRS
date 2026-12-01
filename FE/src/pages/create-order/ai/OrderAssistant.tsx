@@ -48,7 +48,7 @@ const newRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
  * turn comes back with the strokes restored from them. The assistant never sees the picture itself: the workshop's
  * restoration engine reads it, and the assistant edits the restored strokes by named commands.
  */
-export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, photoBlocks, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded, papers = [], paperId = null, onPickPaper }: {
+export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, photoBlocks, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded, papers = [], paperId = null, onPickPaper, locked = false }: {
   orderId: number | null
   /** The draft on the server; it is created when the first message is sent. */
   ensureOrder: EnsureOrder
@@ -78,6 +78,8 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
   papers?: Paper[]
   paperId?: number | null
   onPickPaper?: (id: number) => void
+  /** The Review step: nothing changes the order from here until the customer presses Edit on a line (it opens that step). */
+  locked?: boolean
 }) {
   const t = useT()
   const locale = useLocale()
@@ -357,7 +359,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
 
   const unavailable = status !== null && !status.available
   const outOfTurns = status?.left === 0
-  const canWrite = !unavailable && !outOfTurns
+  const canWrite = !unavailable && !outOfTurns && !locked
   // The latest answer, when the talk is about paper (the assistant looked up or chose materials, its change touches the
   // paper, or the customer's message names paper): the paper shelf is offered under it, so the customer can pick by eye.
   const lastBot = [...messages].reverse().find((m) => m.role !== 'USER' && m.status !== 'FAILED')
@@ -385,10 +387,10 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
         <div className="oa-tools" hidden={staff}>
           {sketch && orderId !== null && (
             <>
-              <button type="button" className="oa-tool" disabled={busy || !sketch.canUndo} title={t('oa.undoHint')} onClick={() => move('undo')}>
+              <button type="button" className="oa-tool" disabled={busy || locked || !sketch.canUndo} title={t('oa.undoHint')} onClick={() => move('undo')}>
                 <ArrowCounterClockwise aria-hidden="true" weight="bold" /><span className="oa-sr">{t('oa.undo')}</span>
               </button>
-              <button type="button" className="oa-tool" disabled={busy || !sketch.canRedo} title={t('oa.redo')} onClick={() => move('redo')}>
+              <button type="button" className="oa-tool" disabled={busy || locked || !sketch.canRedo} title={t('oa.redo')} onClick={() => move('redo')}>
                 <ArrowClockwise aria-hidden="true" weight="bold" /><span className="oa-sr">{t('oa.redo')}</span>
               </button>
               <span className="oa-tools-sep" aria-hidden="true" />
@@ -491,7 +493,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
             ) : [1, 2].map((n) => {
               const key = `${photoMode ? 'oa.exPhoto' : 'oa.ex'}.${n}`
               return (
-                <button key={n} type="button" className="oa-suggest" disabled={busy} onClick={() => { setText(t(key)); input.current?.focus() }}>
+                <button key={n} type="button" className="oa-suggest" disabled={busy || locked} onClick={() => { setText(t(key)); input.current?.focus() }}>
                   <PencilSimpleLine aria-hidden="true" className="oa-suggest-icon" />
                   <span>{t(key)}</span>
                 </button>
@@ -513,7 +515,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
           }
           if (m.id === holdId) return null
           const body = m.status === 'FAILED' && !m.content ? t('oa.failed') : m.content
-          const shelf = m.id === paperTalkId && !!onPickPaper && papers.length > 0
+          const shelf = m.id === paperTalkId && !!onPickPaper && papers.length > 0 && !locked
           return (
             <div key={m.id} className={`oa-row${m.id === freshId ? ' oa-row--fresh' : ''}`}>
               <span className="oa-avatar oa-avatar--sm" aria-hidden="true"><Sparkle weight="fill" /></span>
@@ -557,7 +559,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
         {sketch?.inputsChanged && (
           <div className="oa-note" role="status">
             <span>{t('oa.outdated')}</span>
-            <button type="button" className="oa-link" disabled={busy || orderId === null} onClick={() => move('redraw')}>{t('oa.redraw')}</button>
+            <button type="button" className="oa-link" disabled={busy || locked || orderId === null} onClick={() => move('redraw')}>{t('oa.redraw')}</button>
           </div>
         )}
         {photoMode && photoBlocks.length > 0 && (
@@ -578,7 +580,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
         {ask && (
           <div className="oa-note oa-note--warn" role="alert">
             <span>{t(`oa.ask.${ask}`)}</span>
-            <button type="button" className="oa-link" disabled={busy} onClick={() => move(ask, true)}>{t(`oa.askYes.${ask}`)}</button>
+            <button type="button" className="oa-link" disabled={busy || locked} onClick={() => move(ask, true)}>{t(`oa.askYes.${ask}`)}</button>
             <button type="button" className="oa-link" disabled={busy} onClick={() => setAsk(null)}>{t('oa.cancel')}</button>
           </div>
         )}
@@ -609,9 +611,9 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
                   rows={1}
                   maxLength={MAX_MESSAGE}
                   value={text}
-                  disabled={busy || outOfTurns}
+                  disabled={busy || outOfTurns || locked}
                   aria-label={t('oa.inputLabel')}
-                  placeholder={t(outOfTurns ? 'oa.noTurns' : picked ? 'oa.placeholderPicked' : photoMode ? 'oa.placeholderPhoto' : 'oa.placeholder')}
+                  placeholder={t(locked ? 'oa.reviewLocked' : outOfTurns ? 'oa.noTurns' : picked ? 'oa.placeholderPicked' : photoMode ? 'oa.placeholderPhoto' : 'oa.placeholder')}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
