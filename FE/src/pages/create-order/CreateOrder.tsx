@@ -1345,7 +1345,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     text={dText || t('co.fontSample')}
                     broken={broken}
                     onBroken={(id) => setBroken((b) => (b.includes(id) ? b : [...b, id]))}
-                    onMore={() => openStep(0)}
+                    alignment={alignment}
+                    onAlignment={setAlignment}
+                    place={place}
+                    onPlace={setPlace}
+                    sheet={sheet}
+                    preview={previewSrc}
                     disabled={busy}
                   />
                 )}
