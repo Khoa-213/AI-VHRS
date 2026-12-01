@@ -1,0 +1,52 @@
+/* The top of Create Order (2026-12-02, owner: "too many big round buttons"): the steps as a thin rail of small dots joined
+   by a line, "How to start" as a calm segmented control, and the assistant's two sources as compact rows with an icon and a
+   radio dot. Selectors carry one more class than co-home.css so they win whatever the load order. Theme tokens only. */
+
+/* ---------- steps: dots on a line ---------- */
+.co-root .co-steps{display:flex;flex-wrap:nowrap;align-items:center;gap:0}
+.co-root .co-steps .co-step{flex:0 0 auto;display:flex;align-items:center;padding:4px 2px;border:0;border-radius:8px;background:none;animation:none}
+.co-root .co-steps .co-step::before{content:none}
+.co-root .co-steps .co-step:not(:disabled):hover{background:none}
+.co-root .co-steps .co-step:not(:last-child)::after{content:'';flex:none;width:clamp(18px,2.4vw,40px);height:2px;margin:0 10px 0 12px;border-radius:2px;background:var(--line-strong)}
+.co-root .co-steps .co-step.done:not(:last-child)::after{background:color-mix(in srgb,var(--accent) 55%,transparent)}
+.co-root .co-steps .co-step-label{gap:8px;font-size:13.5px;font-weight:500;color:var(--t5)}
+.co-root .co-steps .co-step:not(:disabled):hover .co-step-label{color:var(--t1)}
+.co-root .co-steps .co-step.done .co-step-label{color:var(--t3)}
+.co-root .co-steps .co-step.cur .co-step-label{font-weight:650;color:var(--t1)}
+.co-root .co-steps .co-step-num{width:22px;height:22px;box-sizing:border-box;border:1.5px solid var(--line-strong);background:transparent;font-size:11px;font-weight:700;color:var(--t5)}
+.co-root .co-steps .co-step.done .co-step-num{border-color:transparent;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent-text)}
+.co-root .co-steps .co-step.cur .co-step-num{border-color:var(--accent);background:var(--accent);color:var(--on-accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent)}
+.co-root .co-steps .co-step:disabled{opacity:.6}
+.co-root .co-steps .co-step:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- How to start: a segmented control, the chosen side raised ---------- */
+.co-root .co-how .co-group-label{font-size:13px;font-weight:500;color:var(--t5)}
+.co-root .co-seg.co-seg--how{gap:2px;padding:3px;border-radius:12px;background:var(--tray);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.co-root .co-seg.co-seg--how button{gap:7px;padding:7px 16px;border-radius:9px;font-size:13.5px;font-weight:500;color:var(--t4)}
+.co-root .co-seg.co-seg--how button.on{background:var(--bg);color:var(--t1);font-weight:600;box-shadow:0 1px 2px var(--sh-5),0 0 0 1px var(--line-strong)}
+.co-root .co-seg.co-seg--how .co-how-icon{width:15px;height:15px}
+
+/* ---------- the assistant's sources: compact rows ---------- */
+.co-root .co-tray.co-pick{gap:10px}
+.co-root .co-pick .co-opt{flex-direction:row;align-items:center;gap:12px;padding:10px 14px 10px 10px;border-radius:12px;animation:none}
+.co-root .co-pick .co-opt::before,.co-root .co-pick .co-opt.on::after{content:none}
+.co-root .co-pick .co-opt.on{border-color:color-mix(in srgb,var(--accent) 65%,var(--line-strong));background:color-mix(in srgb,var(--accent) 6%,transparent);box-shadow:none}
+.co-pick-icon{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--tray);color:var(--t3);font-size:20px}
+.co-pick .co-opt.on .co-pick-icon{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent-text)}
+.co-pick-text{display:flex;flex:1 1 auto;flex-direction:column;gap:2px;min-width:0}
+.co-root .co-pick .co-opt-name{font-size:14px;font-weight:600}
+.co-root .co-pick .co-opt-sub{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12.5px;line-height:1.4}
+.co-pick-radio{flex:none;width:16px;height:16px;box-sizing:border-box;border:1.5px solid var(--line-strong);border-radius:50%;transition:border-width .15s,border-color .15s}
+.co-pick .co-opt.on .co-pick-radio{border:5px solid var(--accent)}
+
+/* the way back above a later step's title: a quiet link, not one more round button */
+.co-root .co-intro .co-backto{padding:2px 0;border:0;border-radius:6px;background:none;color:var(--t4);font-weight:500}
+.co-root .co-intro .co-backto:hover:not(:disabled){background:none;color:var(--t1)}
+.co-root .co-intro .co-backto svg{transition:transform .15s}
+.co-root .co-intro .co-backto:hover:not(:disabled) svg{transform:translateX(-2px)}
+
+@media (max-width:560px){
+  .co-root .co-steps .co-step.cur .co-step-label span:last-child{display:inline}
+  .co-root .co-steps .co-step:not(:last-child)::after{width:14px;margin:0 6px 0 8px}
+}
+@media (prefers-reduced-motion:reduce){.co-pick-radio,.co-root .co-intro .co-backto svg{transition:none}}

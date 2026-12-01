@@ -17,7 +17,7 @@ import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
 import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
 import { draftPathFor, drawPathFor } from './draft'
-import { ArrowLeft, Sparkle } from '@phosphor-icons/react'
+import { ArrowLeft, Camera, Sparkle, Storefront, TextAa, User } from '@phosphor-icons/react'
 import OrderAssistant from './ai/OrderAssistant'
 import AiPolicyDialog from './ai/AiPolicyDialog'
 import SketchView from './ai/SketchView'
@@ -41,6 +41,7 @@ import './create-order.css'
 import './order-entry.css'
 import './co-home.css'
 import './ai/order-ai.css'
+import './co-top.css'
 
 const MODES: InputMode[] = ['text', 'upload', 'draw']
 /** What the assistant works from: typed words (a template order) or photos of handwriting (a restoration order). It does not draw on the canvas. */
@@ -921,12 +922,16 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   </div>
 
                   {aiPicked && (
-                    <div className="co-tray co-tray--2" role="radiogroup" aria-label={t('oa.from')}>
+                    <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-label={t('oa.from')}>
                       {AI_MODES.map((m) => (
                         <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
                           disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
-                          <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
-                          <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                          <span className="co-pick-icon" aria-hidden="true">{m === 'upload' ? <Camera weight="duotone" /> : <TextAa weight="duotone" />}</span>
+                          <span className="co-pick-text">
+                            <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
+                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                          </span>
+                          <span className="co-pick-radio" aria-hidden="true" />
                         </button>
                       ))}
                     </div>
@@ -1150,14 +1155,22 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <p className="co-lede">{t('co.s2.lede')}</p>
                   </div>
 
-                  <div className="co-tray co-tray--2" role="radiogroup" aria-label={t('co.who')}>
+                  <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-label={t('co.who')}>
                     <button type="button" role="radio" aria-checked={!suggest} className={`co-opt${!suggest ? ' on' : ''}`} onClick={() => suggest && toggleSuggest(false)}>
-                      <span className="co-opt-name">{t('co.who.self')}</span>
-                      <span className="co-opt-sub">{t('co.who.selfSub')}</span>
+                      <span className="co-pick-icon" aria-hidden="true"><User weight="duotone" /></span>
+                      <span className="co-pick-text">
+                        <span className="co-opt-name">{t('co.who.self')}</span>
+                        <span className="co-opt-sub">{t('co.who.selfSub')}</span>
+                      </span>
+                      <span className="co-pick-radio" aria-hidden="true" />
                     </button>
                     <button type="button" role="radio" aria-checked={suggest} className={`co-opt${suggest ? ' on' : ''}`} onClick={() => !suggest && toggleSuggest(true)}>
-                      <span className="co-opt-name">{t('co.suggest')}</span>
-                      <span className="co-opt-sub">{t('co.suggestSub')}</span>
+                      <span className="co-pick-icon" aria-hidden="true"><Storefront weight="duotone" /></span>
+                      <span className="co-pick-text">
+                        <span className="co-opt-name">{t('co.suggest')}</span>
+                        <span className="co-opt-sub">{t('co.suggestSub')}</span>
+                      </span>
+                      <span className="co-pick-radio" aria-hidden="true" />
                     </button>
                   </div>
                   {suggest && (
