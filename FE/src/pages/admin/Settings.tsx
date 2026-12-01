@@ -35,7 +35,7 @@ const GROUPS: { id: string; keys: string[] }[] = [
   { id: 'orders', keys: ['order_types_enabled', 'max_upload_mb', 'max_pages_per_order'] },
   { id: 'photos', keys: ['image_retention_days', 'photo_purge_enabled'] },
   { id: 'ai', keys: ['ai_assistant_enabled', 'ai_daily_messages_per_customer', 'ai_daily_model_calls', 'ai_max_tool_calls', 'ai_daily_cost_cap_cents',
-    'ot1_recovery_engine', 'htr_enabled', 'htr_daily_pages'] },
+    'ot1_recovery_engine', 'ot1_photo_gate', 'htr_enabled', 'htr_daily_pages'] },
 ]
 
 /**

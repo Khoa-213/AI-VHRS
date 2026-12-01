@@ -16,6 +16,8 @@ export interface StudioImage {
   /** The backend stores more while it analyses the photo; only the keys the UI reads are named. */
   rotation_deg?: number
   mime_type?: string
+  /** The backend's photo check; `blocking` lists why the photo cannot be used (photo gate, `photoBlocking`). */
+  quality_result?: Record<string, unknown> | null
   [key: string]: unknown
 }
 

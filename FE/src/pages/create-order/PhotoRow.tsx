@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useT } from '../../i18n'
-import { cropOf, getInputFileUrl, photoIssues, type CropBox, type OrderInput } from '../../services/orders'
+import { cropOf, getInputFileUrl, photoBlocking, photoIssues, type CropBox, type OrderInput } from '../../services/orders'
 
 const num = (v: unknown): number | null => (typeof v === 'number' ? v : null)
 
@@ -41,7 +41,8 @@ export default function PhotoRow({
   }, [orderId, input.id, pdf])
 
   const q = input.quality
-  const issues = photoIssues(input)
+  const blocks = photoBlocking(input)
+  const issues = blocks.length ? [] : photoIssues(input)           // a refused photo says why once, in the red block
   const rot = input.rotation
   const swap = rot === 90 || rot === 270
   const W = nat ? (swap ? nat.h : nat.w) : 1
@@ -66,10 +67,20 @@ export default function PhotoRow({
       <div className="co-photo-head">
         <div className="co-file-text">
           <span className="co-file-name">{t('co.photoN', { n: index })}</span>
-          <span className={`co-file-ok vh-mono${input.qualityWarning ? ' warn' : ''}`}>{t(input.qualityWarning ? 'co.qualityWarn' : 'co.fileReady')}</span>
+          <span className={`co-file-ok vh-mono${blocks.length ? ' bad' : input.qualityWarning ? ' warn' : ''}`}>
+            {t(blocks.length ? 'co.photoBlocked' : input.qualityWarning ? 'co.qualityWarn' : 'co.fileReady')}
+          </span>
         </div>
         <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={onRemove}>{t('co.remove')}</button>
       </div>
+
+      {blocks.length > 0 && (
+        <div className="co-quality co-quality--block" role="alert">
+          <b>{t('co.block.title')}</b>
+          <ul>{blocks.map((code) => <li key={code}>{t(`co.block.${code}`)}</li>)}</ul>
+          <span>{t('co.block.replace')}</span>
+        </div>
+      )}
 
       {issues.length > 0 && (
         <div className="co-quality" role="status">

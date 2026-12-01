@@ -169,6 +169,10 @@
 .co-quality b{color:var(--warn)}
 .co-quality ul{margin:0;padding-left:18px}
 .co-quality span{color:var(--t3)}
+.co-file-ok.bad{color:var(--danger)}
+.co-quality--block{border-color:color-mix(in srgb,var(--danger) 55%,transparent);background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.co-quality--block b{color:var(--danger)}
+.co-quality--block span{color:var(--t2)}
 .co-switch{display:flex;align-items:flex-start;gap:14px;padding:16px;background:linear-gradient(135deg,transparent,var(--tray));cursor:pointer}
 .co-switch input{width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:none}
 .co-switch-text{display:flex;flex-direction:column;gap:4px;min-width:0}
