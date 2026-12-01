@@ -73,10 +73,22 @@ export default function SketchEditor({ initial, tracked = false, backdrop, busy,
   }
   const patchPage = (i: number, change: (p: EditorPage) => EditorPage) => commit(pages.map((p, j) => (j === i ? change(p) : p)))
 
+  // The pointer in page millimetres through the SVG's own screen matrix: it accounts for the viewBox being fitted inside
+  // the box (centred, never stretched), so the pen lands exactly under the pointer even when the box is not the page's shape.
   const toMm = (e: React.PointerEvent): [number, number] => {
-    const r = svg.current!.getBoundingClientRect()
-    const x = ((e.clientX - r.left) / r.width) * w
-    const y = ((e.clientY - r.top) / r.height) * h
+    const el = svg.current!
+    const m = el.getScreenCTM()
+    let x: number
+    let y: number
+    if (m) {
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse())
+      x = p.x
+      y = p.y
+    } else {
+      const r = el.getBoundingClientRect()
+      x = ((e.clientX - r.left) / r.width) * w
+      y = ((e.clientY - r.top) / r.height) * h
+    }
     return [Math.min(w, Math.max(0, x)), Math.min(h, Math.max(0, y))]
   }
 
@@ -195,7 +207,7 @@ export default function SketchEditor({ initial, tracked = false, backdrop, busy,
         viewBox={`0 0 ${w} ${h}`}
         role="img"
         aria-label={t('wk.paperAria', { size: page.size, n: cur + 1 })}
-        style={{ aspectRatio: `${w} / ${h}` }}
+        style={{ aspectRatio: `${w} / ${h}`, '--page-ratio': w / h } as React.CSSProperties}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}

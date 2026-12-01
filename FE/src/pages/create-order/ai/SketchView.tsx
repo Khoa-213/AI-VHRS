@@ -31,11 +31,13 @@ export function BlobImage({ id, load, className, closeUp = false }: { id: string
   }, [id])
 
   // A picture of another version is never shown for this one: it is the previous one until the new one arrives.
+  // While another picture loads (a new paper, pen or ink) the previous one is dimmed, so the change is seen to be on its way.
   const src = shown?.src ?? null
+  const cls = [className, shown && shown.id !== id ? 'is-stale' : ''].filter(Boolean).join(' ') || undefined
   if (failedId === id) return <span className="co-hint oa-img-state">{t('oa.imgFailed')}</span>
   if (!src) return <span className="co-hint oa-img-state" aria-busy="true">{t('oa.imgLoading')}</span>
-  if (closeUp) return <><img className={className} src={src} alt={t('oa.imgAlt')} /><CloseUp src={src} /></>
-  return <img className={className} src={src} alt={t('oa.imgAlt')} />
+  if (closeUp) return <><img className={cls} src={src} alt={t('oa.imgAlt')} /><CloseUp src={src} /></>
+  return <img className={cls} src={src} alt={t('oa.imgAlt')} aria-busy={shown?.id !== id || undefined} />
 }
 
 /**

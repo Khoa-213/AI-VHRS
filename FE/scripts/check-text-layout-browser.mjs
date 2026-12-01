@@ -169,7 +169,9 @@ try {
   const type = (node, value) => evaluate(`(() => { const el = ${node}; const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   const card = (name) => `[...document.querySelectorAll('.co-shelf .co-ftile')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`
-  const seg = (group, n) => `document.querySelectorAll('.co-sub .co-group')[${group}].querySelectorAll('.co-seg button')[${n}]`
+  // The placement dropdowns (PlaceSettings.tsx): 0 = alignment (auto, left, centre, right, justified), 1 = position. Their
+  // options stay in the page while closed, so a click picks one as the open list would.
+  const seg = (group, n) => `document.querySelectorAll('.co-psel')[${group}].querySelectorAll('[role=option]')[${n}]`
   const field = (n) => `document.querySelectorAll('.co-place-grid input')[${n}]`
   const lastPut = () => state.puts.at(-1)
   const lastView = () => state.previews.at(-1)
@@ -218,7 +220,7 @@ try {
   await until(() => lastView()?.layout?.vertical_align === 'BOTTOM' && lastView().alignment === 'RIGHT', 'the preview follows the placement')
   assert.deepEqual(lastView().layout.margins_mm, { top: 15, bottom: 30, left: 15, right: 25 })
   assert.ok(lastView().text.length > 80, 'the preview draws the whole text, not 80 characters')
-  assert.equal(await evaluate(`${seg(1, 2)}.getAttribute('aria-pressed')`), 'true')
+  assert.equal(await evaluate(`${seg(1, 2)}.getAttribute('aria-selected')`), 'true')
   await shot('layout-bottom-right-1440.png', '.co-root')
   // out of range values are brought into range before they are sent
   const b2 = state.puts.length
@@ -240,7 +242,7 @@ try {
   await openDraft()
   await wait(`document.querySelectorAll('.co-place-grid input').length === 5 && ${field(1)}.value === '30'`, 'the stored placement is back in the form')
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.co-place-grid input')].map((i) => i.value)`), ['15', '30', '15', '25', '1.4'])
-  assert.equal(await evaluate(`${seg(1, 2)}.getAttribute('aria-pressed')`), 'true')
+  assert.equal(await evaluate(`${seg(1, 2)}.getAttribute('aria-selected')`), 'true')
   await until(() => lastView()?.paper_size === 'A4', 'the preview is drawn on the sheet of the chosen paper')
   assert.deepEqual(lastView().layout.spans, [{ start: 0, end: 4, italic: true }], 'stored styles are drawn while the text is the stored one')
   await wait(`document.body.innerText.includes('A4')`, 'the caption names the sheet')

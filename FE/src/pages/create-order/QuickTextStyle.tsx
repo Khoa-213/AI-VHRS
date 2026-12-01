@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Minus, PencilSimpleLine, Plus, X } from '@phosphor-icons/react'
+import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { Minus, PencilSimpleLine, Plus, Ruler, X } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
-import type { Template } from '../../services/orders'
+import type { Alignment, SheetSize, Template } from '../../services/orders'
+import PlaceSettings from './PlaceSettings'
 import TemplateCard from './TemplateCard'
+import type { Place } from './textPlace'
 import './quick-style.css'
 import './shelf.css'
 
@@ -12,12 +14,12 @@ const MAX_MM = 100
 const PREVIEW_MM = 9
 
 /**
- * The two text settings a customer most often wants to change once the paper is chosen, under the preview of the later
- * steps: letter height (− / +) and the writing style (a dialog with the style cards). They change the same form state as
- * step 1, so the preview is drawn again on the chosen paper and the draft saves as usual. Margins and alignment stay in
- * step 1 (`onMore`).
+ * The text settings a customer most often wants to change once the paper is chosen, under the preview of the later
+ * steps: letter height (− / +), the writing style (a dialog with the style cards) and the layout ("Adjust margins": a
+ * dialog with step 1's placement dropdowns beside the live preview). They change the same form state as step 1, so the
+ * preview is drawn again on the chosen paper and the draft saves as usual.
  */
-export default function QuickTextStyle({ fontSize, onFontSize, templates, templateId, onTemplate, text, broken, onBroken, onMore, disabled = false }: {
+export default function QuickTextStyle({ fontSize, onFontSize, templates, templateId, onTemplate, text, broken, onBroken, alignment, onAlignment, place, onPlace, sheet, preview, disabled = false }: {
   /** The form's letter height, as typed in step 1: '' = the workshop chooses. */
   fontSize: string
   onFontSize: (v: string) => void
@@ -28,11 +30,18 @@ export default function QuickTextStyle({ fontSize, onFontSize, templates, templa
   text: string
   broken: number[]
   onBroken: (id: number) => void
-  onMore: () => void
+  alignment: Alignment | null
+  onAlignment: (a: Alignment | null) => void
+  place: Place
+  onPlace: Dispatch<SetStateAction<Place>>
+  sheet: SheetSize
+  /** The styled preview of the words (the same picture as the box above), shown beside the layout settings. */
+  preview: string | null
   disabled?: boolean
 }) {
   const t = useT()
   const [picking, setPicking] = useState(false)
+  const [placing, setPlacing] = useState(false)
   const size = Number(fontSize)
   const set = size > 0 ? size : null
   const step = (d: number) => {
@@ -66,7 +75,15 @@ export default function QuickTextStyle({ fontSize, onFontSize, templates, templa
           <PencilSimpleLine size={14} aria-hidden="true" /> {t('co.quick.change')}
         </button>
       </div>
-      <button type="button" className="vh-link co-quick-more" onClick={onMore}>{t('co.quick.more')}</button>
+      <div className="co-quick-row">
+        <span className="co-quick-label">{t('co.quick.layout')}</span>
+        <span className="co-quick-name">
+          {t('co.quick.layoutSum', { align: alignment ? t(`co.align.${alignment}`) : t('co.quick.auto'), pos: t(`co.place.${place.vertical}`) })}
+        </span>
+        <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={disabled} onClick={() => setPlacing(true)}>
+          <Ruler size={14} aria-hidden="true" /> {t('co.quick.layoutBtn')}
+        </button>
+      </div>
 
       {picking && (
         <StylePicker
@@ -82,7 +99,46 @@ export default function QuickTextStyle({ fontSize, onFontSize, templates, templa
           onClose={() => setPicking(false)}
         />
       )}
+      {placing && (
+        <LayoutDialog onClose={() => setPlacing(false)} preview={preview}>
+          <PlaceSettings alignment={alignment} onAlignment={onAlignment} place={place} onPlace={onPlace} sheet={sheet} />
+        </LayoutDialog>
+      )}
     </div>
+  )
+}
+
+/** "Adjust margins": the placement dropdowns on the left, the page as the robot will write it on the right. */
+function LayoutDialog({ preview, onClose, children }: { preview: string | null; onClose: () => void; children: ReactNode }) {
+  const t = useT()
+  const dialog = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const d = dialog.current
+    if (d && !d.open) d.showModal()
+  }, [])
+
+  return (
+    <dialog ref={dialog} className="co-quick-dialog co-quick-dialog--layout" aria-labelledby="co-quick-layout-title" onClose={onClose} onCancel={onClose}>
+      <header className="co-quick-dialog-head">
+        <div>
+          <b id="co-quick-layout-title">{t('co.quick.layoutTitle')}</b>
+          <p className="co-sub-hint">{t('co.quick.layoutHint')}</p>
+        </div>
+        <button type="button" className="co-quick-btn" aria-label={t('co.quick.close')} onClick={() => dialog.current?.close()}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </header>
+      <div className="co-quick-layout">
+        <div className="co-quick-layout-form">{children}</div>
+        <div className="co-quick-layout-live" aria-live="polite">
+          {preview ? <img src={preview} alt={t('co.previewAlt')} /> : <span className="co-hint">{t('co.previewWait')}</span>}
+        </div>
+      </div>
+      <footer className="co-quick-dialog-foot">
+        <button type="button" className="co-btn co-btn--solid co-btn--sm" onClick={() => dialog.current?.close()}>{t('co.quick.done')}</button>
+      </footer>
+    </dialog>
   )
 }
 
