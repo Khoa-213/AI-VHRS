@@ -513,6 +513,7 @@ export const ja: Record<Key, string> = {
   "co.s3.lede": "内容を確認して、工房に注文を送信してください。",
   "co.edit": "編集",
   "co.back": "← 戻る",
+  "co.backTo": "{step}に戻る",
   "co.continue": "次へ →",
   "co.submit": "注文を送信 →",
   "co.sum.content": "内容",

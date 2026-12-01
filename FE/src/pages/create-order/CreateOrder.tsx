@@ -17,7 +17,7 @@ import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
 import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
 import { draftPathFor, drawPathFor } from './draft'
-import { Sparkle } from '@phosphor-icons/react'
+import { ArrowLeft, Sparkle } from '@phosphor-icons/react'
 import OrderAssistant from './ai/OrderAssistant'
 import AiPolicyDialog from './ai/AiPolicyDialog'
 import SketchView from './ai/SketchView'
@@ -759,6 +759,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   }
 
   const openStep = (i: number) => (i <= maxStep ? goTo(i) : undefined)
+  // The way back sits above each later step's title: the Back button at the foot of the page is far below a long form.
+  const backTo = step > 0 && (
+    <button type="button" className="co-backto" disabled={aiBusy} onClick={() => goTo(step - 1)}>
+      <ArrowLeft size={14} weight="bold" aria-hidden="true" /> {t('co.backTo', { step: t(STEPS[step - 1]) })}
+    </button>
+  )
 
   // ---------- guards ----------
 
@@ -1139,6 +1145,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
               {step === 1 && (
                 <>
                   <div className="co-intro">
+                    {backTo}
                     <h2 className="co-h2">{t('co.s2.title')}</h2>
                     <p className="co-lede">{t('co.s2.lede')}</p>
                   </div>
@@ -1248,6 +1255,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
               {step === 2 && (
                 <>
                   <div className="co-intro">
+                    {backTo}
                     <h2 className="co-h2">{t('co.s3.title')}</h2>
                     <p className="co-lede">{t('co.s3.lede')}</p>
                   </div>

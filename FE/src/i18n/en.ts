@@ -529,6 +529,7 @@ export const en = {
   "co.s3.lede": "Check the details, then send the order to the workshop.",
   "co.edit": "Edit",
   "co.back": "← Back",
+  "co.backTo": "Back to {step}",
   "co.continue": "Continue →",
   "co.submit": "Submit order →",
   "co.sum.content": "Content",

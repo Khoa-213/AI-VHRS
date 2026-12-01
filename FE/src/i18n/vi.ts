@@ -514,6 +514,7 @@ export const vi: Record<Key, string> = {
   "co.s3.lede": "Kiểm tra lại thông tin rồi gửi đơn cho xưởng.",
   "co.edit": "Sửa",
   "co.back": "← Quay lại",
+  "co.backTo": "Quay lại bước {step}",
   "co.continue": "Tiếp tục →",
   "co.submit": "Gửi đơn →",
   "co.sum.content": "Nội dung",
