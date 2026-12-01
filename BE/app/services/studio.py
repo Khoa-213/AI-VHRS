@@ -33,7 +33,7 @@ from app.models.order import OrderInput, OrderInputKind, OrderType
 from app.models.studio import StudioDraft, StudioRevision
 from app.repositories.catalog import CatalogRepository
 from app.repositories.orders import OrderRepository
-from app.services import audit
+from app.services import audit, photo_gate
 from app.services.handwriting_image import analyze_image, sniff_mime
 from app.services.orders import DEFAULTS as ORDER_DEFAULTS, OrderService, PricingService
 from app.services.pricing import count_text_chars
@@ -307,7 +307,8 @@ class StudioService:
             img["quality_result"], img["is_quality_warning"] = {"analysed": False, "reason": "PDF_NOT_ANALYSED"}, False
             return
         result = analyze_image(data, rotation_deg=img.get("rotation_deg") or 0, crop_box=img.get("crop_box"))
-        img["quality_result"], img["is_quality_warning"] = result.as_quality_result(), result.warning
+        q = result.as_quality_result(enforce=photo_gate.enforced(self.catalog))   # only RESTORE drafts hold images (OT-1)
+        img["quality_result"], img["is_quality_warning"] = q, result.warning or bool(q["blocking"])
 
     def confirm_image(self, draft: StudioDraft, image_id: str) -> tuple[StudioRevision, dict[str, Any]]:
         if not _IMAGE_ID.match(image_id or ""):
@@ -445,6 +446,8 @@ class StudioService:
                 paper_size=size, seed=None, v_max_mm_s=v_max, pen_category=category, chars=chars,
                 font_loader=self.storage.read if self.storage else None, layout=layout,
                 grid=paper_look.grid_of(self.catalog.paper(c["paper_type_id"])) if c.get("paper_type_id") else None)
+        if photo_gate.enforced(self.catalog):                          # no preview from a refused photo (owner 2026-12-01)
+            photo_gate.refuse((n, i.get("quality_result")) for n, i in enumerate(c.get("images") or [], 1))
         store = self._storage()
         sources = []
         for img in c.get("images") or []:
@@ -482,6 +485,9 @@ class StudioService:
         else:
             if not c.get("images"):
                 add("images", "NO_ORIGINAL_IMAGE", "Vui lòng tải ảnh bản gốc.")
+            elif photo_gate.enforced(self.catalog):                    # owner 2026-12-01: refused photos stop the draft
+                for p in photo_gate.problems((n, i.get("quality_result")) for n, i in enumerate(c["images"], 1)):
+                    problems.append({**p, "field": "images"})
         if not c.get("workshop_suggest_materials") and not (c.get("paper_type_id") and c.get("pen_type_id") and c.get("ink_color_id")):
             add("materials", "MATERIALS_INCOMPLETE", "Vui lòng chọn đủ giấy, bút và màu mực (hoặc để xưởng đề xuất).")
         rows = self._transient_inputs(draft, c)
@@ -495,7 +501,8 @@ class StudioService:
         except AppError as exc:
             add("pricing", exc.code, exc.message)
         pages = None
-        if render and not any(p["code"] in ("NO_CONTENT", "TEMPLATE_REQUIRED", "NO_ORIGINAL_IMAGE") for p in problems):
+        if render and not any(p["code"] in ("NO_CONTENT", "TEMPLATE_REQUIRED", "NO_ORIGINAL_IMAGE", "PHOTO_UNUSABLE")
+                              for p in problems):
             try:
                 gen = self.generate(draft, c, estimate["chars_max"] if estimate else 0)
                 pages = len(gen.pages)

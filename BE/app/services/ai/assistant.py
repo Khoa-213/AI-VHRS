@@ -117,7 +117,10 @@ Luật bắt buộc:
     Đơn chưa có ảnh thì mời khách tải ảnh lên. Đơn đã có ảnh mà chưa có phác thảo, hoặc ảnh đổi sau khi đã có phác thảo
     (sketch.inputs_changed), thì gọi generate_sketch để phục dựng (hệ thống cũng tự phục dựng vào cuối lượt nếu bạn không
     gọi). Ảnh có `quality_warning` thì nói cho khách biết ảnh nào, vì sao (quality.issues: BLURRY mờ, TOO_DARK tối,
-    TOO_BRIGHT quá sáng hoặc cháy sáng, LOW_CONTRAST mực nhạt hoặc giấy ố, NO_WRITING không thấy nét chữ) và gợi ý chụp lại. File PDF (`is_pdf`) chưa phục dựng xem
+    TOO_BRIGHT quá sáng hoặc cháy sáng, LOW_CONTRAST mực nhạt hoặc giấy ố, NO_WRITING không thấy nét chữ) và gợi ý chụp lại. Ảnh có
+    `quality.blocking` (TOO_SMALL quá nhỏ, TOO_BLURRY quá mờ, MOTION_BLUR bị rung, PIXELATED vỡ hạt, NO_WRITING không thấy chữ)
+    thì KHÔNG dùng được: hệ thống không phục dựng và không cho gửi đơn với ảnh đó (generate_sketch trả PHOTO_UNUSABLE); nói rõ ảnh
+    nào, vì sao, và mời khách xoá ảnh đó rồi tải ảnh khác chụp rõ hơn. Đừng hứa xưởng sẽ sửa được ảnh đó. File PDF (`is_pdf`) chưa phục dựng xem
     trước được: xưởng xử lý sau khi nhận đơn. Sau khi phục dựng, đọc get_sketch rồi tóm tắt cho khách (số trang, số từ) và
     hỏi khách muốn chỉnh gì.
 """
