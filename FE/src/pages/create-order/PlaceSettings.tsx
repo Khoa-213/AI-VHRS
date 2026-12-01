@@ -1,8 +1,13 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
-import { CaretDown, Check } from '@phosphor-icons/react'
+import { CaretDown, Check, Minus, Plus } from '@phosphor-icons/react'
 import { useLocale, useT } from '../../i18n'
 import type { Alignment, SheetSize } from '../../services/orders'
-import { DEFAULT_PLACE, MARGIN_SIDES, VERTICAL_ALIGNS, type Place, type VerticalAlign } from './textPlace'
+import {
+  DEFAULT_PLACE, MARGIN_MAX, MARGIN_MIN, MARGIN_SIDES, SPACING_MAX, SPACING_MIN, VERTICAL_ALIGNS,
+  type MarginSide, type Place, type VerticalAlign,
+} from './textPlace'
+
+type Hot = MarginSide | 'spacing' | null
 import './place-settings.css'
 
 const ALIGNMENTS: Alignment[] = ['LEFT', 'CENTER', 'RIGHT', 'JUSTIFY']
@@ -31,6 +36,8 @@ export default function PlaceSettings({ alignment, onAlignment, place, onPlace, 
   const margins = MARGIN_SIDES.map((k) => place[k])
   const marginText = margins.every((m) => m === margins[0]) ? num(margins[0]) : margins.map(num).join(' · ')
   const marginsChanged = MARGIN_SIDES.some((k) => place[k] !== DEFAULT_PLACE[k]) || place.spacing !== DEFAULT_PLACE.spacing
+  // The field being edited (focus or pointer): its margin lights up on the sheet beside the fields.
+  const [hot, setHot] = useState<Hot>(null)
 
   return (
     <div className="co-psets">
@@ -60,27 +67,35 @@ export default function PlaceSettings({ alignment, onAlignment, place, onPlace, 
         wide
       >
         <div className="co-psel-margins">
-          <MarginGlyph place={place} sheet={sheet} big />
+          <MarginGlyph place={place} sheet={sheet} big hot={hot} />
           <div className="co-psel-margins-form">
             <div className="co-place-grid">
               {MARGIN_SIDES.map((side) => (
-                <label key={side} className="co-cell">
-                  {t(`co.place.m.${side}`)}
-                  <input
-                    inputMode="decimal"
-                    value={place[side]}
-                    onChange={(e) => onPlace((p) => ({ ...p, [side]: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) }))}
-                  />
-                </label>
-              ))}
-              <label className="co-cell">
-                {t('co.place.spacing')}
-                <input
-                  inputMode="decimal"
-                  value={place.spacing}
-                  onChange={(e) => onPlace((p) => ({ ...p, spacing: e.target.value.replace(/[^\d.]/g, '').slice(0, 4) }))}
+                <NumField
+                  key={side}
+                  label={t(`co.place.m.${side}`)}
+                  icon={<SideIcon side={side} />}
+                  unit={t('co.place.mm')}
+                  value={place[side]}
+                  min={MARGIN_MIN}
+                  max={MARGIN_MAX}
+                  step={1}
+                  maxLength={5}
+                  onValue={(v) => onPlace((p) => ({ ...p, [side]: v }))}
+                  onHot={(on) => setHot((h) => (on ? side : h === side ? null : h))}
                 />
-              </label>
+              ))}
+              <NumField
+                label={t('co.place.spacing')}
+                icon={<SideIcon side="spacing" />}
+                value={place.spacing}
+                min={SPACING_MIN}
+                max={SPACING_MAX}
+                step={0.1}
+                maxLength={4}
+                onValue={(v) => onPlace((p) => ({ ...p, spacing: v }))}
+                onHot={(on) => setHot((h) => (on ? 'spacing' : h === 'spacing' ? null : h))}
+              />
             </div>
             <span className="co-sub-hint">{t('co.place.note')}</span>
             {marginsChanged && (
@@ -256,6 +271,123 @@ function Drop({ label, value, glyph, changed, popup, wide = false, children }: {
   )
 }
 
+/**
+ * One number of the placement, compact: a small icon of the side it sets, its name, and − value + in one row. The
+ * buttons and the arrow keys (Shift: five steps) move it within the backend's range, and the number rolls up or down as
+ * it changes. A typed value out of range is outlined and the field shakes once; the backend keeps it in range anyway.
+ */
+function NumField({ label, icon, unit, value, min, max, step, maxLength, onValue, onHot }: {
+  label: string
+  icon: ReactNode
+  unit?: string
+  value: string
+  min: number
+  max: number
+  step: number
+  maxLength: number
+  onValue: (v: string) => void
+  onHot: (on: boolean) => void
+}) {
+  const t = useT()
+  const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const n = Number(value)
+  const bad = !value.trim() || !Number.isFinite(n) || n < min || n > max
+  const wasBad = useRef(bad)
+  const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+  // Shake once when the value goes out of range (not on every key while it stays out).
+  useEffect(() => {
+    if (bad && !wasBad.current && !still()) {
+      box.current?.animate(
+        [{ transform: 'translateX(0)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(3px)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(0)' }],
+        { duration: 320, easing: 'ease-out' },
+      )
+    }
+    wasBad.current = bad
+  }, [bad])
+
+  const decimals = step < 1 ? 1 : 0
+  const nudge = (dir: 1 | -1, times = 1) => {
+    const from = Number.isFinite(n) && value.trim() ? n : dir > 0 ? min - step : max + step
+    const next = Math.min(max, Math.max(min, Math.round((from + dir * step * times) * 10) / 10))
+    if (next === n && value.trim()) return
+    onValue(next.toFixed(decimals).replace(/\.0$/, ''))
+    if (!still()) {
+      // The number rolls in from below when it grows, from above when it shrinks.
+      input.current?.animate(
+        [{ transform: `translateY(${dir > 0 ? 70 : -70}%)`, opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }],
+        { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' },
+      )
+    }
+  }
+
+  return (
+    <div
+      ref={box}
+      className={`co-num${bad ? ' bad' : ''}`}
+      onFocus={() => onHot(true)}
+      onBlur={() => onHot(false)}
+      onPointerEnter={() => onHot(true)}
+      onPointerLeave={(e) => { if (!e.currentTarget.contains(document.activeElement)) onHot(false) }}
+      // A click anywhere in the field but its buttons puts the caret in the number.
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement).closest('button, input')) return
+        e.preventDefault()
+        input.current?.focus()
+      }}
+    >
+      <label className="co-num-head" htmlFor={id}>
+        <span className="co-num-icon" aria-hidden="true">{icon}</span>
+        <span className="co-num-label">{label}</span>
+      </label>
+      <span className="co-num-ctl">
+        <button type="button" className="co-num-btn" tabIndex={-1} aria-label={t('co.place.less', { name: label })} disabled={value.trim() !== '' && n <= min} onClick={() => nudge(-1)}>
+          <Minus size={12} weight="bold" aria-hidden="true" />
+        </button>
+        <span className="co-num-val">
+          <input
+            ref={input}
+            id={id}
+            inputMode="decimal"
+            value={value}
+            aria-invalid={bad || undefined}
+            onChange={(e) => onValue(e.target.value.replace(/[^\d.]/g, '').slice(0, maxLength))}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              nudge(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey ? 5 : 1)
+            }}
+          />
+          {unit && <span className="co-num-unit">{unit}</span>}
+        </span>
+        <button type="button" className="co-num-btn" tabIndex={-1} aria-label={t('co.place.more', { name: label })} disabled={value.trim() !== '' && n >= max} onClick={() => nudge(1)}>
+          <Plus size={12} weight="bold" aria-hidden="true" />
+        </button>
+      </span>
+    </div>
+  )
+}
+
+/** Which side a field sets: a small square with that edge drawn thick; the line spacing as three lines. */
+function SideIcon({ side }: { side: MarginSide | 'spacing' }) {
+  if (side === 'spacing') {
+    return (
+      <svg viewBox="0 0 14 14" width="14" height="14" focusable="false">
+        <path d="M2 3.5H12M2 7H12M2 10.5H9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  const edge = { top: 'M2 2H12', bottom: 'M2 12H12', left: 'M2 2V12', right: 'M12 2V12' }[side]
+  return (
+    <svg viewBox="0 0 14 14" width="14" height="14" focusable="false">
+      <rect x="2" y="2" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" strokeOpacity=".35" strokeWidth="1.2" />
+      <path d={edge} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 /* ---------- small sheets: paper white in both themes, with a folded corner, as on the paper shelf ---------- */
 
 const W = 30
@@ -302,7 +434,7 @@ function PositionGlyph({ at }: { at: VerticalAlign }) {
 }
 
 /** The writing area inside the margins, to scale on the sheet, with lines as far apart as the line spacing. */
-function MarginGlyph({ place, sheet, big = false }: { place: Place; sheet: SheetSize; big?: boolean }) {
+function MarginGlyph({ place, sheet, big = false, hot = null }: { place: Place; sheet: SheetSize; big?: boolean; hot?: Hot }) {
   const [sw, sh] = SHEET_MM[sheet]
   const mm = (v: string, lo: number, hi: number, d: number) => {
     const n = Number(v)
@@ -319,11 +451,21 @@ function MarginGlyph({ place, sheet, big = false }: { place: Place; sheet: Sheet
   const gap = 3.2 * mm(place.spacing, 0.8, 2.5, 1)
   const lines: number[] = []
   for (let y = tp + gap * 0.8; y < tp + h - 0.6 && lines.length < 12; y += gap) lines.push(y)
+  // The margin being edited, as a band from the sheet's edge to the writing area.
+  const band = hot === 'top' ? [0, 0, W, tp] : hot === 'bottom' ? [0, tp + h, W, b] : hot === 'left' ? [0, 0, l, H] : hot === 'right' ? [l + w, 0, r, H] : null
   return (
     <Paper big={big}>
+      {band && <rect key={hot} className="co-psheet-hot" x={band[0]} y={band[1]} width={band[2]} height={band[3]} />}
       <rect className="co-psheet-frame" x={l} y={tp} width={w} height={h} />
       {lines.map((y, i) => (
-        <line key={i} className="co-psheet-ink" x1={l + 1.4} x2={l + 1.4 + Math.max(0, w - 2.8) * (i % 3 === 2 ? 0.6 : 1)} y1={y} y2={y} />
+        <line
+          key={i}
+          className={`co-psheet-ink${hot === 'spacing' ? ' hot' : ''}`}
+          x1={l + 1.4}
+          x2={l + 1.4 + Math.max(0, w - 2.8) * (i % 3 === 2 ? 0.6 : 1)}
+          y1={y}
+          y2={y}
+        />
       ))}
     </Paper>
   )

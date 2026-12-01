@@ -1287,7 +1287,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 </div>
                 <div className={`co-sketch-stage${aiBusy ? ' busy' : ''}`} aria-busy={aiBusy}>
                   {order && sketch ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy} />
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy}
+                      photos={mode === 'upload' ? photos : undefined} />
                   ) : mode === 'text' && previewSrc ? (
                     // No sketch yet: the words are drawn by the backend on the chosen paper, in the chosen pen and ink, so a
                     // paper or ink picked in step 2 shows here at once, as it does in the manual preview.
@@ -1345,7 +1346,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   {/* Upload mode, step 1: the restoration sits under the photos and this box keeps the original for comparison.
                       From the materials step on it shows the restoration in the chosen paper, pen and ink, as the text mode does. */}
                   {order && sketch && (mode !== 'upload' || step > 0) ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp ink={ink?.hex} photos={mode === 'upload' ? photos : undefined}
                       outdatedKey={mode === 'upload' ? 'co.restore.stale' : undefined} />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
@@ -1356,7 +1357,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   )}
                 </div>
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
-                {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} />}
+                {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
                     {sketch && restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}

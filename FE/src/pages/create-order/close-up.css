@@ -1,5 +1,25 @@
-/* Close-up of the writing under the preview box (CloseUp.tsx): the backend's picture, cut to its writing and enlarged. */
-.co-closeup{display:flex;flex-direction:column;gap:6px;margin:10px 12px 4px;min-width:0}
-.co-closeup figcaption{font-size:12px;font-weight:600;color:var(--t4,var(--ink3))}
-.co-closeup img{display:block;width:100%;height:auto;max-height:140px;object-fit:contain;border-radius:6px;box-shadow:0 1px 2px var(--sh-5),0 6px 14px color-mix(in srgb,var(--sh-5) 50%,transparent)}
+/* Close-up of the writing under the preview box (CloseUp.tsx): the backend's picture, cut to its writing and enlarged.
+   Shown as one line of text (a link, not a button): hover peeks at it, a click opens it large. */
+.co-closeup{display:flex;justify-content:center;margin:8px 12px 2px;min-width:0}
 .oa-view>.co-closeup{width:100%;margin:6px 0 0}
+.co-closeup-link{position:relative;display:inline-flex;align-items:center;gap:6px;padding:2px 0;border:0;background:none;color:var(--accent-text,var(--accent));font:inherit;font-size:13px;font-weight:600;cursor:zoom-in}
+.co-closeup-link>span:not(.co-closeup-peek){text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:4px}
+.co-closeup-link:hover>span:not(.co-closeup-peek){text-decoration-style:solid}
+.co-closeup-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+
+/* The peek: a small card above the line, only where a pointer can hover. */
+.co-closeup-peek{position:absolute;left:50%;bottom:calc(100% + 10px);width:240px;padding:6px;border-radius:10px;background:var(--pop,#fff);box-shadow:0 12px 32px var(--sh-5,rgba(0,0,0,.25));opacity:0;visibility:hidden;transform:translate(-50%,6px);transition:opacity .15s,transform .15s,visibility .15s;pointer-events:none;z-index:5}
+.co-closeup-peek img{display:block;width:100%;height:auto;max-height:120px;object-fit:contain;border-radius:6px}
+@media (hover:hover){
+  .co-closeup-link:hover .co-closeup-peek,.co-closeup-link:focus-visible .co-closeup-peek{opacity:1;visibility:visible;transform:translate(-50%,0)}
+}
+
+.co-closeup-dialog{width:min(900px,94vw);max-height:88vh;padding:16px;border:0;border-radius:16px;background:var(--pop);color:var(--t1);box-shadow:0 24px 60px var(--sh-5);box-sizing:border-box;cursor:zoom-out}
+.co-closeup-dialog::backdrop{background:rgba(0,0,0,.55)}
+.co-closeup-dialog figure{margin:0;display:flex;flex-direction:column;gap:12px;cursor:default}
+.co-closeup-dialog figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px;font-weight:650}
+.co-closeup-dialog img{display:block;width:100%;height:auto;max-height:calc(88vh - 90px);object-fit:contain;border-radius:8px}
+.co-closeup-x{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:var(--t1);cursor:pointer}
+.co-closeup-x:hover{background:color-mix(in srgb,var(--t1) 8%,transparent)}
+.co-closeup-x:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.co-closeup-peek{transition:none}}

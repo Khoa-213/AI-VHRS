@@ -226,3 +226,8 @@
 @media (max-width:1100px){
   .co-root>.lp-header{position:sticky;top:0}
 }
+/* The sketch is a button that opens it large (PaperLightbox): it takes the picture's cell, so the picture fits inside it
+   and the links under it ("see the writing up close", "compare with your photo") sit in their own row, off the picture. */
+.co-shell--manual .co-preview .oa-view-zoom{width:100%;height:100%;min-height:0;max-width:100%}
+.co-shell--manual .co-preview .oa-view-zoom:hover .oa-view-img{transform:translateY(-3px);box-shadow:none}
+.co-shell--manual .co-preview .oa-links{padding-top:2px}

@@ -71,8 +71,8 @@ export default function QuickTextStyle({ fontSize, onFontSize, templates, templa
       <div className="co-quick-row">
         <span className="co-quick-label">{t('co.quick.style')}</span>
         <span className="co-quick-name">{current?.name ?? t('co.quick.noStyle')}</span>
-        <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={disabled || !templates.length} onClick={() => setPicking(true)}>
-          <PencilSimpleLine size={14} aria-hidden="true" /> {t('co.quick.change')}
+        <button type="button" className="co-quick-link" disabled={disabled || !templates.length} onClick={() => setPicking(true)}>
+          <PencilSimpleLine size={13} aria-hidden="true" /> <span>{t('co.quick.change')}</span>
         </button>
       </div>
       <div className="co-quick-row">
@@ -80,8 +80,8 @@ export default function QuickTextStyle({ fontSize, onFontSize, templates, templa
         <span className="co-quick-name">
           {t('co.quick.layoutSum', { align: alignment ? t(`co.align.${alignment}`) : t('co.quick.auto'), pos: t(`co.place.${place.vertical}`) })}
         </span>
-        <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={disabled} onClick={() => setPlacing(true)}>
-          <Ruler size={14} aria-hidden="true" /> {t('co.quick.layoutBtn')}
+        <button type="button" className="co-quick-link" disabled={disabled} onClick={() => setPlacing(true)}>
+          <Ruler size={13} aria-hidden="true" /> <span>{t('co.quick.layoutBtn')}</span>
         </button>
       </div>
 
