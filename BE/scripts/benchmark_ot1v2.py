@@ -360,13 +360,149 @@ def real(engine: str, tag: str) -> None:
         print(f.name, info)
 
 
+# ------------------------------------------------------------------------------------------------ extra families (2026-12-01)
+# What the owner's 22 real photos broke that the families above do not show (docs/benchmarks/OT1_REAL_HANDWRITING_2026-12-01.md):
+#   grid        squared school paper (Vietnamese "o ly": thin lines, every 4th one bolder), lines in a lighter shade of the ink;
+#   grid_tilt   the same photographed at an angle: rotated 8-25 degrees with a keystone, cropped so no table shows;
+#   dashed      dashed ruled lines about as dark as a light pen;
+#   two_colours the first lines of the writing in red (a title), the rest in the usual pen;
+#   objects     a transparent pen lying on the sheet (outline, cap, clip) and a coloured logo in a corner.
+# A separate set (`build-extra`, `measure --set x`): the 220 images above keep their numbers.
+EXTRA_FAMILIES = ("grid", "grid_tilt", "dashed", "two_colours", "objects")
+
+
+def _grid(img: np.ndarray, rng: np.random.Generator, colour: np.ndarray, cell: float) -> None:
+    h, w = img.shape[:2]
+    bold = np.clip(colour * 0.75, 0, 255)
+    x0, y0 = rng.uniform(0, cell), rng.uniform(0, cell)
+    for k, x in enumerate(np.arange(x0, w, cell)):
+        cv2.line(img, (int(x), 0), (int(x), h), (bold if k % 4 == 0 else colour).tolist(), 2 if k % 4 == 0 else 1, cv2.LINE_AA)
+    for k, y in enumerate(np.arange(y0, h, cell)):
+        cv2.line(img, (0, int(y)), (w, int(y)), (bold if k % 4 == 0 else colour).tolist(), 2 if k % 4 == 0 else 1, cv2.LINE_AA)
+
+
+def _dashed(img: np.ndarray, rng: np.random.Generator, spacing: float) -> None:
+    h, w = img.shape[:2]
+    grey = float(rng.uniform(70, 120))
+    dash, gap = rng.uniform(18, 40), rng.uniform(10, 24)
+    y = rng.uniform(0.3, 1.0) * spacing
+    while y < h:
+        x = rng.uniform(0, dash + gap)
+        while x < w:
+            cv2.line(img, (int(x), int(y)), (int(x + dash), int(y)), (grey, grey, grey), int(rng.integers(1, 3)), cv2.LINE_AA)
+            x += dash + gap
+        y += spacing
+
+
+def _tilted(img: np.ndarray, gt: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """Rotate 8-25 degrees with a keystone, then crop the middle so the whole frame is paper."""
+    h, w = gt.shape
+    ang = math.radians(rng.uniform(8, 25)) * (1 if rng.random() < 0.5 else -1)
+    k = rng.uniform(0.06, 0.14)                                   # keystone: the far edge is this share narrower
+    src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    far = np.float32([[k * w, 0], [w - k * w, 0], [w, h], [0, h]])
+    c, s = math.cos(ang), math.sin(ang)
+    dst = np.float32([[(x - w / 2) * c - (y - h / 2) * s + w / 2, (x - w / 2) * s + (y - h / 2) * c + h / 2] for x, y in far])
+    m = cv2.getPerspectiveTransform(src, dst)
+    big = 1.0 + abs(math.sin(ang)) + k                            # zoom so the rotated sheet covers the frame
+    z = np.float32([[big, 0, -(big - 1) * w / 2], [0, big, -(big - 1) * h / 2], [0, 0, 1]]) @ m
+    out = cv2.warpPerspective(img, z, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    g2 = cv2.warpPerspective(gt, z, (w, h), flags=cv2.INTER_NEAREST)
+    return out, g2
+
+
+def _objects(img: np.ndarray, rng: np.random.Generator) -> None:
+    """A transparent pen across one side of the sheet and a coloured logo in a corner (drawn over the writing's margins)."""
+    h, w = img.shape[:2]
+    t = rng.uniform(0.03, 0.05) * min(h, w)                      # pen barrel half-width
+    y0 = rng.uniform(0.02, 0.12) * h
+    a = np.array([rng.uniform(0.25, 0.45) * w, y0], np.float32)
+    b = np.array([w * 1.05, y0 + rng.uniform(-0.08, 0.12) * h], np.float32)
+    d = (b - a) / np.linalg.norm(b - a)
+    nrm = np.array([-d[1], d[0]], np.float32)
+    body = np.array([a + nrm * t, b + nrm * t, b - nrm * t, a - nrm * t], np.int32)
+    over = img.copy()
+    cv2.fillPoly(over, [body], (225, 225, 230))
+    img[:] = img * 0.55 + over * 0.45                            # see-through plastic
+    for side in (1, -1):                                          # its two outlines and the refill inside
+        cv2.line(img, tuple((a + side * nrm * t).astype(int)), tuple((b + side * nrm * t).astype(int)), (70, 70, 75), 2, cv2.LINE_AA)
+    cv2.line(img, tuple((a + d * t).astype(int)), tuple(b.astype(int)), (120, 110, 105), max(1, int(t / 6)), cv2.LINE_AA)
+    cap = np.array([a - nrm * t * 1.15, a + nrm * t * 1.15, a + nrm * t * 1.15 + d * 4 * t, a - nrm * t * 1.15 + d * 4 * t], np.int32)
+    cv2.fillPoly(img, [cap], (40, 35, 30))
+    cx, cy, r = int(rng.uniform(0.04, 0.1) * w), int(rng.uniform(0.86, 0.94) * h), int(rng.uniform(0.025, 0.045) * min(h, w))
+    brand = (30, 140, 245) if rng.random() < 0.5 else (60, 180, 60)
+    cv2.circle(img, (cx, cy), r, brand, max(2, r // 5), cv2.LINE_AA)
+    word = np.zeros((h, w), np.uint8)                              # putText needs an 8-bit image
+    cv2.putText(word, "LOGO", (cx + int(1.3 * r), cy + r // 2), cv2.FONT_HERSHEY_SIMPLEX, r / 30, 255, max(1, r // 12), cv2.LINE_AA)
+    alpha = (word.astype(np.float32) / 255.0)[..., None]
+    img[:] = img * (1 - alpha) + np.array(brand, np.float32) * alpha
+
+
+def build_extra(src: Path, name: str) -> None:
+    files = sorted(p for p in src.iterdir() if p.suffix.lower() in (".jpg", ".png"))
+    out = OUT / f"synthetic_{name}"
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = []
+    for si, f in enumerate(files):
+        gray = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
+        s = 1400 / max(gray.shape)
+        if s < 1:
+            gray = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+        ink = gt_mask(gray)
+        ys, xs = np.nonzero(ink)
+        if len(xs) == 0:
+            continue
+        x0, y0, x1, y1 = xs.min(), ys.min(), xs.max(), ys.max()
+        mh, mw = int(0.15 * (y1 - y0) + 40), int(0.08 * (x1 - x0) + 40)
+        ink = cv2.copyMakeBorder(ink[y0:y1 + 1, x0:x1 + 1], mh, mh, mw, mw, cv2.BORDER_CONSTANT, value=0)
+        w_px = stroke_width(ink)
+        for fam in EXTRA_FAMILIES:
+            r = np.random.default_rng([SEED, 1000 + si, EXTRA_FAMILIES.index(fam)])
+            h, w = ink.shape
+            colour = _ink_colour(r)
+            paper = _paper(h, w, r, yellow=r.uniform(0, 0.1))
+            spacing = r.uniform(7.0, 10.0) * w_px * 3.2
+            if fam in ("grid", "grid_tilt"):
+                light = colour * 0.35 + paper.mean(axis=(0, 1)) * 0.65          # a lighter shade of the pen's colour
+                _grid(paper, r, light, spacing / 4)
+            if fam == "dashed":
+                _dashed(paper, r, spacing)
+            img = _compose(ink, paper, colour, r)
+            gt = ink.copy()
+            if fam == "two_colours":
+                rows = np.nonzero(ink.any(axis=1))[0]
+                cut = int(rows[0] + r.uniform(0.15, 0.3) * (rows[-1] - rows[0]))
+                top = ink.copy()
+                top[cut:] = 0
+                img = _compose(ink & ~top, paper, colour, r)
+                img = _compose(top, img, np.array([40, 40, 200], np.float32), r)
+            if fam == "objects":
+                _objects(img, r)
+            if fam == "grid_tilt":
+                img, gt = _tilted(img, gt, r)
+            img = np.clip(img + r.normal(0, 2.5, img.shape), 0, 255).astype(np.uint8)
+            sid = f"{si:02d}_{fam}"
+            cv2.imwrite(str(out / f"{sid}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            cv2.imwrite(str(out / f"{sid}_gt.png"), gt)
+            manifest.append({"id": sid, "family": fam, "source": f.name, "shape": list(img.shape[:2])})
+        print(f"source {si + 1}/{len(files)} {f.name}", flush=True)
+    (out / "manifest.json").write_text(json.dumps({"seed": SEED, "families": EXTRA_FAMILIES, "items": manifest}, indent=1))
+    print(f"built {len(manifest)} images in {out}")
+
+
 def main() -> None:
+    global SYN
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("build", "measure", "real"))
+    ap.add_argument("cmd", choices=("build", "build-extra", "measure", "real"))
     ap.add_argument("--engine", default="v1", choices=tuple(ENGINES))
     ap.add_argument("--tag", default="R0")
+    ap.add_argument("--src", type=Path, help="build-extra: folder of clean handwriting pages (jpg / png)")
+    ap.add_argument("--set", default="", help="build-extra / measure: name of a separate set (synthetic_<set>)")
     a = ap.parse_args()
-    {"build": build, "measure": lambda: measure(a.engine, a.tag), "real": lambda: real(a.engine, a.tag)}[a.cmd]()
+    if a.set:
+        SYN = OUT / f"synthetic_{a.set}"
+    {"build": build, "build-extra": lambda: build_extra(a.src, a.set or "x"), "measure": lambda: measure(a.engine, a.tag),
+     "real": lambda: real(a.engine, a.tag)}[a.cmd]()
 
 
 if __name__ == "__main__":

@@ -26,6 +26,10 @@ R4:
   S10 similarity = tolerant F1 between paths and cleaned ink (`ink_f1`), region fit measured the same way; the pieces taken
       out are summarised in `geometry["noise_removed"]`. Used by the product when the Admin setting `ot1_recovery_engine` is
       "v2" (engine.generate_ot1); "v1" (default) keeps recovery.py.
+2026-12-01 (owner's 22 real handwriting photos, docs/benchmarks/OT1_REAL_HANDWRITING_2026-12-01.md):
+  tear gaps (`_gaps`, reason TEAR), writing in a second pen colour kept (`COLOUR_PEN_*`), the sheet taken as the photo's
+  bright region when GrabCut's outline cuts the writing (`BRIGHT_RETRY`); dashed ruling and squared paper at an angle in
+  folds.py, ruling angle searched +-30 degrees in ruling.py.
 """
 from __future__ import annotations
 
@@ -64,10 +68,26 @@ RIM_MAX_PENS = 2.5        # rim pieces thicker than this many pen widths are the
 RIM_PAPER_TOL = 0.12      # rim ink counts only where the surroundings are not darker than the paper by more than this
 COLOUR_DE = 25.0          # S3: an ink piece whose colour (Lab a, b) is this far from the pen's is print (logo, margin line)
 COLOUR_MAX_SHARE = 0.15   # ... unless such pieces hold more than this share of the ink (a second pen: all kept)
+COLOUR_PEN_PIECES = 8     # 2026-12-01: ... or they are WRITING in a second pen (a red title over black text, owner's photo
+COLOUR_PEN_ASPECT = 4.0   # 14): at least this many pieces, their median box no longer than this many times its width,
+COLOUR_PEN_WIDTH = 2.0    # their pen line within this factor of the main pen's,
+COLOUR_PEN_CHROMA = 20.0  # and clearly coloured (Lab a, b this far from grey; measured: red / violet pens 38-47, tear
+                          # edges, shadows, grid and a pen barrel 0-11). Print marks are few, a logo is a handful of
+                          # pieces, a margin mark is a long thin bar
+COLOUR_PEN_LIGHT = 0.45   # ... and nearly as dark as the main pen: their lightness at most this far from the pen's
+                          # towards the paper's (red / violet pens 0.19-0.35; the brown specks along the torn edge of
+                          # the owner's old yellowed page 0.52)
 BLOB_PENS = 5.0           # a dark area this many pen widths thick is not written with the pen (a punch hole)
 BLOB_INSIDE = 0.5         # ... and an ink piece goes when at least this share of it lies on such an area
 MARK_NEAR_PENS = 3.0      # a piece too small for the speck filter stays when this close (pen widths) to a letter:
 MARK_MIN_PEN_AREA = 0.3   # the dot of i, a full stop, a tone mark; and at least this many pen^2 big
+BRIGHT_RETRY = True       # 2026-12-01: PAPER_EDGE_UNSURE -> try the sheet as the photo's bright region (paper.bright_mask)
+GAP_PENS = 2.0            # 2026-12-01, tear gaps: a dark band at least this many pen widths thick ...
+GAP_LONG = 0.25           # ... and at least this share of the image's short side long is the table seen between torn
+                          # pieces (or a pen barrel, a ruler): its outline binarises as ink and was traced as a long line
+GAP_DARK = 0.4            # "dark": darker than this share of the pen's own darkness (flattened image)
+GAP_ELONGATED = 4.0       # ... and long and narrow: length at least this many times its mean thickness (a dense word
+                          # blot is not)
 
 
 def _sheet_ink(gray: np.ndarray, mask: np.ndarray, band: np.ndarray,
@@ -215,7 +235,27 @@ def _off_colour(ink: np.ndarray, bgr: np.ndarray) -> np.ndarray:
         far[ids[0]] = float(np.hypot(np.median(ga) - pen_a, np.median(gb) - pen_b)) > COLOUR_DE
     if not far.any() or size[far].sum() > COLOUR_MAX_SHARE * size.sum():
         return out
-    return (far[comp] * 255).astype(np.uint8)
+    gone = (far[comp] * 255).astype(np.uint8)
+    if COLOUR_PEN_PIECES and far.sum() >= COLOUR_PEN_PIECES:
+        ids = np.flatnonzero(far)
+        pa = np.array([float(np.median(a[idx == i])) for i in ids])
+        pb = np.array([float(np.median(b[idx == i])) for i in ids])
+        chroma = float(np.hypot(np.median(pa) - 128.0, np.median(pb) - 128.0))
+        if chroma < COLOUR_PEN_CHROMA:
+            return gone                                      # grey or brown: shadows, tear edges, not a coloured pen
+        light = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32)
+        l_far, l_pen = float(np.median(light[gone > 0])), float(np.median(light[(ink > 0) & (gone == 0)]))
+        l_paper = float(np.median(light[ink == 0]))
+        if (l_far - l_pen) > COLOUR_PEN_LIGHT * max(l_paper - l_pen, 1.0):
+            return gone                                      # much lighter than the pen: stains, not writing
+        _, _, st, _ = cv2.connectedComponentsWithStats(gone, connectivity=8)
+        long_ = np.maximum(st[1:, cv2.CC_STAT_WIDTH], st[1:, cv2.CC_STAT_HEIGHT]).astype(np.float64)
+        short = np.maximum(np.minimum(st[1:, cv2.CC_STAT_WIDTH], st[1:, cv2.CC_STAT_HEIGHT]), 1).astype(np.float64)
+        pen_far, pen_main = ruling_mod._pen_px(gone), ruling_mod._pen_px(ink & ~gone)
+        if (float(np.median(long_ / short)) <= COLOUR_PEN_ASPECT
+                and 1 / COLOUR_PEN_WIDTH <= pen_far / max(pen_main, 1e-6) <= COLOUR_PEN_WIDTH):
+            return out                                       # a second pen: its writing stays
+    return gone
 
 
 def _remove_specks(ink: np.ndarray) -> np.ndarray:
@@ -266,6 +306,39 @@ def _blobs(ink: np.ndarray, bgr: np.ndarray, pen: float) -> np.ndarray:
     return (bad[comp] * 255).astype(np.uint8)
 
 
+def _gaps(ink: np.ndarray, flat: np.ndarray, pen: float) -> np.ndarray:
+    """Ink on a TEAR GAP (2026-12-01, owner's real photos and the tear family: the noise rate there was 17 % on real
+    handwriting): a long narrow band, far thicker than the pen, darker than `GAP_DARK` of the pen's darkness. The local
+    binarisation keeps its two edges, which were traced as a long jagged stroke. Found on the flattened image: the dark
+    pixels, opened with a disc `GAP_PENS` pens across (pen strokes vanish, the band stays), pieces at least `GAP_LONG` of
+    the short side long and `GAP_ELONGATED` times longer than thick. Returns the ink within half a pen of such a band
+    (letters touching the gap lose only that rim; the gap shows no writing)."""
+    out = np.zeros_like(ink)
+    if not GAP_PENS or not ink.any():
+        return out
+    dark = 255 - flat
+    pen_dark = float(np.median(dark[ink > 0]))
+    k = int(np.ceil(GAP_PENS * max(pen, 1.0))) | 1
+    band = cv2.morphologyEx(((dark > GAP_DARK * pen_dark) * 255).astype(np.uint8), cv2.MORPH_OPEN,
+                            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    if not band.any():
+        return out
+    h, w = ink.shape
+    n, lab, st, _ = cv2.connectedComponentsWithStats(band, connectivity=8)
+    keep = np.zeros(n, bool)
+    for i in range(1, n):
+        x, y, bw, bh, area = st[i]
+        length = float(np.hypot(bw, bh))
+        if length < GAP_LONG * min(h, w):
+            continue
+        keep[i] = length >= GAP_ELONGATED * area / length          # mean thickness = area / length
+    if not keep.any():
+        return out
+    r = int(np.ceil(0.5 * max(pen, 1.0)))
+    zone = cv2.dilate((keep[lab] * 255).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    return ink & zone
+
+
 def _fine_factor(pen: float, area: int) -> float:
     """How much to enlarge the box around the ink (`area` pixels) for tracing."""
     f = min(FINE_MAX, FINE_PEN_PX / max(pen, 1.0), (FINE_MAX_PIXELS / max(area, 1)) ** 0.5)
@@ -307,7 +380,18 @@ def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_bo
     # S1: the sheet, found on the photo at full size and straightened from it, THEN reduced to MAX_SIDE_PX: the writing keeps
     # all the photo's pixels instead of sharing them with the table around the sheet
     found = paper_mod.find_paper(img)
-    if found is not None and paper_mod.cut_letters(img, found.mask) >= paper_mod.CUT_LETTERS:
+    cut = paper_mod.cut_letters(img, found.mask) if found is not None else 0
+    if found is not None and cut >= paper_mod.CUT_LETTERS and BRIGHT_RETRY:
+        # GrabCut's outline runs through the writing: the sheet as the bright region instead, when that cuts fewer letters
+        # and covers at least as much (2026-12-01, a letter with dim corners on a dark cloth)
+        alt = paper_mod.bright_mask(img)
+        if alt is not None and (alt > 0).sum() >= (found.mask > 0).sum():
+            alt_cut = paper_mod.cut_letters(img, alt)
+            if alt_cut < cut:
+                retry = paper_mod.find_paper(img, alt)
+                if retry is not None:
+                    found, cut = retry, alt_cut
+    if found is not None and cut >= paper_mod.CUT_LETTERS:
         # the outline runs through words: part of the sheet may have been taken for background (shade, a picture printed
         # on the page). Not decided here (a torn letter cuts a few too): the customer is asked to crop to the sheet
         warnings.append("PAPER_EDGE_UNSURE")
@@ -375,6 +459,8 @@ def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_bo
         removed["EDGE"] = before & ~ink
     removed["BLOB"] = _blobs(ink, img, ruling_mod._pen_px(ink))  # punch holes and other pieces far thicker than the pen
     ink = ink & ~removed["BLOB"]
+    removed["TEAR"] = _gaps(ink, flat, ruling_mod._pen_px(ink))  # the table seen through a tear (2026-12-01)
+    ink = ink & ~removed["TEAR"]
     removed["COLOUR"] = _off_colour(ink, img)             # S3: print in another colour than the pen (logo, margin marks)
     ink = ink & ~removed["COLOUR"]
     ink = _remove_specks(ink)

@@ -171,12 +171,43 @@ def _ruling_runs_out(bgr: np.ndarray, mask: np.ndarray) -> bool:
     return d_in >= RULED_MIN and d_out >= GRID_OUT_SHARE * d_in
 
 
-def find_paper(bgr: np.ndarray) -> PaperFind | None:
-    mask = paper_mask(bgr)
+def bright_mask(bgr: np.ndarray) -> np.ndarray | None:
+    """The sheet as the bright region of the photo (Otsu on the blurred grey copy), holes filled; pieces as in
+    `paper_mask`. 2026-12-01, for when GrabCut's outline cuts through the writing (`cut_letters`): on a letter photographed
+    with dim corners (owner's photo 6) GrabCut kept only the bright middle of the sheet and two lines at the top, the end of
+    every line on the right and the bottom lines were lost, while the dark tablecloth around the sheet is far darker than
+    even the dim corners. Same size as `bgr`, or None."""
+    h0, w0 = bgr.shape[:2]
+    k = min(1.0, WORK_SIDE / max(h0, w0))
+    small = cv2.resize(bgr, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else bgr.copy()
+    h, w = small.shape[:2]
+    gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (0, 0), max(1.0, 0.01 * min(h, w)))
+    _, bright = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    r = max(3, int(round(min(h, w) * 0.01)) | 1)
+    bright = cv2.morphologyEx(bright, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r, r)))
+    contours, _ = cv2.findContours(bright, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    areas = np.array([cv2.contourArea(c) for c in contours])
+    keep = [c for c, a in zip(contours, areas) if a >= PIECE_SHARE * areas.max() and a >= 0.01 * h * w]
+    mask = np.zeros((h, w), np.uint8)
+    cv2.drawContours(mask, keep, -1, 255, cv2.FILLED)
+    share = float((mask > 0).mean())
+    if share < MIN_PAPER_SHARE or share > FULL_FRAME_SHARE:
+        return None
+    if k < 1:
+        mask = cv2.resize(mask, (w0, h0), interpolation=cv2.INTER_NEAREST)
+    return mask
+
+
+def find_paper(bgr: np.ndarray, mask: np.ndarray | None = None) -> PaperFind | None:
+    """The sheet in `bgr`; `mask` given (e.g. `bright_mask`) replaces GrabCut's."""
     if mask is None:
-        return None
-    if _ruling_runs_out(bgr, mask):
-        return None
+        mask = paper_mask(bgr)
+        if mask is None:
+            return None
+        if _ruling_runs_out(bgr, mask):
+            return None
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     share = float((mask > 0).mean())
     if len(contours) == 1:
