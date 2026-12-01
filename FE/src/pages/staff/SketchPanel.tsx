@@ -10,7 +10,7 @@ import {
   type Complexity, type Sketch, type WorkOrder,
 } from '../../services/workshop'
 import SketchEditor from './SketchEditor'
-import PaperLightbox from '../../components/ui/PaperLightbox'
+import PaperLightbox, { type LightboxSheet } from '../../components/ui/PaperLightbox'
 import { blankPage, pagesFromDocument, pagesFromTrajectory, removedOnly, trajectoryFromPages, type EditorPage, type PaperSize } from './sketchPages'
 
 const SIZES = ['', 'A6', 'A5', 'A4'] as const
@@ -171,7 +171,7 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
 }) {
   const t = useT()
   const [note, setNote] = useState(s.note ?? '')
-  const [large, setLarge] = useState<{ src: string; n: number; from: HTMLElement | null } | null>(null)
+  const [large, setLarge] = useState<LightboxSheet[] | null>(null)
   return (
     <article className={`wk-sketch${s.isFinal ? ' final' : ''}`}>
       <div className="wk-sketch-paper">
@@ -182,21 +182,16 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
             className="wk-sketch-open"
             title={t('oa.openSketch')}
             aria-label={t('opv.sketch', { n: i + 1 })}
-            onClick={(e) => setLarge({ src: u, n: i + 1, from: e.currentTarget.querySelector('img') })}
+            onClick={(e) => {
+              const img = e.currentTarget.querySelector('img')
+              const aspect = img?.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0.707
+              setLarge([{ key: u, src: u, href: u, alt: t('opv.sketch', { n: i + 1 }), label: t('ov.sketch', { v: s.version }), from: img, aspect }])
+            }}
           >
             <img src={u} alt={t('opv.sketch', { n: i + 1 })} onError={onExpired} />
           </button>
         ))}
-        {large && (
-          <PaperLightbox
-            src={large.src}
-            alt={t('opv.sketch', { n: large.n })}
-            caption={t('ov.sketch', { v: s.version })}
-            from={large.from}
-            href={large.src}
-            onClose={() => setLarge(null)}
-          />
-        )}
+        {large && <PaperLightbox sheets={large} onClose={() => setLarge(null)} />}
         {!s.imageUrls.length && <span className="sd-sub">{t('wk.out.noImage')}</span>}
       </div>
       <div className="wk-sketch-body">

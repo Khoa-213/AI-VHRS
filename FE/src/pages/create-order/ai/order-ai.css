@@ -360,3 +360,6 @@
 .oa-view-zoom:hover .oa-view-img{transform:translateY(-3px) rotate(-.4deg);box-shadow:0 16px 28px var(--sh-5)}
 .oa-view-zoom:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 @media (prefers-reduced-motion:reduce){.oa-view-zoom:hover .oa-view-img{transform:none}}
+/* Under the sketch: "see the writing up close" and "compare with your photo", side by side when they fit. */
+.oa-links{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 18px;width:100%}
+.oa-links .co-closeup{margin:6px 0 0}
