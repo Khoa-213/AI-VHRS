@@ -1321,6 +1321,13 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 <div className={`co-sketch-stage${aiBusy ? ' busy' : ''}`} aria-busy={aiBusy}>
                   {order && sketch ? (
                     <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy} />
+                  ) : mode === 'text' && previewSrc ? (
+                    // No sketch yet: the words are drawn by the backend on the chosen paper, in the chosen pen and ink, so a
+                    // paper or ink picked in step 2 shows here at once, as it does in the manual preview.
+                    <div className="oa-view">
+                      <img className="oa-view-img" src={previewSrc} alt={t('co.previewAlt')} />
+                      <PaperPhoto paper={paper} />
+                    </div>
                   ) : (
                     <span className="co-hint">{t(mode === 'upload' ? 'oa.sketchEmptyPhoto' : 'oa.sketchEmpty')}</span>
                   )}
