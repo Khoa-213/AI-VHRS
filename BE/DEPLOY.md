@@ -132,6 +132,7 @@ and redeploy the FE. Browser calls only work for origins listed in `CORS_ORIGINS
 
 ## Operating notes
 
+* **Memory (2026-12-01).** The `starter` instance has 512 MB; the app idles at ~200 MB and one OT-1 recovery of a phone photo needs ~175 MB more. The Dockerfile sets glibc `MALLOC_ARENA_MAX=2` and fixed mmap / trim thresholds so freed image arrays go back to the system, and recoveries run one at a time. Do not remove those variables; if Render still reports "exceeded memory limit", look at the Memory chart while recovering a few phone photos before choosing a larger plan.
 * **One instance only.** The rate limiter is in memory; scaling out needs Redis first.
 * Free plan sleeps after inactivity and has no pre-deploy command; use at least `starter`
   so webhooks (VNPay/MoMo/GHN) are not missed.

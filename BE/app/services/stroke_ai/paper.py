@@ -114,6 +114,21 @@ RULED_MIN = 10.0         # thin ruled-line pixels per 1000 inside the sheet: fro
 GRID_OUT_SHARE = 0.25    # ... and the same ruling this dense OUTSIDE the found sheet (vs inside): the outline is wrong
 
 
+DETECT_SIDE = 2000       # 2026-12-01 (Render OOM): the checks below binarise the photo; they run on a copy at most this long
+                         # (the writing itself is traced at recovery_v2.MAX_SIDE_PX = 2000 anyway). On a 12 MP phone photo
+                         # they took ~200 MB at full size and one recovery peaked at ~600 MB, over the 512 MB instance.
+                         # Photos up to this size are checked exactly as before
+
+
+def _detect_copy(bgr: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """`bgr` and `mask` reduced so the long side is at most `DETECT_SIDE` (unchanged when already that small)."""
+    k = DETECT_SIDE / max(bgr.shape[:2])
+    if k >= 1:
+        return bgr, mask
+    small = cv2.resize(bgr, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    return small, cv2.resize(mask, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_NEAREST)
+
+
 CUT_LETTERS = 8          # letter-sized ink pieces cut in two by the found outline: from this many the outline may have cut
                          # into the sheet itself (a book page in shade, 2026-11-24: 11; the owner's torn letter: 4)
 
@@ -122,6 +137,7 @@ def cut_letters(bgr: np.ndarray, mask: np.ndarray) -> int:
     """How many letter-sized ink pieces the sheet's outline cuts in two (at least a quarter of the piece on each side).
     A real sheet edge runs past the writing, not through it; on GrabCut's mistakes (a shaded half taken for the table)
     the outline slices whole lines of words. Long pieces (the table's edge, a shadow) and the photo's frame are left out."""
+    bgr, mask = _detect_copy(bgr, mask)
     ink = v1._binarise(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
     ih, iw = ink.shape
     contours, _ = cv2.findContours(ink, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
@@ -151,6 +167,7 @@ def _ruling_runs_out(bgr: np.ndarray, mask: np.ndarray) -> bool:
     A squared notebook in hand shadow (owner's photo, 2026-11-24): GrabCut took the shaded half and the top corner for
     background and "Đồi", "THẰNG" were never traced. Thin long horizontal / vertical ink is ruling; solid dark areas (a dark
     table, wood) are left out of the count, so only a ruled sheet with ruling beyond its outline trips this."""
+    bgr, mask = _detect_copy(bgr, mask)
     ink = v1._binarise(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
     ih, iw = ink.shape
     k = max(15, int(0.05 * min(ih, iw)))
