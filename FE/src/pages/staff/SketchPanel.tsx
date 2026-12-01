@@ -3,13 +3,14 @@ import { PencilSimple } from '@phosphor-icons/react'
 import type { Job, Run } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
 import { useT } from '../../i18n'
-import { orderErrorKey, errText } from '../../services/orders'
+import { getPapers, orderErrorKey, errText } from '../../services/orders'
 import { ApiError } from '../../services/api'
 import {
   COMPLEXITIES, editSketchStrokes, finalizeSketch, generateSketch, listSketches, patchSketch, sketchBackdrops, sketchForEdit, uploadTrajectory,
   type Complexity, type Sketch, type WorkOrder,
 } from '../../services/workshop'
 import SketchEditor from './SketchEditor'
+import PaperLightbox from '../../components/ui/PaperLightbox'
 import { blankPage, pagesFromDocument, pagesFromTrajectory, removedOnly, trajectoryFromPages, type EditorPage, type PaperSize } from './sketchPages'
 
 const SIZES = ['', 'A6', 'A5', 'A4'] as const
@@ -85,6 +86,9 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
   // OT-1: the customer's photos under the strokes, so the Staff trace the customer's own ink.
   const orderId = order.id
   const backdrop = useCallback((size: PaperSize) => sketchBackdrops(orderId, size), [orderId])
+  // The sheet the customer chose (BE 7z-15): the editor draws on it, like the sketch pictures. Not in the catalog any more: plain page.
+  const papers = useAsync(getPapers, [])
+  const paper = papers.data?.find((p) => p.id === order.paperId) ?? null
 
   const openEditor = async (version: number) => {
     const { trajectory, document } = await sketchForEdit(order.id, version)
@@ -120,6 +124,7 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
           initial={editing.pages}
           tracked={!!editing.base}
           backdrop={order.type === 'OT1_COPY_RESTORE' ? backdrop : undefined}
+          paper={paper}
           busy={busy}
           onCancel={() => setEditing(null)}
           onSave={(pages) => void run(async () => {
@@ -166,14 +171,32 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
 }) {
   const t = useT()
   const [note, setNote] = useState(s.note ?? '')
+  const [large, setLarge] = useState<{ src: string; n: number; from: HTMLElement | null } | null>(null)
   return (
     <article className={`wk-sketch${s.isFinal ? ' final' : ''}`}>
       <div className="wk-sketch-paper">
         {s.imageUrls.map((u, i) => (
-          <a key={u} href={u} target="_blank" rel="noreferrer" title={t('wk.openImage')}>
+          <button
+            key={u}
+            type="button"
+            className="wk-sketch-open"
+            title={t('oa.openSketch')}
+            aria-label={t('opv.sketch', { n: i + 1 })}
+            onClick={(e) => setLarge({ src: u, n: i + 1, from: e.currentTarget.querySelector('img') })}
+          >
             <img src={u} alt={t('opv.sketch', { n: i + 1 })} onError={onExpired} />
-          </a>
+          </button>
         ))}
+        {large && (
+          <PaperLightbox
+            src={large.src}
+            alt={t('opv.sketch', { n: large.n })}
+            caption={t('ov.sketch', { v: s.version })}
+            from={large.from}
+            href={large.src}
+            onClose={() => setLarge(null)}
+          />
+        )}
         {!s.imageUrls.length && <span className="sd-sub">{t('wk.out.noImage')}</span>}
       </div>
       <div className="wk-sketch-body">

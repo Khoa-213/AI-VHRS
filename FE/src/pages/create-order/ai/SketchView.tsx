@@ -4,13 +4,19 @@ import { selectionSize, sketchPreviewUrl, type AiSelection, type LoadUrl, type S
 import SketchPicker from './SketchPicker'
 import PaperPhoto from '../PaperPhoto'
 import CloseUp from '../CloseUp'
+import PaperLightbox from '../../../components/ui/PaperLightbox'
 import type { Paper } from '../../../services/orders'
 
 /** A picture that needs the Bearer header, loaded as an object URL. `id` names what is shown, so another one never shows under it. */
-export function BlobImage({ id, load, className, closeUp = false }: { id: string; load: LoadUrl; className?: string; closeUp?: boolean }) {
+export function BlobImage({ id, load, className, closeUp = false, ink = null, zoom = false }: {
+  id: string; load: LoadUrl; className?: string; closeUp?: boolean; ink?: string | null
+  /** A click opens the picture large (`PaperLightbox`). */
+  zoom?: boolean
+}) {
   const t = useT()
   const [shown, setShown] = useState<{ id: string; src: string } | null>(null)
   const [failedId, setFailedId] = useState('')
+  const [large, setLarge] = useState<{ src: string; from: HTMLElement | null } | null>(null)
 
   useEffect(() => {
     let made: string | null = null
@@ -36,23 +42,41 @@ export function BlobImage({ id, load, className, closeUp = false }: { id: string
   const cls = [className, shown && shown.id !== id ? 'is-stale' : ''].filter(Boolean).join(' ') || undefined
   if (failedId === id) return <span className="co-hint oa-img-state">{t('oa.imgFailed')}</span>
   if (!src) return <span className="co-hint oa-img-state" aria-busy="true">{t('oa.imgLoading')}</span>
-  if (closeUp) return <><img className={cls} src={src} alt={t('oa.imgAlt')} /><CloseUp src={src} /></>
-  return <img className={cls} src={src} alt={t('oa.imgAlt')} aria-busy={shown?.id !== id || undefined} />
+  const img = <img className={cls} src={src} alt={t('oa.imgAlt')} aria-busy={shown?.id !== id || undefined} />
+  return (
+    <>
+      {zoom ? (
+        <button
+          type="button"
+          className="oa-view-zoom"
+          aria-label={t('oa.openSketch')}
+          title={t('oa.openSketch')}
+          onClick={(e) => setLarge({ src, from: e.currentTarget.querySelector('img') })}
+        >
+          {img}
+        </button>
+      ) : img}
+      {closeUp && <CloseUp src={src} ink={ink} />}
+      {large && (
+        <PaperLightbox src={large.src} alt={t('oa.imgAlt')} caption={t('oa.sketchTitle')} from={large.from} onClose={() => setLarge(null)} />
+      )}
+    </>
+  )
 }
 
 /**
  * One page of one sketch revision. The backend draws it in the order's paper, pen and ink of the moment, so `look` (those
  * materials) is part of what the picture is: another paper, pen or ink asks for it again, on the same revision.
  */
-export function SketchImage({ orderId, revisionId, page = 1, look = '', className, closeUp = false }: { orderId: number; revisionId: number; page?: number; look?: string; className?: string; closeUp?: boolean }) {
-  return <BlobImage id={`${orderId}-${revisionId}-${page}-${look}`} load={() => sketchPreviewUrl(orderId, revisionId, page)} className={className} closeUp={closeUp} />
+export function SketchImage({ orderId, revisionId, page = 1, look = '', className, closeUp = false, ink = null, zoom = false }: { orderId: number; revisionId: number; page?: number; look?: string; className?: string; closeUp?: boolean; ink?: string | null; zoom?: boolean }) {
+  return <BlobImage id={`${orderId}-${revisionId}-${page}-${look}`} load={() => sketchPreviewUrl(orderId, revisionId, page)} className={className} closeUp={closeUp} ink={ink} zoom={zoom} />
 }
 
 /**
  * The sketch the order will be sent with, in the preview box beside the form. Follows the order's current revision (never a
  * proposal that is not applied). With `selection` the customer can pick parts of it for the assistant.
  */
-export default function SketchView({ orderId, sketch, look, redrawing = false, paper, selection, onSelection, pickLocked = false, outdatedKey = 'oa.outdated', closeUp = false }: {
+export default function SketchView({ orderId, sketch, look, redrawing = false, paper, selection, onSelection, pickLocked = false, outdatedKey = 'oa.outdated', closeUp = false, ink = null }: {
   orderId: number
   sketch: SketchInfo
   /** The order's saved paper, pen and ink (`sketchLook`): the picture is asked for again when they change. */
@@ -69,6 +93,8 @@ export default function SketchView({ orderId, sketch, look, redrawing = false, p
   outdatedKey?: string
   /** A close-up of the writing under the page (the small preview box), so the pen's line and the ink show. */
   closeUp?: boolean
+  /** The ink's colour (#RRGGBB): the close-up finds the writing by it, not the paper's printed pattern. */
+  ink?: string | null
 }) {
   const t = useT()
   const [page, setPage] = useState(1)
@@ -79,7 +105,7 @@ export default function SketchView({ orderId, sketch, look, redrawing = false, p
 
   return (
     <div className="oa-view">
-      <SketchImage orderId={orderId} revisionId={sketch.revisionId} page={at} look={look} className="oa-view-img" closeUp={closeUp} />
+      <SketchImage orderId={orderId} revisionId={sketch.revisionId} page={at} look={look} className="oa-view-img" closeUp={closeUp} ink={ink} zoom />
       {sketch.pages > 1 && (
         <div className="oa-pager">
           <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={at <= 1} aria-label={t('oa.prevPage')} onClick={() => setPage(at - 1)}>‹</button>

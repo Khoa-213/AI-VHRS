@@ -354,3 +354,9 @@
 }
 @media (prefers-reduced-motion:reduce){.oap[open],.oap-skel{animation:none}}
 @media (forced-colors:active){.oap-agree input{appearance:auto}.oap-agree input::after{display:none}}
+/* The sketch picture opens large on a click (PaperLightbox): it lifts a little under the pointer to say so. */
+.oa-view-zoom{display:flex;justify-content:center;max-width:94%;padding:0;border:0;background:none;line-height:0;border-radius:3px;cursor:zoom-in}
+.oa-view-zoom .oa-view-img{max-width:100%;transition:opacity .2s,transform .25s ease,box-shadow .25s ease}
+.oa-view-zoom:hover .oa-view-img{transform:translateY(-3px) rotate(-.4deg);box-shadow:0 16px 28px var(--sh-5)}
+.oa-view-zoom:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+@media (prefers-reduced-motion:reduce){.oa-view-zoom:hover .oa-view-img{transform:none}}

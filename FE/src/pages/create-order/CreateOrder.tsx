@@ -1345,7 +1345,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   {/* Upload mode, step 1: the restoration sits under the photos and this box keeps the original for comparison.
                       From the materials step on it shows the restoration in the chosen paper, pen and ink, as the text mode does. */}
                   {order && sketch && (mode !== 'upload' || step > 0) ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp ink={ink?.hex}
                       outdatedKey={mode === 'upload' ? 'co.restore.stale' : undefined} />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
@@ -1356,7 +1356,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   )}
                 </div>
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
-                {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} />}
+                {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
                     {sketch && restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
