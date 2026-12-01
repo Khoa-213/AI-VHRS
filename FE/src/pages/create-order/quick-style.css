@@ -32,3 +32,12 @@
   .co-quick-layout-live{min-height:180px}
   .co-quick-dialog{padding:14px}
 }
+
+/* "Change style" and "Adjust margins": a line of text at the end of the row, not a button (owner 2026-12-01: the box felt
+   crowded). Same look as "See the writing up close". */
+.co-quick .co-quick-link{display:inline-flex;flex:0 0 auto;align-items:center;gap:5px;margin-left:auto;padding:2px 0;border:0;background:none;color:var(--accent-text,var(--accent));font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.co-quick .co-quick-link span{text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:4px}
+.co-quick .co-quick-link:hover:not(:disabled) span{text-decoration-style:solid}
+.co-quick .co-quick-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.co-quick .co-quick-link:disabled{opacity:.45;cursor:default}
+.co-quick .co-quick-row{gap:6px 12px}
