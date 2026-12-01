@@ -2,7 +2,8 @@
 // Covers: the panel appears once a photo is uploaded, "Preview restoration" calls POST /orders/{id}/sketch/generate with
 // discard_edits and shows the restored sketch under the photos (the right-hand box keeps the original photo), the engine's notes,
 // "Restore again" and the stale notice after a rotation, the PDF case (button off), an engine error, a reload that reads the
-// saved restoration back, and the three languages at desktop and phone width. Run `npm run build` first.
+// saved restoration back, the materials step (the right-hand box shows the restoration in the chosen paper, pen and ink and asks
+// for the picture again when they change, as the text mode does), and the three languages at desktop and phone width. Run `npm run build` first.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { readFile, mkdtemp, writeFile } from 'node:fs/promises'
@@ -23,7 +24,7 @@ const now = '2026-11-26T00:00:00Z'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 const NOTE = 'Ảnh hơi nghiêng; đã nắn lại trước khi dò nét.'
 
-const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE] }
+const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE], previews: 0 }
 const log = []
 const newOrder = () => ({
   id: 88, code: 'VH-RS-1', order_type: 'OT1_COPY_RESTORE', order_status: 'DRAFT', production_status: 'NOT_STARTED',
@@ -62,14 +63,17 @@ function answer(method, host, path, postData) {
   if (host === 'storage.test') return ['', 200, 'text/plain']                       // the signed PUT of the photo itself
   if (path === '/me') return [{ id: 17, email: 'test@example.test', full_name: 'Browser Test', role: 'CUSTOMER', status: 'ACTIVE', addresses: [], created_at: now }]
   if (path === '/studio/assistant/status') return [{ enabled: false, available: false, providers: [], messages_left_today: 0, daily_message_limit: 30, sends_photos: false }]
-  if (path === '/catalog/papers' || path === '/catalog/templates' || path.startsWith('/catalog/pens')) return [[]]
+  if (path === '/catalog/papers') return [[{ id: 1, code: 'P1', name: 'Paper A5', gsm: 100, surface: 'SMOOTH', size: 'A5', unit_price: '1000' }]]
+  if (path === '/catalog/pens') return [[{ id: 1, code: 'G1', name: 'Gel pen', category: 'GEL', stroke_width_mm: '0.5', surcharge: '0' }]]
+  if (path === '/catalog/pens/1/inks') return [[{ id: 1, pen_type_id: 1, name: 'Black ink', hex_code: '#111111', unit_price: '0' }]]
+  if (path === '/catalog/templates' || path.startsWith('/catalog/pens')) return [[]]
   if (path === '/pricing/estimate') return [{ chars_min: 0, chars_max: 0, price_min: '10000', price_max: '12000', min_deposit_pct: '50', basis: 'IMAGE_ESTIMATE', materials_priced: false }]
   if (path.includes('notifications')) return [{ items: [], total: 0, unread_count: 0 }]
   if (path.includes('conversations')) return [path.endsWith('unread-count') ? { unread_count: 0 } : { items: [], total: 0 }]
   if (path === '/orders' && method === 'POST') { state.order = newOrder(); return [orderOut(), 201] }
   if (path === '/orders') return [{ items: state.order ? [orderOut()] : [], total: state.order ? 1 : 0, page: 1, page_size: 20 }]
   if (path === '/orders/88' && method === 'GET') return [orderOut()]
-  if (path === '/orders/88' && method === 'PATCH') return [orderOut()]
+  if (path === '/orders/88' && method === 'PATCH') { Object.assign(state.order, body); return [orderOut()] }
   if (path === '/orders/88/inputs/upload-url') {
     const p = photo(state.nextInput++, body.mime_type)
     state.inputs.push(p)
@@ -100,7 +104,7 @@ function answer(method, host, path, postData) {
     return [sketchOut(state.notes), 201]
   }
   if (path === '/orders/88/sketch' && method === 'GET') return state.sketch ? [sketchOut()] : [{ error: { code: 'SKETCH_NOT_GENERATED', message: 'No sketch' } }, 404]
-  if (path === '/orders/88/sketch/preview') return [PNG, 200, 'image/png']
+  if (path === '/orders/88/sketch/preview') { state.previews++; return [PNG, 200, 'image/png'] }
   return [{}]
 }
 
@@ -191,6 +195,22 @@ try {
   assert.equal(await evaluate(`!!document.querySelector('.co-restore-notes')`), false, 'notes only for a drawing just made')
   assert.equal(state.generate.length, 2, 'a reload does not draw again')
 
+  // 5b. Materials step: the right-hand box shows the restoration, not the original photo,
+  // and picking a paper (then the only pen and ink) saves it and asks for the picture again, as in the text mode.
+  await evaluate(`document.querySelectorAll('.co-step')[1].click()`)
+  await wait(`!!document.querySelector('.co-rail .co-preview .oa-view img.oa-view-img')`, 'restoration in the right-hand box at the materials step')
+  // (The close-up of the writing is drawn only from a picture with a line of writing; the 1 px test picture has none.)
+  const shown = state.previews
+  await wait(`!!document.querySelector('.co-ptile')`, 'paper choices')
+  await evaluate(`document.querySelector('.co-ptile').click()`)
+  for (let i = 0; i < 60 && !(state.order.paper_type_id === 1 && state.previews > shown); i++) await sleep(100)
+  assert.equal(state.order.paper_type_id, 1, 'paper saved')
+  assert.ok(state.previews > shown, 'the sketch picture is asked for again in the new paper')
+  assert.equal(state.generate.length, 2, 'a change of materials does not run the restoration again')
+  await shot('restore-2b-materials.png', '.co-rail')
+  await firstStep()
+  assert.equal(await evaluate(`!!document.querySelector('.co-rail .co-preview .oa-view')`), false, 'first step: the right box keeps the original')
+
   // 6. An engine failure shows the error and keeps the button.
   state.failGenerate = true
   await evaluate(`${restoreBtn}.click()`)
@@ -221,7 +241,7 @@ try {
   }
 
   assert.deepEqual(errors, [], errors.join('\n'))
-  console.log('PASS: upload-mode restoration (panel after upload, generate with discard_edits, sketch under the photos, original kept on the right, engine notes, stale after rotation, restore again, reload reads it back, engine error, PDF disables it, vi/ja at 1440 and 390). All API calls intercepted.')
+  console.log('PASS: upload-mode restoration (panel after upload, generate with discard_edits, sketch under the photos, original kept on the right at step 1, restoration in the chosen materials at the materials step, engine notes, stale after rotation, restore again, reload reads it back, engine error, PDF disables it, vi/ja at 1440 and 390). All API calls intercepted.')
 } finally {
   try { ws?.close() } catch { /* closing */ }
   browser?.kill()

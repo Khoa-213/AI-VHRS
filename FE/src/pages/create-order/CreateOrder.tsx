@@ -1367,9 +1367,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
               <aside className="co-rail" aria-labelledby="co-preview-title">
                 <h2 id="co-preview-title" className="co-h3 co-preview-title">{t('oa.sketchTitle')}</h2>
                 <div className="co-preview">
-                  {/* In upload mode the restoration sits under the photos; this box keeps the original for comparison. */}
-                  {order && sketch && mode !== 'upload' ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp />
+                  {/* Upload mode, step 1: the restoration sits under the photos and this box keeps the original for comparison.
+                      From the materials step on it shows the restoration in the chosen paper, pen and ink, as the text mode does. */}
+                  {order && sketch && (mode !== 'upload' || step > 0) ? (
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp
+                      outdatedKey={mode === 'upload' ? 'co.restore.stale' : undefined} />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
                   ) : order && order.inputs.length ? (
@@ -1380,6 +1382,18 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 </div>
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
                 {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} />}
+                {mode === 'upload' && step > 0 && order && photos.length > 0 && (
+                  <div className="co-rail-restore" aria-busy={restoring}>
+                    {sketch && restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
+                    {!sketch && <p className="co-hint">{t(hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
+                    {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
+                    {(!sketch || restoreStale || sketch.inputsChanged) && (
+                      <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
+                        {t(restoring ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {/* After step 1 the customer sees the words on the chosen paper: letter height and style change here too. */}
                 {mode === 'text' && step > 0 && !!templates.data?.length && (
                   <QuickTextStyle
