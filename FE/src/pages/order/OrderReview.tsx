@@ -11,7 +11,7 @@ import { useLang, useLocale, useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
   HAS_PRODUCT_PHOTOS, WAITING, acceptProduct, approveQuotation, cancelOrder, decidePrivacy, getInks, getOrder, getPapers, getPens,
-  getPrivacyPolicy, getProductPhotos, getQuotation, orderErrorKey, requestChanges, requestRewrite, type Order, type RewriteReason,
+  getPrivacyPolicy, getProductPhotos, getQuotation, orderErrorKey, requestRewrite, type Order, type RewriteReason,
   errText } from '../../services/orders'
 import type { Job } from '../../services/async'
 import { fmt } from '../../utils/format'
@@ -56,7 +56,7 @@ export default function OrderReview({ id }: { id: string | null }) {
 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [panel, setPanel] = useState<'' | 'changes' | 'cancel' | 'decline' | 'rewrite'>('')
+  const [panel, setPanel] = useState<'' | 'cancel' | 'decline' | 'rewrite'>('')
   const [reason, setReason] = useState<RewriteReason>('WORKSHOP_ERROR')
   const [text, setText] = useState('')
   const [option, setOption] = useState<number | null>(null)
@@ -148,14 +148,14 @@ export default function OrderReview({ id }: { id: string | null }) {
     }] : []),
   ]
 
-  const confirmBox = (kind: 'cancel' | 'changes', label: string, onSend: () => void, danger = false) => (
+  const confirmBox = (label: string, onSend: () => void, danger = false) => (
     <div className="vh-stack" style={{ gap: 10 }}>
       <label className="vh-label" htmlFor="ov-reason">{label}</label>
-      <textarea id="ov-reason" className="vh-textarea" rows={3} maxLength={kind === 'cancel' ? 500 : 2000} value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea id="ov-reason" className="vh-textarea" rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="or-actions">
         <button className="vh-btn vh-btn--ghost vh-btn--md" disabled={busy} onClick={() => { setPanel(''); setText('') }}>{t('ov.back')}</button>
         <button className={`vh-btn vh-btn--md ${danger ? 'vh-btn--white' : 'vh-btn--primary'}`} disabled={busy || !text.trim()} onClick={onSend}>
-          {t(kind === 'cancel' ? 'ov.cancelConfirm' : 'ov.changesSend')}
+          {t('ov.cancelConfirm')}
         </button>
       </div>
     </div>
@@ -189,7 +189,7 @@ export default function OrderReview({ id }: { id: string | null }) {
   )
 
   const cancelBlock = panel === 'cancel'
-    ? confirmBox('cancel', t('ov.cancelReason'), () => void run(() => cancelOrder(orderId, text.trim())), true)
+    ? confirmBox(t('ov.cancelReason'), () => void run(() => cancelOrder(orderId, text.trim())), true)
     : <button className="vh-link" onClick={() => { setPanel('cancel'); setText('') }}>{t('ov.cancel')}</button>
 
   return (
@@ -342,10 +342,8 @@ export default function OrderReview({ id }: { id: string | null }) {
                     <span>{t('or.depositDue')}</span>
                     <span style={{ fontSize: 24 }}>{fmt(depositNow)}</span>
                   </div>
-                  {panel === 'changes' ? (
-                    confirmBox('changes', t('ov.changesLabel'), () => void run(() => requestChanges(orderId, text.trim())))
-                  ) : (
-                    <>
+                  {/* No "request changes" at this step (owner 2026-12-01): approve with the deposit, or cancel. */}
+                  <>
                       {consent}
                       <button
                         className="vh-btn vh-btn--primary vh-btn--md"
@@ -362,10 +360,8 @@ export default function OrderReview({ id }: { id: string | null }) {
                         {t('ov.approve')}
                       </button>
                       {quotation.pdfUrl && <a className="vh-link" href={quotation.pdfUrl} target="_blank" rel="noreferrer">{t('ov.pdf')}</a>}
-                      <button className="vh-link" onClick={() => { setPanel('changes'); setText('') }}>{t('ov.changes')}</button>
                       {cancelBlock}
-                    </>
-                  )}
+                  </>
                 </>
               )}
 
