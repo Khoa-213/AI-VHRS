@@ -11,7 +11,8 @@ import {
   type AiEvent, type AiMessage, type AiProposal, type AiSelection, type AiSession, type AiStatus, type AttachPhotos, type EnsureOrder, type ReloadOrder,
   type SketchInfo,
 } from '../../../services/orderAi'
-import { ACCEPTED_UPLOADS, errText, orderErrorKey, type PhotoBlock, type PhotoIssue } from '../../../services/orders'
+import { ACCEPTED_UPLOADS, errText, orderErrorKey, type Paper, type PhotoBlock, type PhotoIssue } from '../../../services/orders'
+import PaperShelf from '../PaperShelf'
 import ProposalCard, { type ProposalAction } from './ProposalCard'
 import RichText from './RichText'
 import StaffChat from './StaffChat'
@@ -21,6 +22,10 @@ const TOOLS = new Set([
   'get_order', 'list_materials', 'list_templates', 'update_text', 'set_layout', 'choose_materials', 'set_options',
   'check_order', 'generate_sketch', 'get_sketch', 'edit_strokes', 'undo_sketch', 'redo_sketch', 'flag_for_staff',
 ])
+
+/** Words for paper in the three languages of the app, in what the customer types. */
+const PAPER_WORDS = /giấy|paper|用紙|紙/i
+
 /** The backend's limit for one message. */
 const MAX_MESSAGE = 8000
 /** The message box grows with the text up to this height, then scrolls. */
@@ -43,7 +48,7 @@ const newRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
  * turn comes back with the strokes restored from them. The assistant never sees the picture itself: the workshop's
  * restoration engine reads it, and the assistant edits the restored strokes by named commands.
  */
-export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, photoBlocks, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded }: {
+export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, photoBlocks, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded, papers = [], paperId = null, onPickPaper }: {
   orderId: number | null
   /** The draft on the server; it is created when the first message is sent. */
   ensureOrder: EnsureOrder
@@ -69,6 +74,10 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
   onBusy: (busy: boolean) => void
   /** The backend asks for the data policy again (consent withdrawn or a new version): Create Order shows its dialog. */
   onConsentNeeded: () => void
+  /** The papers of the catalog: offered as a shelf under an answer about paper, picked as in "By myself". */
+  papers?: Paper[]
+  paperId?: number | null
+  onPickPaper?: (id: number) => void
 }) {
   const t = useT()
   const locale = useLocale()
@@ -349,6 +358,15 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
   const unavailable = status !== null && !status.available
   const outOfTurns = status?.left === 0
   const canWrite = !unavailable && !outOfTurns
+  // The latest answer, when the talk is about paper (the assistant looked up or chose materials, its change touches the
+  // paper, or the customer's message names paper): the paper shelf is offered under it, so the customer can pick by eye.
+  const lastBot = [...messages].reverse().find((m) => m.role !== 'USER' && m.status !== 'FAILED')
+  const askedBefore = lastBot ? [...messages].slice(0, messages.indexOf(lastBot)).reverse().find((m) => m.role === 'USER') : undefined
+  const paperTalkId = lastBot && (
+    lastBot.toolCalls.some((c) => c.name === 'list_materials' || c.name === 'choose_materials')
+    || !!lastBot.proposal?.changes.some((c) => c.field === 'paper_type_id')
+    || PAPER_WORDS.test(askedBefore?.content ?? '')
+  ) ? lastBot.id : null
   const picked = selectionSize(selection)
   const staff = who === 'staff'
   const staged = !!pending && !staff && !history
@@ -495,6 +513,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
           }
           if (m.id === holdId) return null
           const body = m.status === 'FAILED' && !m.content ? t('oa.failed') : m.content
+          const shelf = m.id === paperTalkId && !!onPickPaper && papers.length > 0
           return (
             <div key={m.id} className={`oa-row${m.id === freshId ? ' oa-row--fresh' : ''}`}>
               <span className="oa-avatar oa-avatar--sm" aria-hidden="true"><Sparkle weight="fill" /></span>
@@ -502,6 +521,13 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
                 <div className="oa-by"><b>{t('oa.title')}</b><span className="oa-time">{clock(m.createdAt)}</span></div>
                 {body && <div className={`oa-msg oa-msg--bot${m.status === 'FAILED' ? ' failed' : ''}`}><RichText text={body} reveal={m.id === freshId} /></div>}
                 {m.proposal && <ProposalCard proposal={m.proposal} busy={busy} onAction={canWrite ? decide : undefined} />}
+                {shelf && (
+                  // The same shelf as "By myself": a pick saves the paper and the sketch is drawn again on it at once.
+                  <fieldset className="oa-paper" disabled={busy}>
+                    <legend className="oa-paper-hint">{t('oa.paperPick')}</legend>
+                    <PaperShelf papers={papers} paperId={paperId} onPick={onPickPaper} />
+                  </fieldset>
+                )}
               </div>
             </div>
           )

@@ -1358,6 +1358,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 onChanged={aiChanged}
                 onBusy={setAiBusy}
                 onConsentNeeded={consentNeeded}
+                papers={papers.data ?? []}
+                paperId={paperId}
+                onPickPaper={pickPaper}
               />
             ) : (
               <aside className="co-rail" aria-labelledby="co-preview-title">

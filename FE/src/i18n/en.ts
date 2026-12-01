@@ -1017,6 +1017,7 @@ export const en = {
   "oa.hint": "Ask the assistant to write your text first",
   "oa.sketchEmpty": "The sketch appears here once the assistant has drawn it.",
   "oa.sketchTitle": "Your sketch",
+  "oa.paperPick": "Pick a paper here: the words are drawn again on the sheet you choose.",
   "oa.openSketch": "View the sketch larger",
   "oa.compare": "Compare with your photo",
   "oa.compareLoading": "Opening your photo...",
