@@ -4,7 +4,8 @@ import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
 import { errText, orderErrorKey, type Order } from '../../services/orders'
 import {
-  cancelPaidOrder, cancelPreview, getEta, orderRefunds, setRefundAccount, type Refund, type RefundAccount,
+  cancelPaidOrder, cancelPreview, getEta, orderRefunds, savedRefundAccount, setRefundAccount, applyLastRefundAccount, type Refund,
+  type RefundAccount,
 } from '../../services/refunds'
 import { fmt } from '../../utils/format'
 
@@ -28,6 +29,17 @@ export function AccountFields({ value, onChange, disabled }: { value: RefundAcco
   )
 }
 
+/** "Use the account of last time" (2026-11-30): ticked, the fields are hidden and the backend copies that account. */
+function SavedChoice({ saved, on, onChange, disabled }: { saved: RefundAccount; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+  const t = useT()
+  return (
+    <label className="vh-check" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+      <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span>{t('rf.useLast', { bank: saved.bankName, number: saved.accountNumber, name: saved.accountName })}</span>
+    </label>
+  )
+}
+
 export function RefundRow({ order, refund, onChanged }: { order: Order; refund: Refund; onChanged: Job }) {
   const t = useT()
   const locale = useLocale()
@@ -36,11 +48,15 @@ export function RefundRow({ order, refund, onChanged }: { order: Order; refund: 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const pending = refund.status === 'PENDING'
+  // the account of the customer's last refund, offered only when this refund has none yet (changing one means typing it)
+  const saved = useAsync(() => (pending && edit && !refund.account ? savedRefundAccount() : Promise.resolve(null)), [pending, edit, refund.account])
+  const [useSaved, setUseSaved] = useState(true)
+  const viaSaved = !!saved.data && useSaved
 
   const save = async () => {
     setBusy(true); setErr('')
     try {
-      await setRefundAccount(order.id, refund.id, acc)
+      await (viaSaved ? applyLastRefundAccount(order.id, refund.id) : setRefundAccount(order.id, refund.id, acc))
       setEdit(false)
       await onChanged()
     } catch (e) {
@@ -63,11 +79,12 @@ export function RefundRow({ order, refund, onChanged }: { order: Order; refund: 
       {pending && !edit && <button type="button" className="vh-link" onClick={() => setEdit(true)}>{t(refund.account ? 'rf.changeAccount' : 'rf.addAccount')}</button>}
       {pending && edit && (
         <div className="vh-stack" style={{ gap: 10 }}>
-          <AccountFields value={acc} onChange={setAcc} disabled={busy} />
+          {saved.data && <SavedChoice saved={saved.data} on={useSaved} onChange={setUseSaved} disabled={busy} />}
+          {!viaSaved && <AccountFields value={acc} onChange={setAcc} disabled={busy} />}
           {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}
           <div className="or-actions">
             <button type="button" className="vh-btn vh-btn--ghost vh-btn--md" disabled={busy} onClick={() => setEdit(false)}>{t('ov.back')}</button>
-            <button type="button" className="vh-btn vh-btn--primary vh-btn--md" disabled={busy || !accountOk(acc)} onClick={() => void save()}>{t('rf.saveAccount')}</button>
+            <button type="button" className="vh-btn vh-btn--primary vh-btn--md" disabled={busy || (!viaSaved && !accountOk(acc))} onClick={() => void save()}>{t('rf.saveAccount')}</button>
           </div>
         </div>
       )}
@@ -94,12 +111,15 @@ export default function PaidOrderPanel({ order, onChanged }: { order: Order; onC
 
   const p = preview.data
   const needAccount = !!p?.accountRequired && (p?.refundAmount ?? 0) > 0
+  const saved = useAsync(() => (needAccount ? savedRefundAccount() : Promise.resolve(null)), [needAccount])
+  const [useSaved, setUseSaved] = useState(true)
+  const viaSaved = !!saved.data && useSaved
   const day = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
 
   const submit = async () => {
     setBusy(true); setErr('')
     try {
-      await cancelPaidOrder(order.id, reason.trim(), needAccount ? acc : null)
+      await cancelPaidOrder(order.id, reason.trim(), needAccount ? (viaSaved ? 'last' : acc) : null)
       setOpen(false)
       await Promise.all([refunds.reload(), onChanged()])
     } catch (e) {
@@ -162,7 +182,8 @@ export default function PaidOrderPanel({ order, onChanged }: { order: Order; onC
               {needAccount && (
                 <>
                   <p className="co-fine">{t('rf.accountNeeded')}</p>
-                  <AccountFields value={acc} onChange={setAcc} disabled={busy} />
+                  {saved.data && <SavedChoice saved={saved.data} on={useSaved} onChange={setUseSaved} disabled={busy} />}
+                  {!viaSaved && <AccountFields value={acc} onChange={setAcc} disabled={busy} />}
                 </>
               )}
             </>
@@ -171,7 +192,7 @@ export default function PaidOrderPanel({ order, onChanged }: { order: Order; onC
           <div className="or-actions">
             <button type="button" className="vh-btn vh-btn--ghost vh-btn--md" disabled={busy} onClick={() => setOpen(false)}>{t('ov.back')}</button>
             {p?.allowed && (
-              <button type="button" className="vh-btn vh-btn--white vh-btn--md" disabled={busy || !reason.trim() || (needAccount && !accountOk(acc))} onClick={() => void submit()}>
+              <button type="button" className="vh-btn vh-btn--white vh-btn--md" disabled={busy || !reason.trim() || (needAccount && !viaSaved && !accountOk(acc))} onClick={() => void submit()}>
                 {t('ov.cancelConfirm')}
               </button>
             )}

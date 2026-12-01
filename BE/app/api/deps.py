@@ -40,6 +40,7 @@ _AGENT_ROUTES = (
     ("GET", re.compile(r"/technician/jobs/\d+/package$")),
     ("POST", re.compile(r"/technician/jobs/\d+/(calibration|simulation|events|runs)$")),
     ("PATCH", re.compile(r"/technician/runs/[^/]+$")),
+    ("POST", re.compile(r"/technician/jobs/\d+/(runs|pen-moves)/backfill$")),
     ("POST", re.compile(r"/technician/alerts$")),
     ("PUT", re.compile(r"/technician/robots/\d+/heartbeat$")),
 )
@@ -59,12 +60,29 @@ def _agent_principal(session: Session, token: str, request: Request) -> Principa
     m = _JOB_IN_PATH.search(path)
     acc = _technician_of_run(session, ident, _RUN_IN_PATH.search(path))
     if acc is None:
+        acc = _technician_of_backfill(session, ident, _BACKFILL_IN_PATH.search(path))
+    if acc is None:
         acc = technician_for_agent(session, ident.robot_id, int(m.group(1)) if m else None, ident.account_id)
     # TP-06: the agent acts AS this technician, so it must stop working the moment the account does (locked, disabled).
     if (acc is None or acc.status != AccountStatus.ACTIVE
             or (acc.locked_until and acc.locked_until > datetime.now(timezone.utc))):
         raise AppError(401, "AGENT_ACCOUNT_INACTIVE", "Tài khoản kỹ thuật viên của job này đã bị khoá hoặc vô hiệu hoá.")
     return Principal(account=acc, session_id=AGENT_SESSION, agent_robot_id=ident.robot_id)
+
+
+_BACKFILL_IN_PATH = re.compile(r"/technician/jobs/(\d+)/(runs|pen-moves)/backfill$")
+
+
+def _technician_of_backfill(session: Session, ident, match) -> Account | None:
+    """A run recorded only on the workstation, sent later (2026-11-30): its job has usually finished since, so the "live job"
+    rule cannot apply. The agent may send it for a job of ITS robot only; a session key still acts only for its own technician."""
+    if match is None:
+        return None
+    from app.models.ops import ProductionJob
+    job = session.get(ProductionJob, int(match.group(1)))
+    if job is None or job.robot_id != ident.robot_id or (ident.account_id is not None and job.technician_id != ident.account_id):
+        return None
+    return session.get(Account, job.technician_id)
 
 
 def _technician_of_run(session: Session, ident, match) -> Account | None:
@@ -112,6 +130,12 @@ def _password_change_gate(request: Request, acc: Account) -> None:
     path = request.url.path.rstrip("/")
     if path.startswith("/api/v1/auth/") or (request.method, path) in _PASSWORD_CHANGE_OPEN:
         return
+    # Fable review 2026-11-30: an Admin may reset a technician's password in the middle of a run; PAUSE / STOP and watching
+    # the arm must still work until the password is changed (a run command other than a halt is refused by the route below)
+    if acc.role.code in (RoleCode.TECHNICAL_STAFF.value, RoleCode.MANAGER.value) and _halts_or_watches(request):
+        if request.method == "POST" and any(r.match(request.url.path) for r in _HALT_ROUTES):
+            request.state.password_hold = True
+        return
     raise AppError(403, "PASSWORD_CHANGE_REQUIRED", "Bạn cần đổi mật khẩu do Admin cấp trước khi dùng hệ thống.",
                    {"change_password": "/api/v1/me/change-password"})
 
@@ -135,7 +159,17 @@ _WATCH_ROUTES = (
     ("POST", re.compile(r"^/api/v1/technician/alerts/?$")),
     ("POST", re.compile(r"^/api/v1/(technician|manager)/alerts/\d+/(ack|resolve)/?$")),
     ("GET", re.compile(r"^/api/v1/technician/jobs/\d+/robot-commands/?$")),
+    # Fable review 2026-11-30: the desktop app renews the agent's session key every 3 h (it lives 4 h). Refused during a long
+    # maintenance window, the agent went offline and a STOP then failed with AGENT_OFFLINE.
+    ("POST", re.compile(r"^/api/v1/technician/robots/\d+/agent-session/?$")),
 )
+
+
+def _halts_or_watches(request: Request) -> bool:
+    """A route that halts a robot, reads a halt back, or watches a robot and its alerts (FU-01, FU-11)."""
+    path, method = request.url.path, request.method
+    return ((method == "POST" and any(r.match(path) for r in _HALT_ROUTES)) or (method == "GET" and bool(_HALT_READ.match(path)))
+            or any(method == m and r.match(path) for m, r in _WATCH_ROUTES))
 
 
 def _maintenance_gate(request: Request, acc: Account) -> None:
@@ -155,6 +189,8 @@ def _maintenance_gate(request: Request, acc: Account) -> None:
     path = request.url.path
     if path.startswith(_MAINTENANCE_OPEN):
         return
+    if getattr(acc, "must_change_password", False) and (request.method, path.rstrip("/")) in _PASSWORD_CHANGE_OPEN:
+        return                                      # an Admin-set password can still be changed during the maintenance
     note = runtime_switches.value("maintenance_message")
     if role in (RoleCode.TECHNICAL_STAFF.value, RoleCode.MANAGER.value):
         if request.method == "POST" and any(r.match(path) for r in _HALT_ROUTES):
@@ -173,6 +209,9 @@ def maintenance_allows(request: Request, kind: str) -> None:
     if held is not None and kind not in ("PAUSE", "STOP"):
         raise AppError(503, "MAINTENANCE", held["note"] or MAINTENANCE_DEFAULT,
                        {**held, "allowed": ["PAUSE", "STOP"]})
+    if getattr(request.state, "password_hold", False) and kind not in ("PAUSE", "STOP"):
+        raise AppError(403, "PASSWORD_CHANGE_REQUIRED", "Bạn cần đổi mật khẩu do Admin cấp trước khi dùng hệ thống.",
+                       {"change_password": "/api/v1/me/change-password", "allowed": ["PAUSE", "STOP"]})
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]

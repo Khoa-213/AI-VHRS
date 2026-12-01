@@ -236,6 +236,9 @@ def test_fu01_a_robot_can_be_halted_during_maintenance(client, robot, tech, swit
                          (manager, f"{M}/robots/{robot}/live")):
             r = client.get(url, headers=who)
             assert r.status_code != 503, (url, r.text)
+        # the desktop app renews the agent's key every 3 h, maintenance or not (Fable review 2026-11-30)
+        r = client.post(f"{T}/robots/{robot}/agent-session", headers=tech[0], json={"instance_id": "pytest-desktop-01"})
+        assert r.status_code != 503, r.text
         r = client.get(f"{T}/jobs", headers=tech[0])
         assert r.status_code == 503 and _err(r) == "MAINTENANCE"                   # everything else still waits
         r = client.get(f"{M}/robot-charts", headers=manager)
@@ -243,6 +246,30 @@ def test_fu01_a_robot_can_be_halted_during_maintenance(client, robot, tech, swit
     finally:
         client.put(f"{A}/runtime-switches/maintenance_mode", headers=admin,
                    json={"value": "off", "reason": WHY, "password": PASSWORD})
+
+
+def test_a_technician_whose_password_was_reset_can_still_halt_the_robot(client, robot, tech, switches):
+    """Fable review 2026-11-30: an Admin resets a technician's password in the middle of a run."""
+    admin = {"Authorization": f"Bearer {login(client, make_account('ADMIN'))['access_token']}"}
+    _give(robot, tech[1])
+    _sql("update accounts set must_change_password = true where id = :i returning id", i=tech[1])
+    try:
+        halt = client.post(f"{T}/robot-commands", headers=tech[0], json={"kind": "STOP", "robot_id": robot})
+        assert _err(halt) != "PASSWORD_CHANGE_REQUIRED", halt.text
+        run = client.post(f"{T}/robot-commands", headers=tech[0], json={"kind": "RUN", "robot_id": robot})
+        assert run.status_code == 403 and _err(run) == "PASSWORD_CHANGE_REQUIRED"
+        assert client.get(f"{T}/robot-status", headers=tech[0]).status_code == 200
+        r = client.get(f"{T}/jobs", headers=tech[0])
+        assert r.status_code == 403 and _err(r) == "PASSWORD_CHANGE_REQUIRED"
+        client.put(f"{A}/runtime-switches/maintenance_mode", headers=admin,
+                   json={"value": "all", "reason": WHY, "password": PASSWORD})
+        r = client.post(f"{API}/me/change-password", headers=tech[0], json={"current_password": PASSWORD,
+                                                                             "new_password": PASSWORD})
+        assert r.status_code != 503 and _err(r) == "SAME_PASSWORD", r.text      # reaches the route during the maintenance
+    finally:
+        client.put(f"{A}/runtime-switches/maintenance_mode", headers=admin,
+                   json={"value": "off", "reason": WHY, "password": PASSWORD})
+        _sql("update accounts set must_change_password = false where id = :i returning id", i=tech[1])
 
 
 @pytest.mark.parametrize("key, value", [("motion_validation_required", False), ("max_failed_logins", 20),
@@ -284,3 +311,20 @@ def _as_test(table: str, row_id: int) -> None:
     """A row made with a system-given code is renamed to this session's test prefix, so the session clean-up removes it and
     no test row keeps a real-looking code (PAP-A8-001) that a later real row would count from."""
     _sql(f"update {table} set code = :c where id = :i returning id", c=fresh_code(), i=row_id)
+
+
+def test_the_manager_picks_a_template_font_from_a_list(client, mgr):
+    """2026-11-30: no font_uri to type; every font in the list is accepted by POST /templates."""
+    fonts = client.get(f"{M}/templates/fonts", headers=mgr)
+    assert fonts.status_code == 200, fonts.text
+    rows = fonts.json()
+    hershey = [f for f in rows if f["source"] == "hershey"]
+    assert {f["name"] for f in hershey} >= {"futural", "cursive", "scripts"}
+    assert all(f["font_uri"] == f"hershey:{f['name']}" and f["kind"] == "SINGLE_LINE_FONT" for f in hershey)
+    assert all(f["font_uri"].startswith("outline:fonts/") for f in rows if f["source"] == "outline")
+    pick = next(f for f in hershey if f["name"] == "cursive")
+    r = client.post(f"{M}/templates", headers=mgr, json={"name": "Mẫu chọn từ danh sách", "kind": pick["kind"], "font_uri": pick["font_uri"]})
+    assert r.status_code == 201, r.text
+    _as_test("templates", r.json()["id"])
+    again = {f["font_uri"]: f["used_by"] for f in client.get(f"{M}/templates/fonts", headers=mgr).json()}
+    assert again[pick["font_uri"]] == pick["used_by"] + 1

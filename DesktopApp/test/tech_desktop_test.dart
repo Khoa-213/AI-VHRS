@@ -15,6 +15,8 @@ import 'package:ai_vhrs_mobile/features/tech/data/prefs.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/providers.dart';
 import 'package:ai_vhrs_mobile/features/tech/i18n/tech_strings.dart';
 import 'package:ai_vhrs_mobile/main.dart';
+import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
+import 'package:ai_vhrs_mobile/features/tech/domain/robot.dart';
 
 /// Stands in for the backend in this test only; the app itself has no such thing.
 class _StubAuth implements AuthRepository {
@@ -74,6 +76,9 @@ void main() {
         prefsProvider.overrideWithValue(prefs),
         authRepositoryProvider.overrideWithValue(_StubAuth()),
         techJobsProvider.overrideWith((ref) => Stream.value(const [])),
+        // no call to the real backend from a test: the bell and the robot strip get empty answers
+        notificationsProvider.overrideWith((ref) => Stream.value(const NotificationPage(items: [], unreadCount: 0))),
+        myRobotsProvider.overrideWith((ref) => Stream.value(const MyRobots(total: 0, online: 0, active: 0, robots: []))),
         robotStatusProvider.overrideWith((ref) => Stream.value(const [])),
       ],
       child: const TechDesktopApp(),

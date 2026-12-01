@@ -770,7 +770,7 @@ Lỗi riêng: `404 JOB_NOT_FOUND`, `409 JOB_STATE_CONFLICT` (sai bước; `detai
 
 **Kiểm chứng phía server (thêm 2026-10-23, không đổi route).** Nếu `frame_transform` của hiệu chuẩn có `schema:"vhrs-motion/1"`, `POST .../simulation` tự dựng lại kế hoạch từ phác thảo đã duyệt và kiểm tra;
 lời khai `passed:true` bị đổi thành `false` khi server tìm thấy lỗi (lỗi vào `simulation_report.errors` với tiền tố `SERVER`; `simulation_report.server_validation` có `checks`, `errors`, `stats`).
-Khối gồm: `motion {a_lat_mm_s2, a_tan_mm_s2, travel_speed_mm_s, approach_speed_mm_s, pen_up_clearance_mm, spring_k_n_per_mm, max_spring_travel_mm, j_max_mm_s3?}` (mọi số **do nhóm đo**, thiếu → `UNCONFIGURED`; `j_max_mm_s3` (U7) là **tuỳ chọn**: bỏ trống = không giới hạn jerk, quỹ đạo và mã `AUTHORIZE` giữ nguyên như trước; có giá trị thì tốc độ viết được hạ để |jerk| ≤ giá trị đó, nét viết chậm hơn; `f_target_n`, `v_max_mm_s` luôn lấy từ hồ sơ bút trong DB)
+Khối gồm: `motion {a_lat_mm_s2, a_tan_mm_s2, travel_speed_mm_s, approach_speed_mm_s, pen_up_clearance_mm, spring_k_n_per_mm, max_spring_travel_mm, j_max_mm_s3?, near_hop_mm?, near_hop_within_mm?, retract_speed_mm_s?, plunge_slow_mm?}` (mọi số **do nhóm đo**, thiếu → `UNCONFIGURED`; `j_max_mm_s3` (U7) là **tuỳ chọn**: bỏ trống = không giới hạn jerk, quỹ đạo và mã `AUTHORIZE` giữ nguyên như trước; có giá trị thì tốc độ viết được hạ để |jerk| ≤ giá trị đó, nét viết chậm hơn; bốn trường nhấc bút nhanh (2026-11-30) cũng **tuỳ chọn**, bỏ trống = như cũ, xem `docs/benchmarks/ROBOT_WRITING_FLOW_2026-11-30.md`; `f_target_n`, `v_max_mm_s` luôn lấy từ hồ sơ bút trong DB)
 và `workspace {box_min_mm[x,y,z], box_max_mm[x,y,z], max_reach_mm?, edge_margin_mm?}` (hộp bắt buộc). Với `MOTION_VALIDATION_REQUIRED=true` (trạm có robot thật) hiệu chuẩn thiếu khối này → mô phỏng không đạt (`MOTION_BLOCK_MISSING`).
 Kiểm tra IK / giới hạn khớp **không** làm ở server (`checks.joint_reachability_ik = NOT_CHECKED`): do Robot Agent hỏi controller trước khi chạy.
 Robot Agent gửi thêm vào sự kiện đầu của lần chạy `PROGRESS.payload.agent_run {run_id, mode, robot{model, controller_version, sdk_version, ip}, digest, total_strokes, estimated_seconds}`; dừng bằng phần mềm ghi `payload.source = "agent_software_stop"`.
@@ -1761,16 +1761,67 @@ Chủ dự án yêu cầu: Manager xếp loại giấy theo khổ, chọn **ngan
 **Tài khoản nhân viên (Admin)** `POST /admin/accounts`:
 - `password` không bắt buộc. Bỏ trống thì BE tạo mật khẩu dễ đọc dạng `Vhrs-482731`, trả trong `temporary_password` **một lần duy nhất**; FE hiện cho Admin chép hoặc đọc cho nhân viên.
 - Dù Admin tự gõ hay để BE tạo, tài khoản có `must_change_password = true` (có trong `AccountOut`, `/me`, kết quả đăng nhập).
-- Đến khi đổi mật khẩu, mọi API khác trả `403 PASSWORD_CHANGE_REQUIRED`, trừ `/auth/*`, `GET /me` và `POST /me/change-password`. FE chuyển thẳng tới màn đổi mật khẩu.
+- Đến khi đổi mật khẩu, mọi API khác trả `403 PASSWORD_CHANGE_REQUIRED`, trừ `/auth/*`, `GET /me` và `POST /me/change-password`. FE chuyển thẳng tới màn đổi mật khẩu. Ngoại lệ cho Technical Staff / Manager (rà soát 2026-11-30, Admin có thể đặt lại mật khẩu giữa lúc robot đang chạy): lệnh `PAUSE` / `STOP` và các route theo dõi robot ở dòng FU-11 dưới đây vẫn đi qua; lệnh robot khác vẫn trả `403 PASSWORD_CHANGE_REQUIRED` kèm `details.allowed = ["PAUSE", "STOP"]`. Trong lúc bảo trì, `GET /me` và `POST /me/change-password` vẫn mở cho tài khoản phải đổi mật khẩu.
 - Admin đặt lại mật khẩu cho người khác (7z-13) cũng bật cờ này. Mật khẩu mới trùng mật khẩu cũ → `422 SAME_PASSWORD`.
 
 **Audit bổ sung** (`docs/audit/10_FOLLOW_UP_AUDIT_2026-11-30.md`):
 - **Bảo trì mức `all`**: Technical Staff và Manager vẫn gửi được lệnh PAUSE / STOP (`POST /technician/robot-commands`, `POST /manager/robots/{id}/robot-commands`) và xem lại lệnh đó (`GET /technician/robot-commands/{id}`). Lệnh khác → `503 MAINTENANCE` với `details.allowed = ["PAUSE", "STOP"]`. App kỹ thuật nên giữ nút dừng khi gặp màn bảo trì.
-- **Bảo trì mức `all`, theo dõi robot (audit FU-11)**: vẫn đi qua cho Technical Staff / Manager: `GET .../robot-status`, `GET /technician/robots`, `GET .../robots/{id}/live`, `GET .../robots/{id}/scene`, `POST .../robots/{id}/view-ticket`, `GET .../alerts`, `POST /technician/alerts`, `POST .../alerts/{id}/ack|resolve`, `GET /technician/jobs/{id}/robot-commands`. Màn phủ E-Stop của app desktop đọc `robot-status`, nên vẫn hiện trong lúc bảo trì.
+- **Bảo trì mức `all`, theo dõi robot (audit FU-11)**: vẫn đi qua cho Technical Staff / Manager: `GET .../robot-status`, `GET /technician/robots`, `GET .../robots/{id}/live`, `GET .../robots/{id}/scene`, `POST .../robots/{id}/view-ticket`, `GET .../alerts`, `POST /technician/alerts`, `POST .../alerts/{id}/ack|resolve`, `GET /technician/jobs/{id}/robot-commands`, và `POST /technician/robots/{id}/agent-session` (app desktop gia hạn khoá agent mỗi 3 giờ; bị chặn thì agent rớt mạng và lệnh STOP trả `AGENT_OFFLINE`). Màn phủ E-Stop của app desktop đọc `robot-status`, nên vẫn hiện trong lúc bảo trì.
 - **Công tắc cần mật khẩu và lý do** (như `rate_limit_enabled`; có `sensitive = true` trong danh sách công tắc): `motion_validation_required`, `max_failed_logins`, `lockout_minutes`, `access_token_ttl_min`, `refresh_token_ttl_days`, `otp_ttl_seconds`, `otp_max_attempts`, `otp_resend_seconds`, `otp_daily_limit`.
 - **Báo cáo của Manager** (`GET /manager/reports`): doanh thu chỉ tính tiền thật. Giao dịch giả lập / sandbox và hoàn tiền của chúng tách ra `revenue.test_payments_excluded = {payments, received}`.
 - **Thông báo chung có email**: quá 300 người nhận → `422 TOO_MANY_EMAIL_RECIPIENTS {recipients, email_max}`. Bỏ chọn email để chỉ thông báo trong ứng dụng.
 - **Máy trạm robot (agent)** chỉ trả lời khi mở bằng `localhost`, một địa chỉ IP, hoặc tên có trong `allowed_hosts` của `agent.json`; khác thì `421 HOST_NOT_ALLOWED`. App desktop dùng `127.0.0.1`, không phải đổi gì.
+
+
+### 7z-16b. Chọn font cho mẫu chữ mới (2026-11-30)
+
+`GET /manager/templates/fonts` → `[{font_uri, source, name, kind, used_by}]`: các font một nét có sẵn (`source: "hershey"`, `name` = tên ngắn, FE dịch bằng `mg.font.<name>`, `kind: "SINGLE_LINE_FONT"`), rồi các file font đã có mẫu dùng (`source: "outline"`, `name` = tên file, `kind: "TYPOGRAPHY"`). `kind` chỉ là gợi ý mặc định. Gửi `font_uri` của dòng đã chọn vào `POST /manager/templates` như trước; Manager không còn gõ `hershey:<tên>`.
+
+### 7z-16c. Khách nhập ít hơn (2026-11-30)
+
+- **Địa chỉ giao hàng được nhớ**: `PUT /orders/{id}/delivery` với `DELIVERY` lưu địa chỉ đó vào `accounts.addresses` (cùng dạng `Address`, tên tỉnh / phường lấy từ danh mục) làm `is_default: true`; không lưu trùng, tối đa 10, cũ nhất bị bỏ. `GET /me` trả `addresses`; FE điền sẵn form giao hàng của đơn sau từ địa chỉ mặc định.
+- **Tài khoản hoàn tiền lần trước**: `GET /me/refund-account` (Customer) → `{bank_name, account_number (che số, chỉ 4 số cuối), account_name}` hoặc `null`. Dùng lại mà không gõ: `POST /orders/{id}/cancel {reason, use_last_refund_account: true}` (nếu gửi cả `refund_account` thì `refund_account` được dùng), hoặc `PUT /orders/{id}/refunds/{refund_id}/account/last` (không body). Chưa có lần nào → `422 NO_SAVED_REFUND_ACCOUNT`. Số tài khoản đầy đủ không đi qua trình duyệt; Staff vẫn thấy đủ như trước.
+
+### 7z-17. Nhật ký robot: robot thật đã làm gì (2026-11-30, không đổi DB)
+
+Chủ dự án: "ghi nhận khi robot chạy thật ... không biết được robot đã làm được những gì". Dữ liệu đã có (`robot_runs`, `robot_commands`); đây là một dòng thời gian đọc từ đó, cộng đường gửi bù cho việc chỉ máy trạm biết.
+
+`GET /technician/robot-activity` (robot được giao và job của mình) và `GET /manager/robot-activity` (mọi robot). Query: `robot_id?`, `job_id?`, `real_only` (mặc định false), `since?`, `until?` (ngày `YYYY-MM-DD` theo giờ Việt Nam; mặc định 30 ngày tới hôm nay; tối đa 366 ngày, sai → `422 DATE_RANGE_INVALID` / `DATE_RANGE_TOO_LONG`), `page`, `page_size` (≤ 200).
+
+```json
+{"since": "2026-11-01", "until": "2026-11-30", "total": 24, "page": 1, "page_size": 50,
+ "summary": {"real": {"write_runs": 6, "strokes_written": 412, "write_seconds": 1830.4, "dry_runs": 5, "pen_moves": 22, "refused": 10, "faults": 0},
+             "by_day": [{"date": "2026-11-29", "write_runs": 6, "strokes_written": 112, "write_seconds": 720.1, "dry_runs": 5, "pen_moves": 17, "refused": 10, "faults": 0}]},
+ "items": [{"key": "run:20261129-223432-j5192-c90adb", "kind": "WRITE", "at": "...", "ended_at": "...", "duration_s": 101.69,
+            "robot_id": 46, "robot_code": "ROB-01", "job_id": 5192, "order_id": 9, "order_code": "ORD-...", "mode": "REAL",
+            "result": "DONE", "completed_strokes": 56, "total_strokes": 56, "reason": null, "by": "Tên kỹ thuật viên",
+            "run_id": "...", "command_id": null, "corner": null, "distance_mm": null, "backfilled": false, "kind_detail": null}]}
+```
+
+- `kind`: `WRITE` (lần viết), `DRY_RUN` (chạy thử nhấc bút), `REFUSED` (lần chạy bị từ chối khi kiểm tra trước), `PEN_TO_START` / `PEN_TO_CORNER` (lệnh `ALIGN_START`, `corner` = TL/TR/BL/BR, `distance_mm`), `COMMAND_REFUSED` (lệnh RUN / DRY_RUN agent trả FAILED trước khi có lần chạy; `kind_detail` = RUN / DRY_RUN, `reason` = `MÃ: lời`).
+- `result`: lần chạy `DONE`, `DRY_RUN_DONE`, `STOPPED`, `FAULT`, `UNKNOWN`, `REFUSED`, `OPEN` (đang chạy); đưa bút `DONE`, `NOT_MOVED`, `FAILED`, `PENDING`, `DELIVERED`, `EXPIRED`.
+- `summary` tính trên cả khoảng (không chỉ trang này) và **chỉ chuyển động thật** (`mode = REAL`). `strokes_written` cộng `completed_strokes` của các lần viết (kể cả lần dừng giữa chừng).
+- `backfilled: true`: bản ghi gửi bù từ log máy trạm (dưới đây), chỉ để làm lịch sử.
+
+**Thời gian viết của một job** (chủ dự án: "ghi thời gian viết thôi ... đừng tính thời gian lúc bắt đầu job"): `GET /technician/jobs/{id}/writing-time` (job của mình, khác → 404) và `GET /manager/jobs/{id}/writing-time`. Chỉ các lần viết (không chạy thử, không lần bị từ chối, không đưa bút, không tính từ lúc job bắt đầu):
+
+```json
+{"job_id": 5192, "first_write_at": "2026-11-29T15:34:37+00:00", "last_write_at": "2026-11-29T15:36:37+00:00",
+ "total": {"runs": 2, "measured_runs": 1, "strokes_written": 56, "duration_s": 170.0, "writing_s": 90.5, "pen_up_s": 31.0, "wait_s": 8.5, "strokes_per_min": 37.1},
+ "runs": [{"run_id": "...", "mode": "REAL", "counts": true, "result": "DONE", "started_at": "...", "ended_at": "...", "completed_strokes": 52,
+           "total_strokes": 56, "duration_s": 130.0, "writing_s": 90.5, "pen_up_s": 31.0, "wait_s": 8.5,
+           "first_write_at": "...", "last_write_at": "...", "measured": true, "backfilled": false, "reason": null}]}
+```
+
+- Agent đo quanh từng chuyển động: `writing_s` bút trên giấy (các nét), `pen_up_s` nhấc / di chuyển / hạ bút giữa các nét (cả lúc đưa bút tới nét đầu), `wait_s` phần còn lại của lần chạy (kiểm tra, tạm dừng, thay giấy); `duration_s` cả lần chạy. Gửi trong `summary` khi đóng lần chạy.
+- Lần chạy của agent bản cũ chưa đo: `measured: false`, chỉ có `duration_s`. `total.writing_s` chỉ cộng các lần đã đo (`measured_runs`); `total.duration_s` cộng mọi lần.
+- `counts`: lần chạy làm robot thật chuyển động (REAL, hoặc robot đánh dấu giả lập); chỉ những lần này vào `total`. `strokes_per_min` = nét đã viết / phút bút trên giấy.
+- Nhật ký robot (`robot-activity`) cũng có `writing_s` cho từng lần viết.
+
+**Gửi bù từ máy trạm (chỉ khoá của Robot Agent, như mở / đóng lần chạy):**
+- `POST /technician/jobs/{id}/runs/backfill` `{run_id, mode, dry_run, started_at, ended_at, result, completed_strokes, total_strokes, plan_digest?, agent_version?, summary?}` → `{run, created}`. Cùng `run_id` lần nữa → `created: false`, giữ bản ghi đầu. Job phải thuộc robot của agent (`409 JOB_ROBOT_CHANGED`) và của kỹ thuật viên mà khoá đại diện (`409 JOB_OF_ANOTHER_TECHNICIAN`); thời gian trong 90 ngày, không ở tương lai (`422 BACKFILL_TIME_INVALID`); `DONE` cần đủ nét (`422 RESULT_INVALID`). Không cần job đang hoạt động. Lần chạy REAL gửi bù ghi người xác nhận là kỹ thuật viên của khoá (`summary.authorized_by_inferred: true`). **Không tính là bằng chứng viết xong** (`written_runs` bỏ qua); muốn ghi nhận viết xong thì Manager dùng `finish-override` như cũ.
+- `POST /technician/jobs/{id}/pen-moves/backfill` `{move_id, mode, corner?, started_at, ended_at, ok, error_code?, error_message?, distance_mm?}` → `{command_id, created}`: lần đưa bút làm từ trang điều khiển của agent ở máy trạm (không qua máy chủ); lưu thành một `ALIGN_START` đã kết thúc, `params.source = "workstation"`, không bao giờ được giao cho agent chạy.
+- Người dùng đăng nhập gọi hai route này → `403 RUN_REPORT_AGENT_ONLY`.
 
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
@@ -1857,6 +1908,7 @@ Chủ dự án yêu cầu: Manager xếp loại giấy theo khổ, chọn **ngan
 | `FACE_WRONG_SHAPE` | 422 | Ảnh mặt giấy không phải cả tờ đặt đứng đúng tỉ lệ khổ giấy (7z-15) | bảo Manager cắt ảnh sát bốn mép tờ giấy |
 | `SHEET_SIZE_NOT_IN_CLASS`, `RULING_OFF_SHEET`, `PEN_PRESET_MISSING` | 422 | Số đo giấy không khớp khổ / chiều, dòng kẻ ngoài tờ, bút chưa có mẫu lực (7z-16) | gắn lỗi vào form |
 | `SAVED_POSITION_MISFIT` | 409 | Toạ độ đã lưu không khớp tờ thật của giấy trong job (7z-16) | mở bước đo 4 góc cho job (`save_position: true`) |
+| `NO_SAVED_REFUND_ACCOUNT` | 422 | Khách chọn "dùng tài khoản lần trước" nhưng chưa có lần hoàn tiền nào (7z-16c) | cho khách nhập tài khoản |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | Mật khẩu do Admin cấp, chưa đổi (7z-16) | chuyển tới màn đổi mật khẩu |
 | `SAME_PASSWORD`, `TOO_MANY_EMAIL_RECIPIENTS` | 422 | Mật khẩu mới trùng cũ; thông báo email quá nhiều người nhận (7z-16) | hiện `message` |
 | `MATERIAL_NOT_FOUND` | 404 | Xem trước mẫu chữ với giấy / bút / mực không tồn tại hoặc đã ngừng (7z-15) | bỏ lựa chọn đó, tải lại danh mục |

@@ -9,6 +9,7 @@ import {
   listJobs, listTechnicians, orderJobs, rescheduleJob, scheduleQueue, unscheduleJob, type Job,
 } from '../../services/workshop'
 import ScheduleCalendar from './ScheduleCalendar'
+import { ReasonPicks } from './managerKit'
 
 /** Manager only: paid orders waiting for a technician and a time slot, the robot optional (FR-40 to FR-42, migration 0032). This only writes the schedule; nothing contacts a robot. */
 export default function Schedule({ id }: { id?: number }) {
@@ -162,6 +163,7 @@ function JobList({ jobs, onChanged }: { jobs: Job[]; onChanged: () => void }) {
                   {t('wk.unscheduleReason')}
                   <input className="vh-input" value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
                 </label>
+                <ReasonPicks keys={['mgr.reason.unsched1', 'mgr.reason.unsched2', 'mgr.reason.unsched3']} onPick={setReason} />
                 <button className="vh-btn vh-btn--ghost vh-btn--sm" onClick={close}>{t('ov.back')}</button>
                 <button
                   className="vh-btn vh-btn--primary vh-btn--sm"

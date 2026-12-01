@@ -4,8 +4,8 @@ import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
 import {
   PEN_CATEGORIES, TEMPLATE_KINDS, adminRobots, adminStyles, adminTemplates, approveStyle, createRobot, createTemplate, patchRobot,
-  patchTemplate, priceVersions, rejectStyle, savePrice,
-  type AdminRobot, type PenCategory, type PriceList,
+  patchTemplate, priceVersions, rejectStyle, savePrice, templateFonts,
+  type AdminRobot, type FontOption, type PenCategory, type PriceList,
 } from '../../services/manage'
 import { orderErrorKey } from '../../services/orders'
 import { fmt } from '../../utils/format'
@@ -44,7 +44,17 @@ function Templates() {
   const t = useT()
   const list = useAsync(adminTemplates, [])
   const { busy, err, run } = useRun(() => void list.reload())
-  const [form, setForm] = useState({ name: '', kind: 'SINGLE_LINE_FONT', font: 'hershey:' })
+  const fonts = useAsync(templateFonts, [])
+  const [form, setForm] = useState({ name: '', kind: 'SINGLE_LINE_FONT', font: '' })
+  // the built-in single-line fonts are worded (mg.font.<name>); a font file shows its file name
+  const fontLabel = (f: FontOption) => {
+    const base = f.source === 'hershey' ? t(`mg.font.${f.name}` as 'mg.font.futural') : f.name
+    return f.usedBy ? t('mg.fontUsed', { name: base, n: f.usedBy }) : base
+  }
+  const pickFont = (uri: string) => {
+    const f = (fonts.data ?? []).find((x) => x.fontUri === uri)
+    setForm({ ...form, font: uri, kind: f?.kind ?? form.kind })
+  }
   return (
     <section className="wk-block">
       <ErrorLine err={err} />
@@ -55,8 +65,20 @@ function Templates() {
           <label className="vh-label">{t('mg.kind')}
             <select className="vh-select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{TEMPLATE_KINDS.map((k) => <option key={k} value={k}>{t(`tpl.${k}`)}</option>)}</select>
           </label>
-          <label className="vh-label wk-grow">{t('mg.fontUri')}<input className="vh-input" value={form.font} onChange={(e) => setForm({ ...form, font: e.target.value })} /></label>
-          <button className="vh-btn vh-btn--primary vh-btn--md" disabled={busy || !form.name || form.font.length < 3} onClick={() => void run(() => createTemplate({ name: form.name, kind: form.kind, font_uri: form.font }))}>{t('mg.create')}</button>
+          <label className="vh-label wk-grow">{t('mg.fontUri')}
+            <select className="vh-select" value={form.font} onChange={(e) => pickFont(e.target.value)}>
+              <option value="">{t('mg.fontPick')}</option>
+              {(['hershey', 'outline'] as const).map((src) => {
+                const group = (fonts.data ?? []).filter((f) => f.source === src)
+                return group.length ? (
+                  <optgroup key={src} label={t(`mg.fontGroup.${src}`)}>
+                    {group.map((f) => <option key={f.fontUri} value={f.fontUri}>{fontLabel(f)}</option>)}
+                  </optgroup>
+                ) : null
+              })}
+            </select>
+          </label>
+          <button className="vh-btn vh-btn--primary vh-btn--md" disabled={busy || !form.name || !form.font} onClick={() => void run(() => createTemplate({ name: form.name, kind: form.kind, font_uri: form.font })).then((ok) => ok && setForm({ name: '', kind: 'SINGLE_LINE_FONT', font: '' }))}>{t('mg.create')}</button>
         </div>
         <p className="sd-sub">{t('mg.fontHint')}</p>
       </details>

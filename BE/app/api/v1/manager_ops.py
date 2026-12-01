@@ -4,10 +4,10 @@ FR-30 (PricingConfig with versions), FR-39 (robots), FR-41 (papers / pens / inks
 FR-42 (templates active/inactive, approve handwriting styles). Rows are switched off, never deleted. Admin has no
 access here (BR-02: Manager runs production, prices and materials; Admin only administers the system).
 """
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.services.scheduling import robot_owners
 from app.api.deps import SessionDep, client_ip, require_roles
@@ -264,6 +264,31 @@ def _template_out(t) -> TemplateAdminOut:
 @router.get("/templates", response_model=list[TemplateAdminOut], summary="FR-42 Mẫu chữ (kể cả đang tắt)")
 def templates(session: SessionDep, _: ManagerDep) -> list[TemplateAdminOut]:
     return [_template_out(t) for t in CatalogRepository(session).all_templates()]
+
+
+class FontOptionOut(BaseModel):
+    font_uri: str
+    source: Literal["hershey", "outline"] = Field(description="hershey: single-line font built in; outline: a font file in storage")
+    name: str = Field(description="hershey: the font's short name (the FE words it); outline: the file name")
+    kind: str = Field(description="the template kind that usually goes with it (a default, the Manager may change it)")
+    used_by: int = Field(description="templates that use it now")
+
+
+@router.get("/templates/fonts", response_model=list[FontOptionOut],
+            summary="Font chọn được cho mẫu chữ mới (2026-11-30: chọn từ danh sách thay vì gõ font_uri)")
+def template_fonts(session: SessionDep, _: ManagerDep) -> list[FontOptionOut]:
+    """The built-in single-line (Hershey) fonts, then the outline font files already used by a template (stored under
+    `fonts/`, checked when they were added). `font_uri` is what POST /templates takes."""
+    from app.services.stroke_ai.outline_font import OUTLINE_PREFIX
+    from app.services.stroke_ai.text_to_stroke import FONT_PREFIX, SUPPORTED_FONTS
+    used: dict[str, int] = {}
+    for t in CatalogRepository(session).all_templates():
+        used[t.font_uri] = used.get(t.font_uri, 0) + 1
+    out = [FontOptionOut(font_uri=f"{FONT_PREFIX}{n}", source="hershey", name=n, kind="SINGLE_LINE_FONT",
+                         used_by=used.get(f"{FONT_PREFIX}{n}", 0)) for n in sorted(SUPPORTED_FONTS)]
+    for uri in sorted(u for u in used if u.startswith(OUTLINE_PREFIX)):
+        out.append(FontOptionOut(font_uri=uri, source="outline", name=uri.rsplit("/", 1)[-1], kind="TYPOGRAPHY", used_by=used[uri]))
+    return out
 
 
 @router.post("/templates", response_model=TemplateAdminOut, status_code=status.HTTP_201_CREATED,

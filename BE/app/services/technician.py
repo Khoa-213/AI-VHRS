@@ -804,6 +804,8 @@ def written_runs(session: Session, job_id: int) -> list[str]:
     the Manager marked as simulated (`robots.is_simulated`) has no real arm: there every finished run counts, as before."""
     return list(session.scalars(select(RobotRun.run_id).join(Robot, Robot.id == RobotRun.robot_id).where(
         RobotRun.job_id == job_id, RobotRun.dry_run.is_(False), RobotRun.result == "DONE",
+        # 2026-11-30: a run sent later from the workstation's log is history, not the evidence a copy was written
+        RobotRun.summary["backfilled"].astext.is_(None),
         or_(RobotRun.mode == "REAL", Robot.is_simulated.is_(True))).order_by(RobotRun.id)))
 
 

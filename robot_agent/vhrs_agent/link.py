@@ -131,6 +131,12 @@ class LinkClient:
                 log.info("reported %d run result(s) the backend had not received", sent)
         except Exception as exc:                                    # noqa: BLE001 - never let reporting break the link loop
             log.warning("could not report waiting run results: %s", exc)
+        try:
+            done = self.svc.flush_backfill(self._key)              # 2026-11-30: real work only the workstation's logs hold
+            if done.get("sent"):
+                log.info("sent %d record(s) of real robot work from the workstation's logs", done["sent"])
+        except Exception as exc:                                    # noqa: BLE001
+            log.warning("could not send the workstation's records: %s", exc)
         if self.link_lost and not self.lost_reported:
             self.lost_reported = True
             runner = self.svc.hub.runner

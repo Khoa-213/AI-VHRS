@@ -58,6 +58,15 @@ git merge-base --is-ancestor ef3f21a HEAD && echo "da co cac khoa moi cua agent"
 
 Hai số này do người đo. AI không điền thay.
 
+**Viết liền nét** (`fairino.linear_blend_mm`, chủ dự án chọn 2026-11-30, **mặc định 0 = tắt**): bán kính nối (mm) giữa các lệnh MoveL của một nét viết, từ 0 tới 0,5. Bật thì robot chạy cả nét thành một chuyển động liền, không dừng ở từng điểm (mô phỏng: phần viết nhanh khoảng 2–2,5 lần, tổng thời gian giảm khoảng 20 %); góc nét bị bo tối đa bằng bán kính này. Mọi nghiệm khớp của nét được tính và kiểm trước khi robot chạy, chỉ xếp sẵn tối đa 6 lệnh trước đầu bút, và nút dừng / tạm dừng gửi `StopMotion` (xoá hàng đợi của controller). Đổi số này làm đổi chữ ký chạy, nên phải **chạy thử nhấc bút REAL lại** trước khi viết. Lần đầu bật: đặt 0,1, có người đứng ở nút dừng khẩn, xem `motion_stats` (`blended`, `off_path_max_mm`) trong log lần chạy. Chưa thử trên robot thật. Chỉ nét viết và di chuyển trên không được nối; hạ bút và nhấc bút luôn dừng chính xác.
+
+**Nhấc / hạ bút nhanh** (khối `motion`, chủ dự án 2026-11-30, **bỏ trống = tắt**): `near_hop_mm` + `near_hop_within_mm` (nhấc thấp khi nét kế bên gần), `retract_speed_mm_s` (nhấc khỏi giấy nhanh), `plunge_slow_mm` (hạ nhanh tới độ cao này rồi hạ chậm). Giải thích và mô phỏng: `BE/docs/benchmarks/ROBOT_WRITING_FLOW_2026-11-30.md` mục 5 (bật cùng viết liền nét: lá thư mẫu từ 38 xuống khoảng 18 phút). Các số này là thông số vật lý: người vận hành chọn, AI không điền thay. Cách bật an toàn:
+
+1. Bắt đầu cao và chậm: `near_hop_mm` gần bằng `pen_up_clearance_mm`, `near_hop_within_mm` nhỏ, `plunge_slow_mm` cao hơn hẳn độ gợn của giấy, `retract_speed_mm_s` bằng `approach_speed_mm_s`.
+2. Chạy thử nhấc bút, rồi viết thử một tờ nháp, có người ở nút dừng khẩn. Xem bút có quệt giấy khi di chuyển thấp không (giấy cong, gợn).
+3. Mỗi lần chỉ đổi một số: hạ dần `near_hop_mm` (không thấp hơn độ gợn của giấy cộng 1 mm), tăng dần `retract_speed_mm_s`. Mỗi lần đổi phải chạy thử nhấc bút lại.
+4. Sai quan hệ giữa các số (ví dụ `near_hop_mm` cao hơn `pen_up_clearance_mm`) → `INVALID_CONFIG`, không lập kế hoạch.
+
 ### 2.4. `calibration.json` (mẫu ở `calibration.example.json`)
 
 | Yêu cầu | Lỗi khi sai |
@@ -73,6 +82,14 @@ Sau khi gửi hiệu chuẩn mới lên máy chủ phải **ghi lại kết qu�
 ## 3. Mã lỗi: nguyên nhân và việc cần làm
 
 Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web, **AI** = AI được làm (chỉ việc đọc, kiểm, giải thích), **CDA** = chủ dự án.
+
+### 3.0. Viết liền nét (`linear_blend_mm` > 0)
+
+| Mã | Nguyên nhân | Việc cần làm | Ai |
+|---|---|---|---|
+| `BLEND_OFF_PATH` | Đầu bút lệch quá 1 mm khỏi đường nét trong lúc viết liền: controller bo góc rộng hơn dự kiến, hàng đợi lệnh bị lệch, hoặc robot bị va. Robot đã được dừng | Kiểm tờ giấy và bút; đặt `linear_blend_mm` nhỏ hơn hoặc về 0 (cách cũ, dừng từng đoạn), chạy thử nhấc bút lại; báo log cho chủ dự án | VH, CDA |
+| `LINEAR_MOVE_TIMEOUT` kèm `sent`, `on_segment`, `controller_errors`, `last_pose_mm` | Nét viết liền chưa xong trong thời gian cho phép (không ngắn hơn thời gian của cách cũ): hàng đợi controller cạn hoặc controller dừng vì lỗi riêng. Robot đã được dừng | Đọc `controller_errors`; so `on_segment` với `sent`. Nếu lặp lại: đặt `linear_blend_mm` về 0 và báo log cho chủ dự án | VH, CDA |
+| `JOINT_BRANCH_CHANGE` / `JOINT_LIMIT` / `INVALID_IK` kèm `segment` | Một điểm trong nét viết liền không có nghiệm khớp an toàn; bị phát hiện **trước khi** robot chạy, nét chưa được viết | Như lỗi cùng tên ở cách cũ: kiểm vị trí tờ giấy trong vùng làm việc | VH |
 
 ### 3.1. Cổng REAL của agent
 
@@ -165,6 +182,7 @@ Kênh làm việc chính của kỹ thuật viên là app desktop Flutter chạy
 ### 4.2. Lần chạy treo (mất mạng lúc robot kết thúc)
 
 - Agent bản mới giữ kết quả lần chạy ở `runs/pending_closes.json` và tự gửi lại sau mỗi lần sync thành công, kể cả sau khi agent khởi động lại. **Việc đầu tiên là chờ agent kết nối lại**, không xoá file này.
+- Từ 2026-11-30 agent còn tự gửi bù (tối đa 10 phút một lần khi kết nối được) những lần chạy REAL chỉ có trong `runs/job*/run-*.jsonl` và những lần đưa bút làm từ trang của agent (`runs/motions.jsonl`). Đã gửi hay bỏ (job đổi robot, của kỹ thuật viên khác...) được ghi ở `runs/backfill_sent.json`. Bản gửi bù chỉ để làm lịch sử, không thay cho kết quả lần chạy; không sửa tay các file này.
 - Nếu vẫn treo: kỹ thuật viên dùng "Đóng lần chạy treo" trên trang máy trạm, hoặc QL dùng nút cùng tên trên web (chi tiết job). Cần lý do ít nhất 10 ký tự. Kết quả ghi là `UNKNOWN`.
 - Bị từ chối `RUN_STILL_ACTIVE`: máy trạm còn báo robot đang chạy. Dừng robot trước.
 - Lần chạy đóng `UNKNOWN` không được tính là một bản đã viết. Nếu sau đó agent gửi được kết quả thật, kết quả thật thay cho `UNKNOWN`.
@@ -205,6 +223,7 @@ Cách gọi: trang máy trạm, mục Công cụ của job đã nạp, "Gắn ho
 | Nhật ký lần chạy gần nhất của job | `GET /api/jobs/{id}/log?tail=200`, hoặc file `runs/job<id>/run-*.jsonl` (dòng `preflight_fail`, `bridge_error`, `alert`, `run_end`) |
 | Tờ giấy đã viết tới nét nào | `runs/job<id>/progress.json` (`state`, `completed`, `interrupted`, `dry_run_ok`) |
 | Kết quả lần chạy đang chờ gửi | `runs/pending_closes.json` |
+| Việc robot thật làm mà máy chủ chưa có (gửi bù, 2026-11-30) | `runs/motions.jsonl` (đưa bút từ trang của agent), `runs/backfill_sent.json` (đã gửi / bỏ, kèm lý do); app desktop: mục **Nhật ký robot** |
 | REAL đang bật cho job nào, tới khi nào | `runs/REAL_ENABLED.json` |
 | Máy chủ thấy job thế nào | `GET /api/technician/jobs/{id}` qua proxy của agent: `status`, `copies_written`, `quantity`, `open_run`, `simulation_passed`, `calibration` |
 | Lệnh đã gửi cho job | `GET /api/technician/jobs/{id}/robot-commands` |

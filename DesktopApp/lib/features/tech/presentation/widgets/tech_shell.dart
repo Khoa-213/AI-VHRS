@@ -32,6 +32,7 @@ enum TechTab {
   jobs('/tech/jobs', 'dk.nav.jobs', Icons.play_circle_outline_rounded, Icons.play_circle_rounded),
   qc('/tech/qc', 'rail.qc', Icons.assignment_outlined, Icons.assignment_rounded),
   robot('/tech/robot', 'dk.nav.robot', Icons.precision_manufacturing_outlined, Icons.precision_manufacturing_rounded),
+  history('/tech/history', 'dk.nav.history', Icons.history_rounded, Icons.history_rounded),
   settings('/settings', 'dk.settings.title', Icons.settings_outlined, Icons.settings_rounded);
 
   final String path;
@@ -53,6 +54,7 @@ class TechShell extends ConsumerWidget {
     if (location.startsWith('/settings')) return TechTab.settings;
     if (location.startsWith('/tech/qc') || location.contains('filter=qc')) return TechTab.qc;
     if (location.startsWith('/tech/robot')) return TechTab.robot;
+    if (location.startsWith('/tech/history')) return TechTab.history;
     if (location.startsWith('/tech/jobs')) return TechTab.jobs;
     return TechTab.dashboard;
   }

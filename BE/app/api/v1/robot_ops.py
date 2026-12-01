@@ -4,12 +4,13 @@ The Robot Agent calls the technician routes with the technician's own token. Ale
 sentence and the action come from the catalogue. A red alert (level 4) means "press the physical E-Stop now"; it is e-mailed in the
 background to the technician and the Managers.
 """
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
 
 from app.api.deps import AGENT_SESSION, Principal, PrincipalDep, SessionDep, client_ip, require_roles
-from app.api.robot_schemas import (AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ChartsOut, ComplianceOut, HealthOut,
+from app.api.robot_schemas import (ActivityOut, WritingTimeOut, PenMoveBackfillIn, PenMoveBackfillOut, RunBackfillIn, RunBackfillOut, AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ChartsOut, ComplianceOut, HealthOut,
                                    HeartbeatIn, MyRobotsOut, RobotStatusOut, RunCloseIn, RunCloseOrphanIn, RunOpenIn,
                                    RunOut)
 from app.api.ops_schemas import (PaperPositionCheckIn, PaperPositionCheckOut, PaperPositionIn, PaperPositionOut,
@@ -82,6 +83,68 @@ def open_run(job_id: int, body: RunOpenIn, svc: TechSvc, who: PrincipalDep) -> R
                          summary="Robot Agent đóng lần chạy với kết quả (DONE/STOPPED/FAULT/UNKNOWN/DRY_RUN_DONE/REFUSED); gọi lại cùng kết quả là idempotent")
 def close_run(run_id: str, body: RunCloseIn, svc: TechSvc, who: PrincipalDep) -> RunOut:
     return RunOut.model_validate(svc.close_run(run_id, **body.model_dump(), agent_robot_id=_reporting_agent(who)))
+
+
+@technician_router.post("/jobs/{job_id}/runs/backfill", response_model=RunBackfillOut, responses=CONFLICT,
+                        summary="Robot Agent gửi bù một lần chạy chỉ có trong log máy trạm (chỉ để làm lịch sử, không tính là bằng chứng viết xong)")
+def backfill_run(job_id: int, body: RunBackfillIn, svc: TechSvc, who: PrincipalDep) -> RunBackfillOut:
+    run, created = svc.backfill_run(job_id, **body.model_dump(), agent_robot_id=_reporting_agent(who))
+    return RunBackfillOut(run=RunOut.model_validate(run), created=created)
+
+
+@technician_router.post("/jobs/{job_id}/pen-moves/backfill", response_model=PenMoveBackfillOut, responses=CONFLICT,
+                        summary="Robot Agent gửi bù một lần đưa bút làm từ trang điều khiển ở máy trạm (không qua máy chủ)")
+def backfill_pen_move(job_id: int, body: PenMoveBackfillIn, svc: TechSvc, who: PrincipalDep) -> PenMoveBackfillOut:
+    cmd, created = svc.backfill_pen_move(job_id, **body.model_dump(), agent_robot_id=_reporting_agent(who))
+    return PenMoveBackfillOut(command_id=cmd.id, created=created)
+
+
+def _activity(session, actor: Account, robot_id, job_id, real_only, since, until, page, page_size) -> ActivityOut:
+    from app.services.robot_activity import RobotActivityService
+    data = RobotActivityService(session, actor).timeline(robot_id=robot_id, job_id=job_id, real_only=real_only, since=since,
+                                                         until=until, offset=(page - 1) * page_size, limit=page_size)
+    return ActivityOut(**data, page=page, page_size=page_size)
+
+
+WRITING_DOC = ("Thời gian robot viết job này: chỉ các lần viết (không tính chạy thử, đưa bút, hay lúc bắt đầu job), mỗi lần với "
+               "thời gian bút trên giấy (`writing_s`), nhấc / di chuyển / hạ bút (`pen_up_s`), chờ (`wait_s`) và cả lần chạy (`duration_s`), "
+               "do agent đo quanh từng chuyển động. Lần chạy cũ chưa đo chỉ có `duration_s` (`measured: false`).")
+
+
+@technician_router.get("/jobs/{job_id}/writing-time", response_model=WritingTimeOut, description=WRITING_DOC,
+                       summary="Thời gian robot viết job của tôi")
+def tech_writing_time(job_id: int, svc: TechSvc, session: SessionDep) -> WritingTimeOut:
+    from app.services.robot_activity import job_writing_time
+    svc._own_job(job_id)
+    return WritingTimeOut(**job_writing_time(session, job_id))
+
+
+@manager_router.get("/jobs/{job_id}/writing-time", response_model=WritingTimeOut, description=WRITING_DOC,
+                    summary="Thời gian robot viết một job")
+def mgr_writing_time(job_id: int, svc: MgrSvc, session: SessionDep) -> WritingTimeOut:
+    from app.services.robot_activity import job_writing_time
+    svc._own_job(job_id)
+    return WritingTimeOut(**job_writing_time(session, job_id))
+
+
+ACTIVITY_DOC = ("Nhật ký robot: mọi lần chạy (viết, chạy thử nhấc bút, bị từ chối), mọi lần đưa bút tới điểm đầu / xuống góc giấy, "
+                "và lệnh chạy bị agent từ chối trước khi chạy; mới nhất trước. `summary` chỉ tính chuyển động thật (REAL), "
+                "theo ngày của xưởng (giờ Việt Nam) và cả khoảng. Mặc định 30 ngày gần nhất, tối đa 366 ngày.")
+
+
+@technician_router.get("/robot-activity", response_model=ActivityOut, description=ACTIVITY_DOC,
+                       summary="Nhật ký robot của tôi (robot được giao và job của tôi)")
+def tech_activity(session: SessionDep, tech: TechDep, robot_id: int | None = None, job_id: int | None = None,
+                  real_only: bool = False, since: date | None = None, until: date | None = None,
+                  page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200)) -> ActivityOut:
+    return _activity(session, tech, robot_id, job_id, real_only, since, until, page, page_size)
+
+
+@manager_router.get("/robot-activity", response_model=ActivityOut, description=ACTIVITY_DOC, summary="Nhật ký mọi robot")
+def mgr_activity(session: SessionDep, manager: ManagerDep, robot_id: int | None = None, job_id: int | None = None,
+                 real_only: bool = False, since: date | None = None, until: date | None = None,
+                 page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200)) -> ActivityOut:
+    return _activity(session, manager, robot_id, job_id, real_only, since, until, page, page_size)
 
 
 ORPHAN = {409: {"model": ErrorOut, "description": "RUN_ALREADY_CLOSED / RUN_STILL_ACTIVE"},
