@@ -1,0 +1,5 @@
+/* Close-up of the writing under the preview box (CloseUp.tsx): the backend's picture, cut to its writing and enlarged. */
+.co-closeup{display:flex;flex-direction:column;gap:6px;margin:10px 12px 4px;min-width:0}
+.co-closeup figcaption{font-size:12px;font-weight:600;color:var(--t4,var(--ink3))}
+.co-closeup img{display:block;width:100%;height:auto;max-height:140px;object-fit:contain;border-radius:6px;box-shadow:0 1px 2px var(--sh-5),0 6px 14px color-mix(in srgb,var(--sh-5) 50%,transparent)}
+.oa-view>.co-closeup{width:100%;margin:6px 0 0}
