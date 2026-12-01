@@ -27,9 +27,10 @@ import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
 import CloseUp from './CloseUp'
 import PaperShelf from './PaperShelf'
+import PlaceSettings from './PlaceSettings'
 import Shelf from './Shelf'
 import TextStyleBar from './TextStyleBar'
-import { DEFAULT_PLACE, MARGIN_SIDES, VERTICAL_ALIGNS, hasParagraphs, layoutWithPlace, placeFromLayout, placeKey, type Place } from './textPlace'
+import { DEFAULT_PLACE, hasParagraphs, layoutWithPlace, placeFromLayout, placeKey, type Place } from './textPlace'
 import { length as textLength, remapSpans, spansForApi, spansFromLayout, spansKey, type Span } from './textSpans'
 import { openAuth } from '../../store/authDialog'
 import Header from '../landing/components/Header'
@@ -45,7 +46,6 @@ const MODES: InputMode[] = ['text', 'upload', 'draw']
 /** What the assistant works from: typed words (a template order) or photos of handwriting (a restoration order). It does not draw on the canvas. */
 const AI_MODES: InputMode[] = ['text', 'upload']
 const STEPS = ['co.step.0', 'co.step.1', 'co.step.2']
-const ALIGNMENTS: Alignment[] = ['LEFT', 'CENTER', 'RIGHT', 'JUSTIFY']
 const MAX_QTY = 10000
 
 const typeOf = (m: InputMode): OrderType => (m === 'upload' ? 'OT1_COPY_RESTORE' : 'OT3_TEMPLATE')
@@ -92,7 +92,6 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const [fontSize, setFontSize] = useState('')
   /** Where the text sits on the sheet: top / middle / bottom, the margins, the line spacing. */
   const [place, setPlace] = useState<Place>(DEFAULT_PLACE)
-  const placeChanged = alignment !== null || (Object.keys(DEFAULT_PLACE) as (keyof Place)[]).some((k) => place[k] !== DEFAULT_PLACE[k])
   /** Styles of parts of the text (italic, underline, strikethrough, a letter height of their own). */
   const [spans, setSpans] = useState<Span[]>([])
   const box = useRef<HTMLTextAreaElement | null>(null)
@@ -1002,60 +1001,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           </div>
                         </div>
 
-                        {/* 2026-11-30: every setting has a default, so they are folded away; open when one was changed */}
-                        <details className="co-more" open={placeChanged || undefined}>
-                          <summary>{t('co.place.more')}{placeChanged && <span className="co-sub-hint"> · {t('co.place.changed')}</span>}</summary>
-                        <div className="co-group">
-                          <span className="co-group-label">{t('co.align')}</span>
-                          <div className="co-seg" role="group" aria-label={t('co.align')}>
-                            <button type="button" className={alignment === null ? 'on' : ''} aria-pressed={alignment === null} onClick={() => setAlignment(null)}>
-                              {t('co.align.auto')}
-                            </button>
-                            {ALIGNMENTS.map((a) => (
-                              <button key={a} type="button" className={alignment === a ? 'on' : ''} aria-pressed={alignment === a} onClick={() => setAlignment(a)}>
-                                {t(`co.align.${a}`)}
-                              </button>
-                            ))}
-                          </div>
-                          {alignment === null && <span className="co-sub-hint">{t('co.align.autoNote')}</span>}
-                        </div>
-
-                        <div className="co-group">
-                          <span className="co-group-label">{t('co.place.vertical')}</span>
-                          <div className="co-seg" role="group" aria-label={t('co.place.vertical')}>
-                            {VERTICAL_ALIGNS.map((v) => (
-                              <button key={v} type="button" className={place.vertical === v ? 'on' : ''} aria-pressed={place.vertical === v} onClick={() => setPlace((p) => ({ ...p, vertical: v }))}>
-                                {t(`co.place.${v}`)}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="co-group">
-                          <span className="co-group-label">{t('co.place.margins')}</span>
-                          <div className="co-place-grid">
-                            {MARGIN_SIDES.map((side) => (
-                              <label key={side} className="co-cell">
-                                {t(`co.place.m.${side}`)}
-                                <input
-                                  inputMode="decimal"
-                                  value={place[side]}
-                                  onChange={(e) => setPlace((p) => ({ ...p, [side]: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) }))}
-                                />
-                              </label>
-                            ))}
-                            <label className="co-cell">
-                              {t('co.place.spacing')}
-                              <input
-                                inputMode="decimal"
-                                value={place.spacing}
-                                onChange={(e) => setPlace((p) => ({ ...p, spacing: e.target.value.replace(/[^\d.]/g, '').slice(0, 4) }))}
-                              />
-                            </label>
-                          </div>
-                          <span className="co-sub-hint">{t('co.place.note')}</span>
-                        </div>
-                        </details>
+                        {/* Every setting has a default (2026-11-30); each is a small dropdown drawn as a sheet, so nothing long to fold away. */}
+                        <PlaceSettings alignment={alignment} onAlignment={setAlignment} place={place} onPlace={setPlace} sheet={sheet} />
 
                         <div className="co-live" aria-live="polite">
                           {previewSrc ? (
@@ -1321,6 +1268,13 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 <div className={`co-sketch-stage${aiBusy ? ' busy' : ''}`} aria-busy={aiBusy}>
                   {order && sketch ? (
                     <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy} />
+                  ) : mode === 'text' && previewSrc ? (
+                    // No sketch yet: the words are drawn by the backend on the chosen paper, in the chosen pen and ink, so a
+                    // paper or ink picked in step 2 shows here at once, as it does in the manual preview.
+                    <div className="oa-view">
+                      <img className="oa-view-img" src={previewSrc} alt={t('co.previewAlt')} />
+                      <PaperPhoto paper={paper} />
+                    </div>
                   ) : (
                     <span className="co-hint">{t(mode === 'upload' ? 'oa.sketchEmptyPhoto' : 'oa.sketchEmpty')}</span>
                   )}
@@ -1391,7 +1345,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     text={dText || t('co.fontSample')}
                     broken={broken}
                     onBroken={(id) => setBroken((b) => (b.includes(id) ? b : [...b, id]))}
-                    onMore={() => openStep(0)}
+                    alignment={alignment}
+                    onAlignment={setAlignment}
+                    place={place}
+                    onPlace={setPlace}
+                    sheet={sheet}
+                    preview={previewSrc}
                     disabled={busy}
                   />
                 )}
