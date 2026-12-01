@@ -246,6 +246,9 @@
 .co-sketch{display:flex;flex-direction:column;gap:14px;padding:clamp(18px,2.4vw,26px);border-radius:20px;background:linear-gradient(135deg,transparent,var(--tray))}
 .co-sketch-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 16px}
 .co-sketch-head .co-h3{margin-block:6px 0}
+.co-sketch-mat{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:6px 0 0;font-size:13px;color:var(--t5)}
+.co-sketch-mat span{display:inline-flex;align-items:center;gap:5px}
+.co-sketch-mat b{font-weight:600;color:var(--t1)}
 .co-sketch .oa-est{flex:0 1 340px;min-width:min(100%,240px);margin:0;background:var(--surface)}
 .co-sketch-stage{position:relative;display:flex;align-items:center;justify-content:center;min-height:clamp(260px,42vh,520px);border-radius:14px;background:var(--stage);transition:opacity .2s}
 .co-sketch-stage.busy{opacity:.55}

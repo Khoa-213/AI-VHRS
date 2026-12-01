@@ -136,8 +136,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   const papers = useAsync(getPapers, [])
   const templates = useAsync(getTemplates, [])
-  const pens = useAsync(() => getPens(paperId), [paperId])
-  const inks = useAsync(() => (penId ? getInks(penId) : Promise.resolve([])), [penId])
+  // Each list says which paper (pen) it was loaded for. `useAsync` keeps the previous list while the next one loads, and the
+  // checks below would then judge a new pen or ink against the old paper's (pen's) list: when the assistant changed pen and
+  // ink together, its ink was dropped here and "only one ink" could even save another one over it.
+  const pensQ = useAsync(async () => ({ key: paperId, list: await getPens(paperId) }), [paperId])
+  const inksQ = useAsync(async () => ({ key: penId, list: penId ? await getInks(penId) : [] }), [penId])
+  const pensFresh = pensQ.data?.key === paperId
+  const inksFresh = inksQ.data?.key === penId
+  const pens = { data: pensFresh ? pensQ.data!.list : null, loading: !pensFresh && !pensQ.error }
+  const inks = { data: inksFresh ? inksQ.data!.list : null, loading: !inksFresh && !inksQ.error }
 
   // ---------- saving: one queue, so changes reach the server in the order they were made ----------
 
@@ -1271,7 +1278,20 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
             {aiOn && (
               <section className="co-sketch" aria-labelledby="co-sketch-t">
                 <div className="co-sketch-head">
-                  <h3 id="co-sketch-t" className="co-h3">{t('oa.sketchTitle')}</h3>
+                  <div>
+                    <h3 id="co-sketch-t" className="co-h3">{t('oa.sketchTitle')}</h3>
+                    {/* What the picture is drawn in, so a paper or ink the assistant picked is seen to be on the order. */}
+                    {(paper || ink) && (
+                      <p className="co-sketch-mat" aria-live="polite">
+                        {paper && <span>{t('co.paper')}: <b>{paper.name}</b></span>}
+                        {ink && (
+                          <span>
+                            {t('co.ink')}: <i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} aria-hidden="true" /> <b>{ink.name}</b>
+                          </span>
+                        )}
+                      </p>
+                    )}
+                  </div>
                   <details className="oa-est">
                     <summary>
                       <span>{t('co.range')}</span>
