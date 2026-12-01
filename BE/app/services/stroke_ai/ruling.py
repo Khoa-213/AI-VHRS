@@ -29,7 +29,7 @@ import numpy as np
 H_RUN = 0.125            # a horizontal ruled line is at least this share of the image width long
 V_RUN = 0.15             # a vertical margin / grid line: at least this share of the height (a piece of a torn sheet)
 MIN_RUN_PX = 40
-SEARCH_DEG = 15          # the ruling's angle is searched in +-this many degrees
+SEARCH_DEG = 30          # the ruling's angle is searched in +-this many degrees
 FINE = (-1.0, -0.5, 0.0, 0.5, 1.0)                   # around the angle found
 BENT = (-5.0, -4.0, -3.0, -2.0, 2.0, 3.0, 4.0, 5.0)  # also searched: a notebook page bends near the spine and the
                          # bottom, its lines turn a few degrees off the page's angle. Lines found there only ADD to
