@@ -1,26 +1,25 @@
+import type { CSSProperties } from 'react'
+import { Check } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
 import type { Ink } from '../../services/orders'
 import { fmt } from '../../utils/format'
-import { LineTile } from './PenShelf'
 import Shelf from './Shelf'
 import './paper-shelf.css'
-import './pen-shelf.css'
+import './ink-shelf.css'
 
 /**
- * The inks of the chosen pen on the same shelf as the papers and pens: each ink is the pen's line drawn in that colour
- * on a paper swatch (at least a medium width, so a fine pen still shows its colour), with the same lift, ring and tick,
- * and a line under the shelf names the chosen ink.
+ * The inks of the chosen pen on the same shelf as the papers and pens, but drawn as ink, not as a line (the pen tiles draw
+ * the line, so an ink drawn the same way would read as another pen): a glossy drop of the colour above a small pool of it
+ * on a paper swatch. On hover the drop falls and the pool ripples out; a chosen ink is raised with the ring and the tick,
+ * and a line under the shelf names it.
  */
-export default function InkShelf({ inks, inkId, penWidthMm, onPick }: {
+export default function InkShelf({ inks, inkId, onPick }: {
   inks: Ink[]
   inkId: number | null
-  /** The chosen pen's line width (mm): the swatches show the ink as that pen writes it. */
-  penWidthMm: number | null
   onPick: (id: number) => void
 }) {
   const t = useT()
   const picked = inks.find((i) => i.id === inkId)
-  const width = Math.max(0.45, penWidthMm ?? 0.5)
   const price = (i: Ink) => (i.unitPrice > 0 ? '+' + fmt(i.unitPrice) : t('co.included'))
 
   return (
@@ -31,13 +30,11 @@ export default function InkShelf({ inks, inkId, penWidthMm, onPick }: {
         peek={{ w: 62, h: 46, background: (i) => i.hex ?? undefined }}
         keyOf={(i) => i.id}
         isOn={(i) => i.id === inkId}
-        render={(i) => (
-          <LineTile on={i.id === inkId} onClick={() => onPick(i.id)} title={i.name} widthMm={width} color={i.hex} name={i.name} price={price(i)} />
-        )}
+        render={(i) => <InkTile ink={i} on={i.id === inkId} price={price(i)} onPick={onPick} />}
       />
       {picked && (
         <p className="co-shelf-picked" role="status">
-          <span className="co-shelf-dot co-ink-dot--round" style={{ background: picked.hex ?? 'var(--t5)' }} aria-hidden="true" />
+          <span className="co-shelf-dot co-inktile-dot" style={{ background: picked.hex ?? 'var(--t5)' }} aria-hidden="true" />
           <span>
             <b>{picked.name}</b>
             {' · '}{price(picked)}
@@ -45,5 +42,24 @@ export default function InkShelf({ inks, inkId, penWidthMm, onPick }: {
         </p>
       )}
     </>
+  )
+}
+
+function InkTile({ ink, on, price, onPick }: { ink: Ink; on: boolean; price: string; onPick: (id: number) => void }) {
+  const style = { '--ink': ink.hex ?? '#6b7280' } as CSSProperties
+  return (
+    <button type="button" className={`co-inktile${on ? ' on' : ''}`} aria-pressed={on} title={ink.name} onClick={() => onPick(ink.id)}>
+      <span className="co-inktile-card" style={style}>
+        <span className="co-inktile-pool" aria-hidden="true" />
+        <span className="co-inktile-ripple" aria-hidden="true" />
+        <svg className="co-inktile-drop" viewBox="0 0 24 32" aria-hidden="true">
+          <path d="M12 1 C 12 1, 2 14, 2 21 a 10 10 0 0 0 20 0 C 22 14, 12 1, 12 1 Z" fill="var(--ink)" />
+          <ellipse cx="8" cy="19" rx="2.2" ry="4" fill="#fff" opacity=".45" />
+        </svg>
+        {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
+      </span>
+      <span className="co-ptile-name">{ink.name}</span>
+      <span className="co-ptile-price">{price}</span>
+    </button>
   )
 }

@@ -1191,7 +1191,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   <div className="co-group">
                     <span className="co-group-label">3. {t('co.ink')}</span>
                     {!penId && <span className="co-hint">{t(suggest ? 'co.skipHint' : 'co.pickPenFirst')}</span>}
-                    {!!penId && <InkShelf inks={inks.data ?? []} inkId={inkId} penWidthMm={pen?.strokeWidthMm ?? null} onPick={pickInk} />}
+                    {!!penId && <InkShelf inks={inks.data ?? []} inkId={inkId} onPick={pickInk} />}
                     {!!penId && inks.loading && <span className="co-hint">{t('co.loading')}</span>}
                     {!!penId && !inks.loading && !inks.data?.length && <span className="co-hint">{t('co.noInks')}</span>}
                   </div>
