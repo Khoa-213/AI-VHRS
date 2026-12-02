@@ -34,7 +34,6 @@ import OrderReview from './pages/order/OrderReview'
 import PrivacyPreview from './pages/order/PrivacyPreview'
 import PaymentResult from './pages/order/PaymentResult'
 import ResetPassword from './pages/login/ResetPassword'
-import { StudioEditor, StudioHome } from './pages/studio/Studio'
 import Verify from './pages/verify/Verify'
 import { matchOrderRoute, navigate, useInterceptLinks, usePath } from './router/router'
 import { useEffect } from 'react'
@@ -62,7 +61,8 @@ function Routes() {
       openAuth(path === '/register' ? 'register' : 'login', next)
     }
   }, [legacyAuth, path])
-  const redirect = homeFor(user?.role, path)
+  // The studio was dropped (owner, 2026-12-03): its old links open the drafts of the account.
+  const redirect = /^\/studio(\/|$)/.test(path) ? '/account/drafts' : homeFor(user?.role, path)
   useEffect(() => {
     if (redirect) navigate(redirect, { replace: true })
   }, [redirect])
@@ -74,10 +74,7 @@ function Routes() {
   const draft = /^\/create-order\/draft\/(\d+)\/?$/.exec(path)
   if (draft) return <CreateOrder key="create" orderId={Number(draft[1])} />
   if (path === '/create-order' || path === '/create-order/draw') return <CreateOrder key="create" />
-  // Studio drafts (U5) and the public certificate check behind the QR code (U8).
-  if (path === '/studio') return <StudioHome />
-  const studio = /^\/studio\/(\d+)\/?$/.exec(path)
-  if (studio) return <StudioEditor key={studio[1]} id={Number(studio[1])} />
+  // The public certificate check behind the QR code (U8).
   if (path === '/verify') return <Verify />
   const verify = /^\/verify\/([^/]+)\/?$/.exec(path)
   if (verify) return <Verify code={decodeURIComponent(verify[1])} />

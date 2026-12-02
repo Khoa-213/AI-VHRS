@@ -1,0 +1,25 @@
+/* The public certificate check (U8, `/verify/:code`). Rules sit under .vf so they never reach other pages. */
+.vf{max-width:1320px;margin:0 auto;display:flex;flex-direction:column;gap:clamp(20px,2.6vw,32px)}
+.vf .vf-h2{margin:0;font-size:18px;font-weight:600;letter-spacing:-.02em;color:var(--t1)}
+.vf .vf-hint{margin:0;font-size:13px;line-height:1.5;color:var(--t4)}
+.vf .vf-error{margin:0;padding:12px 16px;border-radius:14px;background:var(--danger-08,var(--tray));border:1px solid var(--danger-3,var(--line-strong));font-size:14px;color:var(--t1)}
+.vf .vf-error::before{content:"! ";font-weight:700;color:var(--danger)}
+.vf .vf-input{width:100%;box-sizing:border-box;padding:11px 14px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);color:var(--t1);font-family:inherit;font-size:14px;line-height:1.5}
+.vf .vf-input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vf .vf-input:disabled{opacity:.55;cursor:not-allowed}
+.vf .vf-input::placeholder{color:var(--t5)}
+.vf{max-width:640px}
+.vf .vf-form{display:flex;flex-direction:column;gap:8px}
+.vf .vf-row{display:flex;flex-wrap:wrap;gap:10px}
+.vf .vf-input{flex:1 1 200px;min-width:0;font-size:18px;letter-spacing:.08em;text-transform:uppercase}
+.vf .vf-result{display:flex;flex-direction:column;gap:14px;padding:clamp(18px,3vw,28px);border-radius:20px;background:var(--tray);border:1px solid var(--line-strong)}
+.vf .vf-status{display:flex;align-items:center;gap:14px}
+.vf .vf-VALID .vf-status svg{color:var(--good)}
+.vf .vf-NOT_PRODUCED .vf-status svg{color:var(--warn)}
+.vf .vf-REVOKED .vf-status svg{color:var(--danger)}
+.vf .vf-code{font-size:13px;color:var(--t4)}
+.vf .vf-statement{margin:0;font-size:15px;line-height:1.6;color:var(--t1)}
+.vf .vf-facts{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.vf .vf-facts div{display:flex;flex-direction:column;gap:2px;padding:10px 14px;border-radius:12px;background:var(--surface)}
+.vf .vf-facts dt{font-size:12px;color:var(--t5)}
+.vf .vf-facts dd{margin:0;font-size:14px;font-weight:600;color:var(--t1);overflow-wrap:anywhere}
