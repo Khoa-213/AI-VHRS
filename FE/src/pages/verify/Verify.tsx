@@ -4,8 +4,8 @@ import CustomerFrame from '../../components/layout/CustomerFrame'
 import { useLocale, useT } from '../../i18n'
 import { navigate } from '../../router/router'
 import { errText, orderErrorKey } from '../../services/orders'
-import { verifyCode, type Verification } from '../../services/studio'
-import '../studio/studio.css'
+import { verifyCode, type Verification } from '../../services/verify'
+import './verify.css'
 
 const ICON = { VALID: CheckCircle, NOT_PRODUCED: Hourglass, REVOKED: XCircle } as const
 
@@ -58,7 +58,7 @@ export default function Verify({ code }: { code?: string }) {
 
   return (
     <CustomerFrame label="Verify" narrow>
-      <div className="stu vf">
+      <div className="vf">
         <header className="co-head">
           <span className="co-eyebrow">AI-VHRS</span>
           <h1 className="co-h1">{t('vf.title')}</h1>
@@ -68,19 +68,19 @@ export default function Verify({ code }: { code?: string }) {
         <form className="vf-form" onSubmit={(e) => { e.preventDefault(); const c = value.trim(); if (c) { if (c === code) void run(c); else navigate(`/verify/${encodeURIComponent(c)}`) } }}>
           <label className="co-group-label" htmlFor="vf-code">{t('vf.label')}</label>
           <div className="vf-row">
-            <input id="vf-code" className="stu-input vf-input vh-mono" value={value} maxLength={32} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder={t('vf.ph')} onChange={(e) => setValue(e.target.value)} />
+            <input id="vf-code" className="vf-input vh-mono" value={value} maxLength={32} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder={t('vf.ph')} onChange={(e) => setValue(e.target.value)} />
             <button type="submit" className="co-btn co-btn--solid" disabled={busy || !value.trim()}>{t(busy ? 'vf.checking' : 'vf.check')}</button>
           </div>
         </form>
 
-        {!!err && <p className="stu-error" role="alert">{errText(t, err)}</p>}
+        {!!err && <p className="vf-error" role="alert">{errText(t, err)}</p>}
 
         {result && (
           <section className={`vf-result vf-${result.status}`} aria-live="polite">
             <div className="vf-status">
               <Icon size={28} weight="fill" aria-hidden />
               <div>
-                <h2 className="stu-h2">{t(`vf.status.${result.status}`)}</h2>
+                <h2 className="vf-h2">{t(`vf.status.${result.status}`)}</h2>
                 <span className="vh-mono vf-code">{result.code}</span>
               </div>
             </div>
@@ -90,7 +90,7 @@ export default function Verify({ code }: { code?: string }) {
                 <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>
               ))}
             </dl>
-            <p className="stu-hint">{t('vf.privacy')}</p>
+            <p className="vf-hint">{t('vf.privacy')}</p>
           </section>
         )}
       </div>

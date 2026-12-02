@@ -82,7 +82,6 @@ export default function DraftsSection({ onCount }: { onCount?: (n: number) => vo
       <div className="dr-bar">
         <span className="vh-mono dr-count">{list.data ? t('dr.count', { n: total }) : ''}</span>
         <span className="dr-links">
-          <Link to="/studio" className="dr-link" title={t('dr.studioBody')}>{t('dr.studio')}</Link>
           <Link to={ORDER_HREF} className="dr-link dr-link--main">+ {t('dr.newOrder')}</Link>
         </span>
       </div>
