@@ -1348,7 +1348,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                       From the materials step on it shows the restoration in the chosen paper, pen and ink, as the text mode does. */}
                   {order && sketch && (mode !== 'upload' || step > 0) ? (
                     <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp ink={ink?.hex} photos={mode === 'upload' ? photos : undefined}
-                      outdatedKey={mode === 'upload' ? 'co.restore.stale' : undefined} />
+                      notices={false} />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
                   ) : order && order.inputs.length ? (
@@ -1357,11 +1357,16 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <span className="co-hint">{t('co.previewEmpty')}</span>
                   )}
                 </div>
+                {/* What is said about the sketch sits under the box, never over the picture. */}
+                {order && sketch && (mode !== 'upload' || step > 0) && (redrawing ? (
+                  <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
+                ) : sketch.inputsChanged || (mode === 'upload' && restoreStale) ? (
+                  <span className="oa-stale oa-stale--flow co-rail-note" role="status">{t(mode === 'upload' ? 'co.restore.stale' : 'oa.outdated')}</span>
+                ) : null)}
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
                 {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
-                    {sketch && restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
                     {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
                     {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
                     {(!sketch || restoreStale || sketch.inputsChanged) && (

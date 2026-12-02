@@ -145,7 +145,7 @@ export function SketchImage({ orderId, revisionId, page = 1, look = '', classNam
  * The sketch the order will be sent with, in the preview box beside the form. Follows the order's current revision (never a
  * proposal that is not applied). With `selection` the customer can pick parts of it for the assistant.
  */
-export default function SketchView({ orderId, sketch, look, redrawing = false, paper, selection, onSelection, pickLocked = false, outdatedKey = 'oa.outdated', closeUp = false, ink = null, photos }: {
+export default function SketchView({ orderId, sketch, look, redrawing = false, paper, selection, onSelection, pickLocked = false, outdatedKey = 'oa.outdated', notices = true, closeUp = false, ink = null, photos }: {
   orderId: number
   sketch: SketchInfo
   /** The order's saved paper, pen and ink (`sketchLook`): the picture is asked for again when they change. */
@@ -160,6 +160,8 @@ export default function SketchView({ orderId, sketch, look, redrawing = false, p
   pickLocked?: boolean
   /** What the notice says when the order changed after this drawing (upload mode speaks of the photos). */
   outdatedKey?: string
+  /** False when the caller says "drawing again" / "out of date" itself, outside the picture (the preview box beside the form). */
+  notices?: boolean
   /** A close-up of the writing under the page (the small preview box), so the pen's line and the ink show. */
   closeUp?: boolean
   /** The ink's colour (#RRGGBB): the close-up finds the writing by it, not the paper's printed pattern. */
@@ -190,8 +192,8 @@ export default function SketchView({ orderId, sketch, look, redrawing = false, p
           {picked ? t('oa.pick.openN', { n: picked }) : t('oa.pick.open')}
         </button>
       )}
-      {redrawing && <span className="co-hint" role="status" aria-busy="true">{t('oa.redrawing')}</span>}
-      {!redrawing && sketch.inputsChanged && <span className="oa-stale" role="status">{t(outdatedKey)}</span>}
+      {notices && redrawing && <span className="co-hint" role="status" aria-busy="true">{t('oa.redrawing')}</span>}
+      {notices && !redrawing && sketch.inputsChanged && <span className="oa-stale" role="status">{t(outdatedKey)}</span>}
       <PaperPhoto paper={paper} />
       {picking && selection && onSelection && (
         <SketchPicker sketch={sketch} selection={selection} onChange={onSelection} onClose={() => setPicking(false)} />
