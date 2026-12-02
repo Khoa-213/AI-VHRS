@@ -17,7 +17,7 @@ import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
 import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
 import { draftPathFor, drawPathFor } from './draft'
-import { ArrowLeft, Camera, Sparkle, Storefront, TextAa, User } from '@phosphor-icons/react'
+import { ArrowLeft, Camera, PencilSimpleLine, Sparkle, Storefront, TextAa, User, type Icon } from '@phosphor-icons/react'
 import OrderAssistant from './ai/OrderAssistant'
 import AiPolicyDialog from './ai/AiPolicyDialog'
 import SketchView from './ai/SketchView'
@@ -49,6 +49,12 @@ import './co-top.css'
 const MODES: InputMode[] = ['text', 'upload', 'draw']
 /** What the assistant works from: typed words (a template order) or photos of handwriting (a restoration order). It does not draw on the canvas. */
 const AI_MODES: InputMode[] = ['text', 'upload']
+/** The picture on each source card. */
+const MODE_ICONS: Record<InputMode, Icon> = { text: TextAa, upload: Camera, draw: PencilSimpleLine }
+function ModeIcon({ mode }: { mode: InputMode }) {
+  const Picture = MODE_ICONS[mode]
+  return <Picture weight="duotone" />
+}
 const STEPS = ['co.step.0', 'co.step.1', 'co.step.2']
 const MAX_QTY = 10000
 
@@ -952,7 +958,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                       {AI_MODES.map((m) => (
                         <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
                           disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
-                          <span className="co-pick-icon" aria-hidden="true">{m === 'upload' ? <Camera weight="duotone" /> : <TextAa weight="duotone" />}</span>
+                          <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
                           <span className="co-pick-text">
                             <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
                             <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
@@ -964,11 +970,16 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   )}
 
                   {!aiPicked && (
-                    <div className="co-tray co-tray--3">
+                    <div className="co-tray co-tray--3 co-pick co-pick--stack" role="radiogroup" aria-label={t('co.s1.title')}>
                       {MODES.map((m) => (
-                        <button key={m} className={`co-opt${mode === m ? ' on' : ''}`} disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
-                          <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
-                          <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`co.mode.${m}.sub`)}</span>
+                        <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
+                          disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
+                          <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
+                          <span className="co-pick-text">
+                            <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
+                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`co.mode.${m}.sub`)}</span>
+                          </span>
+                          <span className="co-pick-radio" aria-hidden="true" />
                         </button>
                       ))}
                     </div>
