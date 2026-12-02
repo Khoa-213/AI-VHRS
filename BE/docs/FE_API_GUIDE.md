@@ -1840,6 +1840,18 @@ Chủ dự án 2026-12-01: ảnh mà bộ phục dựng OT-1 không vẽ lại t
 - Giới hạn đã đo (nói rõ cho khách / Staff, đừng hứa hơn): bắt được ảnh quá nhỏ, mờ nặng, rung tay, vỡ hạt nặng chưa bị nén lại; **không** bắt được mờ nhẹ, vỡ hạt vừa, ảnh nén JPEG quá nặng, ảnh qua app chat bị thu nhỏ rồi phóng to mượt (bắt được khoảng 1/4). Những ảnh đó vẫn tới Staff như trước.
 - FE: `photoBlocking()` trong `services/orders.ts`; `PhotoRow` hiện khối đỏ (`co.block.*`), bước 1 không cho đi tiếp, nút phục hồi tắt; trợ lý AI nhận `quality.blocking` và nói khách đổi ảnh.
 
+### 7z-19. Chat trợ lý AI cho khách chọn giấy, bút, mực, mẫu chữ bằng hình (2026-12-02, không đổi DB, chỉ thêm trường)
+
+Khách hỏi "cho tôi xem các mẫu chữ" thì trước đây trợ lý trả một danh sách chữ kèm id. Nay mỗi tin trả lời của trợ lý trên đơn (`POST /orders/{id}/assistant/messages`, `.../messages/stream` sự kiện `reply`, `GET /orders/{id}/assistant/messages`) có thêm:
+
+- `reply.catalog: MessageCatalogOut | null`: vật tư / mẫu chữ trợ lý **đã tra** trong câu trả lời đó (null: không tra; tin của khách luôn null):
+  - `papers: PaperOut[]`: trợ lý gọi `list_materials` không kèm giấy. Cùng dạng `GET /catalog/papers` (`image_url`, `face_url`, `tone_hex`, `sheet`, ...).
+  - `paper_type_id` + `pens: PenWithInksOut[]`: trợ lý gọi `list_materials` kèm giấy, nên đây là các bút dùng được với giấy đó, mỗi bút kèm `inks[]` (`hex_code`, `image_url`). Cùng dạng `GET /catalog/suggest-materials`.
+  - `templates: TemplateOut[]`: trợ lý gọi `list_templates`. Cùng dạng `GET /catalog/templates`; `preview_url` là ảnh BE vẽ từ nét của mẫu chữ (đúng thứ robot viết).
+  - Danh sách đọc lại từ danh mục **lúc trả** (cả khi mở lại lịch sử chat): thứ đã ngừng bán không còn trong danh sách.
+- FE vẽ ngay dưới câu trả lời các kệ đã có ở chế độ "Tự chọn" (`PaperShelf`, `PenShelf`, `InkShelf`, thẻ mẫu chữ) với đúng danh sách này. Khách bấm một thẻ thì FE lưu như khi tự chọn (`PATCH /orders/{id}` với `paper_type_id` / `pen_type_id` / `ink_color_id`, `PUT .../inputs/text` với `template_id`). Không cần đi qua đề xuất của trợ lý.
+- Lời nhắc của trợ lý đổi theo: sau khi tra, trợ lý không chép lại cả danh sách kèm id, chỉ mời khách chọn ở các thẻ bên dưới và gợi ý 1–3 lựa chọn. **Vì vậy nên phát hành BE này cùng lúc với phần FE vẽ thẻ**; nếu không, khách sẽ thấy câu "chọn ở các thẻ bên dưới" mà không có thẻ nào.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
