@@ -1,0 +1,127 @@
+/* ---------- the sketch box: a lit light table, tinted by the chosen paper ---------- */
+/* --sheet-tone is set on .co-rail from the paper's tone_hex; without a paper it is a warm paper white. */
+.co-root .co-rail{
+  --sheet-tone:#efe6d2;
+  --desk-a:color-mix(in srgb,var(--sheet-tone) 34%,#f6f3ee);
+  --desk-b:color-mix(in srgb,var(--sheet-tone) 12%,#e4e8ef);
+  --desk-dot:color-mix(in srgb,var(--t1) 9%,transparent);
+  --desk-glow:color-mix(in srgb,var(--sheet-tone) 70%,#fff);
+}
+:root:not([data-theme='light']) .co-root .co-rail{
+  --desk-a:color-mix(in srgb,var(--sheet-tone) 22%,#1b2233);
+  --desk-b:color-mix(in srgb,var(--sheet-tone) 6%,#10141f);
+  --desk-dot:rgba(255,255,255,.07);
+  --desk-glow:color-mix(in srgb,var(--sheet-tone) 45%,#3a4566);
+}
+.co-root .co-rail .co-preview-title{display:flex;align-items:center;gap:8px}
+.co-root .co-rail .co-preview-title::before{
+  content:'';width:8px;height:8px;border-radius:50%;background:var(--sheet-tone);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--sheet-tone) 30%,transparent);transition:background .5s
+}
+.co-root .co-rail .co-preview{
+  position:relative;isolation:isolate;
+  background:
+    radial-gradient(120% 70% at 50% 0%,var(--desk-glow) 0%,transparent 60%),
+    radial-gradient(var(--desk-dot) 1px,transparent 1.4px) 0 0/14px 14px,
+    linear-gradient(180deg,var(--desk-a),var(--desk-b));
+  transition:background .6s
+}
+/* The pool of light under the sheet, and a slow beam crossing the table now and then. */
+.co-root .co-rail .co-preview::before{
+  content:'';position:absolute;z-index:-1;left:16%;right:16%;bottom:6%;height:14%;border-radius:50%;
+  background:radial-gradient(closest-side,rgba(0,0,0,.22),transparent);filter:blur(6px);pointer-events:none
+}
+.co-root .co-rail .co-preview::after{
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.28) 48%,transparent 60%);
+  transform:translateX(-110%);animation:co-desk-beam 9s ease-in-out 1.2s infinite
+}
+:root:not([data-theme='light']) .co-root .co-rail .co-preview::after{
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.08) 48%,transparent 60%)
+}
+@keyframes co-desk-beam{0%,62%{transform:translateX(-110%)}100%{transform:translateX(110%)}}
+.co-root .co-rail .co-preview .oa-view-img,.co-root .co-rail .co-preview>.co-preview-img{
+  filter:drop-shadow(0 14px 18px rgba(0,0,0,.18)) drop-shadow(0 2px 3px rgba(0,0,0,.12))
+}
+
+/* ---------- the estimate ticket ---------- */
+.co-ticket{
+  --tk-bg:var(--pop);--tk-notch:var(--tray);
+  position:relative;margin:14px 14px 16px;padding:18px 18px 16px;border-radius:16px;
+  background:
+    radial-gradient(90% 60% at 100% 0%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 70%),
+    var(--tk-bg);
+  border:1px solid var(--line-strong);
+  box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 12px 28px -18px rgba(15,20,32,.45);
+  display:flex;flex-direction:column;gap:16px;
+  animation:co-ticket-in .55s cubic-bezier(.2,.9,.3,1.2) both
+}
+@keyframes co-ticket-in{from{opacity:0;transform:translateY(10px) rotate(-.6deg)}to{opacity:1;transform:none}}
+.co-ticket-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.co-ticket-title{font-size:15px;font-weight:700;color:var(--t1)}
+.co-ticket-live{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--t5)}
+.co-ticket-live i{width:7px;height:7px;border-radius:50%;background:var(--good);position:relative}
+.co-ticket-live i::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:1.5px solid var(--good);opacity:0;animation:co-ticket-ping 2.4s ease-out infinite}
+@keyframes co-ticket-ping{0%{transform:scale(.4);opacity:.8}100%{transform:scale(1.4);opacity:0}}
+
+.co-ticket-block{display:flex;flex-direction:column;gap:8px}
+.co-ticket-label{font-size:12px;color:var(--t5)}
+.co-ticket-empty{font-size:13.5px;font-weight:600;color:var(--t3)}
+.co-ticket-tags{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.co-ticket-tag{
+  display:grid;grid-template-columns:18px auto 1fr;align-items:center;gap:8px;
+  padding:7px 10px;border-radius:10px;background:var(--tray);color:var(--t2);font-size:13px;
+  animation:co-ticket-tag .45s cubic-bezier(.2,.9,.3,1.25) both;animation-delay:calc(var(--i) * 70ms + 120ms);
+  transition:transform .2s,background .2s
+}
+.co-ticket-tag:hover{transform:translateX(3px);background:var(--tray-hover)}
+@keyframes co-ticket-tag{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+.co-ticket-tag>svg{color:var(--t4);justify-self:center}
+.co-ticket-swatch{width:14px;height:14px;border-radius:50%;justify-self:center;box-shadow:0 0 0 2px var(--tk-bg),0 0 0 3px var(--line-strong)}
+.co-ticket-tag--paper .co-ticket-swatch{border-radius:3px}
+.co-ticket-tag-kind{font-size:11.5px;color:var(--t5)}
+.co-ticket-tag-name{font-weight:600;color:var(--t1);text-align:right;min-width:0;overflow-wrap:anywhere}
+
+.co-ticket-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.co-ticket-tile{
+  display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:8px;row-gap:2px;align-items:center;
+  padding:10px 12px;border-radius:12px;border:1px dashed var(--line-strong)
+}
+.co-ticket-tile>svg{grid-row:1 / span 2;color:var(--accent-text)}
+.co-ticket-num{font-size:18px;font-weight:700;color:var(--t1);animation:co-ticket-pop .4s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes co-ticket-pop{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+
+/* The perforation: a dashed line with a notch cut on each side of the ticket. */
+.co-ticket-tear{position:relative;height:0;margin:2px -18px;border-top:2px dashed var(--line-strong)}
+.co-ticket-tear::before,.co-ticket-tear::after{
+  content:'';position:absolute;top:-10px;width:18px;height:18px;border-radius:50%;
+  background:var(--tk-notch);border:1px solid var(--line-strong)
+}
+.co-ticket-tear::before{left:-10px;clip-path:inset(0 0 0 50%)}
+.co-ticket-tear::after{right:-10px;clip-path:inset(0 50% 0 0)}
+
+.co-ticket-price{display:flex;flex-direction:column;gap:2px}
+.co-ticket-total{
+  position:relative;align-self:flex-start;font-size:34px;line-height:1.1;font-weight:700;letter-spacing:-.03em;color:var(--t1);
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.co-ticket-total.glint{
+  /* The gradient is wider than the text, so positions 100% → 0% keep it covering every glyph; anything outside that
+     range leaves part of the (transparent) text with no background behind it and the digits vanish. */
+  background:linear-gradient(100deg,var(--t1) 0 40%,var(--accent) 50%,var(--t1) 60% 100%) 100% 0/250% 100% no-repeat;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:co-ticket-glint .9s ease-out both
+}
+@keyframes co-ticket-glint{from{background-position:100% 0}to{background-position:0 0}}
+.co-ticket-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.co-ticket-notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.co-ticket-notes li{position:relative;padding-left:14px;font-size:12px;line-height:1.45;color:var(--t6)}
+.co-ticket-notes li::before{content:'';position:absolute;left:2px;top:.55em;width:5px;height:5px;border-radius:50%;background:color-mix(in srgb,var(--accent) 60%,transparent)}
+
+@media (prefers-reduced-motion:reduce){
+  .co-root .co-rail .co-preview::after,.co-ticket-live i::after{animation:none;display:none}
+  .co-ticket,.co-ticket-tag,.co-ticket-num,.co-ticket-total.glint{animation:none}
+  .co-ticket-total.glint{color:var(--t1);background:none}
+}
+/* The rail's tray is see-through in the dark theme: the notches take the colour it shows over the page. */
+:root:not([data-theme='light']) .co-ticket{--tk-notch:color-mix(in srgb,#fff 9%,var(--bg));box-shadow:0 12px 28px -18px rgba(0,0,0,.8)}

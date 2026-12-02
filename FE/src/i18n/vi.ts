@@ -525,6 +525,7 @@ export const vi: Record<Key, string> = {
   "co.piece": "{n} cái",
   "co.pieces": "{n} cái",
   "co.estimate": "Ước tính tức thì",
+  "co.est.live": "Cập nhật theo lựa chọn",
   "co.fine": "Đây chỉ là giá ước tính. Xưởng sẽ gửi báo giá chính thức sau khi xem xét đơn.",
   "co.included": "Đã gồm",
   "ds.back": "Quay lại đơn hàng",

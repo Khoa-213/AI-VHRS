@@ -540,6 +540,7 @@ export const en = {
   "co.piece": "{n} piece",
   "co.pieces": "{n} pieces",
   "co.estimate": "Instant estimate",
+  "co.est.live": "Updates as you choose",
   "co.fine": "This is an estimate. The workshop sends the official quotation after reviewing your order.",
   "co.included": "Included",
   "ds.back": "Back to order",
