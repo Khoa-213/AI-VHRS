@@ -195,3 +195,87 @@
 .ac-fine{font-size:13px;color:var(--t4)}
 .co-root .ac-verify{min-height:34px;padding:0 16px}
 .ac-edit-profile{display:inline-flex;align-items:center;gap:8px;margin-left:auto}
+
+/* ---------- states, split by who has the next move (owner, 2026-12-03) ----------
+   Owner's second pass: "too many icons, it looks made by AI; simple but effective, only effects". So: no icons, no
+   gradients on the cards; type, one small colour mark per group, and motion on interaction only.
+   Group colours: pink = waits for you, blue = with the workshop, green = done, violet = drafts, grey = closed. */
+.ac{--g-action:var(--brand-c,#f291ae);--g-workshop:var(--brand-a,#729dff);--g-done:var(--good);--g-closed:var(--t5);--g-draft:var(--brand-b,#ad83f5)}
+.ac-row--action,.ac-stat--action,.ac-tab--action{--g:var(--g-action)}
+.ac-row--workshop,.ac-stat--workshop,.ac-tab--workshop{--g:var(--g-workshop)}
+.ac-row--done,.ac-stat--done,.ac-tab--done{--g:var(--g-done)}
+.ac-row--closed,.ac-stat--closed,.ac-tab--closed{--g:var(--g-closed)}
+.ac-row--draft,.ac-stat--draft{--g:var(--g-draft)}
+.ac-tab--all{--g:var(--t1)}
+
+.co-root .ac-avatar--initial{background:var(--accent-fill);color:var(--on-accent)}
+
+/* ---------- the board: a number and a word; a line in the group's colour grows under it on hover ---------- */
+.ac-board{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.ac-board li{animation:ac-in .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0) * 60ms)}
+@keyframes ac-in{from{opacity:0;transform:translateY(8px)}}
+.ac-stat{position:relative;display:flex;flex-direction:column;gap:10px;height:100%;box-sizing:border-box;padding:18px 20px 20px;border:1px solid var(--line-strong);border-radius:18px;overflow:hidden;color:inherit;transition:transform .25s ease,border-color .2s}
+.ac-stat::after{content:'';position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--g);transform:scaleX(0);transform-origin:left;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.ac-stat:hover{color:inherit;transform:translateY(-2px);border-color:var(--t6)}
+.ac-stat:hover::after{transform:scaleX(1)}
+.ac-stat:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.ac-stat-n{font-size:36px;font-weight:600;letter-spacing:-.04em;line-height:1;color:var(--t1);font-variant-numeric:tabular-nums}
+.ac-stat-k{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--t3)}
+.ac-stat-k i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--g)}
+/* something waits for the customer: only its dot breathes */
+.ac-stat--action.has .ac-stat-k i{animation:ac-dot 1.8s ease-out infinite}
+@keyframes ac-dot{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--g) 70%,transparent)}100%{box-shadow:0 0 0 7px transparent}}
+
+.ac-clear{margin:0;padding:4px 0;font-size:14px;color:var(--t4)}
+
+/* ---------- one order: words on the left, the rail, the state; a colour bar slides in at the edge on hover ---------- */
+.ac-row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 120px auto;align-items:center;gap:18px;padding:14px 18px 14px 20px;border:1px solid var(--line-strong);border-radius:16px;overflow:hidden;color:inherit;transition:background .2s,border-color .2s}
+.ac-row:has(.ac-row-total){grid-template-columns:minmax(0,1fr) 120px auto 110px}
+.ac-row--draft{grid-template-columns:minmax(0,1fr) auto}
+.ac-row::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--g);transform:scaleY(0);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.ac-row:hover{color:inherit;background:var(--tray);border-color:var(--t6)}
+.ac-row:hover::before,.ac-row--action::before{transform:scaleY(1)}
+.ac-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ac-row-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ac-row-title{font-size:14px;font-weight:600;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:transform .25s ease}
+.ac-row:hover .ac-row-title{transform:translateX(3px)}
+.ac-row--closed .ac-row-title{color:var(--t4)}
+.ac-row-meta{font-size:12px;color:var(--t5)}
+.ac-rail{display:flex;gap:3px}
+.ac-rail i{flex:1;height:3px;border-radius:3px;background:var(--line-strong)}
+.ac-rail i.past,.ac-rail i.now{background:var(--g)}
+.ac-row--closed .ac-rail i.past,.ac-row--closed .ac-rail i.now{background:var(--t6)}
+.ac-row-state{display:flex;align-items:center;justify-content:flex-end;gap:12px}
+.ac-pill{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:500;color:var(--t2);white-space:nowrap}
+.ac-pill i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--g)}
+.ac-row--action .ac-pill i{animation:ac-dot 1.8s ease-out infinite}
+.ac-row-act{font-size:13px;font-weight:600;color:var(--t1);white-space:nowrap;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;transition:text-decoration-color .2s}
+.ac-row:hover .ac-row-act{text-decoration-color:currentColor}
+.ac-row-total{font-size:13px;font-weight:600;color:var(--t2);text-align:right}
+
+/* ---------- the orders list: words with a count; an underline slides in under the chosen one ---------- */
+.ac-tabs{display:flex;gap:24px;border-bottom:1px solid var(--line-strong);overflow-x:auto;scrollbar-width:none}
+.ac-tab{position:relative;flex:none;display:inline-flex;align-items:baseline;gap:6px;padding:10px 0 12px;color:var(--t4);font-size:14px;font-weight:500;white-space:nowrap;transition:color .2s}
+.ac-tab span{font-size:12px;color:var(--t5)}
+.ac-tab::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--g);transform:scaleX(0);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.ac-tab:hover{color:var(--t1)}
+.ac-tab:hover::after{transform:scaleX(.35)}
+.ac-tab.on{color:var(--t1);font-weight:600}
+.ac-tab.on::after{transform:scaleX(1)}
+.ac-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+
+@media (max-width:1100px){.ac-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  .ac-board{gap:10px}
+  .ac-stat{padding:14px 16px 16px}
+  .ac-stat-n{font-size:30px}
+  .ac-row,.ac-row:has(.ac-row-total){grid-template-columns:minmax(0,1fr);row-gap:10px}
+  .ac-row-state{justify-content:space-between}
+  .ac-row-total{display:none}
+  .ac-tabs{gap:18px}
+}
+@media (prefers-reduced-motion:reduce){
+  .ac-board li,.ac-stat--action.has .ac-stat-k i,.ac-row--action .ac-pill i{animation:none}
+  .ac-stat,.ac-stat::after,.ac-row::before,.ac-row-title,.ac-tab::after{transition:none}
+  .ac-stat:hover,.ac-row:hover .ac-row-title{transform:none}
+}

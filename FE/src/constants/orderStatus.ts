@@ -43,3 +43,30 @@ export const STEP_KEYS = ['os.step.0', 'os.step.1', 'os.step.2', 'os.step.3', 'o
 /** Where a customer's order opens from a list. */
 export const orderLink = (id: number, status: OrderStatus): string =>
   status === 'DRAFT' ? `/create-order/draft/${id}` : status === 'AWAITING_DEPOSIT' ? `/orders/${id}/deposit` : `/orders/${id}/review`
+
+/**
+ * Who has the next move on an order, for the customer's lists (owner, 2026-12-03: "split the states, make them clear"):
+ * `action` waits for the customer (answer, policy, quote, deposit, acceptance, final payment), `workshop` is with the
+ * workshop (review, writing, delivery), `done` is delivered, `closed` was refused or cancelled.
+ */
+export type StatusGroup = 'action' | 'workshop' | 'done' | 'closed'
+export const STATUS_GROUP: Record<Exclude<OrderStatus, 'DRAFT'>, StatusGroup> = {
+  NEED_INFO: 'action',
+  AWAITING_PRIVACY: 'action',
+  QUOTED: 'action',
+  AWAITING_DEPOSIT: 'action',
+  AWAITING_ACCEPTANCE: 'action',
+  AWAITING_FINAL_PAYMENT: 'action',
+  SUBMITTED: 'workshop',
+  ACCEPTED: 'workshop',
+  CONFIRMED: 'workshop',
+  READY_TO_DELIVER: 'workshop',
+  DELIVERING: 'workshop',
+  COMPLETED: 'done',
+  REJECTED: 'closed',
+  CANCELLED: 'closed',
+}
+export const GROUPS: StatusGroup[] = ['action', 'workshop', 'done', 'closed']
+/** The statuses of one group, for `listOrders({ status })`. */
+export const statusesOf = (g: StatusGroup): OrderStatus[] =>
+  (Object.keys(STATUS_GROUP) as Exclude<OrderStatus, 'DRAFT'>[]).filter((s) => STATUS_GROUP[s] === g)
