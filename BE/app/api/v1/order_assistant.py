@@ -24,6 +24,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import SessionDep, client_ip, require_roles
+from app.api.order_schemas import InkOut, PaperOut, PenOut, PenWithInksOut, TemplateOut
 from app.api.schemas import ErrorOut
 from app.api.v1.ai_chat import SessionItemOut
 from app.api.v1.orders import optional_storage
@@ -34,6 +35,7 @@ from app.db.session import _factory
 from app.integrations.storage import ObjectStorage
 from app.models.account import Account, RoleCode
 from app.models.order import Order
+from app.repositories.catalog import CatalogRepository
 from app.services.ai.assistant import AssistantService
 from app.services.ai.proposals import ProposalService
 
@@ -123,8 +125,24 @@ class ProposalPreviewOut(BaseModel):
 ProposalOut.model_rebuild()
 
 
+class MessageCatalogOut(BaseModel):
+    """What the assistant looked up in its catalog in this answer, read again from the catalog now (pictures included)."""
+    papers: list[PaperOut] = Field(default_factory=list, description=(
+        "trợ lý đã tra các loại giấy (`list_materials` không kèm giấy): mọi giấy đang bán, như GET /catalog/papers"))
+    paper_type_id: int | None = Field(default=None, description="giấy mà `pens` dùng được (null: trợ lý không tra bút)")
+    pens: list[PenWithInksOut] = Field(default_factory=list, description=(
+        "trợ lý đã tra bút cho một giấy (`list_materials` kèm paper_type_id): các bút dùng được với giấy đó, mỗi bút kèm màu "
+        "mực, như GET /catalog/suggest-materials"))
+    templates: list[TemplateOut] = Field(default_factory=list, description=(
+        "trợ lý đã tra mẫu chữ (`list_templates`): các mẫu chữ đang bật, như GET /catalog/templates (preview_url vẽ từ nét)"))
+
+
 class OrderMessageOut(MessageOut):
     proposal: ProposalOut | None = None
+    catalog: MessageCatalogOut | None = Field(default=None, description=(
+        "Vật tư / mẫu chữ trợ lý đã tra trong câu trả lời này, kèm ảnh (image_url, tone_hex, hex, preview_url), để màn hình "
+        "cho khách chọn bằng hình ngay dưới câu trả lời. Đọc lại từ danh mục lúc trả (thứ đã ngừng bán không còn). null: "
+        "trợ lý không tra danh mục"))
 
 
 class ApplyOut(BaseModel):
@@ -199,10 +217,64 @@ def _preview_out(order_id: int, p) -> ProposalPreviewOut | None:
                               sketch_outdated=bool(after["derived"].get("sketch_outdated")))
 
 
-def message_out(m, calls, proposal: ProposalOut | None = None) -> OrderMessageOut:
+class _CatalogReader:
+    """Builds `OrderMessageOut.catalog` from a message's successful lookups; one catalog read per kind for a whole history."""
+
+    def __init__(self, session) -> None:
+        self.repo = CatalogRepository(session)
+        self._papers: list[PaperOut] | None = None
+        self._templates: list[TemplateOut] | None = None
+        self._pens: dict[int, list[PenWithInksOut]] = {}
+
+    def papers(self) -> list[PaperOut]:
+        if self._papers is None:
+            self._papers = [PaperOut.model_validate(p) for p in self.repo.papers()]
+        return self._papers
+
+    def templates(self) -> list[TemplateOut]:
+        if self._templates is None:
+            self._templates = [TemplateOut.model_validate(t).model_copy(update={"preview_url": t.preview_image_url})
+                               for t in self.repo.templates()]
+        return self._templates
+
+    def pens(self, paper_id: int) -> list[PenWithInksOut]:
+        if paper_id not in self._pens:
+            paper = self.repo.paper(paper_id)
+            out = []
+            if paper is not None and paper.is_active:
+                for pen in self.repo.pens_for_paper(paper.id):
+                    inks = self.repo.inks_for_pen(pen.id)
+                    if inks:                                   # as list_materials: a pen without an active ink is not offered
+                        out.append(PenWithInksOut(**PenOut.model_validate(pen).model_dump(),
+                                                  inks=[InkOut.model_validate(i) for i in inks]))
+            self._pens[paper_id] = out
+        return self._pens[paper_id]
+
+    def of(self, calls) -> MessageCatalogOut | None:
+        out, found = MessageCatalogOut(), False
+        for c in calls:
+            if not c.ok:
+                continue
+            if c.name == "list_templates":
+                out.templates, found = self.templates(), True
+            elif c.name == "list_materials":
+                paper_id = (c.args or {}).get("paper_type_id")
+                if paper_id is None:
+                    out.papers, found = self.papers(), True
+                else:
+                    try:
+                        pid = int(paper_id)
+                    except (TypeError, ValueError):
+                        continue
+                    out.paper_type_id, out.pens, found = pid, self.pens(pid), True       # the last paper looked up wins
+        return out if found else None
+
+
+def message_out(m, calls, proposal: ProposalOut | None = None, catalog: _CatalogReader | None = None) -> OrderMessageOut:
     return OrderMessageOut(id=m.id, role=m.role, content=m.content, status=m.status, provider=m.provider, model=m.model,
                            tool_calls=[ToolCallOut(name=c.name, ok=c.ok, revision_id=c.sketch_revision_id) for c in calls],
-                           created_at=m.created_at, proposal=proposal)
+                           created_at=m.created_at, proposal=proposal,
+                           catalog=catalog.of(calls) if catalog is not None and calls else None)
 
 
 def _turn_out(a: AssistantService, order_id: int, out: dict[str, Any]) -> OrderTurnOut:
@@ -213,7 +285,8 @@ def _turn_out(a: AssistantService, order_id: int, out: dict[str, Any]) -> OrderT
         props = ProposalService(a.session, a.customer, a._ip)
         a.session.refresh(out["proposal"])
         prop = proposal_out(props, order, out["proposal"])
-    return OrderTurnOut(user=message_out(out["user"], []), reply=message_out(out["reply"], out["tool_calls"], prop),
+    return OrderTurnOut(user=message_out(out["user"], []),
+                        reply=message_out(out["reply"], out["tool_calls"], prop, _CatalogReader(a.session)),
                         replayed=out["replayed"], session_id=out["reply"].session_id,
                         sketch_revision_id=order.current_sketch_revision_id, proposal=prop)
 
@@ -245,10 +318,11 @@ def messages(order_id: int, assistant: Assistant,
     rows = assistant.session_messages(sess)
     by_msg = {mid: proposal_out(props, order, p, now) for mid, p in props.of_messages([m.id for m, _ in rows]).items()}
     consent = assistant.consent_status()
+    reader = _CatalogReader(assistant.session)
     return OrderConversationOut(consented_at=consent["policy_accepted_at"], policy_version=consent["policy_version"],
                                 policy_accepted=consent["policy_accepted"], session=_session_out(assistant, sess),
                                 flags=(sess.flags or []) if sess else [],
-                                messages=[message_out(m, c, by_msg.get(m.id)) for m, c in rows],
+                                messages=[message_out(m, c, by_msg.get(m.id), reader) for m, c in rows],
                                 proposals=[proposal_out(props, order, p, now) for p in props.of_order(order_id)])
 
 
