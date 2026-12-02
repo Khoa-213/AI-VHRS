@@ -1,18 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  ArrowClockwise, ArrowCounterClockwise, ArrowUp, CaretLeft, ChatCircleText, ChatsCircle, ClockCounterClockwise, ImageSquare, NotePencil,
-  PencilSimpleLine, Sparkle, Trash, X,
+  ArrowClockwise, ArrowCounterClockwise, ArrowUp, CaretLeft, CaretRight, ChatCircleText, ChatsCircle, ClockCounterClockwise, ImageSquare, NotePencil,
+  PencilSimpleLine, Sparkle, TextAa, Trash, X,
 } from '@phosphor-icons/react'
 import { useLocale, useT } from '../../../i18n'
 import { ApiError } from '../../../services/api'
 import {
   aiConversation, aiSessions, aiStatus, applyProposal, deleteAiSession, redoSketch, redrawSketch, rejectProposal, revertProposal,
   selectionSize, sendAiMessage, staleReason, undoSketch,
-  type AiEvent, type AiMessage, type AiProposal, type AiSelection, type AiSession, type AiStatus, type AttachPhotos, type EnsureOrder, type ReloadOrder,
+  type AiCatalog, type AiEvent, type AiMessage, type AiProposal, type AiSelection, type AiSession, type AiStatus, type AttachPhotos, type EnsureOrder, type ReloadOrder,
   type SketchInfo,
 } from '../../../services/orderAi'
-import { ACCEPTED_UPLOADS, errText, orderErrorKey, type Paper, type PhotoBlock, type PhotoIssue } from '../../../services/orders'
+import { ACCEPTED_UPLOADS, errText, orderErrorKey, type PhotoBlock, type PhotoIssue } from '../../../services/orders'
+import InkShelf from '../InkShelf'
 import PaperShelf from '../PaperShelf'
+import PenShelf from '../PenShelf'
+import { StylePicker } from '../QuickTextStyle'
 import ProposalCard, { type ProposalAction } from './ProposalCard'
 import RichText from './RichText'
 import StaffChat from './StaffChat'
@@ -22,9 +25,6 @@ const TOOLS = new Set([
   'get_order', 'list_materials', 'list_templates', 'update_text', 'set_layout', 'choose_materials', 'set_options',
   'check_order', 'generate_sketch', 'get_sketch', 'edit_strokes', 'undo_sketch', 'redo_sketch', 'flag_for_staff',
 ])
-
-/** Words for paper in the three languages of the app, in what the customer types. */
-const PAPER_WORDS = /giấy|paper|用紙|紙/i
 
 /** The backend's limit for one message. */
 const MAX_MESSAGE = 8000
@@ -48,7 +48,7 @@ const newRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
  * turn comes back with the strokes restored from them. The assistant never sees the picture itself: the workshop's
  * restoration engine reads it, and the assistant edits the restored strokes by named commands.
  */
-export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, photoBlocks, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded, papers = [], paperId = null, onPickPaper, locked = false }: {
+export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode, photoCount, photoWarnings, photoBlocks, uploading, onAttach, selection, onClearSelection, onChanged, onBusy, onConsentNeeded, picked: chosen, onPickMaterial, onPickTemplate, cardText = '', brokenTemplates = [], onBrokenTemplate, locked = false }: {
   orderId: number | null
   /** The draft on the server; it is created when the first message is sent. */
   ensureOrder: EnsureOrder
@@ -74,10 +74,16 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
   onBusy: (busy: boolean) => void
   /** The backend asks for the data policy again (consent withdrawn or a new version): Create Order shows its dialog. */
   onConsentNeeded: () => void
-  /** The papers of the catalog: offered as a shelf under an answer about paper, picked as in "By myself". */
-  papers?: Paper[]
-  paperId?: number | null
-  onPickPaper?: (id: number) => void
+  /** What the order has now, so the cards under an answer show the customer's choice. */
+  picked?: { paperId: number | null; penId: number | null; inkId: number | null; templateId: number | null }
+  /** A paper, pen or ink picked on the cards under an answer: saved as in "By myself" (one change of the order). */
+  onPickMaterial?: (m: { paperId?: number; penId?: number; inkId?: number }) => void
+  /** A writing style picked in the picture dialog of an answer. */
+  onPickTemplate?: (id: number) => void
+  /** The words drawn on the style cards. */
+  cardText?: string
+  brokenTemplates?: number[]
+  onBrokenTemplate?: (id: number) => void
   /** The Review step: nothing changes the order from here until the customer presses Edit on a line (it opens that step). */
   locked?: boolean
 }) {
@@ -89,6 +95,8 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
   const [sessionId, setSessionId] = useState<number | null>(null)
   const [fresh, setFresh] = useState(false)
   const [sessions, setSessions] = useState<AiSession[]>([])
+  /** The answer whose writing styles are open in the picture dialog. */
+  const [styleFor, setStyleFor] = useState<number | null>(null)
   /** Who the panel talks to: the assistant, or the workshop staff (the chats of the orders already sent). */
   const [who, setWho] = useState<'ai' | 'staff'>('ai')
   const [history, setHistory] = useState(false)
@@ -201,6 +209,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
     setEchoed(false)
     sending.current = true
     let answered: number | string | null = null
+    let showStyles = false
     await work(async () => {
       let id: number | null = orderId
       let sid: number | null = fresh ? null : sessionId
@@ -239,6 +248,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
         await onChanged()
         aiStatus().then(setStatus).catch(() => undefined)
         answered = turn.reply.id
+        showStyles = !!turn.reply.catalog?.templates.length && !!onPickTemplate && !locked
       } catch (e) {
         if (e instanceof ApiError && e.code === 'AI_CONSENT_REQUIRED') {
           // Consent withdrawn elsewhere or a new policy version: the dialog asks again, the typed text stays.
@@ -267,6 +277,8 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
     setStageEnd(null)
     setHoldId(null)
     setFreshId(answered)
+    // Asked to see the writing styles: they open as pictures once the answer is on screen (the dialog of "Change style").
+    if (showStyles && typeof answered === 'number') setStyleFor(answered)
     setPending(null)
     setProgress([])
   }
@@ -360,15 +372,9 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
   const unavailable = status !== null && !status.available
   const outOfTurns = status?.left === 0
   const canWrite = !unavailable && !outOfTurns && !locked
-  // The latest answer, when the talk is about paper (the assistant looked up or chose materials, its change touches the
-  // paper, or the customer's message names paper): the paper shelf is offered under it, so the customer can pick by eye.
-  const lastBot = [...messages].reverse().find((m) => m.role !== 'USER' && m.status !== 'FAILED')
-  const askedBefore = lastBot ? [...messages].slice(0, messages.indexOf(lastBot)).reverse().find((m) => m.role === 'USER') : undefined
-  const paperTalkId = lastBot && (
-    lastBot.toolCalls.some((c) => c.name === 'list_materials' || c.name === 'choose_materials')
-    || !!lastBot.proposal?.changes.some((c) => c.field === 'paper_type_id')
-    || PAPER_WORDS.test(askedBefore?.content ?? '')
-  ) ? lastBot.id : null
+  // The cards go under the latest answer that looked something up (BE 7z-19: `catalog`), so older lists do not pile up.
+  const catalogId = [...messages].reverse().find((m) => m.role !== 'USER' && m.catalog)?.id ?? null
+  const styles = messages.find((m) => m.id === styleFor)?.catalog?.templates ?? []
   const picked = selectionSize(selection)
   const staff = who === 'staff'
   const staged = !!pending && !staff && !history
@@ -515,7 +521,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
           }
           if (m.id === holdId) return null
           const body = m.status === 'FAILED' && !m.content ? t('oa.failed') : m.content
-          const shelf = m.id === paperTalkId && !!onPickPaper && papers.length > 0 && !locked
+          const cat = m.id === catalogId && !locked ? m.catalog : null
           return (
             <div key={m.id} className={`oa-row${m.id === freshId ? ' oa-row--fresh' : ''}`}>
               <span className="oa-avatar oa-avatar--sm" aria-hidden="true"><Sparkle weight="fill" /></span>
@@ -523,13 +529,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
                 <div className="oa-by"><b>{t('oa.title')}</b><span className="oa-time">{clock(m.createdAt)}</span></div>
                 {body && <div className={`oa-msg oa-msg--bot${m.status === 'FAILED' ? ' failed' : ''}`}><RichText text={body} reveal={m.id === freshId} /></div>}
                 {m.proposal && <ProposalCard proposal={m.proposal} busy={busy} onAction={canWrite ? decide : undefined} />}
-                {shelf && (
-                  // The same shelf as "By myself": a pick saves the paper and the sketch is drawn again on it at once.
-                  <fieldset className="oa-paper" disabled={busy}>
-                    <legend className="oa-paper-hint">{t('oa.paperPick')}</legend>
-                    <PaperShelf papers={papers} paperId={paperId} onPick={onPickPaper} />
-                  </fieldset>
-                )}
+                {cat && <CatalogCards catalog={cat} picked={chosen} busy={busy} onPickMaterial={onPickMaterial} onOpenStyles={onPickTemplate ? () => setStyleFor(m.id) : undefined} />}
               </div>
             </div>
           )
@@ -642,6 +642,68 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
         {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}
         {err && errInfo && <p className="oa-fine vh-mono">{errInfo}</p>}
       </div>
+      {styleFor !== null && styles.length > 0 && onPickTemplate && (
+        <StylePicker
+          templates={styles}
+          templateId={chosen?.templateId ?? null}
+          text={cardText}
+          broken={brokenTemplates}
+          onBroken={(id) => onBrokenTemplate?.(id)}
+          onPick={(id) => {
+            onPickTemplate(id)
+            setStyleFor(null)
+          }}
+          onClose={() => setStyleFor(null)}
+        />
+      )}
     </section>
+  )
+}
+
+/**
+ * What the assistant looked up in an answer, to pick by eye with the shelves of "By myself": papers, the pens of a paper
+ * with the inks of the chosen pen, and a button that opens the writing styles as pictures. A pick is saved at once.
+ */
+function CatalogCards({ catalog, picked, busy, onPickMaterial, onOpenStyles }: {
+  catalog: AiCatalog
+  picked?: { paperId: number | null; penId: number | null; inkId: number | null; templateId: number | null }
+  busy: boolean
+  onPickMaterial?: (m: { paperId?: number; penId?: number; inkId?: number }) => void
+  onOpenStyles?: () => void
+}) {
+  const t = useT()
+  // Pens were looked up for one paper: the order's pen counts as chosen only when the order is on that paper.
+  const samePaper = catalog.paperId === null || catalog.paperId === (picked?.paperId ?? null)
+  const penId = samePaper ? picked?.penId ?? null : null
+  const pen = catalog.pens.find((p) => p.id === penId)
+  const withPaper = catalog.paperId !== null && !samePaper ? { paperId: catalog.paperId } : {}
+  return (
+    <>
+      {catalog.papers.length > 0 && onPickMaterial && (
+        <fieldset className="oa-paper" disabled={busy}>
+          <legend className="oa-paper-hint">{t('oa.paperPick')}</legend>
+          <PaperShelf papers={catalog.papers} paperId={picked?.paperId ?? null} onPick={(id) => onPickMaterial({ paperId: id })} />
+        </fieldset>
+      )}
+      {catalog.pens.length > 0 && onPickMaterial && (
+        <fieldset className="oa-paper" disabled={busy}>
+          <legend className="oa-paper-hint">{t('oa.penPick')}</legend>
+          <PenShelf pens={catalog.pens} penId={penId} onPick={(id) => onPickMaterial({ ...withPaper, penId: id })} />
+          {pen && pen.inks.length > 0 && (
+            <InkShelf inks={pen.inks} inkId={picked?.inkId ?? null} onPick={(id) => onPickMaterial({ ...withPaper, penId: pen.id, inkId: id })} />
+          )}
+        </fieldset>
+      )}
+      {catalog.templates.length > 0 && onOpenStyles && (
+        <button type="button" className="oa-styles" disabled={busy} onClick={onOpenStyles}>
+          <TextAa aria-hidden="true" weight="duotone" className="oa-styles-icon" />
+          <span className="oa-styles-text">
+            <b>{t('oa.stylesOpen', { n: catalog.templates.length })}</b>
+            <span>{t('oa.stylesHint')}</span>
+          </span>
+          <CaretRight aria-hidden="true" weight="bold" />
+        </button>
+      )}
+    </>
   )
 }

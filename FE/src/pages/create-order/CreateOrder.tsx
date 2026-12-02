@@ -330,6 +330,28 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     setInkId(id)
     void patch({ ink_color_id: id })
   }
+  /**
+   * A paper, pen or ink picked on the cards under an assistant's answer. Pens come for the paper the assistant looked up, so a
+   * pen (or its ink) can bring that paper with it: everything goes in one change of the order, never one per field, so the
+   * pen the backend keeps after the paper is the one picked.
+   */
+  const pickFromChat = ({ paperId: pa, penId: pe, inkId: ik }: { paperId?: number; penId?: number; inkId?: number }) => {
+    const change: OrderPatch = {}
+    if (pa !== undefined && pa !== paperId) {
+      change.paper_type_id = pa
+      setPaperId(pa)
+    }
+    if (pe !== undefined && pe !== penId) {
+      change.pen_type_id = pe
+      change.ink_color_id = ik ?? null
+      setPenId(pe)
+      setInkId(ik ?? null)
+    } else if (ik !== undefined && ik !== inkId) {
+      change.ink_color_id = ik
+      setInkId(ik)
+    }
+    if (Object.keys(change).length) void patch(change)
+  }
   // Owner 2026-11-30: only one pen fits the paper (or one ink the pen): it is chosen at once, there is nothing to pick.
   // Not while "the workshop chooses the rest" is on, and never over a choice already made.
   const onlyPen = !loading && !suggest && !!paperId && !penId && !pens.loading && pens.data?.length === 1 ? pens.data[0].id : null
@@ -1363,9 +1385,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 onChanged={aiChanged}
                 onBusy={setAiBusy}
                 onConsentNeeded={consentNeeded}
-                papers={papers.data ?? []}
-                paperId={paperId}
-                onPickPaper={pickPaper}
+                picked={{ paperId, penId, inkId, templateId }}
+                onPickMaterial={pickFromChat}
+                onPickTemplate={mode === 'text' ? setTemplateId : undefined}
+                cardText={dText || t('co.fontSample')}
+                brokenTemplates={broken}
+                onBrokenTemplate={(id) => setBroken((b) => (b.includes(id) ? b : [...b, id]))}
                 locked={step === 2}
               />
             ) : (

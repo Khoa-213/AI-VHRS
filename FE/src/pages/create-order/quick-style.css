@@ -17,7 +17,9 @@
 .co-quick-dialog[open]{display:flex;flex-direction:column;gap:14px}
 .co-quick-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;font-size:16px}
 .co-quick-dialog-head p{margin:4px 0 0}
-.co-quick-tray{overflow:auto;min-height:0}
+.co-quick-tray{display:flex;flex-direction:column;gap:16px;overflow:auto;min-height:0}
+.co-quick-group{display:flex;flex-direction:column;gap:8px}
+.co-quick-group-title{margin:0;font-size:13px;font-weight:600;color:var(--t4)}
 /* "Adjust margins": the dropdowns beside the live page. The dialog lets their panels overflow it rather than scroll it. */
 .co-quick-dialog--layout{width:min(780px,94vw);overflow:visible}
 .co-quick-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);gap:18px;align-items:start}
