@@ -99,7 +99,9 @@
 /* ---------- inputs ---------- */
 .co-root .co-text,.co-root .co-cell{border:1px solid var(--line-strong);border-radius:16px;background:transparent;transition:border-color .2s,box-shadow .2s}
 .co-root .co-text{padding:18px 20px;min-height:170px}
-.co-root .co-text:focus,.co-root .co-cell:focus-within{border-color:var(--t1);box-shadow:0 0 0 1px var(--t1)}
+/* one thin ink line on focus (owner, 2026-12-03: "no double border"): no ring, no outline outside it */
+.co-root .co-text:focus,.co-root .co-cell:focus-within{border-color:var(--t1);box-shadow:none}
+.co-root .co-text:focus,.co-root .co-text:focus-visible{outline:none}
 .co-root .co-cell{padding:14px 18px}
 .co-root .co-drop{min-height:240px;border:1.5px dashed var(--line-strong);border-radius:20px;background:transparent;transition:background .2s,border-color .2s}
 .co-root .co-drop:hover,.co-root .co-drop:focus-within{background:var(--tray);border-color:var(--t1)}
