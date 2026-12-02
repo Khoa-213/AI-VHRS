@@ -25,8 +25,11 @@ import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
 import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
+import EstimateTicket from './EstimateTicket'
 import CloseUp from './CloseUp'
 import PaperShelf from './PaperShelf'
+import PenShelf from './PenShelf'
+import InkShelf from './InkShelf'
 import PlaceSettings from './PlaceSettings'
 import Shelf from './Shelf'
 import TextStyleBar from './TextStyleBar'
@@ -835,6 +838,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const materialsLabel = suggest
     ? (!leftToWorkshop ? picked : picked ? t('co.sum.suggestRest', { picked }) : t('co.sum.suggest'))
     : picked || t('co.sum.notChosen')
+  const charsLabel = est ? (est.charsMin === est.charsMax ? String(est.charsMax) : `${est.charsMin} – ${est.charsMax}`) : null
   const range = est ? (est.priceMin === est.priceMax ? fmt(est.priceMax) : `${fmt(est.priceMin)} – ${fmt(est.priceMax)}`) : '–'
   const saveLabel = pending > 0 || uploading > 0 ? t('co.saving') : order ? t('co.saved') : ''
   const rewrite = order?.status === 'NEED_INFO'
@@ -1207,33 +1211,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   <div className="co-group">
                     <span className="co-group-label">2. {t('co.pen')}</span>
                     {!paperId && <span className="co-hint">{t(suggest ? 'co.skipHint' : 'co.pickPaperFirst')}</span>}
-                    <div className="co-tray co-tray--4">
-                      {(paperId ? pens.data ?? [] : []).map((o) => (
-                        <button key={o.id} className={`co-opt co-opt--pen${penId === o.id ? ' on' : ''}`} onClick={() => pickPen(o.id)}>
-                          <span className="co-nib"><span style={{ height: Math.max(1, Math.min(10, o.strokeWidthMm * 6)) }} /></span>
-                          <span className="co-choice-text">
-                            <span className="co-opt-name">{o.name}</span>
-                            <span className="co-opt-sub">{t(`pen.${o.category}`)} · {t('co.penSpec', { mm: o.strokeWidthMm })}</span>
-                            <span className="co-price">{o.surcharge ? '+' + fmt(o.surcharge) : t('co.included')}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                    {!!paperId && <PenShelf pens={pens.data ?? []} penId={penId} onPick={pickPen} />}
                     {!!paperId && !pens.loading && !pens.data?.length && <span className="co-hint">{t('co.noPens')}</span>}
                   </div>
 
                   <div className="co-group">
                     <span className="co-group-label">3. {t('co.ink')}</span>
                     {!penId && <span className="co-hint">{t(suggest ? 'co.skipHint' : 'co.pickPenFirst')}</span>}
-                    <div className="co-inks">
-                      {(penId ? inks.data ?? [] : []).map((o) => (
-                        <button key={o.id} className={`co-ink${inkId === o.id ? ' on' : ''}`} onClick={() => pickInk(o.id)} aria-pressed={inkId === o.id}>
-                          <span className="co-ink-dot" style={{ background: o.hex ?? 'var(--t5)' }} />
-                          <span className="co-ink-name">{o.name}</span>
-                          {o.unitPrice > 0 && <span className="co-price">+{fmt(o.unitPrice)}</span>}
-                        </button>
-                      ))}
-                    </div>
+                    {!!penId && <InkShelf inks={inks.data ?? []} inkId={inkId} onPick={pickInk} />}
                     {!!penId && inks.loading && <span className="co-hint">{t('co.loading')}</span>}
                     {!!penId && !inks.loading && !inks.data?.length && <span className="co-hint">{t('co.noInks')}</span>}
                   </div>
@@ -1321,7 +1306,6 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <dl className="oa-est-lines">
                       <div><dt>{t('co.sum.materials')}</dt><dd>{materialsLabel}</dd></div>
                       <div><dt>{t('co.sum.qty')}</dt><dd>{qty}</dd></div>
-                      {est && <div><dt>{t('co.minDeposit')}</dt><dd>{est.minDepositPct}%</dd></div>}
                     </dl>
                     <span className="oa-fine">{t(est && !est.materialsPriced ? 'co.pickMaterialsHint' : 'co.fine')}</span>
                   </details>
@@ -1385,14 +1369,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 locked={step === 2}
               />
             ) : (
-              <aside className="co-rail" aria-labelledby="co-preview-title">
+              <aside className="co-rail" aria-labelledby="co-preview-title" style={paper?.toneHex ? { ['--sheet-tone' as string]: paper.toneHex } : undefined}>
                 <h2 id="co-preview-title" className="co-h3 co-preview-title">{t('oa.sketchTitle')}</h2>
                 <div className="co-preview">
                   {/* Upload mode, step 1: the restoration sits under the photos and this box keeps the original for comparison.
                       From the materials step on it shows the restoration in the chosen paper, pen and ink, as the text mode does. */}
                   {order && sketch && (mode !== 'upload' || step > 0) ? (
                     <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp ink={ink?.hex} photos={mode === 'upload' ? photos : undefined}
-                      outdatedKey={mode === 'upload' ? 'co.restore.stale' : undefined} />
+                      notices={false} />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
                   ) : order && order.inputs.length ? (
@@ -1401,11 +1385,16 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <span className="co-hint">{t('co.previewEmpty')}</span>
                   )}
                 </div>
+                {/* What is said about the sketch sits under the box, never over the picture. */}
+                {order && sketch && (mode !== 'upload' || step > 0) && (redrawing ? (
+                  <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
+                ) : sketch.inputsChanged || (mode === 'upload' && restoreStale) ? (
+                  <span className="oa-stale oa-stale--flow co-rail-note" role="status">{t(mode === 'upload' ? 'co.restore.stale' : 'oa.outdated')}</span>
+                ) : null)}
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
                 {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
-                    {sketch && restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
                     {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
                     {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
                     {(!sketch || restoreStale || sketch.inputsChanged) && (
@@ -1437,26 +1426,21 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   />
                 )}
                 <PaperPhoto paper={paper} />
-                <div className="co-rail-body">
-                  <span className="co-est-title">{t('co.estimate')}</span>
-                  <div className="co-lines">
-                    <div className="co-line"><span>{t('co.sum.materials')}</span><span>{materialsLabel}</span></div>
-                    <div className="co-line"><span>{t('co.sum.qty')}</span><span>{qty}</span></div>
-                    {est && <div className="co-line"><span>{t('co.chars.label')}</span><span>{est.charsMin === est.charsMax ? est.charsMax : `${est.charsMin} – ${est.charsMax}`}</span></div>}
-                  </div>
-                  <div className="co-total-row">
-                    <span>{t('co.range')}</span>
-                    <span className="co-total">{range}</span>
-                  </div>
-                  {est && (
-                    <div className="co-eta">
-                      <div><span>{t('co.minDeposit')}</span><b>{est.minDepositPct}%</b></div>
-                    </div>
-                  )}
-                  {est && <span className="co-fine">{t(`co.basis.${est.basis}`)}</span>}
-                  {est && !est.materialsPriced && <span className="co-fine">{t('co.pickMaterialsHint')}</span>}
-                  <span className="co-fine">{t('co.fine')}</span>
-                </div>
+                <EstimateTicket
+                  paper={paper ? { name: paper.name, swatch: paper.toneHex } : null}
+                  pen={pen ? { name: pen.name } : null}
+                  ink={ink ? { name: ink.name, swatch: ink.hex } : null}
+                  fallback={materialsLabel}
+                  qty={qty}
+                  chars={charsLabel}
+                  priceMin={est?.priceMin ?? null}
+                  priceMax={est?.priceMax ?? null}
+                  notes={[
+                    est ? t(`co.basis.${est.basis}`) : '',
+                    est && !est.materialsPriced ? t('co.pickMaterialsHint') : '',
+                    t('co.fine'),
+                  ].filter(Boolean)}
+                />
               </aside>
             )}
             <Link to="/account/drafts" className="co-btn co-btn--line co-save">{t('co.saveExit')}</Link>

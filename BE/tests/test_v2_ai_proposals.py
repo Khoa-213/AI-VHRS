@@ -116,6 +116,36 @@ def test_a_read_only_turn_makes_no_proposal(client, cust, wcat, store, providers
     assert client.get(f"{API}/orders/{oid}/assistant/proposals", headers=cust).json() == []
 
 
+def test_an_answer_carries_the_catalog_it_looked_up_with_pictures(client, cust, wcat, store, providers):
+    oid, _ = _draft(client, cust, wcat)
+    providers["list"] = [Script("gemini", [_call("list_templates"), _call("list_materials"),
+                                           _call("list_materials", paper_type_id=wcat["gloss"]),
+                                           Reply("Bạn xem các thẻ bên dưới.", [], 3, 3)])]
+    r = _say(client, cust, oid, "Cho tôi xem mẫu chữ, giấy và bút")
+    assert r.status_code == 200, r.text
+    cat = r.json()["reply"]["catalog"]
+    assert r.json()["user"]["catalog"] is None
+    paper = next(p for p in cat["papers"] if p["id"] == wcat["gloss"])
+    assert {"image_url", "tone_hex", "size"} <= set(paper)
+    assert cat["paper_type_id"] == wcat["gloss"]
+    assert [p["id"] for p in cat["pens"]] == [wcat["gel"]]              # the fountain pen does not fit the glossy paper
+    assert cat["pens"][0]["inks"][0]["id"] == wcat["gel_ink"] and "hex_code" in cat["pens"][0]["inks"][0]
+    tpls = {t["id"]: t for t in cat["templates"]}
+    assert wcat["tpl"] in tpls and wcat["tpl_off"] not in tpls
+    assert tpls[wcat["tpl"]]["preview_url"]
+    # the history gives the same, and an answer without a lookup has none
+    msgs = client.get(f"{API}/orders/{oid}/assistant/messages", headers=cust).json()["messages"]
+    assert [m["catalog"] is not None for m in msgs] == [False, True]
+    assert msgs[1]["catalog"]["pens"] == cat["pens"]
+    # a material withdrawn since is left out when the conversation is read again
+    _sql("update ink_colors set is_active=false where id=:i returning 1", i=wcat["gel_ink"])
+    try:
+        again = client.get(f"{API}/orders/{oid}/assistant/messages", headers=cust).json()["messages"][1]["catalog"]
+    finally:                                                             # `wcat` is shared by the module
+        _sql("update ink_colors set is_active=true where id=:i returning 1", i=wcat["gel_ink"])
+    assert again["pens"] == [] and again["paper_type_id"] == wcat["gloss"]
+
+
 def test_a_failed_turn_after_a_tool_ran_leaves_the_order_unchanged_and_makes_no_proposal(client, cust, wcat, store, providers):
     oid, r1 = _draft(client, cust, wcat)
     before = _snapshot(client, cust, oid)
