@@ -2,10 +2,10 @@
 .cd{position:fixed;right:clamp(16px,2.4vw,28px);bottom:clamp(16px,2.4vw,28px);z-index:80;display:flex;flex-direction:column;align-items:flex-end;gap:14px;pointer-events:none}
 .cd>*{pointer-events:auto}
 
-.cd-fab{position:relative;width:58px;height:58px;border:none;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);cursor:pointer;box-shadow:0 10px 30px var(--sh-45);transition:background .2s,transform .2s}
-.cd-fab:hover{background:var(--accent-hover);transform:translateY(-2px)}
+.cd-fab{position:relative;width:58px;height:58px;border:none;border-radius:50%;display:grid;place-items:center;background:var(--accent-fill);color:var(--on-accent);cursor:pointer;box-shadow:0 10px 30px var(--sh-45);transition:background .2s,transform .2s}
+.cd-fab:hover{filter:brightness(1.08);transform:translateY(-2px)}
 .cd-fab:focus-visible{outline:2px solid var(--t1);outline-offset:3px}
-.cd-badge{min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:800;line-height:18px;text-align:center;flex:none}
+.cd-badge{min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:999px;background:var(--accent-fill);color:var(--on-accent);font-size:11px;font-weight:800;line-height:18px;text-align:center;flex:none}
 .cd-fab-badge{position:absolute;top:-2px;right:-2px;background:var(--danger);color:#fff;box-shadow:0 0 0 2px var(--bg)}
 
 .cd-panel{width:min(720px,calc(100vw - 32px));height:min(540px,calc(100vh - 120px));display:flex;flex-direction:column;background:var(--pop);border:1px solid var(--fx-1);border-radius:18px;box-shadow:0 24px 60px var(--sh-5);overflow:hidden;outline:none;animation:cd-in .2s ease-out}

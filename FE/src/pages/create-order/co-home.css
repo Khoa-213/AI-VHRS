@@ -53,7 +53,7 @@
 .co-root .co-step.cur{background:var(--btn-inv-bg);border-color:var(--btn-inv-bg)}
 .co-root .co-step.cur .co-step-label{color:var(--btn-inv-fg)}
 .co-root .co-step.cur .co-step-num{background:var(--btn-inv-fg);color:var(--btn-inv-bg)}
-.co-root .co-step.done .co-step-num{background:var(--accent);color:var(--on-accent)}
+.co-root .co-step.done .co-step-num{background:var(--accent-fill);color:var(--on-accent)}
 .co-root .co-step:disabled{opacity:.55}
 
 /* ---------- layout ---------- */
@@ -177,7 +177,7 @@
 .co-root .co-seg--how button{display:inline-flex;align-items:center;gap:8px;padding:11px 22px;font-size:14px;white-space:nowrap}
 .co-root .co-seg--how button:disabled{opacity:.5;cursor:not-allowed}
 .co-root .co-seg--how button:disabled:hover{color:var(--t3)}
-.co-root .co-how-icon{flex:none;width:16px;height:16px;color:var(--accent)}
+.co-root .co-how-icon{flex:none;width:16px;height:16px;color:var(--accent-pop-text)}
 .co-root .co-how-hint{margin:0;font-size:13px;line-height:1.5;color:var(--t4)}
 @media (max-width:420px){
   .co-root .co-seg--how{width:100%}
@@ -186,7 +186,7 @@
 
 /* What is still needed, or what comes next: sits beside the one filled button. */
 .co-root .co-need{display:inline-flex;align-items:center;gap:8px;font-size:13px;line-height:1.4;color:var(--t4);text-align:right}
-.co-root .co-need i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.co-root .co-need i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--accent-fill)}
 .co-root .co-need.ok i{background:var(--good)}
 .co-root .co-need b{font-weight:600;color:var(--t1)}
 @media (max-width:560px){
