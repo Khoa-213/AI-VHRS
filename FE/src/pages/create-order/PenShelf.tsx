@@ -69,15 +69,14 @@ function PenTile({ pen, on, onPick }: { pen: Pen; on: boolean; onPick: (id: numb
 }
 
 /**
- * One choice on the pen or ink shelf: a small paper swatch with a line drawn `widthMm` thick in `color` (dark pen ink
- * when not given), lifted on hover, raised with a ring and a tick when chosen.
+ * One pen on the shelf: a small paper swatch with a line drawn `widthMm` thick in dark ink,
+ * lifted on hover, raised with a ring and a tick when chosen.
  */
-export function LineTile({ on, onClick, title, widthMm, color, badge, name, price }: {
+function LineTile({ on, onClick, title, widthMm, badge, name, price }: {
   on: boolean
   onClick: () => void
   title?: string
   widthMm: number
-  color?: string | null
   badge?: string
   name: string
   price: string
@@ -86,7 +85,7 @@ export function LineTile({ on, onClick, title, widthMm, color, badge, name, pric
     <button type="button" className={`co-pentile${on ? ' on' : ''}`} aria-pressed={on} title={title} onClick={onClick}>
       <span className="co-pentile-card">
         <svg viewBox="0 0 86 56" aria-hidden="true">
-          <path d={SCRIBBLE} fill="none" stroke={color ?? 'currentColor'} strokeWidth={lineOf(widthMm)} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={SCRIBBLE} fill="none" stroke="currentColor" strokeWidth={lineOf(widthMm)} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         {badge && <span className="co-pentile-mm vh-mono" aria-hidden="true">{badge}</span>}
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
