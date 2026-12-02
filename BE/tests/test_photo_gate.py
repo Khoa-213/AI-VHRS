@@ -82,6 +82,16 @@ def _submit(client, h, oid):
     return client.post(f"{API}/orders/{oid}/submit", headers=h, json={"terms_accepted": True, "confirm_right_to_use": True})
 
 
+def test_the_assistant_reads_the_reasons_in_words_not_only_the_codes():
+    q = analyze_image(_jpg(cv2.GaussianBlur(_page(), (41, 41), 0))).as_quality_result(enforce=True)
+    seen = photo_gate.for_assistant(q)
+    assert seen["blocking"] and seen["blocking_reasons"] == [photo_gate.REASONS_VI[c] for c in seen["blocking"]]
+    assert "gate_signals" not in seen
+    ok = photo_gate.for_assistant(analyze_image(_jpg(_page())).as_quality_result(enforce=True))
+    assert "blocking_reasons" not in ok
+    assert photo_gate.for_assistant(None) == {}
+
+
 def test_a_refused_photo_stops_the_order_and_its_restoration(client, cust, catalog, storage, gate_on):
     oid = _new(client, cust, "OT1_COPY_RESTORE")["id"]
     _materials(client, cust, oid, catalog)

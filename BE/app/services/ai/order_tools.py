@@ -28,7 +28,7 @@ from app.repositories.orders import OrderRepository
 from app.services import audit
 
 log = logging.getLogger(__name__)
-from app.services import htr_hints
+from app.services import htr_hints, photo_gate
 from app.services import sketch_geometry as geo
 from app.services.ai import plain_text
 from app.services.ai.llm import ToolSpec
@@ -201,8 +201,7 @@ class OrderTools:
             out["restoration_mode"] = order.restoration_mode
             out["images"] = [{"n": n + 1, "quality_warning": bool(r.is_quality_warning),
                               "is_pdf": r.mime_type == "application/pdf",
-                              "quality": {k: v for k, v in (r.quality_result or {}).items()
-                                          if k in ("analysed", "sharpness", "brightness", "contrast", "reason", "issues", "blocking")}}
+                              "quality": photo_gate.for_assistant(r.quality_result)}
                              for n, r in enumerate(x for x in inputs if x.kind == OrderInputKind.ORIGINAL_IMAGE)]
         else:
             row = self._text_row(order)
