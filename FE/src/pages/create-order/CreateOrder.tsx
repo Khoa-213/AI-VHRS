@@ -25,6 +25,7 @@ import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
 import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
+import EstimateTicket from './EstimateTicket'
 import CloseUp from './CloseUp'
 import PaperShelf from './PaperShelf'
 import PlaceSettings from './PlaceSettings'
@@ -821,6 +822,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const materialsLabel = suggest
     ? (!leftToWorkshop ? picked : picked ? t('co.sum.suggestRest', { picked }) : t('co.sum.suggest'))
     : picked || t('co.sum.notChosen')
+  const charsLabel = est ? (est.charsMin === est.charsMax ? String(est.charsMax) : `${est.charsMin} – ${est.charsMax}`) : null
   const range = est ? (est.priceMin === est.priceMax ? fmt(est.priceMax) : `${fmt(est.priceMin)} – ${fmt(est.priceMax)}`) : '–'
   const saveLabel = pending > 0 || uploading > 0 ? t('co.saving') : order ? t('co.saved') : ''
   const rewrite = order?.status === 'NEED_INFO'
@@ -1280,7 +1282,6 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <dl className="oa-est-lines">
                       <div><dt>{t('co.sum.materials')}</dt><dd>{materialsLabel}</dd></div>
                       <div><dt>{t('co.sum.qty')}</dt><dd>{qty}</dd></div>
-                      {est && <div><dt>{t('co.minDeposit')}</dt><dd>{est.minDepositPct}%</dd></div>}
                     </dl>
                     <span className="oa-fine">{t(est && !est.materialsPriced ? 'co.pickMaterialsHint' : 'co.fine')}</span>
                   </details>
@@ -1340,7 +1341,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 onConsentNeeded={consentNeeded}
               />
             ) : (
-              <aside className="co-rail" aria-labelledby="co-preview-title">
+              <aside className="co-rail" aria-labelledby="co-preview-title" style={paper?.toneHex ? { ['--sheet-tone' as string]: paper.toneHex } : undefined}>
                 <h2 id="co-preview-title" className="co-h3 co-preview-title">{t('oa.sketchTitle')}</h2>
                 <div className="co-preview">
                   {/* Upload mode, step 1: the restoration sits under the photos and this box keeps the original for comparison.
@@ -1391,26 +1392,21 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   />
                 )}
                 <PaperPhoto paper={paper} />
-                <div className="co-rail-body">
-                  <span className="co-est-title">{t('co.estimate')}</span>
-                  <div className="co-lines">
-                    <div className="co-line"><span>{t('co.sum.materials')}</span><span>{materialsLabel}</span></div>
-                    <div className="co-line"><span>{t('co.sum.qty')}</span><span>{qty}</span></div>
-                    {est && <div className="co-line"><span>{t('co.chars.label')}</span><span>{est.charsMin === est.charsMax ? est.charsMax : `${est.charsMin} – ${est.charsMax}`}</span></div>}
-                  </div>
-                  <div className="co-total-row">
-                    <span>{t('co.range')}</span>
-                    <span className="co-total">{range}</span>
-                  </div>
-                  {est && (
-                    <div className="co-eta">
-                      <div><span>{t('co.minDeposit')}</span><b>{est.minDepositPct}%</b></div>
-                    </div>
-                  )}
-                  {est && <span className="co-fine">{t(`co.basis.${est.basis}`)}</span>}
-                  {est && !est.materialsPriced && <span className="co-fine">{t('co.pickMaterialsHint')}</span>}
-                  <span className="co-fine">{t('co.fine')}</span>
-                </div>
+                <EstimateTicket
+                  paper={paper ? { name: paper.name, swatch: paper.toneHex } : null}
+                  pen={pen ? { name: pen.name } : null}
+                  ink={ink ? { name: ink.name, swatch: ink.hex } : null}
+                  fallback={materialsLabel}
+                  qty={qty}
+                  chars={charsLabel}
+                  priceMin={est?.priceMin ?? null}
+                  priceMax={est?.priceMax ?? null}
+                  notes={[
+                    est ? t(`co.basis.${est.basis}`) : '',
+                    est && !est.materialsPriced ? t('co.pickMaterialsHint') : '',
+                    t('co.fine'),
+                  ].filter(Boolean)}
+                />
               </aside>
             )}
             <Link to="/account/drafts" className="co-btn co-btn--line co-save">{t('co.saveExit')}</Link>

@@ -524,6 +524,7 @@ export const ja: Record<Key, string> = {
   "co.piece": "{n}枚",
   "co.pieces": "{n}枚",
   "co.estimate": "即時見積もり",
+  "co.est.live": "選択に合わせて更新",
   "co.fine": "概算です。正式な見積もりは、工房が注文を確認した後にお送りします。",
   "co.included": "込み",
   "ds.back": "注文に戻る",
