@@ -6,10 +6,10 @@ import { useEffect, useRef, useState } from 'react'
 import PhoneVerify from '../../components/account/PhoneVerify'
 import CustomerFrame from '../../components/layout/CustomerFrame'
 import { ORDER_HREF } from '../../constants'
-import { STATUS_COLOR, orderLink } from '../../constants/orderStatus'
+import { GROUPS, statusesOf, type StatusGroup } from '../../constants/orderStatus'
 import { useAsync } from '../../hooks/useAsync'
-import { LANGS, setLang, useLang, useLocale, useT } from '../../i18n'
-import { Link, navigate } from '../../router/router'
+import { LANGS, setLang, useLang, useT } from '../../i18n'
+import { Link, navigate, useSearch } from '../../router/router'
 import { SENT, listOrders, orderErrorKey, type Order, errText } from '../../services/orders'
 import { setTheme, useTheme } from '../../store/theme'
 import { authErrorKey } from '../../services/api'
@@ -17,12 +17,14 @@ import { PHONE_RULE, cleanPhone } from '../../services/auth'
 import {
   saveAccount, signOut, updateProfile, useProfile, useUser,
 } from '../../store/store'
-import { fmt } from '../../utils/format'
 import { shrinkImage } from '../../utils/shrinkImage'
-import { draftPathFor } from '../create-order/draft'
 import DraftsSection from './DraftsSection'
+import OrderRow from './OrderRow'
 import '../create-order/co-home.css'
 import './account.css'
+
+/** How many sent orders each state group holds. */
+type GroupCounts = Record<StatusGroup, number>
 
 export type Section = 'overview' | 'profile' | 'preferences' | 'orders' | 'drafts'
 const CUSTOMER_ONLY: Section[] = ['overview', 'orders', 'drafts']
@@ -129,15 +131,29 @@ export default function Account({ section }: { section: Section }) {
   )
 }
 
-/** The landing page of the account: what to do next, and the latest orders and drafts at a glance. */
+/** The landing page of the account: a board of the states (what waits for the customer, what the workshop is doing, what
+ *  is done, what is not sent yet), then what waits for the customer, the drafts and the latest orders. */
 function OverviewSection({ counts }: { counts: { orders: number; drafts: number } | null | undefined }) {
   const t = useT()
-  const locale = useLocale()
   const user = useUser()
-  const recent = useAsync(() => listOrders({ status: SENT, pageSize: 3 }), [])
+  const board = useAsync(async () => {
+    const [action, workshop, done] = await Promise.all((['action', 'workshop', 'done'] as const).map((g) => listOrders({ status: statusesOf(g), pageSize: 1 })))
+    return { action: action.total, workshop: workshop.total, done: done.total }
+  }, [])
+  const waiting = useAsync(() => listOrders({ status: statusesOf('action'), pageSize: 3 }), [])
+  // the latest of the rest: what waits for the customer is already listed above
+  const recent = useAsync(() => listOrders({ status: SENT.filter((x) => !statusesOf('action').includes(x)), pageSize: 3 }), [])
   const drafts = useAsync(() => listOrders({ status: 'DRAFT', pageSize: 2 }), [])
+  const mine: Order[] = waiting.data?.items ?? []
   const orders: Order[] = recent.data?.items ?? []
   const open: Order[] = drafts.data?.items ?? []
+  const moreWaiting = (board.data?.action ?? 0) > mine.length
+  const tiles: { id: StatusGroup | 'draft'; n: number | undefined; to: string; label: string }[] = [
+    { id: 'action', n: board.data?.action, to: '/account/orders?g=action', label: t('acct.g.action') },
+    { id: 'workshop', n: board.data?.workshop, to: '/account/orders?g=workshop', label: t('acct.g.workshop') },
+    { id: 'done', n: board.data?.done, to: '/account/orders?g=done', label: t('acct.g.done') },
+    { id: 'draft', n: counts?.drafts, to: '/account/drafts', label: t('acct.ov.drafts') },
+  ]
   return (
     <>
       {!user?.phone && (
@@ -147,15 +163,27 @@ function OverviewSection({ counts }: { counts: { orders: number; drafts: number 
         </div>
       )}
 
-      <div className="ac-tiles">
-        <Link to="/account/orders" className="ac-tile">
-          <span className="ac-tile-n">{counts?.orders ?? '–'}</span>
-          <span className="ac-tile-k">{t('acct.ov.orders')}</span>
-        </Link>
-        <Link to="/account/drafts" className="ac-tile">
-          <span className="ac-tile-n">{counts?.drafts ?? '–'}</span>
-          <span className="ac-tile-k">{t('acct.ov.drafts')}</span>
-        </Link>
+      <ul className="ac-board">
+        {tiles.map((x, i) => (
+          <li key={x.id} style={{ '--i': i } as React.CSSProperties}>
+            <Link to={x.to} className={`ac-stat ac-stat--${x.id}${x.n ? ' has' : ''}`}>
+              <span className="ac-stat-n">{x.n ?? '–'}</span>
+              <span className="ac-stat-k"><i aria-hidden="true" />{x.label}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      <div className="ac-block">
+        <div className="ac-h2-row">
+          <h2 className="ac-h3">{t('acct.ov.needYou')}</h2>
+          {moreWaiting && <Link to="/account/orders?g=action" className="vh-link">{t('acct.ov.viewAll')}</Link>}
+        </div>
+        {mine.length ? (
+          <ul className="ac-orders">{mine.map((o) => <li key={o.id}><OrderRow order={o} /></li>)}</ul>
+        ) : (
+          !waiting.loading && <p className="ac-clear">{t('acct.ov.allClear')}</p>
+        )}
       </div>
 
       <div className="ac-block">
@@ -164,19 +192,7 @@ function OverviewSection({ counts }: { counts: { orders: number; drafts: number 
           {open.length > 0 && <Link to="/account/drafts" className="vh-link">{t('acct.ov.viewAll')}</Link>}
         </div>
         {open.length ? (
-          <ul className="ac-orders">
-            {open.map((d) => (
-              <li key={d.id}>
-                <Link to={draftPathFor(d.id)} className="ac-order">
-                  <span className="ac-order-main">
-                    <span className="ac-order-title">{t(`ot.${d.type}`)}</span>
-                    <span className="vh-mono ac-order-meta">{d.code} · {new Date(d.savedAt).toLocaleDateString(locale)}</span>
-                  </span>
-                  <span className="co-btn co-btn--line co-btn--sm">{t('dr.continue')}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <ul className="ac-orders">{open.map((d) => <li key={d.id}><OrderRow order={d} /></li>)}</ul>
         ) : (
           !drafts.loading && <p className="ac-muted">{t('acct.ov.noDrafts')}</p>
         )}
@@ -188,19 +204,7 @@ function OverviewSection({ counts }: { counts: { orders: number; drafts: number 
           {orders.length > 0 && <Link to="/account/orders" className="vh-link">{t('acct.ov.viewAll')}</Link>}
         </div>
         {orders.length ? (
-          <ul className="ac-orders">
-            {orders.map((o) => (
-              <li key={o.id}>
-                <Link to={orderLink(o.id, o.status)} className="ac-order">
-                  <span className="ac-order-main">
-                    <span className="ac-order-title">{t(`ot.${o.type}`)} × {o.quantity}</span>
-                    <span className="vh-mono ac-order-meta">{o.code} · {new Date(o.submittedAt ?? o.createdAt).toLocaleDateString(locale)}</span>
-                  </span>
-                  <span className="vh-chip" style={{ color: STATUS_COLOR[o.status] }}>{t(`os.${o.status}`)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <ul className="ac-orders">{orders.map((o) => <li key={o.id}><OrderRow order={o} /></li>)}</ul>
         ) : (
           !recent.loading && (
             <div className="ac-empty">
@@ -447,44 +451,50 @@ function PreferencesSection() {
   )
 }
 
+/** Sent orders, split by who has the next move (`?g=action|workshop|done|closed`, none = all). */
 function OrdersSection() {
   const t = useT()
-  const locale = useLocale()
+  const search = useSearch()
+  const asked = new URLSearchParams(search).get('g') as StatusGroup | null
+  const group = asked && GROUPS.includes(asked) ? asked : null
   const [page, setPage] = useState(1)
-  const list = useAsync(() => listOrders({ status: SENT, page, pageSize: 10 }), [page])
+  const [shownGroup, setShownGroup] = useState(group)
+  if (shownGroup !== group) { setShownGroup(group); setPage(1) }
+  const counts = useAsync(async () => {
+    const pages = await Promise.all(GROUPS.map((g) => listOrders({ status: statusesOf(g), pageSize: 1 })))
+    const out: GroupCounts = { action: 0, workshop: 0, done: 0, closed: 0 }
+    GROUPS.forEach((g, i) => { out[g] = pages[i].total })
+    return out
+  }, [])
+  const list = useAsync(() => listOrders({ status: group ? statusesOf(group) : SENT, page, pageSize: 10 }), [page, group])
   const orders: Order[] = list.data?.items ?? []
   const total = list.data?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / 10))
+  const all = counts.data ? GROUPS.reduce((n, g) => n + counts.data![g], 0) : undefined
+  const tabs: { id: StatusGroup | null; n: number | undefined }[] = [{ id: null, n: all }, ...GROUPS.map((g) => ({ id: g, n: counts.data?.[g] }))]
   return (
     <>
       <div className="ac-h2-row">
         <h2 className="ac-h2">{t('acct.o.title')}</h2>
         {total > 0 && <span className="vh-mono ac-count">{t('acct.o.count', { n: total })}</span>}
       </div>
+      <nav className="ac-tabs" aria-label={t('acct.g.filter')}>
+        {tabs.map((x) => (
+          <Link key={x.id ?? 'all'} to={x.id ? `/account/orders?g=${x.id}` : '/account/orders'} className={`ac-tab ac-tab--${x.id ?? 'all'}${group === x.id ? ' on' : ''}`} aria-current={group === x.id ? 'page' : undefined}>
+            {t(`acct.g.${x.id ?? 'all'}`)}
+            {x.n !== undefined && <span className="vh-mono">{x.n}</span>}
+          </Link>
+        ))}
+      </nav>
       {list.loading && !list.data && <p className="vh-lede" role="status">{t('co.loading')}</p>}
       {!!list.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(list.error))}</p>}
       {orders.length ? (
-        <ul className="ac-orders">
-          {orders.map((o) => (
-            <li key={o.id}>
-              <Link to={orderLink(o.id, o.status)} className="ac-order">
-                <span className="ac-order-main">
-                  <span className="ac-order-title">{t(`ot.${o.type}`)} × {o.quantity}</span>
-                  <span className="vh-mono ac-order-meta">{o.code} · {new Date(o.submittedAt ?? o.createdAt).toLocaleDateString(locale)}</span>
-                </span>
-                <span className="vh-chip" style={{ color: STATUS_COLOR[o.status] }}>{t(`os.${o.status}`)}</span>
-                <span className="vh-mono ac-order-total">
-                  {o.total !== null ? fmt(o.total) : o.estMax !== null ? (o.estMin === o.estMax ? fmt(o.estMax) : `${fmt(o.estMin ?? 0)} – ${fmt(o.estMax)}`) : ''}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <ul className="ac-orders">{orders.map((o) => <li key={o.id}><OrderRow order={o} showTotal /></li>)}</ul>
       ) : (
         !list.loading && (
           <div className="ac-empty">
-            <b>{t('acct.o.emptyTitle')}</b>
-            <span>{t('acct.o.emptyBody')}</span>
+            <b>{group ? t('acct.o.emptyGroup') : t('acct.o.emptyTitle')}</b>
+            {!group && <span>{t('acct.o.emptyBody')}</span>}
           </div>
         )
       )}
