@@ -341,6 +341,12 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-12-02 – Trợ lý AI không nói mã kỹ thuật với khách; sửa địa chỉ Render trong `DEPLOY.md` (không đổi DB, không đổi API)**. Chủ dự án gửi một câu trả lời của trợ lý có câu "ảnh thứ 2 bị quá mờ (`TOO_BLURRY`)".
+  - Dữ liệu ảnh mà trợ lý đọc (`photo_gate.for_assistant`, dùng chung cho trợ lý của đơn và của studio) có thêm `blocking_reasons`, là lý do bằng lời.
+  - Lời nhắc có thêm luật: không viết mã viết hoa, tên công cụ, tên trường hay id vào câu trả lời. Đây là luật cho mô hình, không phải bộ lọc, nên vẫn cần xem lại các câu trả lời thật.
+  - `DEPLOY.md` và chú thích trong `config.py` đổi `ai-vhrs-be.onrender.com` thành `ai-vhrs.onrender.com` (địa chỉ đang chạy).
+  - Test mới: `test_photo_gate.py::test_the_assistant_reads_the_reasons_in_words_not_only_the_codes`. Các test trợ lý và cổng ảnh chạy CỤC BỘ: 50 passed.
+
 - **2026-12-02 – Chat trợ lý AI kèm danh sách vật tư / mẫu chữ có hình để khách chọn (không đổi DB; API chỉ thêm `reply.catalog`; `docs/FE_API_GUIDE.md` 7z-19)** (chủ dự án: "FE muốn thể hiện hình ảnh cho giấy bút mực trong đoạn chat của người dùng với AI trợ lý, chỉnh BE để FE có thể lấy được giao diện").
   - `api/v1/order_assistant.py`: mỗi tin trả lời có `catalog` = những gì trợ lý đã tra bằng `list_materials` / `list_templates` trong tin đó. Gồm giấy, hoặc bút kèm màu mực của một giấy, hoặc mẫu chữ; cùng dạng `/catalog/*` nên có ảnh. Danh sách đọc lại từ danh mục mỗi lần trả, kể cả khi xem lại lịch sử chat; thứ đã ngừng bán không còn. Mở lịch sử chat thì mỗi loại chỉ đọc danh mục một lần.
   - Lời nhắc trợ lý trên đơn (luật 2): sau khi tra, không chép lại cả danh sách kèm id, chỉ mời khách chọn ở các thẻ bên dưới và gợi ý 1–3 lựa chọn. Cần phát hành cùng phần FE vẽ thẻ.

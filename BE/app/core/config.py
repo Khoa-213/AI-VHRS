@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     public_web_url: str | None = None
     # U8: page of the web app that shows GET /api/v1/verify/{code}; the certificate card's QR code points to {url}/{code}
     public_verify_url: str = "http://localhost:5173/verify"
-    # Public base URL of this API (e.g. https://ai-vhrs-be.onrender.com); the gateways call back to {base}/api/v1/webhooks/...
+    # Public base URL of this API (e.g. https://ai-vhrs.onrender.com); the gateways call back to {base}/api/v1/webhooks/...
     public_base_url: str | None = None
     payment_expire_minutes: int = 15
     vnpay_tmn_code: str | None = None
