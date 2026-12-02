@@ -28,6 +28,7 @@ import QuickTextStyle from './QuickTextStyle'
 import EstimateTicket from './EstimateTicket'
 import CloseUp from './CloseUp'
 import PaperShelf from './PaperShelf'
+import PenShelf from './PenShelf'
 import PlaceSettings from './PlaceSettings'
 import Shelf from './Shelf'
 import TextStyleBar from './TextStyleBar'
@@ -1182,18 +1183,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   <div className="co-group">
                     <span className="co-group-label">2. {t('co.pen')}</span>
                     {!paperId && <span className="co-hint">{t(suggest ? 'co.skipHint' : 'co.pickPaperFirst')}</span>}
-                    <div className="co-tray co-tray--4">
-                      {(paperId ? pens.data ?? [] : []).map((o) => (
-                        <button key={o.id} className={`co-opt co-opt--pen${penId === o.id ? ' on' : ''}`} onClick={() => pickPen(o.id)}>
-                          <span className="co-nib"><span style={{ height: Math.max(1, Math.min(10, o.strokeWidthMm * 6)) }} /></span>
-                          <span className="co-choice-text">
-                            <span className="co-opt-name">{o.name}</span>
-                            <span className="co-opt-sub">{t(`pen.${o.category}`)} · {t('co.penSpec', { mm: o.strokeWidthMm })}</span>
-                            <span className="co-price">{o.surcharge ? '+' + fmt(o.surcharge) : t('co.included')}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                    {!!paperId && <PenShelf pens={pens.data ?? []} penId={penId} onPick={pickPen} />}
                     {!!paperId && !pens.loading && !pens.data?.length && <span className="co-hint">{t('co.noPens')}</span>}
                   </div>
 
