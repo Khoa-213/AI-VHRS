@@ -29,6 +29,7 @@ import EstimateTicket from './EstimateTicket'
 import CloseUp from './CloseUp'
 import PaperShelf from './PaperShelf'
 import PenShelf from './PenShelf'
+import InkShelf from './InkShelf'
 import PlaceSettings from './PlaceSettings'
 import Shelf from './Shelf'
 import TextStyleBar from './TextStyleBar'
@@ -1190,15 +1191,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   <div className="co-group">
                     <span className="co-group-label">3. {t('co.ink')}</span>
                     {!penId && <span className="co-hint">{t(suggest ? 'co.skipHint' : 'co.pickPenFirst')}</span>}
-                    <div className="co-inks">
-                      {(penId ? inks.data ?? [] : []).map((o) => (
-                        <button key={o.id} className={`co-ink${inkId === o.id ? ' on' : ''}`} onClick={() => pickInk(o.id)} aria-pressed={inkId === o.id}>
-                          <span className="co-ink-dot" style={{ background: o.hex ?? 'var(--t5)' }} />
-                          <span className="co-ink-name">{o.name}</span>
-                          {o.unitPrice > 0 && <span className="co-price">+{fmt(o.unitPrice)}</span>}
-                        </button>
-                      ))}
-                    </div>
+                    {!!penId && <InkShelf inks={inks.data ?? []} inkId={inkId} penWidthMm={pen?.strokeWidthMm ?? null} onPick={pickInk} />}
                     {!!penId && inks.loading && <span className="co-hint">{t('co.loading')}</span>}
                     {!!penId && !inks.loading && !inks.data?.length && <span className="co-hint">{t('co.noInks')}</span>}
                   </div>

@@ -25,3 +25,6 @@
   .co-pentile:hover .co-pentile-card,.co-pentile.on .co-pentile-card{transform:none}
   .co-pentile:hover .co-pentile-card path{animation:none}
 }
+
+/* The chosen ink's line under the shelf (InkShelf.tsx): a round drop of its colour. */
+.co-ink-dot--round{border-radius:50%}

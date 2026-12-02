@@ -56,22 +56,43 @@ export default function PenShelf({ pens, penId, onPick }: {
 function PenTile({ pen, on, onPick }: { pen: Pen; on: boolean; onPick: (id: number) => void }) {
   const t = useT()
   return (
-    <button
-      type="button"
-      className={`co-pentile${on ? ' on' : ''}`}
-      aria-pressed={on}
-      title={`${t(`pen.${pen.category}`)} · ${t('co.penSpec', { mm: pen.strokeWidthMm })}`}
+    <LineTile
+      on={on}
       onClick={() => onPick(pen.id)}
-    >
+      title={`${t(`pen.${pen.category}`)} · ${t('co.penSpec', { mm: pen.strokeWidthMm })}`}
+      widthMm={pen.strokeWidthMm}
+      badge={`${pen.strokeWidthMm} mm`}
+      name={pen.name}
+      price={pen.surcharge ? '+' + fmt(pen.surcharge) : t('co.included')}
+    />
+  )
+}
+
+/**
+ * One choice on the pen or ink shelf: a small paper swatch with a line drawn `widthMm` thick in `color` (dark pen ink
+ * when not given), lifted on hover, raised with a ring and a tick when chosen.
+ */
+export function LineTile({ on, onClick, title, widthMm, color, badge, name, price }: {
+  on: boolean
+  onClick: () => void
+  title?: string
+  widthMm: number
+  color?: string | null
+  badge?: string
+  name: string
+  price: string
+}) {
+  return (
+    <button type="button" className={`co-pentile${on ? ' on' : ''}`} aria-pressed={on} title={title} onClick={onClick}>
       <span className="co-pentile-card">
         <svg viewBox="0 0 86 56" aria-hidden="true">
-          <path d={SCRIBBLE} fill="none" stroke="currentColor" strokeWidth={lineOf(pen.strokeWidthMm)} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={SCRIBBLE} fill="none" stroke={color ?? 'currentColor'} strokeWidth={lineOf(widthMm)} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        <span className="co-pentile-mm vh-mono" aria-hidden="true">{`${pen.strokeWidthMm} mm`}</span>
+        {badge && <span className="co-pentile-mm vh-mono" aria-hidden="true">{badge}</span>}
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
       </span>
-      <span className="co-ptile-name">{pen.name}</span>
-      <span className="co-ptile-price">{pen.surcharge ? '+' + fmt(pen.surcharge) : t('co.included')}</span>
+      <span className="co-ptile-name">{name}</span>
+      <span className="co-ptile-price">{price}</span>
     </button>
   )
 }
