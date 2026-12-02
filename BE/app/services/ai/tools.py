@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from app.core.errors import AppError
 from app.models.studio import StudioDraft
+from app.services import photo_gate
 from app.services.ai.llm import ToolSpec
 from app.services.studio import StudioService
 
@@ -125,8 +126,8 @@ class StudioTools:
         else:
             out.update({"restoration_mode": c.get("restoration_mode"),
                         "images": [{"n": n + 1, "quality_warning": bool(i.get("is_quality_warning")),
-                                    "quality": {k: v for k, v in (i.get("quality_result") or {}).items()
-                                                if k in ("analysed", "sharpness", "brightness", "contrast", "chars_min", "chars_max", "reason", "issues", "blocking")}}
+                                    "quality": photo_gate.for_assistant(i.get("quality_result"),
+                                                                        extra=("chars_min", "chars_max"))}
                                    for n, i in enumerate(c.get("images") or [])]})
         return out
 
