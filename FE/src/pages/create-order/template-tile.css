@@ -9,7 +9,7 @@
 .co-ftile-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
 
 .co-ftile:hover:not(:disabled) .co-ftile-slip{transform:translateY(-5px) rotate(-1.5deg);box-shadow:0 2px 4px var(--sh-5),0 14px 24px color-mix(in srgb,var(--sh-5) 80%,transparent)}
-.co-ftile.on .co-ftile-slip{transform:translateY(-6px);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent),0 16px 26px color-mix(in srgb,var(--sh-5) 90%,transparent)}
+.co-ftile.on .co-ftile-slip{transform:translateY(-6px);box-shadow:0 0 0 1px var(--accent),0 16px 26px color-mix(in srgb,var(--sh-5) 90%,transparent)}
 .co-ftile.on .co-ftile-name{color:var(--accent-text)}
 .co-ftile.off{opacity:.5;cursor:not-allowed}
 .co-ftile:focus-visible{outline:none}
