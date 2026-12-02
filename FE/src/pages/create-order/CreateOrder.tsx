@@ -1007,7 +1007,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             placeholder={t('co.placeholder')}
                             onChange={(e) => changeText(e.target.value)}
                           />
-                          <div className="co-meta vh-mono">
+                          <div className="co-meta">
                             <span>{t('co.chars', { n: text.length })}</span>
                             <span>{est ? t('co.charsCounted', { min: est.charsMin, max: est.charsMax }) : ''}</span>
                           </div>
@@ -1120,7 +1120,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           </svg>
                         </span>
                         <span className="co-drop-title">{t('co.dropPhoto')}</span>
-                        <span className="co-meta vh-mono">{t('co.dropMeta', { mb: MAX_UPLOAD_MB })}</span>
+                        <span className="co-meta">{t('co.dropMeta', { mb: MAX_UPLOAD_MB })}</span>
                       </label>
                       {uploading > 0 && <p className="co-hint" role="status">{t('co.uploading')}</p>}
                       {aiOn && <p className="co-hint">{t('oa.photoHint')}</p>}
@@ -1174,7 +1174,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                       </div>
                       <div className="co-sheet-text">
                         <span className="co-sheet-title">{t(strokes > 0 ? 'co.drawReady' : 'co.drawNone')}</span>
-                        <span className="co-meta vh-mono">{t(strokes === 1 ? 'co.stroke' : 'co.strokes', { n: strokes })}</span>
+                        <span className="co-meta">{t(strokes === 1 ? 'co.stroke' : 'co.strokes', { n: strokes })}</span>
                         <button className="co-btn co-btn--solid co-btn--sm" disabled={busy} onClick={() => void openCanvas()}>
                           {t(strokes > 0 ? 'co.editCanvas' : 'co.openCanvas')}
                         </button>

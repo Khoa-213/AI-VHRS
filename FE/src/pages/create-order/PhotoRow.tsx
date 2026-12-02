@@ -130,7 +130,7 @@ export default function PhotoRow({
       )}
 
       {q && num(q.chars_estimate) !== null && (
-        <p className="co-meta vh-mono">
+        <p className="co-meta">
           {t('co.photoRead', {
             min: num(q.chars_min) ?? 0, max: num(q.chars_max) ?? 0,
             sharp: Math.round(num(q.sharpness) ?? 0), light: Math.round(num(q.brightness) ?? 0),

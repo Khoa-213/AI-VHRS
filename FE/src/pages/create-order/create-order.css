@@ -53,7 +53,7 @@
 .co-text{box-sizing:border-box;width:100%;min-height:150px;padding:18px 20px;border:none;background:linear-gradient(135deg,transparent,var(--tray));color:var(--t1);font-family:inherit;font-size:16px;line-height:1.6;resize:vertical;outline:none;transition:box-shadow .2s}
 .co-text::placeholder{color:var(--t6)}
 .co-text:focus{box-shadow:0 0 0 2px var(--accent)}
-.co-meta{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--t5)}
+.co-meta{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--t5)}
 .co-font{align-items:center;text-align:center}
 .co-font-sample{font-size:30px;line-height:1.1;color:var(--t1)}
 .co-font-name{font-size:12px;font-weight:700;color:var(--t5)}
