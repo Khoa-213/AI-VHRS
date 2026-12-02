@@ -1,12 +1,17 @@
-/* The AI assistant inside Create Order, in the Untitled UI assistant style: a white card with a hairline border, a header
-   with the assistant's avatar and icon actions, messages with an avatar, a name and a time, a bordered composer with its
-   toolbar under the text. Tokens only, so dark mode follows the theme. */
+/* The AI assistant inside Create Order: a rounded card whose border runs like the sign-in card's, a header with the
+   assistant's avatar and icon actions, messages with an avatar, a name and a time, a composer with its toolbar under the
+   text. Inside, nothing is boxed by hairlines: soft fills and round shapes only. Tokens, so dark mode follows the theme. */
 
-.oa{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--surface);border:1px solid var(--line-strong);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(10,13,18,.05),0 12px 24px -16px rgba(10,13,18,.18)}
+@property --oa-border-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
+/* The panel's border runs like the sign-in card's (sign-in-dialog.css): a light orbits a soft gradient ring. */
+.oa{--oa-fill:color-mix(in srgb,var(--t1) 4.5%,var(--surface));position:relative;display:flex;flex-direction:column;min-width:0;border:2px solid transparent;border-radius:28px;overflow:hidden;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--oa-border-angle),transparent 0deg 245deg,#729dff55 275deg,#ad83f5 308deg,#f291ae 330deg,#fff3fb 346deg,#fff 352deg,transparent 357deg 360deg) border-box,linear-gradient(135deg,#729dff66,#ad83f566,#f291ae66) border-box;box-shadow:0 0 16px #ad83f51f,0 18px 40px -24px rgba(10,13,18,.35);animation:oa-border-orbit 4s linear infinite,oa-border-glow 4s ease-in-out infinite}
+@keyframes oa-border-orbit{to{--oa-border-angle:360deg}}
+@keyframes oa-border-glow{0%,100%{box-shadow:0 0 12px #729dff26,0 18px 40px -24px rgba(10,13,18,.35)}50%{box-shadow:0 0 22px #ad83f540,0 0 38px #f291ae1f,0 18px 40px -24px rgba(10,13,18,.35)}}
+@media (prefers-reduced-motion:reduce){.oa{animation:none}}
 .oa-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* Header: avatar, title and the conversation's name, icon actions. */
-.oa-head{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--line-strong);color:var(--t1)}
+.oa-head{display:flex;align-items:center;gap:10px;padding:14px 14px 8px 18px;color:var(--t1)}
 .oa-avatar{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--btn-inv-bg);color:var(--accent);font-size:18px;box-shadow:0 0 0 4px color-mix(in srgb,var(--t1) 6%,transparent)}
 .oa-avatar--sm{width:30px;height:30px;font-size:15px;box-shadow:none}
 .oa-head-text{flex:1;display:flex;flex-direction:column;min-width:0;line-height:1.3}
@@ -14,17 +19,17 @@
 .oa-head-text span{font-size:12.5px;color:var(--t5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .oa-tools{flex:none;display:flex;align-items:center;gap:2px}
 .oa-tools-sep{width:1px;height:20px;margin:0 4px;background:var(--line-strong)}
-.oa-tool{display:inline-grid;place-items:center;grid-auto-flow:column;gap:6px;min-width:32px;height:32px;padding:0 7px;border:0;border-radius:8px;background:transparent;color:var(--t4);font-family:inherit;font-size:16px;cursor:pointer;transition:background .15s,color .15s}
+.oa-tool{display:inline-grid;place-items:center;grid-auto-flow:column;gap:6px;min-width:32px;height:32px;padding:0 7px;border:0;border-radius:999px;background:transparent;color:var(--t4);font-family:inherit;font-size:16px;cursor:pointer;transition:background .15s,color .15s}
 .oa-tool:hover:not(:disabled),.oa-tool.on{background:var(--tray);color:var(--t1)}
 .oa-tool:disabled{opacity:.4;cursor:not-allowed}
 .oa-tool:focus-visible{outline:2px solid var(--t1);outline-offset:1px}
-.oa-tool--new{margin-left:4px;padding:0 11px;border:1px solid var(--line-strong);background:var(--surface);color:var(--t2);box-shadow:0 1px 2px rgba(10,13,18,.05)}
+.oa-tool--new{margin-left:4px;padding:0 13px;background:var(--oa-fill);color:var(--t2)}
 .oa-tool-label{font-size:13px;font-weight:600;white-space:nowrap}
 
 /* Who the panel talks to: the assistant or the workshop staff. */
 .oa-tools[hidden],.oa-foot[hidden]{display:none}
-.oa-who{display:flex;gap:4px;margin:12px 16px 0;padding:4px;border-radius:10px;background:var(--tray)}
-.oa-who button{flex:1 1 0;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:34px;padding:6px 10px;border:0;border-radius:7px;background:transparent;color:var(--t3);font-family:inherit;font-size:13px;font-weight:600;line-height:1.3;text-align:center;cursor:pointer;transition:background .15s,color .15s}
+.oa-who{display:flex;gap:4px;margin:6px 16px 0;padding:4px;border-radius:999px;background:var(--oa-fill)}
+.oa-who button{flex:1 1 0;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:34px;padding:6px 10px;border:0;border-radius:999px;background:transparent;color:var(--t3);font-family:inherit;font-size:13px;font-weight:600;line-height:1.3;text-align:center;cursor:pointer;transition:background .15s,color .15s}
 .oa-who button svg{flex:none;font-size:15px}
 .oa-who button:hover{color:var(--t1)}
 .oa-who button.on{background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
@@ -32,21 +37,21 @@
 
 /* The staff side: a note about the draft, the chats of the sent orders, then one thread. */
 .oa-staff{flex:1 1 auto;display:flex;flex-direction:column;gap:10px;min-height:220px;max-height:min(70vh,680px);padding:14px 16px 16px;overflow-y:auto}
-.oa-staff-note{margin:0;padding:10px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--bg);font-size:13px;line-height:1.5;color:var(--t3)}
+.oa-staff-note{margin:0;padding:10px 14px;border-radius:16px;background:var(--oa-fill);font-size:13px;line-height:1.5;color:var(--t3)}
 .oa-staff-list{display:flex;flex-direction:column;gap:2px}
 .oa-staff-head{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px;color:var(--t1)}
 .oa-staff-view{margin-left:auto;font-size:13px;white-space:nowrap}
 
 /* The estimated price: one line, opens to the details. */
-.oa-est{margin:12px 16px 0;border:1px solid var(--line-strong);border-radius:12px;background:var(--bg)}
-.oa-est > summary{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 12px;font-size:13px;color:var(--t4);cursor:pointer;list-style:none}
+.oa-est{margin:10px 16px 0;border-radius:18px;background:var(--oa-fill)}
+.oa-est > summary{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:10px 16px;font-size:13px;color:var(--t4);cursor:pointer;list-style:none}
 .oa-est > summary::-webkit-details-marker{display:none}
 .oa-est > summary::after,.oa-prop > summary::after{content:'';flex:none;align-self:center;width:6px;height:6px;margin:0 2px 3px 2px;border-right:1.5px solid var(--t4);border-bottom:1.5px solid var(--t4);transform:rotate(45deg);transition:transform .2s}
 .oa-est[open] > summary::after,.oa-prop[open] > summary::after{margin-bottom:-3px;transform:rotate(-135deg)}
-.oa-est > summary:focus-visible{outline:2px solid var(--t1);outline-offset:-2px;border-radius:12px}
+.oa-est > summary:focus-visible{outline:2px solid var(--t1);outline-offset:-2px;border-radius:18px}
 .oa-est-total{margin-left:auto;font-size:16px;font-weight:700;letter-spacing:-.01em;color:var(--t1);text-align:right;overflow-wrap:anywhere}
 .oa-est[open]{padding-bottom:10px}
-.oa-est > :not(summary){margin-inline:12px}
+.oa-est > :not(summary){margin-inline:16px}
 .oa-est-lines{display:flex;flex-wrap:wrap;gap:4px 16px;margin-block:0 6px;font-size:12px}
 .oa-est-lines div{display:flex;gap:6px;min-width:0}
 .oa-est-lines dt{color:var(--t5)}
@@ -65,22 +70,22 @@
 .oa-by b{font-weight:600;color:var(--t2)}
 .oa-time{font-size:12px;color:var(--t5)}
 .oa-msg{margin:0;font-size:14px;line-height:1.55;word-break:break-word}
-.oa-msg--bot{align-self:stretch;padding:10px 14px;border:1px solid var(--line-strong);border-radius:2px 12px 12px 12px;background:var(--bg);color:var(--t2)}
+.oa-msg--bot{align-self:stretch;padding:11px 16px;border-radius:6px 20px 20px 20px;background:var(--oa-fill);color:var(--t2)}
 .oa-msg--bot p{margin:0 0 6px}
 .oa-msg--bot p:last-child{margin-bottom:0}
 .oa-msg--bot ul,.oa-msg--bot ol{margin:4px 0 6px;padding-left:20px}
 .oa-msg--bot li{margin:2px 0}
 .oa-msg--bot strong{color:var(--t1);font-weight:700}
-.oa-msg--me{padding:10px 14px;border-radius:12px 2px 12px 12px;background:var(--btn-inv-bg);color:var(--btn-inv-fg);white-space:pre-wrap}
+.oa-msg--me{padding:11px 16px;border-radius:20px 6px 20px 20px;background:var(--btn-inv-bg);color:var(--btn-inv-fg);white-space:pre-wrap}
 .oa-msg.failed{color:var(--warn)}
 
 /* Suggestions on an empty chat. */
-.oa-try{display:flex;flex-direction:column;gap:8px;padding-left:40px}
-.oa-suggest{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);color:var(--t2);font-family:inherit;font-size:13.5px;font-weight:500;line-height:1.4;text-align:left;cursor:pointer;box-shadow:0 1px 2px rgba(10,13,18,.05);transition:background .15s,border-color .15s}
-.oa-suggest:hover:not(:disabled){background:var(--bg);border-color:var(--t4)}
+.oa-try{display:flex;flex-wrap:wrap;gap:8px;padding-left:40px}
+.oa-suggest{display:flex;align-items:center;gap:8px;max-width:100%;padding:6px 14px 6px 6px;border:0;border-radius:999px;background:var(--oa-fill);color:var(--t2);font-family:inherit;font-size:13.5px;font-weight:500;line-height:1.4;text-align:left;cursor:pointer;transition:background .15s,color .15s}
+.oa-suggest:hover:not(:disabled){background:color-mix(in srgb,#ad83f5 14%,var(--oa-fill));color:var(--t1)}
 .oa-suggest:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
 .oa-suggest:disabled{opacity:.5;cursor:not-allowed}
-.oa-suggest-icon{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:7px;box-sizing:border-box;border-radius:8px;background:var(--tray);color:var(--t2)}
+.oa-suggest-icon{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:6px;box-sizing:border-box;border-radius:50%;background:var(--surface);color:var(--t2)}
 .oa-fine{font-size:12px;color:var(--t5)}
 
 /* While the assistant works: three dots and the last step. */
@@ -114,19 +119,19 @@
 .oa-wait-text{font-size:13px;font-weight:500;line-height:1.4;color:var(--t4);background:linear-gradient(90deg,var(--t4) 0%,var(--t4) 35%,var(--t1) 50%,var(--t4) 65%,var(--t4) 100%) 150% 0/250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:oa-shimmer 2.2s linear infinite,oa-label-in .32s cubic-bezier(.22,1,.36,1)}
 .oa-wait-text.done{background:none;-webkit-text-fill-color:currentColor;color:var(--good);font-weight:600;animation:oa-label-in .32s cubic-bezier(.22,1,.36,1)}
 @keyframes oa-shimmer{from{background-position:150% 0}to{background-position:-100% 0}}
-.oa-typing{display:inline-flex;gap:3px;padding:9px 12px;border:1px solid var(--line-strong);border-radius:2px 12px 12px 12px;background:var(--bg)}
+.oa-typing{display:inline-flex;gap:3px;padding:10px 14px;border-radius:6px 20px 20px 20px;background:var(--oa-fill)}
 .oa-typing i{width:6px;height:6px;border-radius:50%;background:var(--t5);animation:oa-blink 1.2s infinite ease-in-out}
 .oa-typing i:nth-child(2){animation-delay:.15s}
 .oa-typing i:nth-child(3){animation-delay:.3s}
 @keyframes oa-blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 
 /* What an answer changed: one line, opens to the list. */
-.oa-prop{border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);font-size:13px}
-.oa-prop > summary{display:flex;align-items:center;gap:8px;padding:8px 12px;color:var(--t2);cursor:pointer;list-style:none}
+.oa-prop{border-radius:18px;background:var(--oa-fill);font-size:13px}
+.oa-prop > summary{display:flex;align-items:center;gap:8px;padding:9px 16px;color:var(--t2);cursor:pointer;list-style:none}
 .oa-prop > summary::-webkit-details-marker{display:none}
-.oa-prop > summary:focus-visible{outline:2px solid var(--t1);outline-offset:-2px;border-radius:10px}
+.oa-prop > summary:focus-visible{outline:2px solid var(--t1);outline-offset:-2px;border-radius:18px}
 .oa-prop[open]{padding-bottom:10px}
-.oa-prop > :not(summary){margin-inline:12px}
+.oa-prop > :not(summary){margin-inline:16px}
 .oa-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--t5)}
 .oa-dot.ok{background:var(--good)}
 .oa-prop-n{color:var(--t4)}
@@ -149,10 +154,10 @@
 .oa-history-head{display:flex;align-items:center;gap:8px;padding:0 4px 0 0;font-size:14px;color:var(--t1)}
 .oa-history-head b{flex:1;font-weight:600}
 .oa-sessions{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
-.oa-session{display:flex;align-items:center;gap:2px;padding:2px 4px 2px 2px;border:1px solid transparent;border-radius:10px;transition:background .15s}
+.oa-session{display:flex;align-items:center;gap:2px;padding:2px 4px 2px 2px;border-radius:16px;transition:background .15s}
 .oa-session:hover{background:var(--bg)}
-.oa-session.on{background:var(--bg);border-color:var(--line-strong)}
-.oa-session-open{flex:1;display:flex;align-items:flex-start;gap:10px;min-width:0;padding:8px;border:0;border-radius:8px;background:none;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
+.oa-session.on{background:var(--oa-fill)}
+.oa-session-open{flex:1;display:flex;align-items:flex-start;gap:10px;min-width:0;padding:8px;border:0;border-radius:14px;background:none;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
 .oa-session-open:focus-visible{outline:2px solid var(--t1);outline-offset:-2px}
 .oa-session-icon{flex:none;margin-top:1px;font-size:18px;color:var(--t4)}
 .oa-session-text{display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -164,7 +169,7 @@
 .oa-session-ask-btns{display:flex;justify-content:flex-end;gap:8px}
 .oa-history-empty{margin:8px 4px;font-size:13px;color:var(--t4)}
 .oa-history-new{align-self:flex-start;margin-top:auto}
-.oa-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(10,13,18,.05)}
+.oa-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(10,13,18,.05)}
 .oa-btn:disabled{opacity:.5;cursor:not-allowed}
 .oa-btn:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
 .oa-btn--line{border:1px solid var(--line-strong);background:var(--surface);color:var(--t2)}
@@ -184,8 +189,8 @@
 .oa-link{padding:0;border:0;background:none;color:var(--accent-text);font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .oa-link:disabled{opacity:.5;cursor:not-allowed}
 
-.oa-composer{display:flex;flex-direction:column;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);box-shadow:0 1px 2px rgba(10,13,18,.05);transition:border-color .15s,box-shadow .15s}
-.oa-composer:focus-within{border-color:var(--t3);box-shadow:0 1px 2px rgba(10,13,18,.05),0 0 0 4px color-mix(in srgb,var(--t1) 8%,transparent)}
+.oa-composer{display:flex;flex-direction:column;border-radius:22px;background:var(--oa-fill);transition:background .15s,box-shadow .15s}
+.oa-composer:focus-within{background:var(--surface);box-shadow:0 0 0 1.5px #ad83f580,0 0 0 5px #ad83f51f}
 .oa-composer.busy{opacity:.7}
 .oa-chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px 0}
 .oa-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 4px 3px 10px;border-radius:999px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text);font-size:12px;font-weight:700}
@@ -195,11 +200,11 @@
 .oa-attach{flex:none}
 .oa-bar .oa-send{margin-left:auto}
 .oa-input{display:flex}
-.oa-input textarea{flex:1;min-width:0;max-height:160px;padding:12px 14px 4px;border:0;outline:0;background:transparent;color:var(--t1);font-family:inherit;font-size:14px;line-height:1.45;resize:none;overflow-y:auto}
+.oa-input textarea{flex:1;min-width:0;max-height:160px;padding:13px 18px 4px;border:0;outline:0;background:transparent;color:var(--t1);font-family:inherit;font-size:14px;line-height:1.45;resize:none;overflow-y:auto}
 .oa-input textarea::placeholder{color:var(--t5)}
-.oa-bar{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:4px 8px 8px 14px}
+.oa-bar{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:4px 8px 8px 18px}
 .oa-quota{margin-right:auto;font-size:12px;color:var(--t5)}
-.oa-send{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:9px;background:var(--btn-inv-bg);color:var(--btn-inv-fg);font-size:16px;cursor:pointer;transition:opacity .2s}
+.oa-send{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:var(--btn-inv-bg);color:var(--btn-inv-fg);font-size:16px;cursor:pointer;transition:opacity .2s}
 .oa-send:disabled{opacity:.3;cursor:not-allowed}
 .oa-send:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
 
@@ -369,17 +374,17 @@
 .oa-links .co-closeup{margin:6px 0 0}
 
 /* The paper shelf under an answer about paper (OrderAssistant.tsx): the shelf of "By myself", in the chat column. */
-.oa-paper{min-width:0;margin:8px 0 0;padding:10px 12px 12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--tray)}
+.oa-paper{min-width:0;margin:8px 0 0;padding:12px 14px 14px;border:0;border-radius:22px;background:var(--oa-fill)}
 .oa-paper-hint{float:left;width:100%;margin:0 0 8px;padding:0;font-size:12.5px;line-height:1.4;color:var(--t5)}
 .oa-paper-hint+*{clear:both}
 .oa-paper:disabled{opacity:.6}
 
 /* The writing styles an answer looked up: one row that opens them as pictures (the "Change style" dialog). */
-.oa-styles{display:flex;align-items:center;gap:12px;width:100%;margin-top:8px;padding:10px 14px 10px 10px;border:1px solid var(--line-strong);border-radius:14px;background:var(--tray);color:var(--t1);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
-.oa-styles:hover:not(:disabled){border-color:color-mix(in srgb,var(--accent) 55%,var(--line-strong));background:color-mix(in srgb,var(--accent) 6%,var(--tray))}
+.oa-styles{display:flex;align-items:center;gap:12px;width:100%;margin-top:8px;padding:8px 18px 8px 8px;border:0;border-radius:999px;background:var(--oa-fill);color:var(--t1);font:inherit;text-align:left;cursor:pointer;transition:background .15s}
+.oa-styles:hover:not(:disabled){background:color-mix(in srgb,#ad83f5 14%,var(--oa-fill))}
 .oa-styles:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .oa-styles:disabled{opacity:.6;cursor:default}
-.oa-styles-icon{flex:none;width:36px;height:36px;padding:7px;box-sizing:border-box;border-radius:10px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text)}
+.oa-styles-icon{flex:none;width:36px;height:36px;padding:7px;box-sizing:border-box;border-radius:50%;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text)}
 .oa-styles-text{display:flex;flex:1 1 auto;flex-direction:column;gap:2px;min-width:0}
 .oa-styles-text b{font-size:14px;font-weight:600}
 .oa-styles-text span{font-size:12.5px;line-height:1.4;color:var(--t5)}
