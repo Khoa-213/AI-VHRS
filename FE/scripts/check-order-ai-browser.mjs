@@ -107,7 +107,8 @@ function answer(method, path, postData, search = '') {
   if (path === '/orders' && method === 'POST') { state.created = true; state.order = newOrder(); return [state.order, 201] }
   if (path === '/orders') return [{ items: state.order ? [state.order] : [], total: state.order ? 1 : 0, page: 1, page_size: 20 }]
   if (path === '/orders/77' && method === 'GET') return state.order ? [state.order] : [{ error: { code: 'ORDER_NOT_FOUND', message: 'No order' } }, 404]
-  if (path === '/orders/77' && method === 'PATCH') return [state.order]
+  if (path === '/orders/77' && method === 'PATCH') { (state.patches ??= []).push(body); return [state.order] }
+  if (path === '/orders/77/inputs/text' && method === 'PUT') { (state.textPuts ??= []).push(body); return [{ ...textInput(), template_id: body.template_id }] }
   if (path === '/orders/77/assistant/messages') {
     const proposals = Object.values(state.proposals)
     const asked = Number(new URLSearchParams(search).get('session_id')) || null
@@ -139,9 +140,16 @@ function answer(method, path, postData, search = '') {
     const id = state.nextMsg++
     // Turn 2 only answers (no proposal); every other turn proposes. The order is NOT changed by a turn.
     const failed = state.fail.turn
-    const proposal = state.turn === 2 || failed ? null : makeProposal(30 + state.turn, id)
+    // "Show me the styles": the answer only looks things up (BE 7z-19 `catalog`), the cards are drawn by the page.
+    const lookup = /styles/i.test(body.text ?? '')
+    const proposal = state.turn === 2 || failed || lookup ? null : makeProposal(30 + state.turn, id)
     if (proposal) state.proposals[proposal.id] = proposal
-    const reply = message(id, 'ASSISTANT', failed ? '' : proposal ? 'I wrote it for you:\n- **Style:** Style one\n- **Paper:** Paper A5' : 'The word is fine as it is.', proposal)
+    const reply = message(id, 'ASSISTANT', failed ? '' : lookup ? 'Here are the styles and papers: pick one below.' : proposal ? 'I wrote it for you:\n- **Style:** Style one\n- **Paper:** Paper A5' : 'The word is fine as it is.', proposal)
+    if (lookup) reply.catalog = {
+      templates: [{ id: 1, code: 'T1', name: 'Style one', kind: 'TYPOGRAPHY' }, { id: 2, code: 'T2', name: 'Style two', kind: 'SINGLE_LINE_FONT' }],
+      papers: [{ id: 1, code: 'P1', name: 'Paper A5', gsm: 100, surface: 'SMOOTH', size: 'A5', unit_price: '1000' },
+        { id: 2, code: 'P2', name: 'Kraft A5', gsm: 120, surface: 'TEXTURED', size: 'A5', unit_price: '2000', tone_hex: '#c8a36a' }],
+    }
     if (failed) reply.status = 'FAILED'
     state.msgs.push({ ...user, sid: sess.id }, { ...reply, pid: proposal?.id ?? null, sid: sess.id })
     return [sse([
@@ -344,6 +352,27 @@ try {
   await wait(`!!document.querySelector('.oa .oa-prop')`, 'conversation comes back')
   assert.equal(await evaluate(`!!document.querySelector('.oap')`), false, 'accepted once on this page: no second dialog')
 
+  // 5b. "Show me the styles" (BE 7z-19): the styles open as pictures by themselves, a pick saves the template; the papers the
+  // answer looked up are a shelf under it, and a pick saves the paper. The answer does not list ids.
+  await typeInto('.oa textarea', 'Show me the handwriting styles to choose from')
+  await clickSel('.oa-send')
+  await wait(`!!document.querySelector('.co-quick-dialog[open]')`, 'the styles open as pictures')
+  assert.equal(await evaluate(`document.querySelectorAll('.co-quick-dialog .co-ftile').length`), 2, 'every style the answer looked up is a card')
+  await shot('order-ai-styles-1440.png')
+  await evaluate(`[...document.querySelectorAll('.co-quick-dialog .co-ftile')].find((b) => b.textContent.includes('Style two')).click()`)
+  await wait(`!document.querySelector('.co-quick-dialog[open]')`, 'a pick closes the dialog')
+  for (let i = 0; i < 60 && !(state.textPuts ?? []).some((b) => b.template_id === 2); i++) await sleep(100)
+  assert.ok((state.textPuts ?? []).some((b) => b.template_id === 2), 'the picked style is saved on the order')
+  assert.equal(await evaluate(`!!document.querySelector('.oa-styles')`), true, 'the answer keeps a button to open the styles again')
+  assert.equal(await evaluate(`document.querySelectorAll('.oa-paper .co-ptile').length`), 2, 'the papers the answer looked up are a shelf')
+  await evaluate(`[...document.querySelectorAll('.oa-paper .co-ptile')].find((b) => b.textContent.includes('Kraft A5')).click()`)
+  for (let i = 0; i < 60 && !(state.patches ?? []).some((b) => b.paper_type_id === 2); i++) await sleep(100)
+  assert.ok((state.patches ?? []).some((b) => b.paper_type_id === 2), 'the picked paper is saved on the order')
+  await evaluate(`document.querySelector('.oa-styles').click()`)
+  await wait(`!!document.querySelector('.co-quick-dialog[open]')`, 'the button opens the styles again')
+  await evaluate(`document.querySelector('.co-quick-dialog .co-quick-btn').click()`)
+  await wait(`!document.querySelector('.co-quick-dialog[open]')`, 'the dialog closes')
+
   // 6. Another answer is applied too; the chat stays at every step and the order can go on.
   await typeInto('.oa textarea', 'Make it a little shorter')
   await clickSel('.oa-send')
@@ -356,6 +385,16 @@ try {
   await wait(`document.querySelector('.co-step.cur')?.textContent.includes('3')`, 'step 3')
   assert.equal(await evaluate(`!!document.querySelector('.oa')`), true, 'the chat stays at the review step')
   assert.equal(await evaluate(`document.querySelector('.co-next').disabled`), false, 'the order can be sent')
+  // Review changes nothing until Edit is pressed on a line (owner 2026-12-01): the chat is read only there.
+  assert.equal(await evaluate(`document.querySelector('.oa textarea').disabled`), true, 'no message on the review step')
+  assert.match(await evaluate(`document.querySelector('.oa textarea').placeholder`), /press Edit/)
+  assert.equal(await evaluate(`!!document.querySelector('.oa-paper')`), false, 'no paper shelf on the review step')
+  await evaluate(`[...document.querySelectorAll('.co-sum-row .vh-link')][0].click()`)          // Edit on the first line
+  await wait(`document.querySelector('.co-step.cur')?.textContent.includes('1')`, 'Edit opens that step')
+  assert.equal(await evaluate(`document.querySelector('.oa textarea').disabled`), false, 'the chat writes again after Edit')
+  await clickSel('.co-next')
+  await clickSel('.co-next')
+  await wait(`document.querySelector('.co-step.cur')?.textContent.includes('3')`, 'step 3 again')
   await clickSel('.co-back')
   await clickSel('.co-back')
   assert.ok(state.bodies.every((b) => b.from_order === true), 'no message builds on a proposal left over from earlier')

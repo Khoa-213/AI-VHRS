@@ -10,7 +10,7 @@
 .co-psel.open .co-psel-btn{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .co-psel-text{display:flex;flex:1 1 auto;flex-direction:column;gap:2px;min-width:0}
 .co-psel-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--t5)}
-.co-psel-dot{width:6px;height:6px;border-radius:999px;background:var(--accent)}
+.co-psel-dot{width:6px;height:6px;border-radius:999px;background:var(--accent-fill)}
 .co-psel-value{font-size:14px;font-weight:700;color:var(--t1);overflow-wrap:anywhere}
 .co-psel-caret{flex:0 0 auto;color:var(--t5)}
 .co-psel.open .co-psel-caret{transform:rotate(180deg)}

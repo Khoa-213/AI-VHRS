@@ -1,4 +1,4 @@
 /* The "skip to content" link: off screen until it gets the keyboard focus (first Tab on the page). */
 .skip-link{position:fixed;left:12px;top:-64px;z-index:1000;padding:10px 16px;border-radius:10px;background:var(--btn-inv-bg,#15151d);color:var(--btn-inv-fg,#fff);font-size:14px;font-weight:700;text-decoration:none;transition:top .2s ease}
-.skip-link:focus{top:12px;outline:2px solid var(--accent,#ff5a3c);outline-offset:2px}
+.skip-link:focus{top:12px;outline:2px solid var(--accent,#729dff);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.skip-link{transition:none}}

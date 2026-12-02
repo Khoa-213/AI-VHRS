@@ -41,7 +41,7 @@
 .lp-spec-value{font-family:'JetBrains Mono',monospace;font-size:clamp(20px,2vw,26px);font-weight:800;letter-spacing:-.03em;color:var(--t1)}
 .lp-spec-label{font-size:13px;line-height:1.4;color:var(--t4)}
 .lp-progress{position:absolute;z-index:5;right:clamp(16px,3vw,32px);bottom:24px;width:120px;height:4px;background:var(--fx-08)}
-.lp-progress-fill{height:100%;background:var(--accent)}
+.lp-progress-fill{height:100%;background:var(--accent-fill)}
 
 .lp-modes{background:var(--bg);padding:clamp(72px,9vw,128px) clamp(16px,3vw,32px)}
 .lp-modes-inner{max-width:1320px;margin:0 auto;display:flex;flex-direction:column;gap:40px}

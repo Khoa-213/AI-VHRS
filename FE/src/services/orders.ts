@@ -104,36 +104,35 @@ export interface Template {
 
 export const num = (s: string | number | null | undefined): number | null => (s === null || s === undefined || s === '' ? null : Number(s))
 
-interface RawPaper {
+export interface RawPaper {
   id: number; code: string; name: string; gsm: number; surface: string; size: string; unit_price: string; image_url?: string | null
   face_url?: string | null; tone_hex?: string | null; writing?: { line_pitch_mm?: number | null } | null
 }
-interface RawPen { id: number; code: string; name: string; category: string; stroke_width_mm: string; surcharge: string }
-interface RawInk { id: number; pen_type_id: number; name: string; hex_code: string | null; unit_price: string }
-interface RawTemplate { id: number; code: string; name: string; kind: string; preview_url?: string | null }
+export interface RawPen { id: number; code: string; name: string; category: string; stroke_width_mm: string; surcharge: string }
+export interface RawInk { id: number; pen_type_id: number; name: string; hex_code: string | null; unit_price: string }
+export interface RawTemplate { id: number; code: string; name: string; kind: string; preview_url?: string | null }
 
-export const getPapers = async (): Promise<Paper[]> =>
-  (await api<RawPaper[]>('/catalog/papers', { auth: false })).map((p) => ({
-    id: p.id, code: p.code, name: p.name, gsm: p.gsm, surface: p.surface, size: p.size,
-    unitPrice: num(p.unit_price) ?? 0, imageUrl: p.image_url ?? null,
-    faceUrl: p.face_url ?? null, toneHex: p.tone_hex ?? null, ruled: !!p.writing?.line_pitch_mm,
-  }))
+/** The catalog's shapes (`/catalog/*`, also in an assistant answer's `catalog`) as the screens use them. */
+export const toPaper = (p: RawPaper): Paper => ({
+  id: p.id, code: p.code, name: p.name, gsm: p.gsm, surface: p.surface, size: p.size,
+  unitPrice: num(p.unit_price) ?? 0, imageUrl: p.image_url ?? null,
+  faceUrl: p.face_url ?? null, toneHex: p.tone_hex ?? null, ruled: !!p.writing?.line_pitch_mm,
+})
+export const toPen = (p: RawPen): Pen => ({
+  id: p.id, code: p.code, name: p.name, category: p.category,
+  strokeWidthMm: num(p.stroke_width_mm) ?? 0, surcharge: num(p.surcharge) ?? 0,
+})
+export const toInk = (i: RawInk): Ink => ({ id: i.id, penId: i.pen_type_id, name: i.name, hex: i.hex_code, unitPrice: num(i.unit_price) ?? 0 })
+export const toTemplate = (x: RawTemplate): Template => ({ id: x.id, code: x.code, name: x.name, kind: x.kind, previewUrl: storedPreview(x.preview_url) })
+
+export const getPapers = async (): Promise<Paper[]> => (await api<RawPaper[]>('/catalog/papers', { auth: false })).map(toPaper)
 
 export const getPens = async (paperId?: number | null): Promise<Pen[]> =>
-  (await api<RawPen[]>(`/catalog/pens${paperId ? `?paper_id=${paperId}` : ''}`, { auth: false })).map((p) => ({
-    id: p.id, code: p.code, name: p.name, category: p.category,
-    strokeWidthMm: num(p.stroke_width_mm) ?? 0, surcharge: num(p.surcharge) ?? 0,
-  }))
+  (await api<RawPen[]>(`/catalog/pens${paperId ? `?paper_id=${paperId}` : ''}`, { auth: false })).map(toPen)
 
-export const getInks = async (penId: number): Promise<Ink[]> =>
-  (await api<RawInk[]>(`/catalog/pens/${penId}/inks`, { auth: false })).map((i) => ({
-    id: i.id, penId: i.pen_type_id, name: i.name, hex: i.hex_code, unitPrice: num(i.unit_price) ?? 0,
-  }))
+export const getInks = async (penId: number): Promise<Ink[]> => (await api<RawInk[]>(`/catalog/pens/${penId}/inks`, { auth: false })).map(toInk)
 
-export const getTemplates = async (): Promise<Template[]> =>
-  (await api<RawTemplate[]>('/catalog/templates', { auth: false })).map((x) => ({
-    id: x.id, code: x.code, name: x.name, kind: x.kind, previewUrl: storedPreview(x.preview_url),
-  }))
+export const getTemplates = async (): Promise<Template[]> => (await api<RawTemplate[]>('/catalog/templates', { auth: false })).map(toTemplate)
 
 /**
  * The address of a template's stored sample. A template without a stored picture gets the backend's own preview route:

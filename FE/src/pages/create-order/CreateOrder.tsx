@@ -17,7 +17,7 @@ import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
 import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
 import { draftPathFor, drawPathFor } from './draft'
-import { Sparkle } from '@phosphor-icons/react'
+import { ArrowLeft, Camera, PencilSimpleLine, Sparkle, Storefront, TextAa, User, type Icon } from '@phosphor-icons/react'
 import OrderAssistant from './ai/OrderAssistant'
 import AiPolicyDialog from './ai/AiPolicyDialog'
 import SketchView from './ai/SketchView'
@@ -44,10 +44,17 @@ import './create-order.css'
 import './order-entry.css'
 import './co-home.css'
 import './ai/order-ai.css'
+import './co-top.css'
 
 const MODES: InputMode[] = ['text', 'upload', 'draw']
 /** What the assistant works from: typed words (a template order) or photos of handwriting (a restoration order). It does not draw on the canvas. */
 const AI_MODES: InputMode[] = ['text', 'upload']
+/** The picture on each source card. */
+const MODE_ICONS: Record<InputMode, Icon> = { text: TextAa, upload: Camera, draw: PencilSimpleLine }
+function ModeIcon({ mode }: { mode: InputMode }) {
+  const Picture = MODE_ICONS[mode]
+  return <Picture weight="duotone" />
+}
 const STEPS = ['co.step.0', 'co.step.1', 'co.step.2']
 const MAX_QTY = 10000
 
@@ -139,8 +146,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   const papers = useAsync(getPapers, [])
   const templates = useAsync(getTemplates, [])
-  const pens = useAsync(() => getPens(paperId), [paperId])
-  const inks = useAsync(() => (penId ? getInks(penId) : Promise.resolve([])), [penId])
+  // Each list says which paper (pen) it was loaded for. `useAsync` keeps the previous list while the next one loads, and the
+  // checks below would then judge a new pen or ink against the old paper's (pen's) list: when the assistant changed pen and
+  // ink together, its ink was dropped here and "only one ink" could even save another one over it.
+  const pensQ = useAsync(async () => ({ key: paperId, list: await getPens(paperId) }), [paperId])
+  const inksQ = useAsync(async () => ({ key: penId, list: penId ? await getInks(penId) : [] }), [penId])
+  const pensFresh = pensQ.data?.key === paperId
+  const inksFresh = inksQ.data?.key === penId
+  const pens = { data: pensFresh ? pensQ.data!.list : null, loading: !pensFresh && !pensQ.error }
+  const inks = { data: inksFresh ? inksQ.data!.list : null, loading: !inksFresh && !inksQ.error }
 
   // ---------- saving: one queue, so changes reach the server in the order they were made ----------
 
@@ -321,6 +335,28 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const pickInk = (id: number) => {
     setInkId(id)
     void patch({ ink_color_id: id })
+  }
+  /**
+   * A paper, pen or ink picked on the cards under an assistant's answer. Pens come for the paper the assistant looked up, so a
+   * pen (or its ink) can bring that paper with it: everything goes in one change of the order, never one per field, so the
+   * pen the backend keeps after the paper is the one picked.
+   */
+  const pickFromChat = ({ paperId: pa, penId: pe, inkId: ik }: { paperId?: number; penId?: number; inkId?: number }) => {
+    const change: OrderPatch = {}
+    if (pa !== undefined && pa !== paperId) {
+      change.paper_type_id = pa
+      setPaperId(pa)
+    }
+    if (pe !== undefined && pe !== penId) {
+      change.pen_type_id = pe
+      change.ink_color_id = ik ?? null
+      setPenId(pe)
+      setInkId(ik ?? null)
+    } else if (ik !== undefined && ik !== inkId) {
+      change.ink_color_id = ik
+      setInkId(ik)
+    }
+    if (Object.keys(change).length) void patch(change)
   }
   // Owner 2026-11-30: only one pen fits the paper (or one ink the pen): it is chosen at once, there is nothing to pick.
   // Not while "the workshop chooses the rest" is on, and never over a choice already made.
@@ -755,6 +791,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   }
 
   const openStep = (i: number) => (i <= maxStep ? goTo(i) : undefined)
+  // The way back sits above each later step's title: the Back button at the foot of the page is far below a long form.
+  const backTo = step > 0 && (
+    <button type="button" className="co-backto" disabled={aiBusy} onClick={() => goTo(step - 1)}>
+      <ArrowLeft size={14} weight="bold" aria-hidden="true" /> {t('co.backTo', { step: t(STEPS[step - 1]) })}
+    </button>
+  )
 
   // ---------- guards ----------
 
@@ -912,23 +954,32 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   </div>
 
                   {aiPicked && (
-                    <div className="co-tray co-tray--2" role="radiogroup" aria-label={t('oa.from')}>
+                    <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-label={t('oa.from')}>
                       {AI_MODES.map((m) => (
                         <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
                           disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
-                          <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
-                          <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                          <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
+                          <span className="co-pick-text">
+                            <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
+                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                          </span>
+                          <span className="co-pick-radio" aria-hidden="true" />
                         </button>
                       ))}
                     </div>
                   )}
 
                   {!aiPicked && (
-                    <div className="co-tray co-tray--3">
+                    <div className="co-tray co-tray--3 co-pick co-pick--stack" role="radiogroup" aria-label={t('co.s1.title')}>
                       {MODES.map((m) => (
-                        <button key={m} className={`co-opt${mode === m ? ' on' : ''}`} disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
-                          <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
-                          <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`co.mode.${m}.sub`)}</span>
+                        <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
+                          disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
+                          <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
+                          <span className="co-pick-text">
+                            <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
+                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`co.mode.${m}.sub`)}</span>
+                          </span>
+                          <span className="co-pick-radio" aria-hidden="true" />
                         </button>
                       ))}
                     </div>
@@ -1136,18 +1187,27 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
               {step === 1 && (
                 <>
                   <div className="co-intro">
+                    {backTo}
                     <h2 className="co-h2">{t('co.s2.title')}</h2>
                     <p className="co-lede">{t('co.s2.lede')}</p>
                   </div>
 
-                  <div className="co-tray co-tray--2" role="radiogroup" aria-label={t('co.who')}>
+                  <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-label={t('co.who')}>
                     <button type="button" role="radio" aria-checked={!suggest} className={`co-opt${!suggest ? ' on' : ''}`} onClick={() => suggest && toggleSuggest(false)}>
-                      <span className="co-opt-name">{t('co.who.self')}</span>
-                      <span className="co-opt-sub">{t('co.who.selfSub')}</span>
+                      <span className="co-pick-icon" aria-hidden="true"><User weight="duotone" /></span>
+                      <span className="co-pick-text">
+                        <span className="co-opt-name">{t('co.who.self')}</span>
+                        <span className="co-opt-sub">{t('co.who.selfSub')}</span>
+                      </span>
+                      <span className="co-pick-radio" aria-hidden="true" />
                     </button>
                     <button type="button" role="radio" aria-checked={suggest} className={`co-opt${suggest ? ' on' : ''}`} onClick={() => !suggest && toggleSuggest(true)}>
-                      <span className="co-opt-name">{t('co.suggest')}</span>
-                      <span className="co-opt-sub">{t('co.suggestSub')}</span>
+                      <span className="co-pick-icon" aria-hidden="true"><Storefront weight="duotone" /></span>
+                      <span className="co-pick-text">
+                        <span className="co-opt-name">{t('co.suggest')}</span>
+                        <span className="co-opt-sub">{t('co.suggestSub')}</span>
+                      </span>
+                      <span className="co-pick-radio" aria-hidden="true" />
                     </button>
                   </div>
                   {suggest && (
@@ -1226,6 +1286,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
               {step === 2 && (
                 <>
                   <div className="co-intro">
+                    {backTo}
                     <h2 className="co-h2">{t('co.s3.title')}</h2>
                     <p className="co-lede">{t('co.s3.lede')}</p>
                   </div>
@@ -1256,7 +1317,20 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
             {aiOn && (
               <section className="co-sketch" aria-labelledby="co-sketch-t">
                 <div className="co-sketch-head">
-                  <h3 id="co-sketch-t" className="co-h3">{t('oa.sketchTitle')}</h3>
+                  <div>
+                    <h3 id="co-sketch-t" className="co-h3">{t('oa.sketchTitle')}</h3>
+                    {/* What the picture is drawn in, so a paper or ink the assistant picked is seen to be on the order. */}
+                    {(paper || ink) && (
+                      <p className="co-sketch-mat" aria-live="polite">
+                        {paper && <span>{t('co.paper')}: <b>{paper.name}</b></span>}
+                        {ink && (
+                          <span>
+                            {t('co.ink')}: <i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} aria-hidden="true" /> <b>{ink.name}</b>
+                          </span>
+                        )}
+                      </p>
+                    )}
+                  </div>
                   <details className="oa-est">
                     <summary>
                       <span>{t('co.range')}</span>
@@ -1271,7 +1345,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 </div>
                 <div className={`co-sketch-stage${aiBusy ? ' busy' : ''}`} aria-busy={aiBusy}>
                   {order && sketch ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy}
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy || step === 2}
                       photos={mode === 'upload' ? photos : undefined} />
                   ) : mode === 'text' && previewSrc ? (
                     // No sketch yet: the words are drawn by the backend on the chosen paper, in the chosen pen and ink, so a
@@ -1322,6 +1396,13 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 onChanged={aiChanged}
                 onBusy={setAiBusy}
                 onConsentNeeded={consentNeeded}
+                picked={{ paperId, penId, inkId, templateId }}
+                onPickMaterial={pickFromChat}
+                onPickTemplate={mode === 'text' ? setTemplateId : undefined}
+                cardText={dText || t('co.fontSample')}
+                brokenTemplates={broken}
+                onBrokenTemplate={(id) => setBroken((b) => (b.includes(id) ? b : [...b, id]))}
+                locked={step === 2}
               />
             ) : (
               <aside className="co-rail" aria-labelledby="co-preview-title" style={paper?.toneHex ? { ['--sheet-tone' as string]: paper.toneHex } : undefined}>
@@ -1359,8 +1440,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     )}
                   </div>
                 )}
-                {/* After step 1 the customer sees the words on the chosen paper: letter height and style change here too. */}
-                {mode === 'text' && step > 0 && !!templates.data?.length && (
+                {/* On Materials the customer sees the words on the chosen paper: letter height, style and layout change here too. Not on
+                    Review: there a change starts with Edit on its line (it opens that step). */}
+                {mode === 'text' && step === 1 && !!templates.data?.length && (
                   <QuickTextStyle
                     fontSize={fontSize}
                     onFontSize={setFontSize}

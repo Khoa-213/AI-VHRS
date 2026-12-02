@@ -5,8 +5,12 @@
  *
  * Light palette notes: pure white page, cool blue-grey neutrals for the
  * surfaces on top of it (no warm cream), off-black ink instead of pure
- * black, one accent (the brand orange) with a darker text variant that
- * passes AA on light.
+ * black. The brand colours are the running border of the sign-in card and
+ * the AI panel: light blue #729dff -> violet #ad83f5 -> pink #f291ae.
+ * --accent-fill paints solid marks (current step, chosen tick, primary
+ * buttons, avatars) with that gradient; --accent (its blue end) draws lines,
+ * borders and focus; --accent-pop (its pink end) marks the AI. Each has a
+ * text variant that passes AA on its theme.
  */
 
 :root {
@@ -49,10 +53,16 @@
   --h1-d: #eef0f3;
 
   /* brand accent */
-  --accent: #ff5a3c;
-  --accent-hover: #ff7357;
-  --accent-text: #ff7a5c;
-  --accent-text-hover: #ff9a80;
+  --brand-a: #729dff;
+  --brand-b: #ad83f5;
+  --brand-c: #f291ae;
+  --accent-fill: linear-gradient(135deg, var(--brand-a), var(--brand-b) 55%, var(--brand-c));
+  --accent: #729dff;
+  --accent-hover: #8fb2ff;
+  --accent-text: #9db9ff;
+  --accent-text-hover: #c3d4ff;
+  --accent-pop: #f291ae;
+  --accent-pop-text: #f6a9c1;
   --on-accent: #0b0d13;
 
   /* inverted button (white on dark, ink on light) */
@@ -166,10 +176,16 @@
   --h1-c: #5a6479;
   --h1-d: #1b2233;
 
-  --accent: #ff5a3c;
-  --accent-hover: #ff7357;
-  --accent-text: #cf3516;
-  --accent-text-hover: #a82a10;
+  --brand-a: #729dff;
+  --brand-b: #ad83f5;
+  --brand-c: #f291ae;
+  --accent-fill: linear-gradient(135deg, var(--brand-a), var(--brand-b) 55%, var(--brand-c));
+  --accent: #6a92f5;
+  --accent-hover: #5a82e8;
+  --accent-text: #3b5fd0;
+  --accent-text-hover: #2c4bb0;
+  --accent-pop: #e7799b;
+  --accent-pop-text: #b8336a;
   --on-accent: #0b0d13;
 
   --btn-inv-bg: #0f1420;
