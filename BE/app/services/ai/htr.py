@@ -62,9 +62,9 @@ class GeminiReader(_HttpProvider):
     name = "gemini"
     base_url = "https://generativelanguage.googleapis.com/v1beta"
 
-    def read(self, jpeg: bytes) -> Transcript:
+    def read(self, jpeg: bytes, prompt: str = PROMPT) -> Transcript:
         body = {"contents": [{"role": "user", "parts": [
-            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}, {"text": PROMPT}]}],
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}, {"text": prompt}]}],
             "generationConfig": {"temperature": 0, "maxOutputTokens": 4096}}
         data = self._post(f"{self.base_url}/models/{self.model}:generateContent",
                           {"x-goog-api-key": self.api_key, "content-type": "application/json"}, body)
@@ -86,11 +86,11 @@ class AnthropicReader(_HttpProvider):
     name = "anthropic"
     url = "https://api.anthropic.com/v1/messages"
 
-    def read(self, jpeg: bytes) -> Transcript:
+    def read(self, jpeg: bytes, prompt: str = PROMPT) -> Transcript:
         body = {"model": self.model, "max_tokens": 4096, "temperature": 0, "messages": [{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                          "data": base64.b64encode(jpeg).decode()}},
-            {"type": "text", "text": PROMPT}]}]}
+            {"type": "text", "text": prompt}]}]}
         data = self._post(self.url, {"x-api-key": self.api_key, "anthropic-version": "2023-06-01",
                                      "content-type": "application/json"}, body)
         finish = data.get("stop_reason")
@@ -119,12 +119,13 @@ def reader_names() -> list[str]:
     return [r.name for r in configured_readers()]
 
 
-def read_page(jpeg: bytes, readers: list[Any]) -> Reading:
-    """Try each reader in turn; any failure (network, quota, refusal, empty answer) moves on to the next."""
+def read_page(jpeg: bytes, readers: list[Any], prompt: str | None = None) -> Reading:
+    """Try each reader in turn; any failure (network, quota, refusal, empty answer) moves on to the next. `prompt`: another
+    instruction than the measured PROMPT (`ai/photo_check.py`); None keeps the measured one."""
     attempts: list[dict[str, Any]] = []
     for r in readers:
         try:
-            t = r.read(jpeg)
+            t = r.read(jpeg) if prompt is None else r.read(jpeg, prompt)
         except ProviderError as exc:
             attempts.append({"provider": r.name, "model": r.model, "ok": False, "reason": exc.reason,
                              "status": exc.status, "detail": exc.detail[:120]})

@@ -341,6 +341,14 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-12-03 – AI kiểm tra ảnh khách tải lên và ảnh thành phẩm của kỹ thuật viên (không đổi DB; thêm route, trường `ai_consent` khi xác nhận tải ảnh, 2 cài đặt `photo_ai_check_enabled`, `qc_ai_enabled` mặc định tắt; `docs/FE_API_GUIDE.md` 7z-22)** (chủ dự án: "Cho AI check chất lượng ảnh...", "đọc ảnh mẫu bằng htr.py, đối chiếu với nội dung khách muốn viết, rồi báo những chữ cái hoặc dấu chưa có trong mẫu", "QC của tech staff thì phát triển thêm như đề xuất", "AI tự check rồi trả kết quả luôn, đừng tách riêng ra 1 nút", "nếu AI và hệ thống check là 1 trong 5 tiêu chí đó fail thì yêu cầu khách up ảnh khác"; chọn: chặn khi CẢ HAI cùng thấy, ô đồng ý trên vùng tải ảnh).
+  - `ai/photo_check.py`: một lần gọi AI mỗi ảnh qua các reader của `ai/htr.py` (thêm tham số `prompt`, prompt đo ở E1 giữ nguyên làm mặc định). Câu lệnh mới **chưa đo** trên ảnh thật; kết quả luôn kèm câu "chỉ để tham khảo".
+  - Khách: AI chạy khi xác nhận tải ảnh nếu khách tích ô đồng ý; `photo_gate.agreed` chặn ảnh khi hệ thống và AI cùng thấy một trong 5 tiêu chí (đo trước khi chọn: riêng 5 tiêu chí của hệ thống chặn nhầm 1/22 ảnh tốt gốc và 11-13/22 ảnh phóng to 3-4 lần). Lượt gọi lưu ở `htr_readings` với khoá riêng (không lẫn gợi ý chữ OT-1).
+  - `text_check.py` (code thường, không AI): chữ cái / chữ hoa / dấu còn thiếu trong mẫu OT-2; so chữ đọc được với chữ phải viết từng từ (thiếu, thừa, khác, sai dấu).
+  - Kỹ thuật viên: lưu ở `quality_evaluations` (`method` riêng; `verdict` chỉ PASS / NEEDS_REVIEW do ràng buộc DB, AI không ghi FAIL). `GET .../quality` chỉ còn trả Service G. App desktop: thẻ "AI kiểm tra ảnh", tự xem ảnh vừa chụp.
+  - Hạn mức chung `htr_daily_pages` cho mọi ảnh AI đọc.
+  - Cần làm trước khi bật: bổ sung chính sách quyền riêng tư (ảnh khách và ảnh thành phẩm có chữ của khách được gửi tới nhà cung cấp AI); đo câu lệnh trên ảnh thật.
+  - Test: `tests/test_ai_photo_check.py` (AI giả lập). Chạy CỤC BỘ, chưa chạy Supabase.
 - **2026-12-03 – Kỹ thuật viên xem bản gốc của khách (không đổi DB; API thêm `GET /technician/jobs/{id}/customer-original`, `.../customer-original/sketch`, `.../customer-original/photos/{input_id}`; `docs/FE_API_GUIDE.md` 7z-21)** (chủ dự án: "technical staff cũng phải có thêm mục xem bản phác thảo gốc của khách", "cả ảnh gốc").
   - Trước đây `/technician` chỉ trả bản sketch cuối và vật tư; route xem phác thảo khách gửi chỉ mở cho Staff / Manager.
   - Dùng lại `SketchWorkService.sent_sketch` / `render`. Ảnh gốc xoay và cắt bằng `handwriting_image.oriented_jpeg` (cùng `_apply_orientation` với cổng ảnh).

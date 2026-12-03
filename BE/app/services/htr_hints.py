@@ -11,12 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -119,9 +118,8 @@ class HtrService:
         return order
 
     def _used_today(self) -> int:
-        start = datetime.now(VN).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
-        return int(self.session.scalar(select(func.count()).select_from(HtrReading)
-                                       .where(HtrReading.created_at >= start)) or 0)
+        from app.services.photo_ai import reads_today          # one cap for every photo an AI reads (owner 2026-12-03)
+        return reads_today(self.session)
 
     def status(self, order_id: int) -> dict[str, Any]:
         order = self._order(order_id)
