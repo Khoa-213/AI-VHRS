@@ -211,6 +211,20 @@ try {
       if (route !== '/staff') assert.equal(await evaluate(`document.querySelector('.staff-back')?.getAttribute('href')`), '/staff', `Back link on ${route}`)
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'), `No horizontal overflow: ${route} ${theme} ${lang} ${width}`)
       assert.equal(await evaluate(`/\\b(mgr|adm|err|os|js|rb|td)\\.[a-zA-Z]+\\.?[A-Za-z0-9_]*\\b/.test(document.querySelector('.ws-manager .main2').innerText.replace(/[\\w.-]+@[\\w.-]+/g,''))`), false, `No raw translation keys: ${route} ${lang}`)
+      if (route === '/staff' && width === 1440) {
+        // "Handle now" sits on the warning's row (owner 2026-12-03), and a status of the donut lifts and shows its count.
+        if (await evaluate(`!!document.querySelector('.mgr-banner-go')`)) {
+          assert.ok(await evaluate(`(()=>{const b=document.querySelector('.mgr-banner-go').getBoundingClientRect(),x=document.querySelector('.mgr-banner-text').getBoundingClientRect();return b.left>=x.right-1&&b.top<x.bottom&&b.bottom>x.top})()`),'Handle now is beside the warning')
+        }
+        await wait(`document.querySelectorAll('.ws-donut-legend button').length>0`, 'Status donut legend')
+        await evaluate(`document.querySelector('.ws-donut-legend button').click()`)
+        await wait(`document.querySelector('.ws-donut-legend button').getAttribute('aria-pressed')==='true'`, 'Status picked')
+        await evaluate(`document.querySelector('.ws-donut-legend button').dispatchEvent(new MouseEvent('mouseleave'))`)
+        assert.equal(await evaluate(`document.querySelector('.ws-donut-mid b').textContent`), await evaluate(`document.querySelector('.ws-donut-legend button b').textContent`), 'The middle shows the picked status count')
+        assert.equal(await evaluate(`document.querySelectorAll('.ws-donut-svg circle.on').length`), 1, 'Its slice is lifted')
+        await evaluate(`document.querySelector('.ws-donut-legend button').click()`)
+        await wait(`document.querySelector('.ws-donut-legend button').getAttribute('aria-pressed')==='false'`, 'Second click lets go')
+      }
       if (route === '/staff/review') {
         // Stages are a 2 x 2 board above one stage's list (owner 2026-12-03), not groups that open under each other.
         await wait(`document.querySelectorAll('.ol-board .ol-st').length===4`, 'Manager stage board')
