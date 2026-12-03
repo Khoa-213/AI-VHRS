@@ -203,7 +203,8 @@ class LinkClient:
             return svc.do_preflight(self._ctx(job_id), mode, self._key)
         if kind in ("DRY_RUN", "RUN"):
             return svc.start(self._ctx(job_id), self._key, "app", mode=mode, dry_run=kind == "DRY_RUN", authorization=p.get("authorization"),
-                             resume_from=p.get("resume_from"), confirm_unknown=bool(p.get("confirm_unknown", False)), speed=p.get("speed"))
+                             resume_from=p.get("resume_from"), confirm_unknown=bool(p.get("confirm_unknown", False)), speed=p.get("speed"),
+                             restart=kind == "RUN" and p.get("restart") is True)
         if kind == "ALIGN_START":
             return svc.do_align(self._ctx(job_id), mode, p.get("authorization"), corner=p.get("corner"))
         if kind == "IDENTIFY":

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useStyledPreview } from '../../hooks/useStyledPreview'
 import { useT } from '../../i18n'
+import { getSketchInfo, sketchPreviewUrl } from '../../services/orderAi'
 import { getInputFileUrl, type CanvasData, type Order, type OrderInput } from '../../services/orders'
+import { customerSketchPageUrl, getCustomerSketchPages } from '../../services/workshop'
 import { orientedBox, turn } from '../../utils/orientPhoto'
 import './preview.css'
 
@@ -97,23 +99,74 @@ function TemplatePicture({ order, input, alt }: { order: Order; input: OrderInpu
   return <img className="opv-img" src={src} alt={alt} onError={() => setFailed(src)} />
 }
 
+/**
+ * The pages of the sketch the customer sent with the order (`BE/docs/FE_API_GUIDE.md` 7z-20), drawn by the backend in the
+ * order's paper, pen and ink, as object URLs. Read by the customer (`/orders/{id}/sketch`) or the workshop
+ * (`/workshop/orders/{id}/customer-sketch`). Empty while loading, when there is none, or when reading it failed: the
+ * customer's own input is shown then, as before.
+ */
+function useSentSketch(orderId: number, viewer: 'customer' | 'workshop' | undefined, skip: boolean): string[] {
+  const [pages, setPages] = useState<{ key: string; urls: string[] }>({ key: '', urls: [] })
+  const key = viewer && !skip ? `${viewer}:${orderId}` : ''
+  useEffect(() => {
+    if (!key) return
+    let live = true
+    const made: string[] = []
+    void (async () => {
+      try {
+        let urls: string[] = []
+        if (viewer === 'workshop') {
+          const n = await getCustomerSketchPages(orderId)
+          if (n) urls = await Promise.all(Array.from({ length: n }, (_, i) => customerSketchPageUrl(orderId, i + 1)))
+        } else {
+          const info = await getSketchInfo(orderId)
+          if (info?.pages) urls = await Promise.all(Array.from({ length: info.pages }, (_, i) => sketchPreviewUrl(orderId, info.revisionId, i + 1)))
+        }
+        made.push(...urls)
+        if (live) setPages({ key, urls })
+      } catch {
+        if (live) setPages({ key, urls: [] })
+      }
+    })()
+    return () => {
+      live = false
+      made.forEach((u) => URL.revokeObjectURL(u))
+    }
+  }, [key, orderId, viewer])
+  return pages.key === key ? pages.urls : []
+}
+
 interface Props {
   order: Order
   /** Sketch pages from the workshop. When present they replace the customer's own input. */
   sketchUrls?: string[]
   inkColor?: string | null
+  /**
+   * Who looks at a sent order: its sketch, drawn in the chosen materials, is shown instead of the plain sample of the
+   * style. Left out while the order is being made (Create Order has its own sketch box).
+   */
+  viewer?: 'customer' | 'workshop'
 }
 
-/** What the order will be written from: the workshop's sketch once there is one, else the customer's own input. */
-export default function OrderPreview({ order, sketchUrls, inkColor }: Props) {
+/**
+ * What the order will be written from: the workshop's sketch once there is one, else the sketch the customer sent (with
+ * the photos it was restored from), else the customer's own input.
+ */
+export default function OrderPreview({ order, sketchUrls, inkColor, viewer }: Props) {
   const t = useT()
   const text = order.inputs.find((i) => i.kind === 'TEXT_CONTENT')
   const canvas = order.inputs.find((i) => i.kind === 'CANVAS')
   const originals = order.inputs.filter((i) => i.kind === 'ORIGINAL_IMAGE')
+  const sent = useSentSketch(order.id, viewer, !!sketchUrls?.length)
 
   let body
   if (sketchUrls?.length) {
     body = sketchUrls.map((u, i) => <img key={u} className="opv-img" src={u} alt={t('opv.sketch', { n: i + 1 })} />)
+  } else if (sent.length) {
+    body = [
+      ...sent.map((u, i) => <img key={u} className="opv-img" src={u} alt={t('opv.sent', { n: i + 1 })} />),
+      ...originals.map((o) => <Original key={o.id} orderId={order.id} input={o} />),
+    ]
   } else {
     const typed = text?.templateId && text.text
       ? <TemplatePicture key="t" order={order} input={{ ...text, templateId: text.templateId, text: text.text }} alt={t('opv.template')} />

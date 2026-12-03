@@ -112,9 +112,9 @@ export default function ManagerDashboard() {
           <Kpi actionIcon={arrow} icon={icon(ClipboardText)} title={t('mgr.kpi.open')} value={openTotal} to="/staff/review"
             note={d.pending.unclaimedOrders ? t('mgr.kpi.unclaimed', { n: d.pending.unclaimedOrders }) : t('mgr.kpi.allClaimed')} />
           <Kpi actionIcon={arrow} icon={icon(SealCheck)} title={t('mgr.kpi.adjust')} value={d.pending.priceAdjustments} to="/staff/approvals"
-            badge={d.pending.priceAdjustments ? t('mgr.kpi.waiting') : undefined} badgeTone="ac" />
+            note={d.pending.priceAdjustments ? t('mgr.kpi.waiting') : undefined} />
           <Kpi actionIcon={arrow} icon={icon(CalendarCheck)} title={t('mgr.kpi.toSchedule')} value={d.pending.ordersToSchedule} to="/staff/schedule"
-            badge={d.pending.ordersToSchedule ? t('mgr.kpi.waiting') : undefined} badgeTone="ac" />
+            note={d.pending.ordersToSchedule ? t('mgr.kpi.waiting') : undefined} />
           <Kpi actionIcon={arrow} icon={icon(Clock)} title={t('mgr.kpi.jobsToday')} value={d.jobsToday.length} to="/staff/schedule"
             note={t('mgr.kpi.next7', { n: d.jobsNext7Days })} />
         </div>
@@ -150,8 +150,10 @@ export default function ManagerDashboard() {
         </section>
       </div>
 
-      <div className="mgr-grid2">
-        <Panel title={t('adm.at.title')}>
+      {/* Lower board (owner 2026-12-03: boxes of uneven height left holes): the to-do list beside a stack of today's jobs and
+          the robots, then three equal panels. Panels in one row stretch to the same height. */}
+      <div className="mgr-dash-a">
+        <Panel title={t('adm.at.title')} className="mgr-dash-todo">
           {d && !todo.length && <p className="sub">{t('mgr.banner.good')}</p>}
           <nav className="mgr-todo" aria-label={t('adm.at.title')}>
             {todo.map((a) => (
@@ -165,23 +167,38 @@ export default function ManagerDashboard() {
           </nav>
         </Panel>
 
-        <Panel title={t('mgr.today.title')} aside={<Link to="/staff/schedule" className="link">{t('rail.schedule')}</Link>}>
-          {d && !d.jobsToday.length && <p className="sub">{t('mgr.today.none', { n: d.jobsNext7Days })}</p>}
-          <div className="list">
-            {(d?.jobsToday ?? []).map((j) => (
-              <Link key={j.jobId} to={`/staff/robots?job=${j.jobId}`} className="item">
-                <div className="t">
-                  <b>{t('mgr.slot', { from: time(j.slotStart), to: time(j.slotEnd) })}</b>
-                  <span>{j.orderCode} · {j.robotCode}{j.isRewrite ? ` · ${t('mgr.rewrite')}` : ''}</span>
-                </div>
-                <Chip tone={j.status === 'FAILED' ? 'bad' : j.status === 'WRITING' ? 'navy' : 'mute'}>{t(`js.${j.status}`)}</Chip>
-              </Link>
-            ))}
-          </div>
-        </Panel>
+        <div className="mgr-dash-side">
+          <Panel title={t('mgr.today.title')} aside={<Link to="/staff/schedule" className="link">{t('rail.schedule')}</Link>}>
+            {d && !d.jobsToday.length && <p className="sub">{t('mgr.today.none', { n: d.jobsNext7Days })}</p>}
+            <div className="list">
+              {(d?.jobsToday ?? []).map((j) => (
+                <Link key={j.jobId} to={`/staff/robots?job=${j.jobId}`} className="item">
+                  <div className="t">
+                    <b>{t('mgr.slot', { from: time(j.slotStart), to: time(j.slotEnd) })}</b>
+                    <span>{j.orderCode} · {j.robotCode}{j.isRewrite ? ` · ${t('mgr.rewrite')}` : ''}</span>
+                  </div>
+                  <Chip tone={j.status === 'FAILED' ? 'bad' : j.status === 'WRITING' ? 'navy' : 'mute'}>{t(`js.${j.status}`)}</Chip>
+                </Link>
+              ))}
+            </div>
+          </Panel>
+
+          <Panel title={t('mgr.robots.title')} aside={<Link to="/staff/robots" className="link">{t('mgr.nav.robots')}</Link>}>
+            {robots.loading && !robots.data && <p className="sub" role="status">{t('co.loading')}</p>}
+            {robots.data && !robots.data.length && <p className="sub">{t('wk.noRobots')}</p>}
+            <div className="list">
+              {(robots.data ?? []).map((r) => (
+                <Link key={r.robotId} to="/staff/robots" className="item">
+                  <div className="t"><b>{r.robotCode}</b><span>{r.alerts.length ? t('mgr.robots.alerts', { n: r.alerts.length }) : t('rb.noAlerts')}</span></div>
+                  <StateChip state={r.state} />
+                </Link>
+              ))}
+            </div>
+          </Panel>
+        </div>
       </div>
 
-      <div className="mgr-grid2">
+      <div className="mgr-dash-b">
         <Panel title={t('mgr.late.title')}>
           {d && !d.lateOrders.length && !d.dueIn2Days.length && <p className="sub">{t('mgr.late.none')}</p>}
           <div className="list">
@@ -201,21 +218,6 @@ export default function ManagerDashboard() {
           {d && d.lateOrders.length > 8 && <p className="sub">{t('mgr.late.more', { n: d.lateOrders.length - 8 })}</p>}
         </Panel>
 
-        <Panel title={t('mgr.robots.title')} aside={<Link to="/staff/robots" className="link">{t('mgr.nav.robots')}</Link>}>
-          {robots.loading && !robots.data && <p className="sub" role="status">{t('co.loading')}</p>}
-          {robots.data && !robots.data.length && <p className="sub">{t('wk.noRobots')}</p>}
-          <div className="list">
-            {(robots.data ?? []).map((r) => (
-              <Link key={r.robotId} to="/staff/robots" className="item">
-                <div className="t"><b>{r.robotCode}</b><span>{r.alerts.length ? t('mgr.robots.alerts', { n: r.alerts.length }) : t('rb.noAlerts')}</span></div>
-                <StateChip state={r.state} />
-              </Link>
-            ))}
-          </div>
-        </Panel>
-      </div>
-
-      <div className="mgr-grid2">
         <Panel title={t('wk.stockWatch')} aside={<Link to="/staff/catalog" className="link">{t('wk.seeCatalog')}</Link>}>
           {d && !d.lowStock.length && <p className="sub">{t('wk.stockOk')}</p>}
           <div className="list">

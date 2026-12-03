@@ -185,6 +185,7 @@ class RunIn(Body):
     authorization: str | None = Field(default=None, max_length=200)
     resume_from: int | None = Field(default=None, ge=0)
     confirm_unknown: bool = False
+    restart: bool = Field(default=False, description="Viết lại từ nét đầu trên tờ giấy MỚI sau khi một lần chạy dừng dở")
     speed: float | None = Field(default=None, gt=0, le=1000, description="SIM only: simulation speed factor (1 = real time)")
 
 
@@ -820,7 +821,7 @@ class AgentService:
         return ok
 
     def start(self, ctx: JobCtx, token: str, by: str, *, mode: str, dry_run: bool, authorization: str | None, resume_from: int | None,
-              confirm_unknown: bool, speed: float | None) -> dict[str, Any]:
+              confirm_unknown: bool, speed: float | None, restart: bool = False) -> dict[str, Any]:
         if mode == "real":
             if "real" not in self.cfg.modes:
                 raise ApiError(403, "MODE_DISABLED", "Chế độ REAL không được bật trên agent này.")
@@ -847,7 +848,8 @@ class AgentService:
         def work() -> None:
             try:
                 res = runner.run(job_id=ctx.job_id, pages=ctx.pages, package_hash=ctx.package_hash, probes=ctx.probes, cfg=ctx.cfg, ws=ctx.ws,
-                                 dry_run=dry_run, authorization=authorization, resume_from=resume_from, confirm_unknown=confirm_unknown)
+                                 dry_run=dry_run, authorization=authorization, resume_from=resume_from, confirm_unknown=confirm_unknown,
+                                 restart=restart and not dry_run)
                 self.last = {"result": {k: v for k, v in res.__dict__.items()}, "job_id": ctx.job_id, "mode": mode, "dry_run": dry_run}
                 if res.state in ("DONE", "DRY_RUN_DONE"):                       # finished cleanly: the pen goes back to the fixed start
                     self.last["return_to_start"] = self.return_to_start(ctx, robot, runner)
@@ -1020,7 +1022,8 @@ def create_server_app(service: AgentService) -> FastAPI:
             require_workstation(request)
         who = service.user(request)
         return service.start(service.ctx(job_id, who), service.token_of(request), who["name"], mode=body.mode, dry_run=False, authorization=body.authorization,
-                             resume_from=body.resume_from, confirm_unknown=body.confirm_unknown, speed=body.speed)
+                             resume_from=body.resume_from, confirm_unknown=body.confirm_unknown, speed=body.speed,
+                             restart=body.restart)
 
     @app.post("/api/jobs/{job_id}/align-start")
     def align_start(job_id: int, body: AlignIn, request: Request) -> dict[str, Any]:

@@ -376,7 +376,17 @@ class SketchWorkService:
         """JPEG of one page in the order's ink / pen width / paper, with the visible AI mark (U2). `materials`
         ({paper_type_id, pen_type_id, ink_color_id}) draws it in other materials: an AI proposal's, before it is applied."""
         data = self.view(order_id, revision_id)
-        order, doc = data["order"], data["document"]
+        return self.render(data["order"], data["document"], page, materials)
+
+    def sent_sketch(self, order: Order) -> tuple[SketchRevision, dict[str, Any]] | None:
+        """The working sketch the customer sent with an order (`orders.current_sketch_revision_id`), for the workshop to
+        read (the caller checked its access to the order: `WorkshopAccess`). None: the order was sent without one."""
+        if order.current_sketch_revision_id is None:
+            return None
+        rev = self._current(order)
+        return rev, load_geometry(self._store(), rev)
+
+    def render(self, order: Order, doc: dict[str, Any], page: int, materials: dict[str, Any] | None = None) -> bytes:
         pages = geo.to_pages(doc)
         if not 1 <= page <= len(pages):
             raise AppError(404, "PAGE_NOT_FOUND", f"Phác thảo có {len(pages)} trang.")
