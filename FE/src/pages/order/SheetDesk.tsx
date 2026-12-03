@@ -13,8 +13,8 @@ const LENS = 180
  * puts it away. The button shows only when the sheet is a picture and the device has a mouse.
  *
  * The desk is old post (owner 2026-12-03, after an envelope): crumpled kraft paper, an old postage stamp printed with the
- * workshop's mark and the order's price as its value, cancelled by a postmark with the day the order was sent. The stamp
- * sits in the desk's bottom right corner, clear of the letter (owner 2026-12-03, in place of a wax seal).
+ * workshop's mark and the order's price as its value, upright in the desk's top left corner, and a brown postmark with the
+ * day the order was sent in the bottom right corner, both clear of the letter (owner 2026-12-03).
  */
 interface Props {
   children: ReactNode
