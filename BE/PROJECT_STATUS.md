@@ -341,6 +341,11 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-12-03 – Kỹ thuật viên xem bản gốc của khách (không đổi DB; API thêm `GET /technician/jobs/{id}/customer-original`, `.../customer-original/sketch`, `.../customer-original/photos/{input_id}`; `docs/FE_API_GUIDE.md` 7z-21)** (chủ dự án: "technical staff cũng phải có thêm mục xem bản phác thảo gốc của khách", "cả ảnh gốc").
+  - Trước đây `/technician` chỉ trả bản sketch cuối và vật tư; route xem phác thảo khách gửi chỉ mở cho Staff / Manager.
+  - Dùng lại `SketchWorkService.sent_sketch` / `render`. Ảnh gốc xoay và cắt bằng `handwriting_image.oriented_jpeg` (cùng `_apply_orientation` với cổng ảnh).
+  - App desktop (`DesktopApp/`): thẻ "Bản gốc của khách" trong cột tham chiếu của job, dưới bản sketch cuối.
+  - Test: `test_api_technician.py::test_the_technician_sees_the_sketch_and_photos_the_customer_sent`, `::test_an_order_sent_without_a_sketch_shows_only_its_photos`. Chạy CỤC BỘ, chưa chạy Supabase.
 - **2026-12-03 – Staff / Manager xem đúng phác thảo khách gửi (không đổi DB; API thêm `GET /workshop/orders/{id}/customer-sketch` và `.../customer-sketch/preview`; `docs/FE_API_GUIDE.md` 7z-20)** (chủ dự án: "staff chỉ nhận đc bản đơn giản chứ ko phải bản gốc của khách hàng... manager cũng ko nhận được... khách hàng lúc chờ nhân viên accept đơn cũng ko thấy").
   - Trước đây xưởng không có API nào đọc phác thảo làm việc của khách trước khi nhận đơn. FE vì vậy hiện ảnh mẫu của kiểu chữ.
   - `SketchWorkService.sent_sketch` / `render`: dùng chung cách vẽ với ảnh của khách. Quyền đọc như chi tiết đơn của xưởng (`WorkshopAccess`).

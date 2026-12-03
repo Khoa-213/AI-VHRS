@@ -10,8 +10,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.api.deps import SessionDep, client_ip, require_roles
+from app.core.ratelimit import rate_limit
 from app.api.ops_schemas import (FinishIn, IssueIn, JobStockOut, StockSettleIn, CalibrationFromSavedIn, CalibrationIn, CalibrationOut, IncidentIn, IncidentOut, JobEventIn, JobEventOut,
-                                 JobOut, JobPackageOut, JobReferenceOut, SimulationIn, TechJobDetail)
+                                 JobCustomerOriginalOut, JobOut, JobPackageOut, JobReferenceOut, SimulationIn, TechJobDetail)
 from app.api.robot_schemas import ChooseRobotIn
 from app.api.photo_schemas import PhotoOut, PhotoQcIn, PhotoRegisterIn, PhotoUploadIn, PhotoUploadOut, QcFailIn
 from app.api.schemas import ErrorOut, Page
@@ -79,6 +80,32 @@ def job_detail(job_id: int, svc: Svc) -> TechJobDetail:
             summary="Tham chiếu bên cạnh các bước: sketch đã duyệt (ảnh trang 1), vật tư cần dùng / tồn kho, hướng dẫn. Chỉ đọc")
 def reference(job_id: int, svc: Svc) -> JobReferenceOut:
     return JobReferenceOut(**svc.reference(job_id))
+
+
+@router.get("/jobs/{job_id}/customer-original", response_model=JobCustomerOriginalOut,
+            summary="Bản gốc của khách: phác thảo khách gửi kèm đơn và ảnh gốc khách tải lên. Chỉ đọc",
+            responses={404: {"model": ErrorOut, "description": "JOB_NOT_FOUND"},
+                       503: {"model": ErrorOut, "description": "STORAGE_NOT_CONFIGURED"}})
+def customer_original(job_id: int, svc: Svc) -> JobCustomerOriginalOut:
+    return JobCustomerOriginalOut(**svc.customer_original(job_id))
+
+
+@router.get("/jobs/{job_id}/customer-original/sketch", response_class=Response,
+            responses={200: {"content": {"image/jpeg": {}}},
+                       404: {"model": ErrorOut, "description": "JOB_NOT_FOUND / SKETCH_NOT_GENERATED / PAGE_NOT_FOUND"}},
+            dependencies=[Depends(rate_limit("sketch_preview", 60, 60))],
+            summary="Ảnh một trang của phác thảo khách gửi (giấy, bút, mực của đơn; có dấu AI)")
+def customer_original_sketch(job_id: int, svc: Svc, page: Annotated[int, Query(ge=1, le=20)] = 1) -> Response:
+    return Response(svc.customer_sketch_page(job_id, page), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/jobs/{job_id}/customer-original/photos/{input_id}", response_class=Response,
+            responses={200: {"content": {"image/jpeg": {}}},
+                       404: {"model": ErrorOut, "description": "JOB_NOT_FOUND / INPUT_NOT_FOUND"}},
+            dependencies=[Depends(rate_limit("sketch_preview", 60, 60))],
+            summary="Ảnh gốc của khách, đã xoay và cắt như khách chỉnh")
+def customer_original_photo(job_id: int, input_id: int, svc: Svc) -> Response:
+    return Response(svc.customer_photo(job_id, input_id), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/jobs/{job_id}/package", response_model=JobPackageOut,
