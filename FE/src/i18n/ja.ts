@@ -4105,4 +4105,8 @@ export const ja: Record<Key, string> = {
   "ld.title": "ワークスペースを読み込んでいます",
   "ld.sub": "最新の注文、ジョブ、ロボットを取得しています。",
   "ld.slow": "しばらく使われていなかったため、サーバーを起動しています。最初の読み込みには最大1分ほどかかることがあります。",
+  "ov.loupe.on": "拡大",
+  "ov.loupe.off": "拡大をやめる",
+  "ov.loupe.onHint": "用紙の上でマウスに付いてくる拡大鏡を表示します",
+  "ov.loupe.offHint": "拡大鏡をしまう（Esc）",
 }

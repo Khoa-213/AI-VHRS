@@ -4106,4 +4106,8 @@ export const vi: Record<Key, string> = {
   "ld.title": "Đang tải không gian làm việc",
   "ld.sub": "Đang lấy đơn hàng, job và robot mới nhất.",
   "ld.slow": "Máy chủ đang khởi động lại sau một lúc không ai dùng. Lần tải đầu có thể mất đến một phút.",
+  "ov.loupe.on": "Phóng to",
+  "ov.loupe.off": "Tắt phóng to",
+  "ov.loupe.onHint": "Hiện kính lúp đi theo chuột trên tờ giấy",
+  "ov.loupe.offHint": "Cất kính lúp (Esc)",
 }

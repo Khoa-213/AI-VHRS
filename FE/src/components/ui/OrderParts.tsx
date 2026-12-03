@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { ORDER_HREF } from '../../constants'
 import { useT } from '../../i18n'
 import { Link } from '../../router/router'
@@ -18,14 +18,18 @@ export function OrderTimeline({ labels, idx }: { labels: string[]; idx: number }
   )
 }
 
-/** `swatch`: the real colour of what the row names (the paper, the ink), shown as a dot before the value. */
-export function SpecRows({ rows }: { rows: { k: string; v: string; swatch?: string }[] }) {
+/**
+ * `swatch`: the real colour of what the row names (the paper, the ink), shown as a dot before the value.
+ * `peek`: a picture that pops up beside the row while the pointer is on it (the pen's line, the ink's drop), decorative.
+ */
+export function SpecRows({ rows }: { rows: { k: string; v: string; swatch?: string; peek?: ReactNode }[] }) {
   return (
     <div className="vh-rows">
       {rows.map((r) => (
-        <div key={r.k} className="vh-row">
+        <div key={r.k} className={`vh-row${r.peek ? ' vh-row--peek' : ''}`}>
           <span>{r.k}</span>
           <span>{r.swatch && <i className="vh-swatch" style={{ background: r.swatch }} aria-hidden="true" />}{r.v}</span>
+          {r.peek && <span className="vh-peek" aria-hidden="true">{r.peek}</span>}
         </div>
       ))}
     </div>

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Check } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
 import type { Ink } from '../../services/orders'
@@ -46,20 +46,32 @@ export default function InkShelf({ inks, inkId, onPick }: {
 }
 
 function InkTile({ ink, on, price, onPick }: { ink: Ink; on: boolean; price: string; onPick: (id: number) => void }) {
-  const style = { '--ink': ink.hex ?? '#6b7280' } as CSSProperties
   return (
     <button type="button" className={`co-inktile${on ? ' on' : ''}`} aria-pressed={on} title={ink.name} onClick={() => onPick(ink.id)}>
-      <span className="co-inktile-card" style={style}>
-        <span className="co-inktile-pool" aria-hidden="true" />
-        <span className="co-inktile-ripple" aria-hidden="true" />
-        <svg className="co-inktile-drop" viewBox="0 0 24 32" aria-hidden="true">
-          <path d="M12 1 C 12 1, 2 14, 2 21 a 10 10 0 0 0 20 0 C 22 14, 12 1, 12 1 Z" fill="var(--ink)" />
-          <ellipse cx="8" cy="19" rx="2.2" ry="4" fill="#fff" opacity=".45" />
-        </svg>
+      <InkCard hex={ink.hex}>
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
-      </span>
+      </InkCard>
       <span className="co-ptile-name">{ink.name}</span>
       <span className="co-ptile-price">{price}</span>
     </button>
+  )
+}
+
+/**
+ * The ink's swatch: a glossy drop of the colour over a small pool of it on paper-white. The drop falls and the pool ripples
+ * when a `.co-inktile` (the shelf) or a `.vh-row--peek` (the order page's details) is hovered. Also used on the order page.
+ */
+export function InkCard({ hex, children }: { hex: string | null | undefined; children?: ReactNode }) {
+  const style = { '--ink': hex ?? '#6b7280' } as CSSProperties
+  return (
+    <span className="co-inktile-card" style={style}>
+      <span className="co-inktile-pool" aria-hidden="true" />
+      <span className="co-inktile-ripple" aria-hidden="true" />
+      <svg className="co-inktile-drop" viewBox="0 0 24 32" aria-hidden="true">
+        <path d="M12 1 C 12 1, 2 14, 2 21 a 10 10 0 0 0 20 0 C 22 14, 12 1, 12 1 Z" fill="var(--ink)" />
+        <ellipse cx="8" cy="19" rx="2.2" ry="4" fill="#fff" opacity=".45" />
+      </svg>
+      {children}
+    </span>
   )
 }

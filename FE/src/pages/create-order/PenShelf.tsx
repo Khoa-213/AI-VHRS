@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Check } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
 import type { Pen } from '../../services/orders'
@@ -83,15 +84,27 @@ function LineTile({ on, onClick, title, widthMm, badge, name, price }: {
 }) {
   return (
     <button type="button" className={`co-pentile${on ? ' on' : ''}`} aria-pressed={on} title={title} onClick={onClick}>
-      <span className="co-pentile-card">
-        <svg viewBox="0 0 86 56" aria-hidden="true">
-          <path d={SCRIBBLE} fill="none" stroke="currentColor" strokeWidth={lineOf(widthMm)} strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        {badge && <span className="co-pentile-mm vh-mono" aria-hidden="true">{badge}</span>}
+      <PenCard widthMm={widthMm} badge={badge}>
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
-      </span>
+      </PenCard>
       <span className="co-ptile-name">{name}</span>
       <span className="co-ptile-price">{price}</span>
     </button>
+  )
+}
+
+/**
+ * The pen's swatch: paper-white with the line the pen draws, as thick as it writes. The line is written again when a
+ * `.co-pentile` (the shelf) or a `.vh-row--peek` (the order page's details) is hovered. Also used on the order page.
+ */
+export function PenCard({ widthMm, badge, children }: { widthMm: number; badge?: string; children?: ReactNode }) {
+  return (
+    <span className="co-pentile-card">
+      <svg viewBox="0 0 86 56" aria-hidden="true">
+        <path d={SCRIBBLE} fill="none" stroke="currentColor" strokeWidth={lineOf(widthMm)} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      {badge && <span className="co-pentile-mm vh-mono" aria-hidden="true">{badge}</span>}
+      {children}
+    </span>
   )
 }
