@@ -8,7 +8,7 @@ import { useSaveQueue } from '../../hooks/useSaveQueue'
 import { useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
-  ACCEPTED_UPLOADS, MAX_UPLOAD_MB, createOrder, deleteInput, editPhoto, estimate, getInks, getOrder, getPapers, getPens, getTemplates,
+  ACCEPTED_UPLOADS, MAX_UPLOAD_MB, createOrder, deleteInput, editPhoto, estimate, getAiPhotoCheckInfo, getInks, getOrder, getPapers, getPens, getTemplates,
   incompleteFields, orderErrorKey, patchOrder, photoBlocking, photoIssues, provideInfo, putText, submitOrder, uploadOriginal,
   type Alignment, type CropBox, type Estimate, type Order, type OrderPatch, type OrderType, type SheetSize, type TextLayout, errText } from '../../services/orders'
 import { useUser } from '../../store/store'
@@ -92,6 +92,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   const [order, setOrder] = useState<Order | null>(null)
   const orderRef = useRef<Order | null>(null)
+  // AI check of photos (owner 2026-12-03, BE 7z-22): the box above the upload area. Ticked, the AI looks at each photo as
+  // it is uploaded; the box is remembered for this order on this device only.
+  const [aiPhotoInfo, setAiPhotoInfo] = useState<{ available: boolean; consentText: string } | null>(null)
+  const [aiPhotoOk, setAiPhotoOk] = useState(false)
+  const aiPhotoOn = aiPhotoOk && !!aiPhotoInfo?.available
+  const aiPhotoOkRef = useRef(false)
+  useEffect(() => {
+    aiPhotoOkRef.current = aiPhotoOn
+  }, [aiPhotoOn])
   const [loading, setLoading] = useState(given !== null)
   const [step, setStep] = useState(0)
   const [maxStep, setMaxStep] = useState(0)
@@ -550,7 +559,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         const input = await enqueue(async () => {
           const o = await ensure()
           if (o.type !== 'OT1_COPY_RESTORE') adopt({ ...(await patchOrder(o.id, { order_type: 'OT1_COPY_RESTORE' })), inputs: o.inputs })
-          return uploadOriginal(o.id, f)
+          return uploadOriginal(o.id, f, aiPhotoOkRef.current)
         })
         const cur = orderRef.current
         if (cur) adopt({ ...cur, inputs: [...cur.inputs, input] })
@@ -627,6 +636,32 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     }
     // The saved time changes whenever the server re-prices the draft.
   }, [loading, mode, dQty, paperId, penId, inkId, order?.id, order?.savedAt, dTextForEst, pending === 0]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!user) return
+    let live = true
+    getAiPhotoCheckInfo().then((i) => live && setAiPhotoInfo(i)).catch(() => live && setAiPhotoInfo(null))
+    return () => {
+      live = false
+    }
+  }, [user])
+  const aiPhotoKey = order ? `vhrs-ai-photo-ok-${order.id}` : null
+  useEffect(() => {
+    if (!aiPhotoKey) return
+    try {
+      setAiPhotoOk(localStorage.getItem(aiPhotoKey) === '1')
+    } catch {
+      /* no storage: the box starts unticked */
+    }
+  }, [aiPhotoKey])
+  const tickAiPhoto = (on: boolean) => {
+    setAiPhotoOk(on)
+    try {
+      if (aiPhotoKey) localStorage.setItem(aiPhotoKey, on ? '1' : '0')
+    } catch {
+      /* remembered for this visit only */
+    }
+  }
 
   // ---------- steps ----------
 
@@ -1103,6 +1138,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
                   {mode === 'upload' && (
                     <>
+                      {aiPhotoInfo?.available && (
+                        <div className="co-ai-consent">
+                          <label className="co-ai-consent-row">
+                            <input type="checkbox" checked={aiPhotoOk} onChange={(e) => tickAiPhoto(e.target.checked)} />
+                            <span>{t('co.ai.consent')}</span>
+                          </label>
+                          <p className="co-meta">{aiPhotoInfo.consentText}</p>
+                        </div>
+                      )}
                       <label
                         className="co-drop"
                         onDragOver={(e) => e.preventDefault()}
@@ -1122,7 +1166,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                         <span className="co-drop-title">{t('co.dropPhoto')}</span>
                         <span className="co-meta">{t('co.dropMeta', { mb: MAX_UPLOAD_MB })}</span>
                       </label>
-                      {uploading > 0 && <p className="co-hint" role="status">{t('co.uploading')}</p>}
+                      {uploading > 0 && <p className="co-hint" role="status">{t(aiPhotoOn ? 'co.ai.checking' : 'co.uploading')}</p>}
                       {aiOn && <p className="co-hint">{t('oa.photoHint')}</p>}
                       {order && photos.map((p, i) => (
                         <PhotoRow

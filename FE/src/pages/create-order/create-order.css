@@ -58,6 +58,10 @@
 .co-font-sample{font-size:30px;line-height:1.1;color:var(--t1)}
 .co-font-name{font-size:12px;font-weight:700;color:var(--t5)}
 
+.co-ai-consent{display:flex;flex-direction:column;gap:4px;margin:0 0 12px}
+.co-ai-consent-row{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.co-ai-consent-row input{width:16px;height:16px;margin:0;accent-color:var(--ink,currentColor)}
+.co-ai-consent .co-meta{margin:0 0 0 24px}
 .co-drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:220px;padding:24px;box-sizing:border-box;background:linear-gradient(135deg,transparent,var(--tray));cursor:pointer;text-align:center}
 .co-drop:hover,.co-drop:focus-within{background:linear-gradient(135deg,transparent,var(--tray-on))}
 .co-file{position:absolute;width:1px;height:1px;opacity:0}

@@ -24,7 +24,7 @@ const now = '2026-11-26T00:00:00Z'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 const NOTE = 'Ảnh hơi nghiêng; đã nắn lại trước khi dò nét.'
 
-const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE], previews: 0, blockNext: false }
+const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE], previews: 0, blockNext: false, consents: [], aiNext: null }
 const log = []
 const newOrder = () => ({
   id: 88, code: 'VH-RS-1', order_type: 'OT1_COPY_RESTORE', order_status: 'DRAFT', production_status: 'NOT_STARTED',
@@ -74,6 +74,7 @@ function answer(method, host, path, postData) {
   if (path === '/orders') return [{ items: state.order ? [orderOut()] : [], total: state.order ? 1 : 0, page: 1, page_size: 20 }]
   if (path === '/orders/88' && method === 'GET') return [orderOut()]
   if (path === '/orders/88' && method === 'PATCH') { Object.assign(state.order, body); return [orderOut()] }
+  if (path === '/orders/ai-photo-check/info') return [{ enabled: true, available: true, providers: ['gemini'], consent_text: 'Ảnh sẽ được gửi tới Google (Gemini).' }]
   if (path === '/orders/88/inputs/upload-url') {
     const p = photo(state.nextInput++, body.mime_type)
     state.inputs.push(p)
@@ -82,8 +83,11 @@ function answer(method, host, path, postData) {
   const confirm = /^\/orders\/88\/inputs\/(\d+)\/confirm$/.exec(path)
   if (confirm) {
     const p = state.inputs.find((i) => i.id === Number(confirm[1]))
+    state.consents.push(body.ai_consent === true)
     p.quality_result = state.blockNext ? { analysed: true, issues: ['BLURRY'], blocking: ['TOO_BLURRY'] } : { ok: true, blocking: [] }
-    p.is_quality_warning = state.blockNext
+    if (state.aiNext) p.quality_result = { ...p.quality_result, ...state.aiNext }
+    p.is_quality_warning = state.blockNext || (state.aiNext?.ai_blocking?.length ?? 0) > 0
+    state.aiNext = null
     state.blockNext = false
     if (state.sketch) state.sketch.changed = true
     return [p]
@@ -227,6 +231,34 @@ try {
   await wait(`!document.querySelector('.co-quality--block')`, 'refused photo removed')
   assert.equal(await evaluate(`document.querySelector('.co-next').disabled`), false, 'Continue is on again')
 
+  // 5d. AI check of photos (owner 2026-12-03): no photo went to the AI before the box above the upload area was ticked;
+  // ticked, the confirm carries ai_consent, the AI's notes show as sentences, and a photo the system AND the AI both found
+  // too dark is refused with the "take another photo" sentence.
+  assert.ok(state.consents.length > 0 && state.consents.every((c) => c === false), 'nothing sent to the AI before the box is ticked')
+  await wait(`!!document.querySelector('.co-ai-consent input[type=checkbox]')`, 'AI consent box')
+  assert.ok((await text('.co-ai-consent')).includes('Google (Gemini)'), 'the box says who gets the photo')
+  await evaluate(`document.querySelector('.co-ai-consent input[type=checkbox]').click()`)
+  const aiNote = 'Ảnh bị lóa hoặc phản chiếu ánh sáng, che mất một phần nét chữ.'
+  state.aiNext = { ai_consent: true, ai: { status: 'CHECKED', issues: ['GLARE'], issue_texts: [aiNote] }, ai_blocking: [] }
+  await upload('glare.jpg', 'image/jpeg')
+  await wait(`document.body.innerText.includes(${JSON.stringify(aiNote)})`, 'AI note shown')
+  assert.equal(state.consents.at(-1), true, 'the confirm carries ai_consent once the box is ticked')
+  assert.ok((await text('.co-photo:last-of-type')).includes('The AI noticed'), 'AI notes titled')
+  await evaluate(`[...document.querySelectorAll('.co-photo')].at(-1).querySelector('.co-photo-head button').click()`)
+  await wait(`!document.body.innerText.includes(${JSON.stringify(aiNote)})`, 'AI-noted photo removed')
+  state.aiNext = { ai_consent: true, issues: ['TOO_DARK'], ai: { status: 'CHECKED', issues: ['TOO_DARK'], issue_texts: ['Ảnh thiếu sáng, khó nhìn nét chữ.'] },
+                   ai_blocking: ['TOO_DARK'], blocking: ['TOO_DARK'] }
+  await upload('dark.jpg', 'image/jpeg')
+  await wait(`!!document.querySelector('.co-quality--block')`, 'agreed refusal block')
+  const block = await text('.co-quality--block')
+  assert.match(block, /too dark/i, 'the reason in words')
+  assert.match(block, /cannot be used for the restoration/i, 'asks for another photo')
+  assert.equal(await evaluate(`document.querySelector('.co-next').disabled`), true, 'Continue is off with a refused photo')
+  await shot('restore-2d-ai-refused.png', '.co-photo:last-of-type')
+  await evaluate(`[...document.querySelectorAll('.co-photo')].at(-1).querySelector('.co-photo-head button').click()`)
+  await wait(`!document.querySelector('.co-quality--block')`, 'agreed refusal removed')
+  await evaluate(`document.querySelector('.co-ai-consent input[type=checkbox]').click()`)
+
   // 6. An engine failure shows the error and keeps the button.
   state.failGenerate = true
   await evaluate(`${restoreBtn}.click()`)
@@ -257,7 +289,7 @@ try {
   }
 
   assert.deepEqual(errors, [], errors.join('\n'))
-  console.log('PASS: upload-mode restoration (panel after upload, restoration drawn by itself with discard_edits, sketch under the photos, original kept on the right at step 1, restoration in the chosen materials at the materials step, a refused photo holds the order, engine notes, stale after rotation, restore again, reload reads it back, engine error, PDF disables it, vi/ja at 1440 and 390). All API calls intercepted.')
+  console.log('PASS: upload-mode restoration (panel after upload, restoration drawn by itself with discard_edits, sketch under the photos, original kept on the right at step 1, restoration in the chosen materials at the materials step, a refused photo holds the order, the AI check box (no photo to the AI before it is ticked, its notes, a refusal both checks agreed on), engine notes, stale after rotation, restore again, reload reads it back, engine error, PDF disables it, vi/ja at 1440 and 390). All API calls intercepted.')
 } finally {
   try { ws?.close() } catch { /* closing */ }
   browser?.kill()
