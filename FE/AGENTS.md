@@ -98,9 +98,9 @@ backend gains a field, add it to the UI; do not keep fields the backend does not
 - `/orders/:id/review` is the order page: it renders by `order_status` and polls while the status moves on its own.
   The desk is old post (`SheetDesk`, owner 2026-12-03, after an envelope): the letter lies on crumpled kraft paper
   (`src/assets/kraft-desk.jpg`, dimmed in the dark theme), tilted a little, straightening and lifting under the pointer;
-  an old perforated stamp printed with the workshop's mark and the order's price (`.ov-stamp`), a postmark with the day the
-  order was sent (`.ov-postmark`, `ov.postmark`), and a red wax seal on the letter (`.ov-wax`). They arrive in turn on load;
-  the stamp and postmark hide under 760 px. No envelope, no pen. The loupe waits for
+  in the bottom right corner, clear of the letter, an old perforated stamp printed with the workshop's mark and the order's
+  price (`.ov-stamp`) under a postmark with the day the order was sent (`.ov-postmark`, `ov.postmark`). They arrive in turn
+  on load and hide under 760 px. No envelope, no pen, no wax seal (owner 2026-12-03). The loupe waits for
   its button (owner 2026-12-03, `.ov-loupe-btn`, `ov.loupe.*`, shown only over a picture and with a mouse): pressed, a loupe
   follows the mouse over the picture to read the strokes; pressed again or Esc puts it away. Pointing at the Pen or Ink row
   of the details pops up the Create Order swatch beside the panel and plays its motion (`PenCard` / `InkCard` exported from

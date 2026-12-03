@@ -5,8 +5,6 @@ import { useT } from '../../i18n'
 
 const ZOOM = 2.6
 const LENS = 180
-/** The edge of a drop of sealing wax: a circle that ran a little. */
-const WAX = 'M91.9 41.8 Q94.0 50.0 93.5 58.9 Q93.0 67.8 86.7 74.1 Q80.4 80.4 74.2 86.9 Q68.0 93.4 59.0 94.2 Q50.0 95.0 41.9 92.1 Q33.7 89.3 25.6 85.9 Q17.5 82.5 13.2 74.8 Q8.9 67.0 5.7 58.5 Q2.5 50.0 6.2 41.7 Q9.8 33.4 13.8 25.6 Q17.8 17.8 25.9 14.5 Q33.9 11.2 42.0 7.3 Q50.0 3.5 58.4 6.4 Q66.8 9.3 75.0 13.1 Q83.2 16.8 86.5 25.2 Q89.7 33.5 91.9 41.8Z'
 
 /**
  * The order's sheet laid on the desk: tilted a little as if just put down, straightening and lifting under the pointer.
@@ -15,8 +13,8 @@ const WAX = 'M91.9 41.8 Q94.0 50.0 93.5 58.9 Q93.0 67.8 86.7 74.1 Q80.4 80.4 74.
  * puts it away. The button shows only when the sheet is a picture and the device has a mouse.
  *
  * The desk is old post (owner 2026-12-03, after an envelope): crumpled kraft paper, an old postage stamp printed with the
- * workshop's mark and the order's price as its value, cancelled by a postmark with the day the order was sent, and the
- * letter itself closed with a drop of red sealing wax. The pieces arrive one after another when the page opens.
+ * workshop's mark and the order's price as its value, cancelled by a postmark with the day the order was sent. The stamp
+ * sits in the desk's bottom right corner, clear of the letter (owner 2026-12-03, in place of a wax seal).
  */
 interface Props {
   children: ReactNode
@@ -101,20 +99,8 @@ export default function SheetDesk({ children, postmark, value }: Props) {
           <text className="ov-postmark-day" x="60" y="63.5" textAnchor="middle">{postmark}</text>
         </svg>
       )}
-      {postmark && (
-        <svg className="ov-postmark-waves" viewBox="0 0 160 40" aria-hidden="true">
-          {[6, 16, 26, 36].map((y) => <path key={y} d={`M0 ${y} q10 -6 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0`} />)}
-        </svg>
-      )}
       <div className="ov-sheet">
         {children}
-        {hasPicture && (
-          <svg className="ov-wax" viewBox="0 0 100 100" aria-hidden="true">
-            <path className="ov-wax-drop" d={WAX} />
-            <circle className="ov-wax-ring" cx="50" cy="50" r="30" />
-            <text x="50" y="58" textAnchor="middle">AI</text>
-          </svg>
-        )}
       </div>
       {hasPicture && (
         <button type="button" className="ov-loupe-btn" aria-pressed={armed} onClick={toggle} title={t(armed ? 'ov.loupe.offHint' : 'ov.loupe.onHint')}>
