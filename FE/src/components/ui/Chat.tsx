@@ -10,7 +10,7 @@ import { fmt } from '../../utils/format'
 import './chat.css'
 
 /** An `ORDER_CARD` message: the order the customer is asking about, in its current state. */
-function CardBody({ m, href }: { m: Message; href: string }) {
+function CardBody({ m, href, onOpenOrder }: { m: Message; href: string; onOpenOrder?: () => void }) {
   const t = useT()
   const c = m.card
   if (!c) return null
@@ -26,7 +26,7 @@ function CardBody({ m, href }: { m: Message; href: string }) {
           {c.total !== null && <> · <span className="vh-mono">{fmt(c.total)}</span></>}
         </span>
       </div>
-      <Link to={href} className="chat-card-link">{t('cd.viewOrder')} <ArrowSquareOut size={14} aria-hidden /></Link>
+      <Link to={href} className="chat-card-link" onClick={onOpenOrder}>{t('cd.viewOrder')} <ArrowSquareOut size={14} aria-hidden /></Link>
     </>
   )
 }
@@ -34,9 +34,10 @@ function CardBody({ m, href }: { m: Message; href: string }) {
 /**
  * The conversation on one order, shared by the customer and the workshop. New messages are picked up every 10 seconds, and
  * again whenever `refresh` changes. `locked` replaces the compose box with a note (closed order, order not claimed yet);
- * `hint` sits above it. `orderHref` is where an order card links to. `bare` drops the heading.
+ * `hint` sits above it. `orderHref` is where an order card links to. `bare` drops the heading. Enter sends, Shift+Enter
+ * breaks the line.
  */
-export default function Chat({ orderId, orderHref, locked, hint, refresh = 0, bare = false, onRead }: {
+export default function Chat({ orderId, orderHref, locked, hint, refresh = 0, bare = false, onRead, onOpenOrder }: {
   orderId: number
   orderHref: string
   locked?: string
@@ -44,6 +45,8 @@ export default function Chat({ orderId, orderHref, locked, hint, refresh = 0, ba
   refresh?: number
   bare?: boolean
   onRead?: () => void
+  /** Called when the order card's link is followed (the dock closes, so the order shows). */
+  onOpenOrder?: () => void
 }) {
   const t = useT()
   const locale = useLocale()
@@ -102,7 +105,7 @@ export default function Chat({ orderId, orderHref, locked, hint, refresh = 0, ba
         {list.data && !messages.length && <p className="chat-note">{t('chat.empty')}</p>}
         {messages.map((m) => (
           <div key={m.id} className={`chat-msg${m.mine ? ' mine' : ''}${m.kind === 'ORDER_CARD' ? ' chat-msg--card' : ''}`}>
-            {m.kind === 'ORDER_CARD' && <CardBody m={m} href={orderHref} />}
+            {m.kind === 'ORDER_CARD' && <CardBody m={m} href={orderHref} onOpenOrder={onOpenOrder} />}
             {m.kind !== 'ORDER_CARD' && m.body && <p>{m.body}</p>}
             {m.attachments.map((a) => (
               <a key={a.url} href={a.url} target="_blank" rel="noreferrer"><img src={a.url} alt={t('chat.image')} /></a>
@@ -127,6 +130,12 @@ export default function Chat({ orderId, orderHref, locked, hint, refresh = 0, ba
             placeholder={t('chat.placeholder')}
             aria-label={t('chat.placeholder')}
             onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter sends, Shift+Enter breaks the line. Not while a Vietnamese / Japanese input method is still composing.
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              if (!busy && (text.trim() || image)) void send()
+            }}
           />
           <div className="chat-actions">
             <input ref={file} type="file" accept={CHAT_IMAGES.join(',')} hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />

@@ -191,13 +191,14 @@ export default function ChatDock({ side = 'customer' }: { side?: 'customer' | 'w
                       {code && <b className="vh-mono">{code}</b>}
                       {type && <span>{t(`ot.${type}`)}</span>}
                     </div>
-                    <Link to={orderHref(dock.orderId)} className="vh-link">{t('cd.viewOrder')}</Link>
+                    <Link to={orderHref(dock.orderId)} className="vh-link" onClick={() => closeChat()}>{t('cd.viewOrder')}</Link>
                   </div>
                   {askErr && <p className="lg-error cd-ask-err" role="alert">{errText(t, askErr)}</p>}
                   <Chat
                     key={dock.orderId}
                     orderId={dock.orderId}
                     orderHref={orderHref(dock.orderId)}
+                    onOpenOrder={() => closeChat()}
                     bare
                     refresh={refresh}
                     locked={locked}
