@@ -75,6 +75,13 @@ Text that stays English is a bug unless it is in the exceptions list above.
 - Customer and workshop (Staff, Manager) data all come from the API. The localStorage store in `src/store/store.ts` only keeps the signed-in user and profile.
 
 
+## Loading speed and the loading page (2026-12-03)
+
+- **Loading page, not skeletons** (owner): `components/ui/PageLoader.tsx` covers the window (logo, a pen writing one line, "Loading your workspace", `ld.*`; after 6 s it says the server may be waking up). It is the `Suspense` fallback in `App.tsx` and shows on a workshop screen while `Shell` gets `loading` (the screen's first answer is not in yet and there is no error). The frame keeps rendering under it, `inert`, so every part of the screen asks for its data at the same time. Its ground shows at once, its content after 180 ms.
+- **Page cache**: `useAsync(load, deps, poll, { cache: 'name' })` keeps the last answer in memory (`hooks/pageCache.ts`, key = name + deps): a screen opened again shows it at once and asks for a fresh one behind it, so the loading page only shows on the first visit. Names are shared on purpose when the request is the same (`work-all` = `allWork()`). Do not cache payments or anything shown while it is edited. The cache is cleared when the account signs out or another signs in (`store.ts`), and is never written to the browser's storage.
+- **Requests**: `api()` sends one request for identical GETs that are in flight at the same time (each caller gets its own copy); `allPages` reads page 1, then the other pages together; the sidebar counts in `Shell` are asked for together.
+- **Code splitting**: every screen but the landing page is `lazy()` in `App.tsx`; the workshop screens are fetched in the background once a Staff or Manager is signed in. Only English is in the first download: `i18n/index.ts` fetches `vi` / `ja` with `loadLang` (`main.tsx` waits for the saved language before the first render; `setLang` switches once the words are in).
+
 ## Customer orders come from the API
 
 The customer flow (create, submit, privacy, quotation, deposit) talks to the backend through `src/services/orders.ts`

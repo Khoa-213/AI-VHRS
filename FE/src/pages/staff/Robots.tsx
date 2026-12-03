@@ -52,15 +52,15 @@ const jobFromUrl = () => {
 export default function Robots() {
   const t = useT()
   const locale = useLocale()
-  const status = useAsync(managerRobotStatus, [], 15000)
+  const status = useAsync(managerRobotStatus, [], 15000, { cache: 'mgr-robot-status' })
   const [picked, setPicked] = useState<number | null>(null)
   const robotId = picked ?? status.data?.[0]?.robotId ?? null
   const robot = status.data?.find((r) => r.robotId === robotId) ?? null
   const [days, setDays] = useState<(typeof HEALTH_DAYS)[number]>(30)
   const health = useAsync(async () => (robotId ? robotHealth(robotId, days) : null), [robotId, days])
   const [showClosed, setShowClosed] = useState(false)
-  const alerts = useAsync(() => managerAlerts({ open: !showClosed, pageSize: 50 }), [showClosed], 15000)
-  const incidents = useAsync(() => managerIncidents({ resolved: false }), [], 30000)
+  const alerts = useAsync(() => managerAlerts({ open: !showClosed, pageSize: 50 }), [showClosed], 15000, { cache: 'mgr-alerts' })
+  const incidents = useAsync(() => managerIncidents({ resolved: false }), [], 30000, { cache: 'mgr-incidents' })
   const [runPage, setRunPage] = useState(1)
   const [realOnly, setRealOnly] = useState(true)
   // 2026-11-30: the robot log (runs, pen moves, refused commands), over the same period as the health panel
@@ -72,7 +72,7 @@ export default function Robots() {
   const writing = useAsync(async () => (jobId ? managerWritingTime(jobId) : null), [jobId], 15000)
   const events = useAsync(async () => (jobId ? managerJobEvents(jobId) : null), [jobId])
   const quality = useAsync(async () => (jobId ? managerJobQuality(jobId) : null), [jobId])
-  const catalog = useAsync(alertCatalog, [])
+  const catalog = useAsync(alertCatalog, [], undefined, { cache: 'mgr-alert-catalog' })
   const papers = useAsync(async () => (robotId ? managerPaperPositions(robotId) : null), [robotId])
   const [retiring, setRetiring] = useState<number | null>(null)
 
@@ -169,7 +169,7 @@ export default function Robots() {
   const moreEvents = !!events.data && events.data.total > events.data.items.length
 
   return (
-    <Shell area="manager" active="robots" title={t('mgr.nav.robots')}>
+    <Shell area="manager" active="robots" loading={!status.data && !status.error} title={t('mgr.nav.robots')}>
       {err && <p className="lg-error" role="alert">{err}</p>}
       {done && <p className="note-ok" role="status">{done}</p>}
 

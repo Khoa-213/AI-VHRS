@@ -19,7 +19,7 @@ export default function Refunds() {
   const user = useUser()
   const manager = user?.apiRole === 'MANAGER'
   const [tab, setTab] = useState<'PENDING' | 'SUCCESS'>('PENDING')
-  const list = useAsync(() => workshopRefunds(tab), [tab], 30000)
+  const list = useAsync(() => workshopRefunds(tab), [tab], 30000, { cache: 'refunds' })
   const [open, setOpen] = useState<string | null>(null)
   const [ref, setRef] = useState('')
   const [note, setNote] = useState('')
@@ -115,7 +115,7 @@ export default function Refunds() {
 
   const d = list.data
   return (
-    <Shell area={manager ? 'manager' : 'staff'} active="refunds" title={t('rf.pageTitle')} lede={t('rf.pageLede')}>
+    <Shell area={manager ? 'manager' : 'staff'} active="refunds" loading={!list.data && !list.error} title={t('rf.pageTitle')} lede={t('rf.pageLede')}>
       <div className="wk-form" role="tablist" aria-label={t('rf.pageTitle')}>
         {(['PENDING', 'SUCCESS'] as const).map((s) => (
           <button key={s} type="button" role="tab" aria-selected={tab === s} className={`btn ${tab === s ? 'acc' : 'ghost'}`} onClick={() => setTab(s)}>{t(`rf.tab.${s}`)}</button>
