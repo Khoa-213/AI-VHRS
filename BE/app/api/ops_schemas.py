@@ -1092,6 +1092,30 @@ class JobReferenceOut(BaseModel):
     approach_note: str | None = None
 
 
+class JobCustomerSketch(BaseModel):
+    revision_id: int
+    pages: int
+    preview_url: str = Field(description="`GET` it with `?page=n` (image/jpeg, the technician's token).")
+    created_at: datetime
+
+
+class JobCustomerPhoto(BaseModel):
+    input_id: int
+    mime_type: str | None = None
+    is_pdf: bool = False
+    url: str | None = Field(default=None, description="Photo turned and cropped as the customer set it (image/jpeg, the "
+                                                      "technician's token); null for a PDF.")
+    file_url: str | None = Field(default=None, description="A PDF only: signed link, valid 10 minutes.")
+
+
+class JobCustomerOriginalOut(BaseModel):
+    """What the customer sent with the order, beside the approved sketch. Read only."""
+    job_id: int
+    order_code: str
+    sketch: JobCustomerSketch | None = Field(description="The sketch sent with the order; null when it was sent without one.")
+    photos: list[JobCustomerPhoto] = Field(default_factory=list, description="The customer's original photos / PDFs, in order.")
+
+
 # ---------------------------------------------------------------- stock in and out (migration 0033)
 ItemKind = Literal["PAPER", "PEN", "INK"]
 MoveKind = Literal["RECEIPT", "ISSUE", "RETURN", "ADJUST"]

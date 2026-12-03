@@ -4095,4 +4095,7 @@ export const vi: Record<Key, string> = {
   "ov.policy.document.body": ORDER_POLICY_BODY,
   "oa.policy.noProviders": "chưa có nhà cung cấp nào được bật (trợ lý AI đang tắt)",
   "oa.policy.providerLine": "Nhà cung cấp AI hiện được sử dụng: {providers}.",
+  "ld.title": "Đang tải không gian làm việc",
+  "ld.sub": "Đang lấy đơn hàng, job và robot mới nhất.",
+  "ld.slow": "Máy chủ đang khởi động lại sau một lúc không ai dùng. Lần tải đầu có thể mất đến một phút.",
 }

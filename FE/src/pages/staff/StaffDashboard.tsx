@@ -57,8 +57,8 @@ export default function StaffDashboard() {
   const locale = useLocale()
   const user = useUser()
   const [period, setPeriod] = useState<7 | 30>(7)
-  const list = useAsync(() => allWork(), [], 30000)
-  const intake = useAsync(queueCounts, [], 30000)
+  const list = useAsync(() => allWork(), [], 30000, { cache: 'work-all' })
+  const intake = useAsync(queueCounts, [], 30000, { cache: 'queue-counts' })
   useOnNotification(() => { void list.reload(); void intake.reload() })
   const orders = list.data ?? []
   const mineId = user?.id
@@ -85,7 +85,7 @@ export default function StaffDashboard() {
   const icon = (I: typeof SquaresFour) => <I size={20} aria-hidden />
 
   return (
-    <Shell area="staff" active="dashboard" title={t('rail.dashboard')} tools={<Link to="/staff/review" className="staff-primary-link">{t('rail.review')}<ArrowRight size={17} aria-hidden /></Link>}>
+    <Shell area="staff" active="dashboard" loading={!list.data && !list.error} title={t('rail.dashboard')} tools={<Link to="/staff/review" className="staff-primary-link">{t('rail.review')}<ArrowRight size={17} aria-hidden /></Link>}>
       {!!list.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(list.error))}</p>}
       {!!intake.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(intake.error))}</p>}
       {list.loading && !list.data && <p className="sub" role="status">{t('co.loading')}</p>}

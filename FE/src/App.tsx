@@ -1,43 +1,65 @@
 import MaintenanceScreen from './components/ui/MaintenanceScreen'
 import PasswordChangeScreen from './components/ui/PasswordChangeScreen'
-import Account, { type Section } from './pages/account/Account'
-import CreateOrder from './pages/create-order/CreateOrder'
-import DrawStudio from './pages/create-order/DrawStudio'
+import type { Section } from './pages/account/Account'
 import Landing from './pages/landing/Landing'
 import SignInDialog from './pages/create-order/SignInDialog'
 import { closeAuth, openAuth, useAuthDialog } from './store/authDialog'
-import AdminDashboard from './pages/admin/AdminDashboard'
-import Accounts from './pages/admin/Accounts'
-import Announcements from './pages/admin/Announcements'
-import AuditLog from './pages/admin/AuditLog'
-import Settings from './pages/admin/Settings'
-import Refunds from './pages/staff/Refunds'
-import Approvals from './pages/staff/Approvals'
-import Reports from './pages/staff/Reports'
-import Robots from './pages/staff/Robots'
-import Reviews from './pages/staff/Reviews'
-import Catalog from './pages/staff/Catalog'
-import Pricing from './pages/staff/Pricing'
-import Schedule from './pages/staff/Schedule'
-import Workbench from './pages/staff/Workbench'
-import ManagerDashboard from './pages/staff/ManagerDashboard'
-import StaffDashboard from './pages/staff/StaffDashboard'
-import TechDesktopOnly from './pages/TechDesktopOnly'
 
 
 import RequireStaff from './pages/staff/RequireStaff'
 import ChatDock from './components/ui/ChatDock'
 import PhoneReminderDialog from './components/account/PhoneReminderDialog'
-import Delivery from './pages/order/Delivery'
-import Deposit from './pages/order/Deposit'
-import OrderReview from './pages/order/OrderReview'
-import PrivacyPreview from './pages/order/PrivacyPreview'
-import PaymentResult from './pages/order/PaymentResult'
-import ResetPassword from './pages/login/ResetPassword'
-import Verify from './pages/verify/Verify'
 import { matchOrderRoute, navigate, useInterceptLinks, usePath } from './router/router'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
+import PageLoader from './components/ui/PageLoader'
 import { useUser } from './store/store'
+
+/*
+ * Each screen's code is its own file, fetched when the screen is first opened (speed review 2026-12-03): the first visit
+ * downloads the landing page and the shared parts, not every screen of every role. The loading page covers the wait.
+ */
+const Account = lazy(() => import('./pages/account/Account'))
+const CreateOrder = lazy(() => import('./pages/create-order/CreateOrder'))
+const DrawStudio = lazy(() => import('./pages/create-order/DrawStudio'))
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'))
+const Accounts = lazy(() => import('./pages/admin/Accounts'))
+const Announcements = lazy(() => import('./pages/admin/Announcements'))
+const AuditLog = lazy(() => import('./pages/admin/AuditLog'))
+const Settings = lazy(() => import('./pages/admin/Settings'))
+const Refunds = lazy(() => import('./pages/staff/Refunds'))
+const Approvals = lazy(() => import('./pages/staff/Approvals'))
+const Reports = lazy(() => import('./pages/staff/Reports'))
+const Robots = lazy(() => import('./pages/staff/Robots'))
+const Reviews = lazy(() => import('./pages/staff/Reviews'))
+const Catalog = lazy(() => import('./pages/staff/Catalog'))
+const Pricing = lazy(() => import('./pages/staff/Pricing'))
+const Schedule = lazy(() => import('./pages/staff/Schedule'))
+const Workbench = lazy(() => import('./pages/staff/Workbench'))
+const ManagerDashboard = lazy(() => import('./pages/staff/ManagerDashboard'))
+const StaffDashboard = lazy(() => import('./pages/staff/StaffDashboard'))
+const TechDesktopOnly = lazy(() => import('./pages/TechDesktopOnly'))
+const Delivery = lazy(() => import('./pages/order/Delivery'))
+const Deposit = lazy(() => import('./pages/order/Deposit'))
+const OrderReview = lazy(() => import('./pages/order/OrderReview'))
+const PrivacyPreview = lazy(() => import('./pages/order/PrivacyPreview'))
+const PaymentResult = lazy(() => import('./pages/order/PaymentResult'))
+const ResetPassword = lazy(() => import('./pages/login/ResetPassword'))
+const Verify = lazy(() => import('./pages/verify/Verify'))
+
+/** Workshop screens, fetched in the background once a Staff or Manager is signed in, so moving between them never waits. */
+const workshopScreens = () => Promise.all([
+  import('./pages/staff/Refunds'),
+  import('./pages/staff/Approvals'),
+  import('./pages/staff/Reports'),
+  import('./pages/staff/Robots'),
+  import('./pages/staff/Reviews'),
+  import('./pages/staff/Catalog'),
+  import('./pages/staff/Pricing'),
+  import('./pages/staff/Schedule'),
+  import('./pages/staff/Workbench'),
+  import('./pages/staff/ManagerDashboard'),
+  import('./pages/staff/StaffDashboard'),
+])
 
 /**
  * Where a signed-in person may be. Workshop accounts live under /staff and technicians under /tech (plus /account and
@@ -53,6 +75,12 @@ function homeFor(role: string | undefined, path: string): string | null {
 function Routes() {
   const path = usePath()
   const user = useUser()
+  const workshop = user?.role === 'staff'
+  useEffect(() => {
+    if (!workshop) return
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1500))
+    idle(() => void workshopScreens().catch(() => undefined))
+  }, [workshop])
   const legacyAuth = path === '/login' || path === '/register'
   useEffect(() => {
     if (legacyAuth) {
@@ -140,5 +168,5 @@ function Routes() {
 export default function App() {
   useInterceptLinks()
   const auth = useAuthDialog()
-  return <><Routes /><ChatDock /><MaintenanceScreen /><PasswordChangeScreen />{auth ? <SignInDialog initialMode={auth.mode} next={auth.next} onClose={closeAuth} /> : <PhoneReminderDialog />}</>
+  return <><Suspense fallback={<PageLoader />}><Routes /></Suspense><ChatDock /><MaintenanceScreen /><PasswordChangeScreen />{auth ? <SignInDialog initialMode={auth.mode} next={auth.next} onClose={closeAuth} /> : <PhoneReminderDialog />}</>
 }

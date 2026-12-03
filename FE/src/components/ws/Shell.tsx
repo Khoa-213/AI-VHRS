@@ -12,6 +12,7 @@ import { useOnNotification } from '../../store/notifications'
 import { signOut, useUser } from '../../store/store'
 import ChatDock from '../ui/ChatDock'
 import NewOrderAlerts from './NewOrderAlerts'
+import PageLoader from '../ui/PageLoader'
 import LanguageToggle from '../ui/LanguageToggle'
 import NotificationBell from '../ui/NotificationBell'
 import SkipLink from '../ui/SkipLink'
@@ -63,17 +64,22 @@ const openAlertCount = async () => {
 /** Counts that wait for this person, all from the API: the workshop queues. */
 function useCounts(area: Area) {
   const api = useAsync(
-    async () => (area === 'admin'
-      ? null
-      : {
-          intake: (await listWork({ status: 'SUBMITTED', pageSize: 1 })).total,
-          approvals: area === 'manager' ? (await pendingApprovals()).total : 0,
-          schedule: area === 'manager' ? (await scheduleQueue()).total : 0,
-          refunds: await pendingRefundCount(),
-          alerts: area === 'manager' ? await openAlertCount() : 0,
-        }),
+    async () => {
+      if (area === 'admin') return null
+      const manager = area === 'manager'
+      // Asked together, not one after the other (speed review 2026-12-03).
+      const [intake, approvals, schedule, refunds, alerts] = await Promise.all([
+        listWork({ status: 'SUBMITTED', pageSize: 1 }).then((r) => r.total),
+        manager ? pendingApprovals().then((r) => r.total) : 0,
+        manager ? scheduleQueue().then((r) => r.total) : 0,
+        pendingRefundCount(),
+        manager ? openAlertCount() : 0,
+      ])
+      return { intake, approvals, schedule, refunds, alerts }
+    },
     [area],
     area === 'admin' ? undefined : 60000,
+    { cache: 'shell-counts' },
   )
   useOnNotification(() => void api.reload())
   useEffect(() => {
@@ -90,7 +96,7 @@ function useCounts(area: Area) {
  * the pill shows what that role can open. Counts on the icons are what waits for the person.
  */
 export default function Shell({
-  area, active, title, lede, tools, pinned, children,
+  area, active, title, lede, tools, pinned, loading = false, children,
 }: {
   area: Area
   active: RailKey
@@ -99,6 +105,11 @@ export default function Shell({
   tools?: ReactNode
   /** Shown along the bottom of the header, which stays at the top of the page while scrolling (for example a job's progress). */
   pinned?: ReactNode
+  /**
+   * True while the screen waits for its first answer: the loading page (`PageLoader`) covers the window. The frame and the
+   * screen keep rendering under it, inert, so every part of the screen asks for its data at the same time.
+   */
+  loading?: boolean
   children: ReactNode
 }) {
   const t = useT()
@@ -165,7 +176,9 @@ export default function Shell({
   const home = '/staff'
   const navLabel = t(area === 'manager' ? 'mgr.navAria' : 'rail.staff')
   if (area === 'staff' || area === 'manager') return (
-    <div className={`ws ws-staff${area === 'staff' && user?.apiRole === 'STAFF' ? ' ws-staff-glass' : ''}${area === 'manager' ? ' ws-manager' : ''}${sidebarOpen ? ' staff-sidebar-open' : ''}${active === 'fulfillment' ? ' ws-fulfillment' : ''}`}>
+    <>
+    {loading && <PageLoader />}
+    <div inert={loading || undefined} aria-busy={loading || undefined} className={`ws ws-staff${area === 'staff' && user?.apiRole === 'STAFF' ? ' ws-staff-glass' : ''}${area === 'manager' ? ' ws-manager' : ''}${sidebarOpen ? ' staff-sidebar-open' : ''}${active === 'fulfillment' ? ' ws-fulfillment' : ''}`}>
       <SkipLink />
       <header className="staff-header">
         <div className="staff-header-brand">
@@ -216,6 +229,7 @@ export default function Shell({
       <ChatDock side="workshop" />
       <NewOrderAlerts />
     </div>
+    </>
   )
 
   return (

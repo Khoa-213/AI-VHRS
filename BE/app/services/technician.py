@@ -253,6 +253,51 @@ class TechnicianJobService:
             "approach_note": sketch.approach_note if sketch else None,
         }
 
+    # ------------------------------------------------------------------ what the customer sent (read only)
+    def customer_original(self, job_id: int) -> dict[str, Any]:
+        """Beside the approved sketch: the sketch the customer sent with the order (drawn in the order's paper, pen and
+        ink) and the photos they uploaded. Only the job's own order; nothing is recorded."""
+        from app.models.order import OrderInputKind
+        from app.services import sketch_geometry as geo
+        from app.services.sketch_work import SketchWorkService
+        job = self._job(job_id)
+        order = self._order(job, lock=False)
+        sketch = None
+        if order.current_sketch_revision_id is not None:
+            rev, doc = SketchWorkService(self.session, self.tech, self.storage).sent_sketch(order)
+            sketch = {"revision_id": rev.id, "pages": len(geo.to_pages(doc)), "created_at": rev.created_at,
+                      "preview_url": f"/api/v1/technician/jobs/{job.id}/customer-original/sketch"}
+        photos = []
+        for row in self.orders.inputs(order.id):
+            if row.kind != OrderInputKind.ORIGINAL_IMAGE or not row.file_url:
+                continue
+            pdf = row.mime_type == "application/pdf"
+            photos.append({"input_id": row.id, "mime_type": row.mime_type, "is_pdf": pdf,
+                           "url": None if pdf else f"/api/v1/technician/jobs/{job.id}/customer-original/photos/{row.id}",
+                           "file_url": (self._storage().create_download_url(row.file_url, 600) if pdf else None)})
+        return {"job_id": job.id, "order_code": order.code, "sketch": sketch, "photos": photos}
+
+    def customer_sketch_page(self, job_id: int, page: int) -> bytes:
+        from app.services.sketch_work import SketchWorkService
+        order = self._order(self._job(job_id), lock=False)
+        work = SketchWorkService(self.session, self.tech, self.storage)
+        sent = work.sent_sketch(order)
+        if sent is None:
+            raise AppError(404, "SKETCH_NOT_GENERATED", "Đơn được gửi không kèm phác thảo.")
+        return work.render(order, sent[1], page)
+
+    def customer_photo(self, job_id: int, input_id: int) -> bytes:
+        from app.models.order import OrderInputKind
+        from app.services.handwriting_image import oriented_jpeg
+        order = self._order(self._job(job_id), lock=False)
+        row = self.orders.input(order.id, input_id)
+        if row is None or row.kind != OrderInputKind.ORIGINAL_IMAGE or not row.file_url or row.mime_type == "application/pdf":
+            raise AppError(404, "INPUT_NOT_FOUND", "Không tìm thấy ảnh.")
+        data = self._storage().read(row.file_url)
+        if data is None:
+            raise AppError(404, "INPUT_NOT_FOUND", "Không tìm thấy ảnh.")
+        return oriented_jpeg(data, row.rotation_deg or 0, row.crop_box)
+
     def event_page(self, job_id: int, page: int, page_size: int) -> tuple[list[JobEvent], int]:
         job = self._job(job_id)
         return self.events.for_job(job.id, offset=(page - 1) * page_size, limit=page_size)

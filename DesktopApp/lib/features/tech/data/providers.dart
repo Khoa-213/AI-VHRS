@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
@@ -145,6 +146,17 @@ final jobReferenceProvider = StreamProvider.autoDispose.family<JobReference, int
       () => ref.read(techApiProvider).reference(id),
       next: (_) => const Duration(minutes: 20),
     ));
+
+/// What the customer sent with the job's order (sketch pages, original photos). Read once per job view.
+final jobCustomerOriginalProvider = FutureProvider.autoDispose.family<CustomerOriginal, int>(
+    (ref, id) => ref.read(techApiProvider).customerOriginal(id));
+
+/// One picture of what the customer sent, as bytes: `(job, page, null)` a sketch page, `(job, null, input)` a photo.
+final customerPictureProvider = FutureProvider.autoDispose.family<Uint8List, (int, int?, int?)>((ref, k) {
+  final api = ref.read(techApiProvider);
+  final (job, page, input) = k;
+  return input != null ? api.customerPhoto(job, input) : api.customerSketchPage(job, page ?? 1);
+});
 
 /// What the job has taken from the shelf (migration 0033), every minute; refreshed after every action on the job.
 final jobStockProvider = StreamProvider.autoDispose.family<JobStock, int>((ref, id) => pollStream(

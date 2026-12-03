@@ -103,6 +103,26 @@ class TechApi {
   /// The sketch, materials and instructions beside the steps. Read only: unlike the package it logs no download.
   Future<JobReference> reference(int id) async => JobReference.fromJson(await _get('${_job(id)}/reference'));
 
+  /// What the customer sent with the order: their sketch and original photos (read only).
+  Future<CustomerOriginal> customerOriginal(int id) async =>
+      CustomerOriginal.fromJson(await _get('${_job(id)}/customer-original'));
+
+  /// One page of the customer's sketch as JPEG bytes (the app's own token, so not `Image.network`).
+  Future<Uint8List> customerSketchPage(int id, int page) =>
+      _bytes('${_job(id)}/customer-original/sketch', {'page': page});
+
+  /// One original photo of the customer, turned and cropped as they set it, as JPEG bytes.
+  Future<Uint8List> customerPhoto(int id, int inputId) => _bytes('${_job(id)}/customer-original/photos/$inputId');
+
+  Future<Uint8List> _bytes(String path, [Map<String, dynamic>? query]) => _guard(() async {
+        final data = await _client.get<List<int>>(
+          path,
+          queryParameters: query,
+          options: Options(responseType: ResponseType.bytes, receiveTimeout: ApiConstants.receiveTimeout),
+        );
+        return Uint8List.fromList(data);
+      });
+
   Future<TechJob> _action(int id, String action, [Object? body]) async =>
       TechJob.fromJson(await _post('${_job(id)}/$action', body));
 

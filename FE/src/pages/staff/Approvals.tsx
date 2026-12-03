@@ -12,7 +12,7 @@ import { fmt } from '../../utils/format'
 /** Manager only: price adjustments that went past the threshold and wait for a decision (BR-09). */
 export default function Approvals() {
   const t = useT()
-  const list = useAsync(() => allPendingApprovals(), [], 30000)
+  const list = useAsync(() => allPendingApprovals(), [], 30000, { cache: 'mgr-approvals' })
   const [busy, setBusy] = useState<number | null>(null)
   const [err, setErr] = useState('')
   const [reasons, setReasons] = useState<Record<number, string>>({})
@@ -33,7 +33,7 @@ export default function Approvals() {
   }
 
   return (
-    <Shell area="manager" active="approvals" title={t('wk.approvalsTitle')} lede={t('wk.approvalsLede')}>
+    <Shell area="manager" active="approvals" loading={!list.data && !list.error} title={t('wk.approvalsTitle')} lede={t('wk.approvalsLede')}>
       {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}
       {!!list.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(list.error))}</p>}
       {list.loading && !list.data && <p className="sub" role="status">{t('co.loading')}</p>}

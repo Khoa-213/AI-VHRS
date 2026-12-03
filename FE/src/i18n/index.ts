@@ -1,7 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { en, type Key } from './en'
-import { ja } from './ja'
-import { vi } from './vi'
 
 export type Lang = 'en' | 'ja' | 'vi'
 
@@ -11,7 +9,21 @@ export const LANGS: { id: Lang; code: string; name: string; locale: string }[] =
   { id: 'vi', code: 'VI', name: 'Tiếng Việt', locale: 'vi-VN' },
 ]
 
-const DICT: Record<Lang, Record<string, string>> = { en, ja, vi }
+/**
+ * English is the source and the fallback, so it is always here. Japanese and Vietnamese are fetched only when chosen
+ * (speed review 2026-12-03: the three dictionaries were most of the first download).
+ */
+const DICT: Partial<Record<Lang, Record<string, string>>> & { en: Record<string, string> } = { en }
+const loading: Partial<Record<Lang, Promise<void>>> = {}
+
+/** Fetches a language's dictionary once. `main.tsx` waits for the saved language before the first render. */
+export function loadLang(l: Lang): Promise<void> {
+  if (DICT[l]) return Promise.resolve()
+  loading[l] ??= (l === 'ja' ? import('./ja').then((m) => m.ja) : import('./vi').then((m) => m.vi))
+    .then((d) => { DICT[l] = d })
+    .catch(() => { delete loading[l] })
+  return loading[l]!
+}
 const KEY = 'aivhrs-lang'
 const listeners = new Set<() => void>()
 
@@ -30,6 +42,11 @@ let lang: Lang = read()
 document.documentElement.lang = lang
 
 export function setLang(next: Lang) {
+  // The words of the new language arrive first, then everything switches at once.
+  void loadLang(next).then(() => applyLang(next))
+}
+
+function applyLang(next: Lang) {
   lang = next
   document.documentElement.lang = next
   try {
@@ -47,6 +64,9 @@ const subscribe = (cb: () => void) => {
   }
 }
 
+/** The language chosen when the page opened (read before `loadLang` in `main.tsx`). */
+export const currentLang = (): Lang => lang
+
 export const useLang = (): Lang => useSyncExternalStore(subscribe, () => lang)
 
 export type TFn = (key: Key | (string & {}), vars?: Record<string, string | number>) => string
@@ -56,7 +76,7 @@ export function useT(): TFn {
   const l = useLang()
   return useCallback<TFn>(
     (key, vars) => {
-      let s = DICT[l][key] ?? DICT.en[key] ?? key
+      let s = DICT[l]?.[key] ?? DICT.en[key] ?? key
       if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v))
       return s
     },
@@ -74,7 +94,7 @@ const SEP = /( · | × )/
 
 function translateName(s: string, l: Lang): string {
   if (l === 'en') return s
-  const d = DICT[l]
+  const d = DICT[l] ?? DICT.en
   const whole = d['n.' + s]
   if (whole) return whole
   if (!SEP.test(s)) return s

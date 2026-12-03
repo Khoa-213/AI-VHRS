@@ -25,7 +25,7 @@ export default function Reports() {
   const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null)
   const [exportErr, setExportErr] = useState('')
   const query = { from: from || undefined, to: to || undefined, group }
-  const rep = useAsync(() => managerReport(query), [from, to, group])
+  const rep = useAsync(() => managerReport(query), [from, to, group], undefined, { cache: 'mgr-report' })
   const r = rep.data
 
   const download = async (format: 'xlsx' | 'pdf') => {
@@ -55,6 +55,7 @@ export default function Reports() {
     <Shell
       area="manager"
       active="reports"
+      loading={!r && !rep.error}
       title={t('mgr.nav.reports')}
       tools={(
         <>

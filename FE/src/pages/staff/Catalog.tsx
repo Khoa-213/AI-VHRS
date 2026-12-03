@@ -42,9 +42,9 @@ export default function Catalog() {
 
 function Templates() {
   const t = useT()
-  const list = useAsync(adminTemplates, [])
+  const list = useAsync(adminTemplates, [], undefined, { cache: 'mgr-templates' })
   const { busy, err, run } = useRun(() => void list.reload())
-  const fonts = useAsync(templateFonts, [])
+  const fonts = useAsync(templateFonts, [], undefined, { cache: 'mgr-template-fonts' })
   const [form, setForm] = useState({ name: '', kind: 'SINGLE_LINE_FONT', font: '' })
   // the built-in single-line fonts are worded (mg.font.<name>); a font file shows its file name
   const fontLabel = (f: FontOption) => {
@@ -131,7 +131,7 @@ const ROBOT_STATUS: AdminRobot['status'][] = ['AVAILABLE', 'MAINTENANCE', 'BROKE
 
 function Robots() {
   const t = useT()
-  const list = useAsync(adminRobots, [])
+  const list = useAsync(adminRobots, [], undefined, { cache: 'mgr-robots' })
   const { busy, err, run } = useRun(() => void list.reload())
   const [form, setForm] = useState({ station: '' })
   const [moved, setMoved] = useState<{ code: string; jobs: number[] } | null>(null)
@@ -203,7 +203,7 @@ const FIELDS: { key: keyof PriceList; api: string; label: string; money?: boolea
 export function PricingPanel() {
   const t = useT()
   const locale = useLocale()
-  const list = useAsync(priceVersions, [])
+  const list = useAsync(priceVersions, [], undefined, { cache: 'mgr-price-versions' })
   const [edit, setEdit] = useState<Record<string, string>>({})
   const [note, setNote] = useState('')
   const { busy, err, run } = useRun(() => {

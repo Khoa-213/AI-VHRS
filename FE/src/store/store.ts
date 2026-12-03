@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Order, Profile, OrderStatus, User } from '../types'
+import { clearPageCache } from '../hooks/pageCache'
 import { getTokens, onMaintenanceMode, onPasswordChangeRequired, onSessionExpired } from '../services/api'
 import { apiGoogleLogin, apiLogin, apiLogout, apiMe, apiUpdateMe, apiVerifyPhone, apiVerifyPhoneFirebase, type PhoneReminder, type SignedIn } from '../services/auth'
 
@@ -93,6 +94,15 @@ const userStore = createStore<User | null>(
   () => (getTokens() ? read<User>(KEYS.user) : null),
   (u) => write(KEYS.user, u),
 )
+// Screens cached for speed (`hooks/pageCache.ts`) belong to the account that saw them: drop them when it signs out or
+// another account signs in.
+const owner = (u: User | null) => (u ? `${u.id ?? ''}|${u.email ?? ''}|${u.apiRole ?? u.role}` : null)
+let cachedFor = owner(userStore.get())
+userStore.subscribe(() => {
+  const id = owner(userStore.get())
+  if (id !== cachedFor) clearPageCache()
+  cachedFor = id
+})
 
 /** True after the refresh token was rejected, until the next sign-in. The login page explains it. */
 const expiredStore = createStore<boolean>(
