@@ -1,4 +1,4 @@
-import { AI_POLICY_TITLE, AI_POLICY_BODY, ORDER_POLICY_TITLE, ORDER_POLICY_BODY } from './privacySource'
+import { AI_POLICY_TITLE, AI_POLICY_BODY, ORDER_POLICY_TITLE, ORDER_POLICY_BODY, ORDER_POLICY_BODY_V11 } from './privacySource'
 import type { Key } from './en'
 
 export const vi: Record<Key, string> = {
@@ -4101,6 +4101,7 @@ export const vi: Record<Key, string> = {
   "oa.policy.document.body": AI_POLICY_BODY,
   "ov.policy.document.title": ORDER_POLICY_TITLE,
   "ov.policy.document.body": ORDER_POLICY_BODY,
+  "ov.policy.document.body11": ORDER_POLICY_BODY_V11,
   "oa.policy.noProviders": "chưa có nhà cung cấp nào được bật (trợ lý AI đang tắt)",
   "oa.policy.providerLine": "Nhà cung cấp AI hiện được sử dụng: {providers}.",
   "ld.title": "Đang tải không gian làm việc",

@@ -1,5 +1,5 @@
 import type { Lang, TFn } from '../i18n'
-import { AI_POLICY_BODY, AI_POLICY_TITLE, ORDER_POLICY_BODY, ORDER_POLICY_TITLE } from '../i18n/privacySource'
+import { AI_POLICY_BODY, AI_POLICY_TITLE, ORDER_POLICY_BODY, ORDER_POLICY_BODY_V11, ORDER_POLICY_TITLE } from '../i18n/privacySource'
 
 interface Policy { title: string | null; body: string; version: string }
 interface AiPolicy extends Policy {
@@ -32,9 +32,15 @@ export function localizeAiPolicy<T extends AiPolicy>(policy: T, language: Lang, 
   return { ...policy, language, title: t('oa.policy.document.title'), body, sections: policySections(body) }
 }
 
+/** The published order policies this build has translations of: 1.0, and 1.1 with the AI check of photos (2026-12-03). */
+const ORDER_POLICIES: [string, string][] = [
+  [ORDER_POLICY_BODY, 'ov.policy.document.body'],
+  [ORDER_POLICY_BODY_V11, 'ov.policy.document.body11'],
+]
+
 export function localizeOrderPolicy<T extends Policy>(policy: T, language: Lang, t: TFn): T & { language: Lang } {
   if (language === 'vi') return { ...policy, language }
-  if (normalize(policy.body) !== normalize(ORDER_POLICY_BODY)
-    || (policy.title != null && policy.title !== ORDER_POLICY_TITLE)) throw new Error('err.policyTranslation')
-  return { ...policy, language, title: t('ov.policy.document.title'), body: t('ov.policy.document.body') }
+  const known = ORDER_POLICIES.find(([body]) => normalize(body) === normalize(policy.body))
+  if (!known || (policy.title != null && policy.title !== ORDER_POLICY_TITLE)) throw new Error('err.policyTranslation')
+  return { ...policy, language, title: t('ov.policy.document.title'), body: t(known[1]) }
 }
