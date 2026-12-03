@@ -713,3 +713,40 @@ class JobStock {
         lines: [for (final l in j['lines'] as List<dynamic>? ?? const []) StockLine.fromJson(l as Map<String, dynamic>)],
       );
 }
+
+// ─── What the customer sent ──────────────────────────────────────────
+
+/// One original the customer uploaded with the order. A photo is fetched as bytes from the job
+/// (`.../customer-original/photos/{inputId}`), turned and cropped as the customer set it; a PDF only
+/// has a signed link ([fileUrl], 10 minutes).
+class CustomerPhoto {
+  final int inputId;
+  final bool isPdf;
+  final String? fileUrl;
+  const CustomerPhoto({required this.inputId, this.isPdf = false, this.fileUrl});
+
+  factory CustomerPhoto.fromJson(Map<String, dynamic> j) => CustomerPhoto(
+        inputId: (j['input_id'] as num).toInt(),
+        isPdf: j['is_pdf'] as bool? ?? false,
+        fileUrl: j['file_url'] as String?,
+      );
+}
+
+/// `GET /technician/jobs/{id}/customer-original`: the sketch the customer sent with the order (drawn
+/// in the order's paper, pen and ink; [sketchPages] is 0 when it was sent without one) and their
+/// original photos. Read only.
+class CustomerOriginal {
+  final int sketchPages;
+  final List<CustomerPhoto> photos;
+  const CustomerOriginal({this.sketchPages = 0, this.photos = const []});
+
+  bool get isEmpty => sketchPages == 0 && photos.isEmpty;
+
+  factory CustomerOriginal.fromJson(Map<String, dynamic> j) {
+    final sketch = j['sketch'] as Map<String, dynamic>?;
+    return CustomerOriginal(
+      sketchPages: (sketch?['pages'] as num?)?.toInt() ?? 0,
+      photos: [for (final p in (j['photos'] as List? ?? const [])) CustomerPhoto.fromJson(p as Map<String, dynamic>)],
+    );
+  }
+}

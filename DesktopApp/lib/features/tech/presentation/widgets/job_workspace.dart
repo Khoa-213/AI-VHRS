@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_colors.dart';
@@ -338,6 +339,130 @@ Widget _refPlaceholder(String text) => Container(
         child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
       );
 
+/// What the customer sent with the order: their sketch (in the order's paper, pen and ink) and their original photos, as
+/// thumbnails that open large. For comparison only; the robot writes the final sketch.
+class CustomerOriginalCard extends ConsumerWidget {
+  final int jobId;
+  const CustomerOriginalCard({super.key, required this.jobId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    final q = ref.watch(jobCustomerOriginalProvider(jobId));
+    final o = q.valueOrNull;
+    final Widget body;
+    if (o == null) {
+      body = q.hasError
+          ? _refPlaceholder(t('dk.orig.failed'))
+          : const SizedBox(height: 80, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
+    } else if (o.isEmpty) {
+      body = Text(t('dk.orig.none'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4));
+    } else {
+      var photoNo = 0;
+      body = Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          for (var p = 1; p <= o.sketchPages; p++)
+            _OriginalThumb(jobId: jobId, page: p, label: t('dk.orig.sketch', {'n': p})),
+          for (final ph in o.photos)
+            ph.isPdf
+                ? _PdfLink(label: t('dk.orig.pdf', {'n': ++photoNo}), url: ph.fileUrl)
+                : _OriginalThumb(jobId: jobId, input: ph.inputId, label: t('dk.orig.photo', {'n': ++photoNo})),
+        ],
+      );
+    }
+    return TechCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CardHead(t('dk.orig.title')),
+          body,
+          if (o != null && !o.isEmpty) ...[
+            const SizedBox(height: 10),
+            Text(t('dk.orig.hint'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _OriginalThumb extends ConsumerWidget {
+  final int jobId;
+  final int? page, input;
+  final String label;
+  const _OriginalThumb({required this.jobId, this.page, this.input, required this.label});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    final q = ref.watch(customerPictureProvider((jobId, page, input)));
+    final bytes = q.valueOrNull;
+    final Widget picture;
+    if (bytes != null) {
+      picture = _Zoomable(
+        label: t('dk.ref.zoom'),
+        close: t('dk.ref.close'),
+        child: (fit) => Image.memory(bytes, fit: fit, semanticLabel: label),
+      );
+    } else {
+      picture = Container(
+        alignment: Alignment.center,
+        color: AppColors.surfaceVariant,
+        child: q.hasError
+            ? const Icon(Icons.broken_image_outlined, color: AppColors.textSecondary)
+            : const CircularProgressIndicator(strokeWidth: 2),
+      );
+    }
+    return SizedBox(
+      width: 150,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(TechRadius.inner),
+            child: SizedBox(height: 190, width: 150, child: picture),
+          ),
+          const SizedBox(height: 6),
+          Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        ],
+      ),
+    );
+  }
+}
+
+class _PdfLink extends ConsumerWidget {
+  final String label;
+  final String? url;
+  const _PdfLink({required this.label, this.url});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    return SizedBox(
+      width: 150,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13)),
+          if (url != null)
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: url!));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('dk.orig.copied'))));
+                }
+              },
+              child: Text(t('dk.orig.copyLink')),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Final sketch, materials and instructions, beside every step. Works without `/reference` (older server): names come
 /// from the job detail and the sketch from the verified package.
 class JobReferenceColumn extends ConsumerWidget {
@@ -419,7 +544,15 @@ class JobReferenceColumn extends ConsumerWidget {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [sketch, const SizedBox(height: 16), materials, const SizedBox(height: 16), guide],
+      children: [
+        sketch,
+        const SizedBox(height: 16),
+        CustomerOriginalCard(jobId: jobId),
+        const SizedBox(height: 16),
+        materials,
+        const SizedBox(height: 16),
+        guide,
+      ],
     );
   }
 

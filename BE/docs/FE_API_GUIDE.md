@@ -1862,6 +1862,19 @@ Chủ dự án 2026-12-03: khách gửi đơn có phác thảo (giấy, mực, b
   - `GET /workshop/orders/{id}/customer-sketch/preview?page=N` → `image/jpeg`, vẽ trên giấy, bút, mực của đơn, có dấu AI (cùng ảnh khách thấy). `404 SKETCH_NOT_GENERATED` / `PAGE_NOT_FOUND`. Gửi kèm Bearer (FE tải bằng fetch rồi `URL.createObjectURL`).
 - FE: `OrderPreview` ưu tiên ảnh này; ảnh mẫu kiểu chữ chỉ còn cho đơn không có phác thảo nào. Khi đã có báo giá thì vẫn dùng ảnh phác thảo của báo giá như trước.
 
+### 7z-21. Kỹ thuật viên xem bản gốc của khách: phác thảo khách gửi và ảnh gốc (2026-12-03, không đổi DB, chỉ thêm route)
+
+Chủ dự án 2026-12-03: technical staff chỉ thấy bản sketch cuối (tờ trắng, nét chữ, đúng cho robot, giữ nguyên) và vật tư; cần thêm mục xem bản gốc của khách. Trước đây route `/technician` không trả gì của khách (các route `/workshop/.../customer-sketch` chỉ cho Staff / Manager).
+
+Chỉ TECHNICAL_STAFF, chỉ job được giao cho chính họ (job của người khác 404 `JOB_NOT_FOUND`). Chỉ đọc: không ghi sự kiện, không tính là tải gói.
+
+- `GET /technician/jobs/{id}/customer-original` → `JobCustomerOriginalOut {job_id, order_code, sketch, photos}`:
+  - `sketch`: `{revision_id, pages, preview_url, created_at}` hoặc `null` (đơn gửi không kèm phác thảo).
+  - `photos[]`: ảnh `ORIGINAL_IMAGE` theo thứ tự, `{input_id, mime_type, is_pdf, url, file_url}`. Ảnh: `url` là route ảnh bên dưới, `file_url` null. PDF: `url` null, `file_url` là liên kết ký 10 phút.
+- `GET /technician/jobs/{id}/customer-original/sketch?page=N` → `image/jpeg`, cùng ảnh khách và xưởng thấy (giấy, bút, mực của đơn, có dấu AI). `404 SKETCH_NOT_GENERATED` / `PAGE_NOT_FOUND`.
+- `GET /technician/jobs/{id}/customer-original/photos/{input_id}` → `image/jpeg`, ảnh đã xoay và cắt như khách chỉnh, cạnh dài tối đa 2000 px. `404 INPUT_NOT_FOUND` (không phải ảnh của đơn này, hoặc là PDF).
+- Hai route ảnh cần Bearer (app desktop tải bytes rồi `Image.memory`). Giới hạn 60 lần / 60 giây như ảnh phác thảo.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |

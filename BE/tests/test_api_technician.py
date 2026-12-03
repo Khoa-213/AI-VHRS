@@ -466,3 +466,75 @@ def test_technician_endpoints_need_login_and_the_technician_role(client, cust):
                              ("get", "/manager/jobs/1/events")):
             r = client.request(method.upper(), f"{API}{path}", headers=auth(client, "TECHNICAL_STAFF"), json={})
             assert r.status_code == 403, path                                                     # the Manager's reads stay Manager-only
+
+
+# ---- what the customer sent, beside the approved sketch ---------------------------------------------
+def test_the_technician_sees_the_sketch_and_photos_the_customer_sent(client, cust, staff, mgr, wcat, robot, tech, store,
+                                                                     monkeypatch):
+    import cv2
+    import numpy as np
+
+    from tests import test_api_workshop as tw
+    from tests.test_api_orders import _png
+
+    plain = tw._ot3
+
+    def with_customer_sketch(client, cust, cat, **kw):                    # the customer drew a sketch before sending
+        oid = plain(client, cust, cat, **{**kw, "submit": False})
+        assert client.post(f"{API}/orders/{oid}/sketch/generate", headers=cust).status_code == 201
+        assert client.post(f"{API}/orders/{oid}/submit", headers=cust, json={"terms_accepted": True}).status_code == 200
+        return oid
+
+    monkeypatch.setattr(tw, "_ot3", with_customer_sketch)
+    oid, jid = _job(client, cust, staff, mgr, wcat, robot, tech)
+    monkeypatch.setattr(tw, "_ot3", plain)
+    # A photo of the order (OT-3 takes none, so the test puts one in place): turned 90 degrees, left half kept.
+    store.put(f"pytest/{oid}/orig.png", _png())
+    pid = _sql("""insert into order_inputs (order_id, kind, sort_order, file_url, mime_type, file_size_bytes, rotation_deg,
+                  crop_box, is_quality_warning) values (:o, 'ORIGINAL_IMAGE', 5, :p, 'image/png', 1, 90,
+                  '{"x": 0, "y": 0, "w": 0.5, "h": 1}', false) returning id""", o=oid, p=f"pytest/{oid}/orig.png")
+    pdf = _sql("""insert into order_inputs (order_id, kind, sort_order, file_url, mime_type, file_size_bytes,
+                  is_quality_warning) values (:o, 'ORIGINAL_IMAGE', 6, :p, 'application/pdf', 1, false) returning id""",
+               o=oid, p=f"pytest/{oid}/orig.pdf")
+
+    r = client.get(f"{T}/jobs/{jid}/customer-original", headers=tech[0])
+    assert r.status_code == 200, r.text
+    out = r.json()
+    rev = _sql("select current_sketch_revision_id from orders where id=:o", o=oid)
+    assert out["job_id"] == jid and out["sketch"]["revision_id"] == rev and out["sketch"]["pages"] == 1
+    assert out["sketch"]["preview_url"] == f"/api/v1/technician/jobs/{jid}/customer-original/sketch"
+    assert [p["input_id"] for p in out["photos"]] == [pid, pdf]
+    assert out["photos"][0]["url"] == f"/api/v1/technician/jobs/{jid}/customer-original/photos/{pid}"
+    assert out["photos"][0]["file_url"] is None and not out["photos"][0]["is_pdf"]
+    assert out["photos"][1]["is_pdf"] and out["photos"][1]["url"] is None and out["photos"][1]["file_url"]
+
+    # the same picture the customer and the workshop see
+    mine = client.get(f"{API}/orders/{oid}/sketch/preview", headers=cust)
+    img = client.get(f"{T}/jobs/{jid}/customer-original/sketch?page=1", headers=tech[0])
+    assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg" and img.content == mine.content
+    r = client.get(f"{T}/jobs/{jid}/customer-original/sketch?page=2", headers=tech[0])
+    assert r.status_code == 404 and _err(r) == "PAGE_NOT_FOUND"
+    # the photo as the customer set it: 1200x900 turned is 900x1200, half its width is 450x1200
+    ph = client.get(f"{T}/jobs/{jid}/customer-original/photos/{pid}", headers=tech[0])
+    assert ph.status_code == 200 and ph.headers["content-type"] == "image/jpeg"
+    shown = cv2.imdecode(np.frombuffer(ph.content, np.uint8), cv2.IMREAD_COLOR)
+    assert shown.shape[:2] == (1200, 450)
+    for bad in (pdf, 999_999_999):
+        r = client.get(f"{T}/jobs/{jid}/customer-original/photos/{bad}", headers=tech[0])
+        assert r.status_code == 404 and _err(r) == "INPUT_NOT_FOUND"
+    # read only: no event, not a download
+    assert _event_types(client, tech[0], jid) == []
+    # only the technician of the job
+    other = auth(client, "TECHNICAL_STAFF")
+    for path in ("customer-original", "customer-original/sketch", f"customer-original/photos/{pid}"):
+        r = client.get(f"{T}/jobs/{jid}/{path}", headers=other)
+        assert r.status_code == 404 and _err(r) == "JOB_NOT_FOUND", path
+        assert client.get(f"{T}/jobs/{jid}/{path}", headers=staff[0]).status_code == 403
+
+
+def test_an_order_sent_without_a_sketch_shows_only_its_photos(client, cust, staff, mgr, wcat, robot, tech, store):
+    _, jid = _job(client, cust, staff, mgr, wcat, robot, tech)
+    out = client.get(f"{T}/jobs/{jid}/customer-original", headers=tech[0]).json()
+    assert out["sketch"] is None and out["photos"] == []
+    r = client.get(f"{T}/jobs/{jid}/customer-original/sketch", headers=tech[0])
+    assert r.status_code == 404 and _err(r) == "SKETCH_NOT_GENERATED"
