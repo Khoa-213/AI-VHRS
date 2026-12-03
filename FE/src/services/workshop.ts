@@ -1,4 +1,4 @@
-import { ApiError, allPages, api, newestFirst } from './api'
+import { ApiError, allPages, api, apiFile, newestFirst } from './api'
 import {
   num, toOrder, toPayment,
   type Order, type OrderStatus, type OrderType, type Page, type Payment, type RawOrder, type RawPayment,
@@ -8,6 +8,21 @@ import {
  * Workshop side: Staff and Manager (`/workshop/*`), Manager only (`/manager/*`), and the order chat shared with the customer.
  * Staff see the orders assigned to them plus the unassigned SUBMITTED pool; a Manager sees every order that is not a draft.
  */
+
+/**
+ * The working sketch the customer sent with the order, drawn in its paper, pen and ink (`BE/docs/FE_API_GUIDE.md` 7z-20):
+ * the number of pages, or null when the order was sent without one. Version 1 of the workshop is made from it.
+ */
+export async function getCustomerSketchPages(orderId: number): Promise<number | null> {
+  const raw = await api<{ pages: number } | null>(`/workshop/orders/${orderId}/customer-sketch`)
+  return raw ? raw.pages : null
+}
+
+/** One page of that sketch as an object URL (the endpoint needs the Bearer header, so it cannot be an `<img src>`). */
+export async function customerSketchPageUrl(orderId: number, page = 1): Promise<string> {
+  const { blob } = await apiFile(`/workshop/orders/${orderId}/customer-sketch/preview?page=${page}`)
+  return URL.createObjectURL(blob)
+}
 
 export type Complexity = 'SIMPLE' | 'MEDIUM' | 'COMPLEX'
 export type RejectReason = 'TOO_OLD' | 'DAMAGED' | 'MISSING_CONTENT' | 'PROHIBITED_CONTENT' | 'OTHER'

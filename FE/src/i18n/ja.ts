@@ -1328,6 +1328,7 @@ export const ja: Record<Key, string> = {
   "opv.original": "アップロードした原本",
   "opv.loading": "画像を読み込み中…",
   "opv.sketch": "工房のスケッチ（{n}ページ）",
+  "opv.sent": "注文と一緒に送られたスケッチ（{n}ページ）",
   "opv.template": "選んだ書体での文字",
   "opv.drawing": "描いた絵",
   "opv.empty": "まだ何も追加されていません。",

@@ -1344,6 +1344,7 @@ export const en = {
   "opv.original": "Your uploaded original",
   "opv.loading": "Loading the image…",
   "opv.sketch": "Workshop sketch, page {n}",
+  "opv.sent": "The sketch sent with the order, page {n}",
   "opv.template": "Your text in the chosen style",
   "opv.drawing": "Your drawing",
   "opv.empty": "Nothing added yet.",
