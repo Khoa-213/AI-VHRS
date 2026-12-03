@@ -130,9 +130,9 @@ export default function OrderReview({ id }: { id: string | null }) {
   const rows = [
     { k: t('ov.type'), v: t(`ot.${order.type}`) },
     { k: t('or.contentRow'), v: content },
-    { k: t('or.paper'), v: order.workshopSuggest && !paper ? t('co.sum.suggest') : paper?.name ?? '–' },
+    { k: t('or.paper'), v: order.workshopSuggest && !paper ? t('co.sum.suggest') : paper?.name ?? '–', swatch: paper?.toneHex ?? (paper ? '#fbfaf5' : undefined) },
     { k: t('or.pen'), v: pen?.name ?? '–' },
-    { k: t('or.ink'), v: ink?.name ?? '–' },
+    { k: t('or.ink'), v: ink?.name ?? '–', swatch: ink?.hex ?? undefined },
     { k: t('or.qty'), v: String(order.quantity) },
     ...(order.note ? [{ k: t('co.sum.note'), v: order.note }] : []),
     { k: t(order.total !== null ? 'or.total' : 'ov.estimate'), v: money(order) },
@@ -279,7 +279,7 @@ export default function OrderReview({ id }: { id: string | null }) {
 
               {status === 'SUBMITTED' && (
                 <>
-                  <div className="vh-callout vh-callout--amber"><b>{t('or.pendingTitle')}</b><span>{t('or.pendingBody')}</span></div>
+                  <div className="vh-callout vh-callout--amber ov-live"><b>{t('or.pendingTitle')}</b><span>{t('or.pendingBody')}</span></div>
                   {cancelBlock}
                 </>
               )}

@@ -178,6 +178,15 @@
 .ov .vh-timeline .now i::after{background:var(--accent-fill);transform:scaleX(1);animation:ov-fill .9s cubic-bezier(.2,.8,.2,1) calc(var(--i,0) * 140ms) both}
 @keyframes ov-fill{from{transform:scaleX(0)}}
 
+/* The real colour of the paper and the ink beside their names; rows answer the pointer. */
+.vh-swatch{display:inline-block;width:11px;height:11px;margin-right:8px;border-radius:50%;vertical-align:-1px;box-shadow:0 0 0 1.5px var(--line-strong)}
+.ov .vh-row>span:first-child{transition:color .2s,transform .2s}
+.ov .vh-row:hover>span:first-child{color:var(--t2);transform:translateX(3px)}
+
+/* The order waits on the workshop and the page updates by itself: a dot breathes beside the title. */
+.ov-live b::before{content:'';width:8px;height:8px;border-radius:50%;background:currentColor;animation:ov-breathe 1.8s ease-in-out infinite}
+@keyframes ov-breathe{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 45%,transparent)}50%{box-shadow:0 0 0 6px transparent}}
+
 @media (prefers-reduced-motion:reduce){
   .ov-desk .opv-img,.ov-desk .opv-svg,.ov .vh-timeline i::after,.ov-live b::before{animation:none}
   .ov-desk .opv-img,.ov-desk .opv-svg,.ov-loupe{transition:none}

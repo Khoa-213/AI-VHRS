@@ -18,13 +18,14 @@ export function OrderTimeline({ labels, idx }: { labels: string[]; idx: number }
   )
 }
 
-export function SpecRows({ rows }: { rows: { k: string; v: string }[] }) {
+/** `swatch`: the real colour of what the row names (the paper, the ink), shown as a dot before the value. */
+export function SpecRows({ rows }: { rows: { k: string; v: string; swatch?: string }[] }) {
   return (
     <div className="vh-rows">
       {rows.map((r) => (
         <div key={r.k} className="vh-row">
           <span>{r.k}</span>
-          <span>{r.v}</span>
+          <span>{r.swatch && <i className="vh-swatch" style={{ background: r.swatch }} aria-hidden="true" />}{r.v}</span>
         </div>
       ))}
     </div>
