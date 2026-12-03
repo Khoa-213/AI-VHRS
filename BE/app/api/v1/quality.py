@@ -9,6 +9,7 @@ from app.api.deps import SessionDep, client_ip, require_roles
 from app.api.v1.orders import optional_storage
 from app.integrations.storage import ObjectStorage
 from app.models.account import Account, RoleCode
+from app.services.quality_ai import QualityAiService
 from app.services.quality_service import QualityService
 
 technician_router = APIRouter(prefix="/technician", tags=["Quality evaluation (Service G)"])
@@ -28,7 +29,10 @@ class QualityOut(BaseModel):
     job_id: int
     page: int
     method: str
-    verdict: str = Field(description="PASS | NEEDS_REVIEW | FAIL: ngưỡng mặc định CHƯA kiểm chứng (xem metrics.thresholds.source).")
+    verdict: str = Field(description="Service G: PASS | NEEDS_REVIEW | FAIL, ngưỡng mặc định CHƯA kiểm chứng (xem metrics.thresholds.source). "
+                                     "AI (`method` ai-photo-check/1): PASS = AI không thấy gì, NEEDS_REVIEW = nên xem lại hoặc AI không đọc được; "
+                                     "AI không bao giờ ghi FAIL. Kết luận riêng của AI: `metrics.finding` "
+                                     "(NOTHING_FOUND | LOOK_CLOSER | NOT_CHECKED), chỉ để gợi ý.")
     metrics: dict[str, Any]
     overlay_url: str | None = Field(description="Ảnh chồng: xanh dương = nét đo được, xanh lá = nét có đủ, đỏ = nét kế hoạch bị thiếu.")
     created_at: datetime
@@ -43,7 +47,12 @@ def _mgr(session: SessionDep, manager: ManagerDep, storage: StorageDep, request:
     return QualityService(session, manager, storage, client_ip(request))
 
 
+def _tech_ai(session: SessionDep, tech: TechDep, storage: StorageDep, request: Request) -> QualityAiService:
+    return QualityAiService(session, tech, storage, client_ip(request))
+
+
 Tech = Annotated[QualityService, Depends(_tech)]
+TechAi = Annotated[QualityAiService, Depends(_tech_ai)]
 Mgr = Annotated[QualityService, Depends(_mgr)]
 
 
@@ -62,3 +71,39 @@ def tech_list(job_id: int, svc: Tech) -> list[QualityOut]:
 @manager_router.get("/jobs/{job_id}/quality", response_model=list[QualityOut], summary="Quản lý: các lần đánh giá chất lượng của job")
 def mgr_list(job_id: int, svc: Mgr) -> list[QualityOut]:
     return [QualityOut(**svc.to_out(r)) for r in svc.list(job_id)]
+
+
+# ---- AI check of a product photo (owner 2026-12-03): photo problems, label, text read vs text written. Suggestions only.
+class AiCheckIn(BaseModel):
+    page: int = Field(default=1, ge=1, le=10, description="Trang của phác thảo mà ảnh này chụp (mặc định trang 1).")
+
+
+class AiCheckStatusOut(BaseModel):
+    enabled: bool = Field(description="Công tắc Admin `qc_ai_enabled`")
+    available: bool = Field(description="Bật và có ít nhất một nhà cung cấp AI đọc ảnh")
+    providers: list[str]
+    daily_cap: int
+    used_today: int
+
+
+@technician_router.get("/ai-check/status", response_model=AiCheckStatusOut, summary="AI kiểm tra ảnh thành phẩm: đang bật không, hạn mức hôm nay")
+def ai_status(svc: TechAi) -> AiCheckStatusOut:
+    return AiCheckStatusOut(**svc.status())
+
+
+@technician_router.post("/jobs/{job_id}/photos/{photo_id}/ai-check", response_model=QualityOut, status_code=status.HTTP_201_CREATED,
+                        summary="AI kiểm tra một ảnh thành phẩm: lỗi ảnh, nhãn toàn cảnh / cận cảnh, chữ đọc được so với nội dung (chỉ gợi ý)",
+                        responses={409: {"description": "AI_CHECK_DISABLED / FILE_MISSING"}, 429: {"description": "AI_DAILY_CAP"},
+                                   503: {"description": "AI_CHECK_UNAVAILABLE / STORAGE_NOT_CONFIGURED"}})
+def ai_check(job_id: int, photo_id: int, body: AiCheckIn, svc: TechAi) -> QualityOut:
+    return QualityOut(**svc.to_out(svc.check(job_id, photo_id, body.page)))
+
+
+@technician_router.get("/jobs/{job_id}/ai-checks", response_model=list[QualityOut], summary="Các lần AI kiểm tra ảnh thành phẩm của job (mới → cũ)")
+def tech_ai_list(job_id: int, svc: Tech) -> list[QualityOut]:
+    return [QualityOut(**svc.to_out(r)) for r in svc.list(job_id, ai=True)]
+
+
+@manager_router.get("/jobs/{job_id}/ai-checks", response_model=list[QualityOut], summary="Quản lý: các lần AI kiểm tra ảnh thành phẩm của job")
+def mgr_ai_list(job_id: int, svc: Mgr) -> list[QualityOut]:
+    return [QualityOut(**svc.to_out(r)) for r in svc.list(job_id, ai=True)]

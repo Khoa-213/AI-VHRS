@@ -6,6 +6,7 @@ order answers 404 so its existence is not revealed.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from pydantic import BaseModel, Field
 
 from app.api.deps import SessionDep, client_ip, require_roles
 from app.api.order_schemas import (CancelIn, CanvasInputIn, FileUrlOut, ImagePatchIn, InputOut, OrderCreateIn, OrderDetailOut, OrderOut,
@@ -110,10 +111,16 @@ def request_upload(order_id: int, body: UploadUrlIn, svc: Svc) -> UploadUrlOut:
     return UploadUrlOut(input_id=row.id, upload_url=target.url, method=target.method, expires_in=target.expires_in)
 
 
+class ConfirmUploadIn(BaseModel):
+    ai_consent: bool = Field(default=False, description=(
+        "2026-12-03: the customer ticked the box above the upload area (`GET /orders/ai-photo-check/info`): the AI looks at "
+        "the photo now (and again after a turn / crop). Left out or false: the system's own check only, as before."))
+
+
 @router.post("/{order_id}/inputs/{input_id}/confirm", response_model=InputOut,
-             summary="UC-08 Xác nhận đã tải lên: kiểm tra chất lượng + đếm ký tự bằng CV (FR-33)")
-def confirm_upload(order_id: int, input_id: int, svc: Svc) -> InputOut:
-    return input_out(svc.confirm_upload(order_id, input_id))
+             summary="UC-08 Xác nhận đã tải lên: kiểm tra chất lượng + đếm ký tự bằng CV (FR-33); có `ai_consent` thì AI xem ảnh luôn")
+def confirm_upload(order_id: int, input_id: int, svc: Svc, body: ConfirmUploadIn | None = None) -> InputOut:
+    return input_out(svc.confirm_upload(order_id, input_id, ai_consent=bool(body and body.ai_consent)))
 
 
 @router.patch("/{order_id}/inputs/{input_id}", response_model=InputOut, summary="UC-08 Xoay / cắt ảnh (phân tích lại)")

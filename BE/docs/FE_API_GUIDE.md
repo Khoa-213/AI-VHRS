@@ -1874,6 +1874,34 @@ Chỉ TECHNICAL_STAFF, chỉ job được giao cho chính họ (job của ngư�
 - `GET /technician/jobs/{id}/customer-original/sketch?page=N` → `image/jpeg`, cùng ảnh khách và xưởng thấy (giấy, bút, mực của đơn, có dấu AI). `404 SKETCH_NOT_GENERATED` / `PAGE_NOT_FOUND`.
 - `GET /technician/jobs/{id}/customer-original/photos/{input_id}` → `image/jpeg`, ảnh đã xoay và cắt như khách chỉnh, cạnh dài tối đa 2000 px. `404 INPUT_NOT_FOUND` (không phải ảnh của đơn này, hoặc là PDF).
 - Hai route ảnh cần Bearer (app desktop tải bytes rồi `Image.memory`). Giới hạn 60 lần / 60 giây như ảnh phác thảo.
+### 7z-22. AI kiểm tra ảnh: ảnh khách tải lên và ảnh thành phẩm của kỹ thuật viên (2026-12-03, không đổi DB, chỉ thêm route, trường và 2 cài đặt)
+
+Chủ dự án 2026-12-03: AI tự kiểm tra ảnh khách ngay khi tải lên (không có nút riêng). Ảnh bị **chặn** khi hệ thống và AI **cùng** thấy lỗi ở một trong 5 tiêu chí (mờ, tối, sáng quá / lóa, chữ quá nhạt, không có chữ); chỉ một bên thấy thì vẫn chỉ cảnh báo. OT-2: báo chữ cái và dấu nội dung cần mà mẫu chưa có. Phía kỹ thuật viên: AI hỗ trợ QC ảnh thành phẩm, chỉ gợi ý.
+
+Chung:
+- Một lần gọi AI cho mỗi ảnh, qua các nhà cung cấp đọc chữ trên ảnh (`htr_provider_order`: Gemini trước, Claude khi Gemini lỗi), với câu lệnh riêng. **Câu lệnh này chưa được đo** trên ảnh thật: AI có thể báo nhầm hoặc bỏ sót, nhất là dấu và chữ thư pháp. Mọi kết quả kèm `advisory`.
+- Mã AI (`issues`): `BLURRY`, `GLARE`, `TOO_DARK`, `FADED`, `CUT_OFF`, `SKEWED`, `NOT_HANDWRITING`; `issue_texts` là câu tiếng Việt để hiện thẳng (không hiện mã).
+- Hai công tắc Admin (`/admin/system/settings`), **mặc định tắt**: `photo_ai_check_enabled` (ảnh khách), `qc_ai_enabled` (ảnh thành phẩm). Mọi ảnh AI đọc (cả gợi ý chữ OT-1 cũ) tính chung vào `htr_daily_pages` mỗi ngày.
+- `status` của một lần kiểm tra: `CHECKED`, `NOT_READ` (mọi nhà cung cấp đều lỗi), `UNREADABLE_ANSWER` (AI không trả đúng dạng: không kết luận gì), `SKIPPED` (không có nhà cung cấp / hết hạn mức).
+
+**Khách (ảnh `ORIGINAL_IMAGE` OT-1 và `HANDWRITING_SAMPLE` OT-2, không phải PDF):**
+- `GET /orders/ai-photo-check/info` → `{enabled, available, providers, consent_text}`. Khi `available`, hiện **ô đồng ý** trên vùng tải ảnh kèm `consent_text` (nêu tên nhà cung cấp; Gemini: Google có thể dùng ảnh). FE nhớ ô này theo từng đơn trên máy.
+- `POST /orders/{id}/inputs/{input_id}/confirm` nhận thêm body tuỳ chọn `{ai_consent: true}` (khách đã tích ô): AI xem ảnh ngay trong lần xác nhận này (chậm thêm vài giây). Không gửi / `false`: chỉ hệ thống kiểm như trước, ảnh không đi đâu. Xoay / cắt lại ảnh đã đồng ý thì AI xem lại. AI lỗi, tắt, hết hạn mức: **tải ảnh vẫn thành công**, chỉ có kết quả của hệ thống.
+- `quality_result` của ảnh có thêm: `ai_consent`, `ai` `{method, status, issues, issue_texts, view, transcript, provider, model, advisory, checked_at}`, `ai_blocking` (mã trong 5 tiêu chí mà **cả hai** cùng thấy: `BLURRY`, `TOO_DARK`, `TOO_BRIGHT`, `LOW_CONTRAST`, `NO_WRITING`). Các mã này cũng nằm trong `blocking`, nên ảnh hiện như ảnh bị cổng chặn: gửi đơn trả `422 ORDER_INCOMPLETE` với `PHOTO_UNUSABLE` (câu nhờ chụp lại hoặc chọn ảnh khác), và không phục dựng thử được. Chúng vẫn chặn khi Admin tắt `ot1_photo_gate` (chúng cần AI, đã có công tắc riêng). Ghép cặp: hệ thống `TOO_BRIGHT` ↔ AI `GLARE`, `LOW_CONTRAST` ↔ `FADED`, `NO_WRITING` ↔ `NOT_HANDWRITING`, còn lại cùng tên.
+- Vì sao cần cả hai: đo trên 22 ảnh tốt của chủ dự án, riêng 5 tiêu chí của hệ thống đã chặn nhầm 1/22 ảnh gốc và 11 đến 13/22 ảnh phóng to 3 đến 4 lần (ảnh lớn, mép nét mềm bị đọc là mờ). AI một mình chưa được đo.
+- `GET /orders/{id}/inputs/{input_id}/ai-check` → `{enabled, available, providers, consent_text, result, sample}` (không gọi AI). `sample` (chỉ mẫu chữ OT-2 đã kiểm tra): `{letters, capitals, marks, mark_texts, complete}` = chữ cái thường, chữ hoa, dấu mà nội dung cần nhưng AI không thấy trong mẫu, tính lại theo **nội dung hiện tại** mỗi lần gọi; `reason: NO_TEXT_YET` khi chưa có nội dung. (Web chưa có màn OT-2 nên chưa hiện phần này.)
+- Chính sách riêng tư 1.1 (`GET /privacy-policy`) thêm điều 8 (AI kiểm tra ảnh khi khách tích ô) và điều 9 (ảnh thành phẩm hỗ trợ QC). FE nhận cả 1.0 và 1.1 để dịch (`src/utils/privacy.ts`); bản trên DB được đổi bằng `scripts/update_privacy_policy.py --apply`.
+- Không áp dụng cho phiếu mẫu chữ của bộ nét (`/styles`): phiếu đó đọc trên server, ảnh không gửi đi đâu, như đã duyệt ở OT-2 O2.
+
+**Kỹ thuật viên (job của chính mình):**
+- `GET /technician/ai-check/status` → `{enabled, available, providers, daily_cap, used_today}`.
+- `POST /technician/jobs/{id}/photos/{photo_id}/ai-check` `{page: 1}` → `QualityOut` (như Service G, `method: "ai-photo-check/1"`, `overlay_url` null). `metrics`:
+  - `finding`: `NOTHING_FOUND` | `LOOK_CLOSER` | `NOT_CHECKED`; `verdict` ghi bằng giá trị DB có sẵn: `PASS` (không thấy gì) / `NEEDS_REVIEW`; AI **không bao giờ** ghi `FAIL`.
+  - `issues`, `issue_texts`, `view` (`OVERALL` / `CLOSE_UP`), `label` (nhãn người chọn), `label_matches` (false = nhãn có thể sai, null = không biết).
+  - `expected_source`: `SKETCH_WORDS` (chữ từng trang của sketch đã duyệt) / `ORDER_TEXT` (nội dung đơn, sketch 1 trang) / `NO_TEXT_TO_COMPARE` (vd. đơn OT-1) / `NO_APPROVED_SKETCH`; `expected_text`.
+  - `text`: `{words_expected, words_read, words_unread, differences: [{kind: MISSING | EXTRA | CHANGED | DIACRITIC, at_word, expected, read}], matches}` hoặc null. Chữ AI không đọc được (`[?]`) không bị tính là lỗi.
+  - Lỗi: `409 AI_CHECK_DISABLED`, `422 PAGE_OUT_OF_RANGE`, `429 AI_DAILY_CAP`, `503 AI_CHECK_UNAVAILABLE`, job người khác `404`.
+- `GET /technician/jobs/{id}/ai-checks`, `GET /manager/jobs/{id}/ai-checks`: các lần AI kiểm tra (mới → cũ). `GET .../quality` **chỉ còn trả Service G** như trước (không lẫn kết quả AI).
 
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 

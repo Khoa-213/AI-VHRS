@@ -1,4 +1,4 @@
-import { AI_POLICY_TITLE, AI_POLICY_BODY, ORDER_POLICY_TITLE, ORDER_POLICY_BODY } from './privacySource'
+import { AI_POLICY_TITLE, AI_POLICY_BODY, ORDER_POLICY_TITLE, ORDER_POLICY_BODY, ORDER_POLICY_BODY_V11 } from './privacySource'
 import type { Key } from './en'
 
 export const vi: Record<Key, string> = {
@@ -1271,7 +1271,15 @@ export const vi: Record<Key, string> = {
   "co.block.TOO_BLURRY": "Ảnh quá mờ, không lần theo được nét chữ. Hãy cầm máy chắc tay, chạm vào chữ để lấy nét rồi chụp lại.",
   "co.block.MOTION_BLUR": "Máy bị rung khi chụp nên nét chữ bị kéo nhoè. Hãy tì tay hoặc đặt máy cố định rồi chụp lại.",
   "co.block.PIXELATED": "Ảnh bị vỡ hạt, như được phóng to từ ảnh nhỏ. Hãy gửi ảnh gốc.",
-  "co.block.replace": "Hãy xoá ảnh này và tải ảnh khác rõ hơn. Đơn không gửi được với ảnh này.",
+  "co.block.replace": "Ảnh vừa gửi không đủ điều kiện để phục dựng. Hãy xoá ảnh này rồi tải ảnh khác hoặc chụp lại. Đơn không gửi được với ảnh này.",
+  "co.ai.still": "Đây là gợi ý của AI; nếu ảnh vẫn rõ với bạn thì có thể giữ ảnh này.",
+  "co.ai.title": "AI nhận thấy",
+  "co.ai.checking": "Đang tải lên và để AI kiểm tra ảnh…",
+  "co.ai.consent": "Cho AI kiểm tra ảnh ngay khi tải lên",
+  "co.block.LOW_CONTRAST": "Chữ quá nhạt so với nền giấy: cả hệ thống và AI đều khó tách nét. Hãy chụp lại nơi sáng đều, không để bóng che.",
+  "co.block.TOO_BRIGHT": "Ảnh quá sáng hoặc bị lóa: cả hệ thống và AI đều thấy mất nét. Hãy tránh đèn chiếu thẳng vào giấy rồi chụp lại.",
+  "co.block.TOO_DARK": "Ảnh quá tối: cả hệ thống và AI đều thấy thiếu sáng. Hãy chụp lại ở nơi đủ sáng.",
+  "co.block.BLURRY": "Ảnh bị mờ: cả hệ thống và AI đều thấy nét chữ không rõ. Hãy cầm máy chắc tay, chạm vào chữ để lấy nét rồi chụp lại.",
   "co.quality.short.BLURRY": "bị mờ",
   "co.quality.short.TOO_DARK": "quá tối",
   "co.quality.short.TOO_BRIGHT": "quá sáng",
@@ -4093,6 +4101,7 @@ export const vi: Record<Key, string> = {
   "oa.policy.document.body": AI_POLICY_BODY,
   "ov.policy.document.title": ORDER_POLICY_TITLE,
   "ov.policy.document.body": ORDER_POLICY_BODY,
+  "ov.policy.document.body11": ORDER_POLICY_BODY_V11,
   "oa.policy.noProviders": "chưa có nhà cung cấp nào được bật (trợ lý AI đang tắt)",
   "oa.policy.providerLine": "Nhà cung cấp AI hiện được sử dụng: {providers}.",
   "ld.title": "Đang tải không gian làm việc",
