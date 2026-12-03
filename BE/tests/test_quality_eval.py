@@ -14,20 +14,31 @@ from tests.test_api_workshop import cust, policy, staff, store, wcat  # noqa: F4
 PAGE = tts.compose_text("Xin chào Việt Nam", font_name="futural", paper_size="A5", font_size_mm=9.0, seed=1)[0]
 
 
-def photo(page: Page, *, rot90=0, shift_mm=(0.0, 0.0), skew=1.0, noise=6.0, ink="#14213d", seed=0, size=(1500, 1900)) -> bytes:
-    """The sheet as a phone would see it."""
+def photo(page: Page, *, rot90=0, shift_mm=(0.0, 0.0), skew=1.0, noise=6.0, ink="#14213d", seed=0, size=(1500, 1900),
+          fill=0.8, centre=(0.5, 0.5), bg=(38, 42, 46), paper=None, distractor=False) -> bytes:
+    """The sheet as a phone would see it. `fill`: share of the frame's smaller side the sheet spans; `paper`: BGR tint of a
+    coloured sheet; `distractor`: a dark screen-like rectangle with text-like stripes elsewhere in the picture."""
     shifted = Page(page.paper_size, [Stroke([(x + shift_mm[0], y + shift_mm[1]) for x, y in s.points], s.kind) for s in page.strokes])
     jpg = render_image.render_jpeg(shifted, ink_hex=ink, stroke_width_mm=0.6)
     sheet = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+    if paper is not None:                                            # a coloured sheet: the white paper takes the tint, the ink stays dark
+        sheet = (sheet.astype(np.float32) * (np.array(paper, np.float32) / 255.0)).astype(np.uint8)
     sheet = np.rot90(sheet, rot90).copy()
     h, w = sheet.shape[:2]
     W, H = size
-    canvas = np.full((H, W, 3), (38, 42, 46), np.uint8)
-    scale = 0.8 * min(W / w, H / h)
+    canvas = np.full((H, W, 3), bg, np.uint8)
+    if distractor:
+        x, y = int(0.06 * W), int(0.05 * H)
+        canvas[y:y + int(0.16 * H), x:x + int(0.2 * W)] = (30, 30, 30)
+        for k in range(y + 12, y + int(0.16 * H) - 12, 14):
+            canvas[k:k + 5, x + 15:x + int(0.2 * W) - 15] = (220, 220, 220)
+    scale = fill * min(W / w, H / h)
     sw, sh = w * scale, h * scale
-    x0, y0 = (W - sw) / 2, (H - sh) / 2
+    x0, y0 = centre[0] * W - sw / 2, centre[1] * H - sh / 2
     src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
-    dst = np.float32([[x0 + 40 * skew, y0 + 20], [x0 + sw - 10, y0 - 30 * skew], [x0 + sw + 30 * skew, y0 + sh - 20], [x0 - 20, y0 + sh + 40 * skew]])
+    j = sw / 1200                                                   # the same perspective, whatever the sheet's size in the picture
+    dst = np.float32([[x0 + 40 * skew * j, y0 + 20 * j], [x0 + sw - 10 * j, y0 - 30 * skew * j], [x0 + sw + 30 * skew * j, y0 + sh - 20 * j],
+                      [x0 - 20 * j, y0 + sh + 40 * skew * j]])
     M = cv2.getPerspectiveTransform(src, dst)
     warped = cv2.warpPerspective(sheet, M, (W, H), flags=cv2.INTER_LINEAR)
     mask = cv2.warpPerspective(np.full((h, w), 255, np.uint8), M, (W, H))
@@ -78,6 +89,39 @@ def test_a_photo_without_a_sheet_is_refused_not_guessed():
     with pytest.raises(AppError) as e2:
         qe.evaluate(b"not an image", PAGE)
     assert e2.value.code == "PHOTO_UNREADABLE"
+
+
+def test_a_red_sheet_on_a_light_wood_table_is_found_by_its_colour():
+    # red paper is about as bright as light wood: brightness alone cannot tell them apart (the old finder failed here)
+    wood, red = (120, 175, 215), (40, 45, 225)
+    r = qe.evaluate(photo(PAGE, bg=wood, paper=red, fill=0.6), PAGE, stroke_width_mm=0.6)
+    assert r.code == "PASS", r.metrics
+    assert r.metrics["chamfer_mm"] <= 0.5 and r.metrics["extra_ink_pct"] <= 5     # the bright table did not turn the sheet's edge into ink
+
+
+def test_a_small_sheet_in_a_large_photo_is_flattened_from_the_full_size_picture():
+    # the sheet spans 30 % of a 12 MP frame: found on a small copy, measured on the full-size one
+    r = qe.evaluate(photo(PAGE, size=(3000, 4000), fill=0.3, centre=(0.6, 0.62)), PAGE, stroke_width_mm=0.6)
+    assert r.code == "PASS", r.metrics
+    assert r.metrics["photo_px_per_mm"] >= qe.MIN_PHOTO_PX_PER_MM and r.metrics["sheet_area_pct"] < 15
+
+
+def test_a_sheet_too_far_away_is_refused_with_its_resolution():
+    with pytest.raises(AppError) as e:
+        qe.evaluate(photo(PAGE, size=(1500, 1900), fill=0.22), PAGE, stroke_width_mm=0.6)
+    assert e.value.code == "PAPER_TOO_SMALL"
+    assert e.value.details["photo_px_per_mm"] < qe.MIN_PHOTO_PX_PER_MM
+
+
+def test_a_sheet_cut_by_the_frame_is_not_guessed():
+    with pytest.raises(AppError) as e:
+        qe.evaluate(photo(PAGE, fill=1.15), PAGE, stroke_width_mm=0.6)
+    assert e.value.code == "PAPER_NOT_FOUND"
+
+
+def test_a_screen_like_rectangle_beside_the_sheet_is_not_taken_for_it():
+    r = qe.evaluate(photo(PAGE, size=(2400, 2400), fill=0.55, centre=(0.62, 0.62), distractor=True), PAGE, stroke_width_mm=0.6)
+    assert r.code == "PASS", r.metrics
 
 
 def test_a_blank_sheet_and_the_wrong_text_are_not_a_match():
