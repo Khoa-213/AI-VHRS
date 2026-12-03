@@ -86,8 +86,8 @@ export default function ManagerDashboard() {
 
       {d && (
         <div className={`mgr-banner ${level}`} role="status">
-          {level === 'good' ? <CheckCircle size={26} weight="fill" aria-hidden /> : <WarningCircle size={26} weight="fill" aria-hidden />}
-          <div style={{ flex: 1, minWidth: 200 }}>
+          {level === 'good' ? <CheckCircle size={22} weight="fill" aria-hidden /> : <WarningCircle size={22} weight="fill" aria-hidden />}
+          <div className="mgr-banner-text">
             <b>{t(`mgr.banner.${level}`)}</b>
             {todo.length > 0 && (
               <span className="mgr-banner-items">
@@ -96,14 +96,14 @@ export default function ManagerDashboard() {
                 ))}
               </span>
             )}
-            {/* Under the items, on the left: the new-order card in the top right corner never covers it. */}
-            {todo.length > 0 && (
-              <button type="button" className="mgr-banner-go" onClick={() => handleNow(0)} aria-describedby="mgr-go-hint">
-                {t('mgr.flow.start')}<ArrowRight size={17} aria-hidden />
-                <span id="mgr-go-hint" className="staff-sr">{t('mgr.flow.startHint', { n: todo.length })}</span>
-              </button>
-            )}
           </div>
+          {/* On the same row as the warning (owner 2026-12-03), at its right end. */}
+          {todo.length > 0 && (
+            <button type="button" className="mgr-banner-go" onClick={() => handleNow(0)} aria-describedby="mgr-go-hint">
+              {t('mgr.flow.start')}<ArrowRight size={17} aria-hidden />
+              <span id="mgr-go-hint" className="staff-sr">{t('mgr.flow.startHint', { n: todo.length })}</span>
+            </button>
+          )}
         </div>
       )}
 
