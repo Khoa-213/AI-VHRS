@@ -26,4 +26,7 @@
 .chat-card-link{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--accent-text)}
 /* The order's status inside the chat is a round dot, like the rest of the customer's pages. */
 .chat .vh-chip::before,.cd .vh-chip::before{border-radius:50%}
-.chat-compose .vh-textarea{border-radius:16px}
+.chat-compose .vh-textarea{border-radius:16px;transition:border-color .2s}
+/* One line around the box: the customer pages' focus ring (outline 2 px away) would draw a second one. */
+.chat .chat-compose .vh-textarea.vh-textarea:hover{border-color:var(--t4)}
+.chat .chat-compose .vh-textarea.vh-textarea:focus,.chat .chat-compose .vh-textarea.vh-textarea:focus-visible{outline:none;box-shadow:none;border-color:var(--t1)}
