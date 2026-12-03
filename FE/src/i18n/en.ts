@@ -4122,6 +4122,7 @@ export const en = {
   "ld.title": "Loading your workspace",
   "ld.sub": "Getting the latest orders, jobs and robots.",
   "ld.slow": "The server is waking up after a quiet spell. The first load can take up to a minute.",
+  "ov.postmark": "SENT",
   "ov.loupe.on": "Magnify",
   "ov.loupe.off": "Stop magnifying",
   "ov.loupe.onHint": "Show a magnifier that follows the mouse over the sheet",

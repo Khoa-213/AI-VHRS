@@ -1,5 +1,6 @@
 import { MagnifyingGlassMinus, MagnifyingGlassPlus } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import stampArt from '../../assets/logo-light.png'
 import { useT } from '../../i18n'
 
 const ZOOM = 2.6
@@ -10,8 +11,20 @@ const LENS = 180
  * The loupe waits for its button (owner 2026-12-03): the sheet is shown as is, and only after the magnifier is pressed does
  * a loupe follow a mouse over the picture so the customer can read the strokes on a full sheet. Pressing it again or Esc
  * puts it away. The button shows only when the sheet is a picture and the device has a mouse.
+ *
+ * The desk is old post (owner 2026-12-03, after an envelope): crumpled kraft paper, an old postage stamp printed with the
+ * workshop's mark and the order's price as its value, upright in the desk's top left corner, and a brown postmark with the
+ * day the order was sent in the bottom right corner, both clear of the letter (owner 2026-12-03).
  */
-export default function SheetDesk({ children }: { children: ReactNode }) {
+interface Props {
+  children: ReactNode
+  /** The postmark: the day the order was sent, already formatted. */
+  postmark?: string | null
+  /** The value printed on the stamp: the order's price, already formatted. */
+  value?: string | null
+}
+
+export default function SheetDesk({ children, postmark, value }: Props) {
   const t = useT()
   const desk = useRef<HTMLDivElement>(null)
   const [armed, setArmed] = useState(false)
@@ -71,7 +84,24 @@ export default function SheetDesk({ children }: { children: ReactNode }) {
       onPointerMove={move}
       onPointerLeave={() => setLens(null)}
     >
-      {children}
+      <span className="ov-stamp" aria-hidden="true">
+        <span className="ov-stamp-face">
+          <img src={stampArt} alt="" />
+          {value && <b className="vh-mono">{value}</b>}
+        </span>
+      </span>
+      {postmark && (
+        <svg className="ov-postmark" viewBox="0 0 120 120" aria-hidden="true">
+          <defs><path id="ov-pm-ring" d="M60 60 m-43 0 a43 43 0 1 1 86 0 a43 43 0 1 1 -86 0" /></defs>
+          <circle cx="60" cy="60" r="56" />
+          <circle cx="60" cy="60" r="33" />
+          <text className="ov-postmark-ring"><textPath href="#ov-pm-ring">AI-VHRS · {t('ov.postmark')} · AI-VHRS · {t('ov.postmark')} ·</textPath></text>
+          <text className="ov-postmark-day" x="60" y="63.5" textAnchor="middle">{postmark}</text>
+        </svg>
+      )}
+      <div className="ov-sheet">
+        {children}
+      </div>
       {hasPicture && (
         <button type="button" className="ov-loupe-btn" aria-pressed={armed} onClick={toggle} title={t(armed ? 'ov.loupe.offHint' : 'ov.loupe.onHint')}>
           {armed ? <MagnifyingGlassMinus size={18} weight="bold" aria-hidden /> : <MagnifyingGlassPlus size={18} weight="bold" aria-hidden />}
