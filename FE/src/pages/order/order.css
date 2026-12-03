@@ -157,3 +157,20 @@
 .sp-customer-shipment{padding:16px 0;border-top:1px solid var(--line-strong);overflow-wrap:anywhere}
 .sp-receipt{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.7}
 .sp-receipt input{flex:none;margin-top:5px;accent-color:var(--accent)}
+
+/* The sheet on the desk (SheetDesk): laid down a little tilted, it straightens and lifts under the pointer; a loupe
+   follows the mouse over the picture so the strokes can be read on a full sheet. */
+.ov-desk .opv{height:100%;min-height:0;padding:32px;background:none;box-sizing:border-box}
+.ov-desk .opv-img,.ov-desk .opv-svg{max-height:100%;transform:rotate(-1.4deg);box-shadow:0 1px 2px var(--sh-5),0 18px 36px var(--sh-5);
+  transition:transform .55s cubic-bezier(.2,.8,.2,1),box-shadow .55s;animation:ov-lay .8s cubic-bezier(.2,.8,.2,1) both}
+.ov-desk:hover .opv-img,.ov-desk:hover .opv-svg{transform:rotate(0) translateY(-6px);box-shadow:0 2px 4px var(--sh-5),0 30px 60px var(--sh-5)}
+.ov-desk--lens .opv-img{cursor:none}
+@keyframes ov-lay{from{opacity:0;transform:translateY(26px) rotate(-5deg)}}
+.ov-loupe{position:absolute;z-index:2;width:180px;height:180px;border-radius:50%;pointer-events:none;background-color:var(--bg);background-repeat:no-repeat;
+  border:2px solid var(--t1);box-shadow:0 12px 32px var(--sh-5);opacity:0;transform:translate(-50%,-50%) scale(.6);transition:opacity .18s,transform .25s cubic-bezier(.2,.8,.2,1)}
+.ov-loupe.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+
+@media (prefers-reduced-motion:reduce){
+  .ov-desk .opv-img,.ov-desk .opv-svg,.ov .vh-timeline i::after,.ov-live b::before{animation:none}
+  .ov-desk .opv-img,.ov-desk .opv-svg,.ov-loupe{transition:none}
+}

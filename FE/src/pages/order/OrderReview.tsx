@@ -23,6 +23,7 @@ import StrayMoney from './StrayMoney'
 import PrivacyDialog from './PrivacyDialog'
 import FulfillmentStatus from './FulfillmentStatus'
 import ReviewPanel from './ReviewPanel'
+import SheetDesk from './SheetDesk'
 import './order.css'
 
 /** Statuses from the first payment step on: an order in one of them can have payments, so it can have money to send back. */
@@ -217,9 +218,9 @@ export default function OrderReview({ id }: { id: string | null }) {
                 )}
               </div>
             ) : (
-              <div className="or-stage">
+              <SheetDesk>
                 <OrderPreview order={order} sketchUrls={quotation?.sketch?.imageUrls} inkColor={ink?.hex} viewer="customer" />
-              </div>
+              </SheetDesk>
             )}
 
             {quotation?.sketch && (
