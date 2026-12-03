@@ -192,6 +192,30 @@
 .ov-env-stamp{position:absolute;right:16px;bottom:16px;z-index:2;padding:12px 8px;background:var(--bg);color:var(--t3);font-size:9px;letter-spacing:.04em;
   outline:1px dashed var(--line-strong);outline-offset:-4px;transform:rotate(4deg)}
 .ov-desk--lens .opv-img{cursor:none}
+/* The desk around the envelope: a fine paper grain instead of a flat fill, a postmark with the day the order was sent
+   (stamped in once the letter is up), and the pen lying beside the envelope, its cap in the order's ink; it rolls a little
+   when the pointer comes to the desk. */
+.ov-desk::before{content:'';position:absolute;inset:0;z-index:0;pointer-events:none;opacity:.5;mix-blend-mode:soft-light;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.ov-postmark,.ov-postmark-waves,.ov-pen{position:absolute;z-index:1;pointer-events:none}
+.ov-postmark{left:7%;top:9%;width:118px;height:118px;transform:rotate(-14deg);fill:none;stroke:var(--t4);stroke-width:1.6;opacity:.7;
+  animation:ov-stamp .5s cubic-bezier(.3,1.6,.5,1) 1.1s backwards}
+.ov-postmark text{fill:var(--t4);stroke:none;font-family:'JetBrains Mono',monospace}
+.ov-postmark-ring{font-size:9px;letter-spacing:.12em}
+.ov-postmark-day{font-size:9.5px;font-weight:600}
+.ov-postmark-waves{left:calc(7% + 104px);top:calc(9% + 34px);width:150px;height:38px;transform:rotate(-14deg);fill:none;stroke:var(--t4);
+  stroke-width:1.5;opacity:.45;animation:ov-stamp-waves .5s ease-out 1.25s backwards}
+@keyframes ov-stamp{from{opacity:0;transform:rotate(-14deg) scale(1.35)}}
+@keyframes ov-stamp-waves{from{opacity:0}}
+.ov-pen{z-index:4;right:4%;bottom:30%;width:min(26%,230px);height:auto;transform:rotate(-62deg);filter:drop-shadow(0 10px 10px var(--sh-5));
+  --pen-body:#1d2027;--pen-grip:#3a3e47;transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+:root:not([data-theme='light']) .ov-pen{--pen-body:#dcd8cf;--pen-grip:#b9b5ac}
+.ov-pen-tip{fill:#8b8f98}
+.ov-pen-grip{fill:var(--pen-grip)}
+.ov-pen-body{fill:var(--pen-body)}
+.ov-pen-cap,.ov-pen-clip{fill:var(--pen-ink,var(--t2));stroke:var(--fx-22);stroke-width:1}
+.ov-desk:hover .ov-pen{transform:translate(-8px,-6px) rotate(-55deg)}
+@media (max-width:760px){.ov-postmark,.ov-postmark-waves,.ov-pen{display:none}}
 .ov-loupe{position:absolute;z-index:6;width:180px;height:180px;border-radius:50%;pointer-events:none;background-color:var(--bg);background-repeat:no-repeat;
   border:2px solid var(--t1);box-shadow:0 12px 32px var(--sh-5);opacity:0;transform:translate(-50%,-50%) scale(.6);transition:opacity .18s,transform .25s cubic-bezier(.2,.8,.2,1)}
 .ov-loupe.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
@@ -214,8 +238,8 @@
 @keyframes ov-breathe{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 45%,transparent)}50%{box-shadow:0 0 0 6px transparent}}
 
 @media (prefers-reduced-motion:reduce){
-  .ov-env-sheet,.ov .vh-timeline i::after,.ov-live b::before{animation:none}
-  .ov-env-sheet,.ov-env-seal,.ov-env-flap,.ov-loupe{transition:none}
+  .ov-env-sheet,.ov-postmark,.ov-postmark-waves,.ov .vh-timeline i::after,.ov-live b::before{animation:none}
+  .ov-env-sheet,.ov-env-seal,.ov-env-flap,.ov-pen,.ov-loupe{transition:none}
 }
 
 /* Pen and ink in the order details (owner 2026-12-03): pointing at the row pops up the same swatch as the Create Order
