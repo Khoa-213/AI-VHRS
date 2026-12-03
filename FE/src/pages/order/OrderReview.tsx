@@ -221,7 +221,7 @@ export default function OrderReview({ id }: { id: string | null }) {
                 )}
               </div>
             ) : (
-              <SheetDesk>
+              <SheetDesk tone={paper?.toneHex} sealed={status === 'DELIVERING' || status === 'COMPLETED'} stamp={order.code}>
                 <OrderPreview order={order} sketchUrls={quotation?.sketch?.imageUrls} inkColor={ink?.hex} viewer="customer" />
               </SheetDesk>
             )}
