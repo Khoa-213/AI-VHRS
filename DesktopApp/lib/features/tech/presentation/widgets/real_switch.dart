@@ -24,7 +24,10 @@ class RealSwitch extends ConsumerStatefulWidget {
   /// Told whether REAL is on for THIS job whenever that changes (the robot control page ticks its step): null when this
   /// computer does not run the job's robot, so only [fallback] shows and nothing can be ticked here.
   final ValueChanged<bool?>? onChanged;
-  const RealSwitch({super.key, required this.jobId, required this.robotId, required this.fallback, this.onChanged});
+
+  /// Told whether REAL is on for THIS job with the pen-up dry run waived (the robot control page then skips that step).
+  final ValueChanged<bool>? onWaived;
+  const RealSwitch({super.key, required this.jobId, required this.robotId, required this.fallback, this.onChanged, this.onWaived});
 
   @override
   ConsumerState<RealSwitch> createState() => _RealSwitchState();
@@ -48,6 +51,16 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
   Object? _told = const Object();
 
   void _set(Map<String, dynamic>? r) => _real = r;
+
+  Object? _toldWaived = const Object();
+
+  void _tellWaived(bool state) {
+    if (widget.onWaived == null || _toldWaived == state) return;
+    _toldWaived = state;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onWaived!(state);
+    });
+  }
 
   void _tell(bool? state) {
     if (widget.onChanged == null || _told == state) return;
@@ -182,6 +195,7 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
     final real = _real;
     final mine = real != null && real['job_id'] == widget.jobId;
     _tell(here ? mine : null);
+    _tellWaived(here && mine && real['waive_dry_run'] == true);
     if (!here) return widget.fallback;
 
     final until = real == null

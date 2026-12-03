@@ -65,6 +65,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
   /// REAL is on for this job on this workstation's agent (told by [RealSwitch]); null where this computer does not run the
   /// job's robot: the step then shows the workstation command and does not hold up the steps after it.
   bool? _realOn;
+  /// REAL is on for this job with the pen-up dry run waived: that step is skipped, "record start" comes next.
+  bool _dryWaived = false;
   /// Control commands sent and not answered yet. STOP may go out while another one waits (audit FU-13): halting the arm never
   /// waits for the answer to an earlier PAUSE.
   int _controlsPending = 0;
@@ -622,6 +624,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 robotId: robotId,
                 fallback: CopyCommand(command: realEnableCommand(j.id)),
                 onChanged: (on) => setState(() => _realOn = on),
+                onWaived: (w) => setState(() => _dryWaived = w),
               ),
       ),
       _Prep(
@@ -657,8 +660,12 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         title: t('rb.kind.DRY_RUN'),
         help: t('rb.help.DRY_RUN'),
         done: dryRun?.status == CommandStatus.done,
+        // the REAL switch was turned on with "skip the dry run": the step stays optional, Record start comes next
+        skip: _dryWaived && dryRun?.status != CommandStatus.done,
         failed: failed(dryRun),
-        result: failed(dryRun) ? resultText(commandError(dryRun!, t), bad: true) : null,
+        result: failed(dryRun)
+            ? resultText(commandError(dryRun!, t), bad: true)
+            : (_dryWaived && dryRun?.status != CommandStatus.done ? resultText(t('dk.real.waived')) : null),
         label: t('rb.do.DRY_RUN', {'mode': _mode}),
         onRun: dryEnabled ? () => _exec(CommandKind.dryRun, params: _modeParams(), confirm: t('rb.confirmReal')) : null,
       ),
