@@ -160,36 +160,35 @@
 
 /* The sheet on the desk (SheetDesk): laid down a little tilted, it straightens and lifts under the pointer; a loupe
    follows the mouse over the picture so the strokes can be read on a full sheet. */
-/* A letter in its envelope (SheetDesk, owner 2026-12-03): the sheet rises
-   out of the open envelope when the page opens and lifts further under the pointer (or while the loupe is out). Sealed
-   (the order is on its way) the flap is closed with a stamp; pointing at it opens the flap and draws the letter out.
-   Layers: the back and the open flap (1), the sheet (2), the front pocket and the closed flap (3), the loupe and its button. */
-.ov-desk{--env-back:#2a2c33;--env-flap:#33363e;--env-front:#3a3d46;--env-front2:#32353d;--env-line:rgba(255,255,255,.07)}
-:root[data-theme='light'] .ov-desk{--env-back:#e2dbcc;--env-flap:#ebe4d7;--env-front:#f6f2e9;--env-front2:#ede7da;--env-line:rgba(0,0,0,.09)}
-.ov-env,.ov-env-front{position:absolute;left:50%;bottom:26px;width:min(80%,520px);height:38%;transform:translateX(-50%);pointer-events:none}
-.ov-env{z-index:1;perspective:900px}
-.ov-env-back{position:absolute;inset:0;border-radius:6px;background:var(--env-back);box-shadow:0 22px 44px var(--sh-5)}
-.ov-env-flap,.ov-env-seal{position:absolute;left:0;right:0;top:0;height:60%;background:var(--env-flap);clip-path:polygon(0 0,100% 0,50% 100%);transform-origin:top}
-.ov-env-flap{transform:rotateX(180deg);transition:opacity .15s .25s}
-.ov-env-front{z-index:3;perspective:900px;filter:drop-shadow(0 -1px 0 var(--env-line))}
-.ov-env-front::before,.ov-env-front::after{content:'';position:absolute;inset:0;border-radius:0 0 6px 6px}
-.ov-env-front::before{background:var(--env-front);clip-path:polygon(0 0,50% 56%,100% 0,100% 100%,0 100%)}
-.ov-env-front::after{background:var(--env-front2);clip-path:polygon(0 100%,50% 46%,100% 100%)}
-.ov-env-sheet{position:absolute;left:50%;top:64px;bottom:calc(26px + 11.4%);z-index:2;display:flex;transform:translateX(-50%) rotate(-1.2deg);
-  transition:transform .65s cubic-bezier(.2,.8,.2,1),opacity .4s;animation:ov-rise 1.1s cubic-bezier(.2,.8,.2,1) .15s backwards}
-.ov-env-sheet .opv{height:100%;min-height:0;padding:0;background:none;gap:12px}
-.ov-env-sheet .opv-img,.ov-env-sheet .opv-svg{height:100%;max-height:100%;width:auto;max-width:none;border-radius:3px;box-shadow:0 1px 2px var(--sh-5),0 16px 34px var(--sh-5)}
-.ov-desk:hover .ov-env-sheet,.ov-desk--armed .ov-env-sheet{transform:translateX(-50%) translateY(-12%) rotate(0)}
-@keyframes ov-rise{from{opacity:0;transform:translateX(-50%) translateY(40%) rotate(0)}}
-/* Sealed: the letter waits inside, the flap is down with a stamp; pointing opens it. */
-.ov-desk--sealed .ov-env-sheet{opacity:0;transform:translateX(-50%) translateY(45%) rotate(0);animation:none}
-.ov-desk--sealed:hover .ov-env-sheet,.ov-desk--sealed.ov-desk--armed .ov-env-sheet{opacity:1;transition-delay:.2s}
-.ov-desk--sealed .ov-env-flap{opacity:0}
-.ov-desk--sealed:hover .ov-env-flap{opacity:1}
-.ov-env-seal{z-index:1;transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .15s .25s}
-.ov-desk--sealed:hover .ov-env-seal{transform:rotateX(180deg);opacity:0}
-.ov-env-stamp{position:absolute;right:16px;bottom:16px;z-index:2;padding:12px 8px;background:var(--bg);color:var(--t3);font-size:9px;letter-spacing:.04em;
-  outline:1px dashed var(--line-strong);outline-offset:-4px;transform:rotate(4deg)}
+/* Old post on the desk (SheetDesk, owner 2026-12-03, after the envelope): the letter lies on kraft paper, a little tilted,
+   straightening and lifting under the pointer (or while the loupe is out); an old stamp and its postmark sit in the corner,
+   and a drop of red wax closes the letter. On load: the letter lands, the stamp is laid, the postmark and the wax press in.
+   Layers: the stamp (1), the postmark (2), the letter (3), the loupe and its button. */
+.ov-sheet{position:absolute;left:50%;top:36px;bottom:36px;z-index:3;display:flex;transform:translateX(-50%) rotate(-1.6deg);
+  transition:transform .65s cubic-bezier(.2,.8,.2,1);animation:ov-land .9s cubic-bezier(.2,.8,.2,1) .1s backwards}
+.ov-sheet .opv{height:100%;min-height:0;padding:0;background:none;gap:12px}
+.ov-sheet .opv-img,.ov-sheet .opv-svg{height:100%;max-height:100%;width:auto;max-width:none;border-radius:2px;
+  box-shadow:0 1px 2px rgba(40,28,10,.25),0 18px 38px rgba(40,28,10,.28)}
+.ov-desk:hover .ov-sheet,.ov-desk--armed .ov-sheet{transform:translateX(-50%) translateY(-6px) rotate(0)}
+@keyframes ov-land{from{opacity:0;transform:translateX(-50%) translateY(30px) rotate(-6deg) scale(1.03)}}
+/* The stamp: perforated edge (the desk shows through the holes), an aged face printed with the workshop's mark in sepia. */
+.ov-stamp{position:absolute;left:5%;top:7%;z-index:1;width:106px;height:128px;padding:6px;box-sizing:border-box;transform:rotate(-7deg);
+  background:radial-gradient(circle at 50% 50%,transparent 3px,#f3ead6 3.6px) -5px -5px/10px 10px;filter:drop-shadow(0 3px 4px rgba(40,28,10,.25));
+  animation:ov-lay-stamp .5s cubic-bezier(.2,.8,.2,1) .7s backwards}
+.ov-stamp-face{display:flex;flex-direction:column;align-items:center;justify-content:space-between;height:100%;padding:8px 6px 6px;box-sizing:border-box;
+  background:#efe3c4;outline:1.5px solid #9a3b2e;outline-offset:-4px;color:#7d2f24}
+.ov-stamp-face img{width:100%;height:auto;filter:sepia(1) saturate(2.2) hue-rotate(-18deg) contrast(.9);opacity:.85;mix-blend-mode:multiply}
+.ov-stamp-face b{font-size:10.5px;font-weight:700;letter-spacing:.02em}
+@keyframes ov-lay-stamp{from{opacity:0;transform:rotate(-16deg) translateY(-14px)}}
+.ov-postmark{left:calc(5% + 84px);top:calc(7% + 10px);z-index:2}
+.ov-postmark-waves{left:calc(5% + 190px);top:calc(7% + 44px);z-index:2}
+/* The wax: a drop of deep red at the letter's foot, pressed with the mark, shaded by its own edge. */
+.ov-wax{position:absolute;right:-26px;bottom:42px;width:82px;height:82px;z-index:4;transform:rotate(12deg);
+  filter:drop-shadow(0 4px 5px rgba(40,10,10,.35));animation:ov-press .45s cubic-bezier(.3,1.5,.5,1) 1.35s backwards}
+.ov-wax-drop{fill:#8c1d1d;stroke:#6e1414;stroke-width:2}
+.ov-wax-ring{fill:#9e2424;stroke:#6e1414;stroke-width:2.5}
+.ov-wax text{fill:#6e1414;font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:700;letter-spacing:1px}
+@keyframes ov-press{from{opacity:0;transform:rotate(12deg) scale(1.6)}}
 .ov-desk--lens .opv-img{cursor:none}
 /* The desk around the envelope: crumpled kraft paper (the owner's picture, dimmed in the dark theme) and a postmark with
    the day the order was sent, stamped in once the letter is up. */
@@ -198,17 +197,18 @@
 :root[data-theme='light'] .ov-desk::before{display:none}
 :root:not([data-theme='light']) .ov-postmark{opacity:1}
 :root:not([data-theme='light']) .ov-postmark-waves{opacity:.7}
-.ov-postmark,.ov-postmark-waves{position:absolute;z-index:1;pointer-events:none}
-.ov-postmark{left:7%;top:9%;width:118px;height:118px;transform:rotate(-14deg);fill:none;stroke:var(--t4);stroke-width:1.6;opacity:.7;
+.ov-postmark,.ov-postmark-waves{position:absolute;pointer-events:none;--pm:var(--t4)}
+:root[data-theme='light'] :is(.ov-postmark,.ov-postmark-waves){--pm:#4a4034}
+.ov-postmark{width:118px;height:118px;transform:rotate(-14deg);fill:none;stroke:var(--pm);stroke-width:1.6;opacity:.7;
   animation:ov-stamp .5s cubic-bezier(.3,1.6,.5,1) 1.1s backwards}
-.ov-postmark text{fill:var(--t4);stroke:none;font-family:'JetBrains Mono',monospace}
+.ov-postmark text{fill:var(--pm);stroke:none;font-family:'JetBrains Mono',monospace}
 .ov-postmark-ring{font-size:9px;letter-spacing:.12em}
 .ov-postmark-day{font-size:9.5px;font-weight:600}
-.ov-postmark-waves{left:calc(7% + 104px);top:calc(9% + 34px);width:150px;height:38px;transform:rotate(-14deg);fill:none;stroke:var(--t4);
+.ov-postmark-waves{width:150px;height:38px;transform:rotate(-14deg);fill:none;stroke:var(--pm);
   stroke-width:1.5;opacity:.45;animation:ov-stamp-waves .5s ease-out 1.25s backwards}
 @keyframes ov-stamp{from{opacity:0;transform:rotate(-14deg) scale(1.35)}}
 @keyframes ov-stamp-waves{from{opacity:0}}
-@media (max-width:760px){.ov-postmark,.ov-postmark-waves{display:none}}
+@media (max-width:760px){.ov-stamp,.ov-postmark,.ov-postmark-waves{display:none}.ov-wax{width:60px;height:60px;right:-14px}}
 .ov-loupe{position:absolute;z-index:6;width:180px;height:180px;border-radius:50%;pointer-events:none;background-color:var(--bg);background-repeat:no-repeat;
   border:2px solid var(--t1);box-shadow:0 12px 32px var(--sh-5);opacity:0;transform:translate(-50%,-50%) scale(.6);transition:opacity .18s,transform .25s cubic-bezier(.2,.8,.2,1)}
 .ov-loupe.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
@@ -231,8 +231,8 @@
 @keyframes ov-breathe{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 45%,transparent)}50%{box-shadow:0 0 0 6px transparent}}
 
 @media (prefers-reduced-motion:reduce){
-  .ov-env-sheet,.ov-postmark,.ov-postmark-waves,.ov .vh-timeline i::after,.ov-live b::before{animation:none}
-  .ov-env-sheet,.ov-env-seal,.ov-env-flap,.ov-loupe{transition:none}
+  .ov-sheet,.ov-stamp,.ov-wax,.ov-postmark,.ov-postmark-waves,.ov .vh-timeline i::after,.ov-live b::before{animation:none}
+  .ov-sheet,.ov-loupe{transition:none}
 }
 
 /* Pen and ink in the order details (owner 2026-12-03): pointing at the row pops up the same swatch as the Create Order

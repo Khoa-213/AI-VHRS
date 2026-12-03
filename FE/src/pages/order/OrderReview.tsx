@@ -221,7 +221,7 @@ export default function OrderReview({ id }: { id: string | null }) {
                 )}
               </div>
             ) : (
-              <SheetDesk sealed={status === 'DELIVERING' || status === 'COMPLETED'} stamp={order.code}
+              <SheetDesk value={money(order) === '–' ? null : money(order)}
                 postmark={order.submittedAt ? new Date(order.submittedAt).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }) : null}>
                 <OrderPreview order={order} sketchUrls={quotation?.sketch?.imageUrls} inkColor={ink?.hex} viewer="customer" />
               </SheetDesk>
