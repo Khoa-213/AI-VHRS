@@ -148,7 +148,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
 
       <section className="wk-block wk-content" aria-label={t('wk.content')}>
         <h3>{t('wk.content')}</h3>
-        <OrderPreview order={order} inkColor={mats.ink?.hex} />
+        <OrderPreview order={order} inkColor={mats.ink?.hex} viewer="workshop" />
         {text?.text && <p className="wk-text">{text.text}</p>}
         {warned.length > 0 && (
           <div className="wk-warn" role="status">

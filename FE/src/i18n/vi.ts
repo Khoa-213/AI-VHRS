@@ -1329,6 +1329,7 @@ export const vi: Record<Key, string> = {
   "opv.original": "Bản gốc bạn đã tải lên",
   "opv.loading": "Đang tải ảnh…",
   "opv.sketch": "Bản phác thảo của xưởng, trang {n}",
+  "opv.sent": "Bản phác thảo gửi kèm đơn, trang {n}",
   "opv.template": "Nội dung của bạn theo mẫu chữ đã chọn",
   "opv.drawing": "Hình bạn đã vẽ",
   "opv.empty": "Chưa có nội dung nào.",

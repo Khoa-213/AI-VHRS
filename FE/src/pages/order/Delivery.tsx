@@ -408,7 +408,7 @@ export default function Delivery({ id }: { id: string | null }) {
 
           <aside className="vh-aside" style={{ flex: '1 1 320px' }}>
             <div className="pay-preview">
-              <OrderPreview order={order} />
+              <OrderPreview order={order} viewer="customer" />
             </div>
             <div className="ov-rail-body">
               <span className="ov-rail-title">{t('dl.summary')}</span>
