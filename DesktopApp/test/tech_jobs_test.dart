@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -24,6 +26,14 @@ import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_setup.dart
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_widgets.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_shell.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_ui.dart';
+
+/// A 1x1 transparent PNG: what the customer's pictures are in these tests.
+final _pixel = Uint8List.fromList(const [
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
+  0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41,
+  0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
 
 TechJob _job(int id, JobStatus status, {int minutes = 25, bool rewrite = false, int? robot = 46}) => TechJob(
       id: id,
@@ -140,6 +150,7 @@ Future<GoRouter> _pump(
   TechApi? api,
   JobReference? reference,
   JobStock? stock,
+  CustomerOriginal original = const CustomerOriginal(),
 }) async {
   final my = mine ?? status;
   tester.view.physicalSize = size;
@@ -198,6 +209,9 @@ Future<GoRouter> _pump(
       // An older server has no /reference: the column falls back to the names of the job detail.
       jobReferenceProvider.overrideWith(
           (ref, id) => reference == null ? Stream<JobReference>.error(const NotFoundException('x', 'NOT_FOUND')) : Stream.value(reference)),
+      // What the customer sent: nothing unless the test gives it, and its pictures are a 1x1 PNG.
+      jobCustomerOriginalProvider.overrideWith((ref, id) async => original),
+      customerPictureProvider.overrideWith((ref, k) async => _pixel),
       // An older server has no stock sheet either (0033): Prepare is then left to the server.
       jobStockProvider.overrideWith(
           (ref, id) => stock == null ? Stream<JobStock>.error(const NotFoundException('x', 'NOT_FOUND')) : Stream.value(stock)),
@@ -416,6 +430,30 @@ void main() {
       expect(find.text('Ballpoint'), findsOneWidget);
       expect(find.text('Quantities and the preview are not available from the server yet.'), findsOneWidget);
       expect(find.text('No preview image. Download the job package to see the writing path.'), findsOneWidget);
+    });
+
+    testWidgets('the reference column shows what the customer sent, beside the final sketch', (tester) async {
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/276',
+          original: const CustomerOriginal(sketchPages: 2, photos: [
+            CustomerPhoto(inputId: 9),
+            CustomerPhoto(inputId: 10, isPdf: true, fileUrl: 'https://storage.example/orig.pdf'),
+          ]));
+      expect(find.text('What the customer sent'), findsOneWidget);
+      expect(find.text('Customer sketch, page 1'), findsOneWidget);
+      expect(find.text('Customer sketch, page 2'), findsOneWidget);
+      expect(find.text('Original photo 1'), findsOneWidget);
+      expect(find.text('PDF file 2'), findsOneWidget);
+      expect(find.text('For reference only: the robot writes the final sketch above.'), findsOneWidget);
+      expect(find.text('Final sketch'), findsOneWidget, reason: 'the final sketch stays as it was');
+      await tester.tap(find.bySemanticsLabel('Original photo 1').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an order sent without a sketch or photo says so', (tester) async {
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/276');
+      expect(find.text('The customer sent no sketch or photo with this order.'), findsOneWidget);
     });
 
     testWidgets('Prepare: take the paper (plus spare) before preparing, never twice from one screen', (tester) async {
