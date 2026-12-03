@@ -203,3 +203,13 @@ def test_a_refused_password_is_never_sent_again():
             p.start()
         assert e.value.code == "LOGIN_FAILED"
     assert be.logins == 1 and p.password_refused
+
+
+def test_the_workstation_keeps_one_instance_id_across_restarts(tmp_path):
+    from vhrs_agent.session_key import workstation_instance_id
+    first = workstation_instance_id(tmp_path)
+    assert len(first) == 32 and workstation_instance_id(tmp_path) == first          # a restarted agent renews, never a new holder
+    (tmp_path / "instance_id").write_text("not-an-id", encoding="ascii")
+    other = workstation_instance_id(tmp_path)
+    assert other != first and len(other) == 32                                     # a broken file gives a new id, kept from then on
+    assert workstation_instance_id(tmp_path) == other

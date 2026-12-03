@@ -28,7 +28,7 @@ from app.services.motion.validate import Workspace, validate
 from app.services.stroke_ai.trajectory import Page
 
 from vhrs_agent.gripper import FLAG_TOUCH, ForceLimits, GripperPort, SafetyMonitor
-from vhrs_agent import __version__
+from vhrs_agent import __version__, proc
 from vhrs_agent.ops import OpsReporter
 from vhrs_agent.port import CommunicationLost, Control, Mode, RobotError, RobotPort, StopRequested
 
@@ -148,24 +148,56 @@ class _NullStore:
 
 
 class ControllerLock:
-    """Only one source may command the robot. Exclusive file create; a stale file must be removed by a person."""
+    """Only one source may command the robot. Exclusive file create.
+
+    S4 (2026-12-03): the file names its process (id and creation moment, `proc.start_mark`). A file left by a process that is
+    certainly gone (killed mid-run, power cut) is removed and the lock taken; `cleared` then says whose it was, for the run log.
+    When the owner may still be alive, or the file cannot be read, a person must still remove it as before."""
 
     def __init__(self, path: Path):
         self.path, self.held = path, False
+        self.cleared: dict[str, Any] | None = None
+
+    def _create(self) -> None:
+        fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        try:
+            os.write(fd, "pid={}\nstarted={}\n".format(os.getpid(), proc.start_mark(os.getpid()) or 0).encode())
+        finally:
+            os.close(fd)
+
+    def _owner_gone(self) -> dict[str, Any] | None:
+        try:
+            fields = dict(line.split("=", 1) for line in self.path.read_text(encoding="ascii").split() if "=" in line)
+            pid = int(fields["pid"])
+            mark = int(fields["started"]) if fields.get("started", "0") not in ("", "0") else None
+        except (OSError, ValueError, KeyError, UnicodeDecodeError):
+            return None
+        if pid == os.getpid():
+            return None                                          # this process: a lock it still holds elsewhere
+        return {"pid": pid, "started": mark} if proc.owner_state(pid, mark) == proc.GONE else None
 
     def __enter__(self) -> "ControllerLock":
         if not _PROCESS_LOCK.acquire(blocking=False):
             raise RunRefused("CONTROLLER_BUSY", "Agent này đang điều khiển robot cho một job khác.")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, f"pid={os.getpid()}\n".encode())
-            os.close(fd)
+            try:
+                self._create()
+            except FileExistsError:
+                gone = self._owner_gone()
+                if gone is None:
+                    raise
+                self.path.unlink(missing_ok=True)
+                self._create()
+                self.cleared = gone
             self.held = True
         except FileExistsError:
             _PROCESS_LOCK.release()
             raise RunRefused("CONTROLLER_BUSY", f"Có tiến trình khác đang giữ quyền điều khiển ({self.path}). "
                              "Nếu chắc chắn không còn, người vận hành xoá file khoá.") from None
+        except BaseException:
+            _PROCESS_LOCK.release()
+            raise
         return self
 
     def __exit__(self, *exc: Any) -> None:
@@ -471,7 +503,9 @@ class JobRunner:
         self._times = {"writing_s": 0.0, "pen_up_s": 0.0, "first_write_at": None, "last_write_at": None}
         self.snap = Snapshot(mode=self.robot.mode.value, job_id=job_id, state="PREFLIGHT")
         store = ProgressStore(job_dir / "progress.json")
-        with ControllerLock(self.run_dir / "agent.lock"):
+        with ControllerLock(self.run_dir / "agent.lock") as lock:
+            if lock.cleared is not None:
+                self.log.write("stale_lock_cleared", **lock.cleared)
             try:
                 plans, frame, digest = self.preflight(job_id=job_id, pages=pages, package_hash=package_hash,
                                                       probes=probes, cfg=cfg, ws=ws, dry_run=dry_run,

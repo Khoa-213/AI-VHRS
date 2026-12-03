@@ -14,12 +14,32 @@ link then still works but REAL motion from the app is refused until the app sign
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Callable
 
 import httpx
+
+
+def workstation_instance_id(run_dir: Path) -> str:
+    """The id this workstation's agent asks for keys with, kept in `<run_dir>/instance_id` (2026-12-03). The backend lets only the
+    instance holding the key renew it while a run is open; a fresh id on every start locked the robot for good once the agent
+    restarted mid-run (its pending close needs a key, the key needs the run closed). One agent per workstation (it serves a fixed local port), so
+    the same machine is the same instance; another machine still has its own id and is still refused."""
+    path = Path(run_dir) / "instance_id"
+    try:
+        old = path.read_text(encoding="ascii").strip()
+        if re.fullmatch(r"[0-9a-f]{32}", old):
+            return old
+    except (OSError, UnicodeDecodeError):
+        pass
+    new = uuid.uuid4().hex
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(new, encoding="ascii")
+    return new
 
 
 class SessionKeyError(Exception):

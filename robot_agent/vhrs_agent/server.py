@@ -1139,6 +1139,8 @@ def watch_parent(service: "AgentService", on_exit: Callable[[], None], *, stream
             return
         try:
             say(f"{why}: stopping safely")
+            from vhrs_agent import bridge
+            bridge.SHUTTING_DOWN.set()                                # S3: nothing on the way out waits for the backend
             if not stop_safely(service, why):
                 say("Still busy after 30 s: exiting anyway; stand by the E-Stop")
             on_exit()
@@ -1184,8 +1186,9 @@ def serve(cfg: ServerConfig, *, stop_on_stdin_eof: bool = False, parent_pid: int
     provider = None
     if email and password and not key:                                # the desktop app: log in, get a short-lived key, renew it
         from vhrs_agent.link import LinkClient
-        from vhrs_agent.session_key import SessionKeyError, SessionKeyProvider
+        from vhrs_agent.session_key import SessionKeyError, SessionKeyProvider, workstation_instance_id
         provider = SessionKeyProvider(cfg.backend_url, email, password, robot_id=cfg.robot_id,
+                                      instance_id=workstation_instance_id(cfg.run_dir),
                                       refresh_token=os.environ.get("VHRS_TECH_REFRESH_TOKEN") or None)
         try:
             provider.start()

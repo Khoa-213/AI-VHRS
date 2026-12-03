@@ -51,6 +51,25 @@ def wait_mail(n=1, timeout=3.0):
 
 
 # ---------------------------------------------------------------- runs
+def test_a_writing_run_on_a_paused_job_resumes_it(client, cust, staff, mgr, wcat, robot, tech):
+    """S5 (2026-12-03): before, the job stayed PAUSED for a whole REAL run and every PROGRESS was refused (JOB_STATE_CONFLICT)."""
+    oid, jid = _running(client, cust, staff, mgr, wcat, robot, tech)
+    _post(client, tech, jid, "events", {"event_type": "PAUSE"}, status=201)
+    status = lambda: _sql("select status::text from production_jobs where id=:j", j=jid)       # noqa: E731
+    prod = lambda: _sql("select production_status::text from orders where id=:o", o=oid)        # noqa: E731
+    assert status() == "PAUSED"
+    dry, dry_key = open_run(client, tech, jid, dry_run=True)
+    assert dry.status_code == 201 and status() == "PAUSED"                                     # a pen-up rehearsal writes nothing
+    assert client.patch(f"{T}/runs/{dry_key}", headers=agent_h(run=dry_key), json={"result": "DRY_RUN_DONE"}).status_code == 200
+    r, key = open_run(client, tech, jid)
+    assert r.status_code == 201, r.text
+    assert status() == "WRITING" and prod() == "WRITING"
+    ev = _sql("select json_build_object('t', event_type::text, 'p', payload) from job_events where job_id=:j order by id desc limit 1", j=jid)
+    assert ev == {"t": "RESUME", "p": {"run_id": key, "by": "run_open"}}
+    ok = _post(client, tech, jid, "events", {"event_type": "PROGRESS", "stroke_index": 1, "progress_pct": 5})
+    assert ok.status_code == 201, ok.text                                                       # the run's progress is recorded now
+
+
 def test_run_lifecycle_and_the_rules_around_it(client, cust, staff, mgr, wcat, robot, tech):
     oid, jid = _job(client, cust, staff, mgr, wcat, robot, tech)
     r, key = open_run(client, tech, jid)

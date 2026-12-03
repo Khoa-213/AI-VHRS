@@ -167,6 +167,10 @@ class OpsReporter:
         if self.bridge is None:
             return
         fields = {"result": result, "completed_strokes": completed, "total_strokes": total, "summary": summary}
+        if self.outbox is not None:
+            # S3 (2026-12-03): the real result is kept BEFORE it is sent. A process that dies while the backend does not answer
+            # left only "opened" here, and the next agent could only report UNKNOWN with 0 strokes.
+            self.outbox.add(run_id, fields)
         try:
             self.bridge.close_run(run_id, **fields)
             if self.outbox is not None:
