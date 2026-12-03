@@ -26,6 +26,8 @@ export default function Reviews() {
   const list = useAsync(
     () => managerReviews({ hidden: show === 'all' ? undefined : show === 'hidden', rating: rating || undefined, page, pageSize: PAGE_SIZE }),
     [show, rating, page],
+    undefined,
+    { cache: 'mgr-reviews' },
   )
   const [reasons, setReasons] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState<number | null>(null)
@@ -52,7 +54,7 @@ export default function Reviews() {
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1
 
   return (
-    <Shell area="manager" active="reviews" title={t('mgr.nav.reviews')}>
+    <Shell area="manager" active="reviews" loading={!list.data && !list.error} title={t('mgr.nav.reviews')}>
       {err && <p className="lg-error" role="alert">{err}</p>}
       {done && <p className="note-ok" role="status">{done}</p>}
 

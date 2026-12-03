@@ -15,7 +15,7 @@ from app.api.deps import SessionDep
 from app.api.schemas import ErrorOut
 from app.api.v1 import (reviews, quality, robot_link, acceptance, admin, robot_ops, auth, catalog, customer_quotes, delivery, locations, manager,
                         manager_ops, me, conversations, eta, messages, notifications, orders, payments, pricing, refunds, reports, scheduling, shipments,
-                        studio, styles, technician, verify, workshop, order_sketch, order_assistant, ai_chat)
+                        studio, styles, technician, verify, workshop, order_sketch, order_assistant, ai_chat, photo_ai)
 from app.core.config import get_settings
 from app.core.errors import internal_error_response, register_error_handlers
 
@@ -239,6 +239,7 @@ v1.include_router(admin.router)
 v1.include_router(verify.router)
 v1.include_router(studio.router)
 v1.include_router(order_sketch.router)
+v1.include_router(photo_ai.router)
 v1.include_router(order_assistant.router)
 v1.include_router(ai_chat.router)
 v1.include_router(styles.router)

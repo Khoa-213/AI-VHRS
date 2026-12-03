@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import { useStyledPreview } from '../../hooks/useStyledPreview'
 import { useT } from '../../i18n'
 import { getSketchInfo, sketchPreviewUrl } from '../../services/orderAi'
-import { getInputFileUrl, templatePreviewUrl, type CanvasData, type Order, type OrderInput } from '../../services/orders'
+import { getInputFileUrl, type CanvasData, type Order, type OrderInput } from '../../services/orders'
 import { customerSketchPageUrl, getCustomerSketchPages } from '../../services/workshop'
 import { orientedBox, turn } from '../../utils/orientPhoto'
 import './preview.css'
@@ -81,13 +82,20 @@ function Original({ orderId, input }: { orderId: number; input: OrderInput }) {
 }
 
 /**
- * The words in the order's template, drawn by the backend. A template the workshop has since switched off is no longer
- * drawn (`404 TEMPLATE_NOT_FOUND`): the words are then shown as text, never a broken picture.
+ * The words as the robot will write them, drawn by the backend: in the order's template, with its alignment, letter
+ * height and layout (margins, placement, and the italic / underline / strikethrough spans), on the chosen paper, in the
+ * chosen pen and ink (the paper's own size). A template the workshop has since switched off is no longer drawn: the
+ * words are then shown as text, never a broken picture.
  */
-function TemplatePicture({ templateId, text, alt }: { templateId: number; text: string; alt: string }) {
-  const src = templatePreviewUrl(templateId, text)
+function TemplatePicture({ order, input, alt }: { order: Order; input: OrderInput & { templateId: number; text: string }; alt: string }) {
+  const t = useT()
+  const src = useStyledPreview(
+    input.templateId, input.text, input.alignment, input.fontSizeMm, input.layout ? JSON.stringify(input.layout) : null, 'A5',
+    order.paperId, order.penId, order.inkId,
+  )
   const [failed, setFailed] = useState<string | null>(null)
-  if (failed === src) return <p className="opv-text">{text}</p>
+  if (!src) return <span className="opv-note">{t('opv.loading')}</span>
+  if (failed === src) return <p className="opv-text">{input.text}</p>
   return <img className="opv-img" src={src} alt={alt} onError={() => setFailed(src)} />
 }
 
@@ -161,7 +169,7 @@ export default function OrderPreview({ order, sketchUrls, inkColor, viewer }: Pr
     ]
   } else {
     const typed = text?.templateId && text.text
-      ? <TemplatePicture key="t" templateId={text.templateId} text={text.text} alt={t('opv.template')} />
+      ? <TemplatePicture key="t" order={order} input={{ ...text, templateId: text.templateId, text: text.text }} alt={t('opv.template')} />
       : text?.text ? <p key="t" className="opv-text">{text.text}</p> : null
     const drawn = canvas?.canvas ? <StrokeSheet key="c" canvas={canvas.canvas} color={inkColor ?? undefined} label={t('opv.drawing')} /> : null
     const photos = originals.map((o) => <Original key={o.id} orderId={order.id} input={o} />)

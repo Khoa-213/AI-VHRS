@@ -61,7 +61,7 @@ SETTINGS = {
     "order_types_enabled": (["OT1_COPY_RESTORE", "OT3_TEMPLATE"],
                             "LI-10: loại đơn đang nhận. Thêm OT2_LEARNED_STYLE để bật lại loại Sáng tạo."),
     "privacy_policy": ({
-        "version": "1.0",
+        "version": "1.1",
         "title": "Chính sách riêng tư – Xưởng Nét Việt",
         "body": (
             "1. Dữ liệu chúng tôi nhận: ảnh bản gốc, mẫu chữ viết tay, nội dung chữ, hình vẽ, thông tin liên hệ và "
@@ -73,7 +73,13 @@ SETTINGS = {
             "4. Xưởng không nhận viết chữ ký, giấy tờ pháp lý hoặc văn bản có dấu hiệu giả mạo.\n"
             "5. Bạn xác nhận có quyền sử dụng tài liệu và nét chữ bạn gửi lên.\n"
             "6. Thanh toán thực hiện qua cổng thanh toán; xưởng không lưu thông tin thẻ hay tài khoản ngân hàng.\n"
-            "7. Mọi thay đổi trạng thái, giá và lịch sản xuất của đơn được ghi nhật ký (ai, khi nào, lý do).")},
+            "7. Mọi thay đổi trạng thái, giá và lịch sản xuất của đơn được ghi nhật ký (ai, khi nào, lý do).\n"
+            "8. Kiểm tra ảnh bằng AI: chỉ khi bạn tích ô \"Cho AI kiểm tra ảnh ngay khi tải lên\", mỗi ảnh bạn tải lên cho đơn "
+            "được gửi tới nhà cung cấp AI ghi cạnh ô đó (hiện là Google Gemini, và Anthropic Claude khi Gemini lỗi); Google có thể "
+            "lưu và dùng ảnh để cải thiện dịch vụ của họ. AI chỉ nhận xét chất lượng ảnh và đọc chữ trên ảnh; ảnh mà cả hệ thống và "
+            "AI cùng thấy không đủ rõ sẽ được yêu cầu thay. Không tích ô thì ảnh không được gửi đi.\n"
+            "9. Ảnh chụp sản phẩm đã viết xong (có nội dung chữ của bạn) có thể được gửi tới cùng nhà cung cấp AI để hỗ trợ xưởng "
+            "kiểm tra chất lượng. Quyết định đạt hay không vẫn do nhân viên xưởng.")},
         "Chính sách riêng tư hiện hành (FR-52). BẢN NHÁP: chủ xưởng cần duyệt trước khi vận hành."),
 }
 

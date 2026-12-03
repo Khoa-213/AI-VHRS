@@ -16,3 +16,4 @@ export const aiPolicy = ({ days = 90, providers = ['Anthropic (Claude)', 'Google
 }
 
 export const orderPolicy = { title: text.ORDER_POLICY_TITLE, body: text.ORDER_POLICY_BODY, version: '1.0' }
+export const orderPolicy11 = { title: text.ORDER_POLICY_TITLE, body: text.ORDER_POLICY_BODY_V11, version: '1.1' }

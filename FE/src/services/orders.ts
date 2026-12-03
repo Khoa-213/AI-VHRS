@@ -263,12 +263,28 @@ export function photoIssues(input: { quality: Record<string, unknown> | null; qu
  * warnings above, the backend refuses to send the order (`ORDER_INCOMPLETE` with `PHOTO_UNUSABLE`) and to restore from it
  * until the photo is removed. Empty when the photo is usable or the Admin switched the gate off.
  */
-export type PhotoBlock = 'NO_WRITING' | 'TOO_SMALL' | 'TOO_BLURRY' | 'MOTION_BLUR' | 'PIXELATED'
-const PHOTO_BLOCKS: PhotoBlock[] = ['NO_WRITING', 'TOO_SMALL', 'TOO_BLURRY', 'MOTION_BLUR', 'PIXELATED']
+export type PhotoBlock =
+  | 'NO_WRITING' | 'TOO_SMALL' | 'TOO_BLURRY' | 'MOTION_BLUR' | 'PIXELATED'
+  // 2026-12-03: one of the five criteria that the system's check AND the AI both found (`quality_result.ai_blocking`)
+  | 'BLURRY' | 'TOO_DARK' | 'TOO_BRIGHT' | 'LOW_CONTRAST'
+const PHOTO_BLOCKS: PhotoBlock[] = [
+  'NO_WRITING', 'TOO_SMALL', 'TOO_BLURRY', 'MOTION_BLUR', 'PIXELATED', 'BLURRY', 'TOO_DARK', 'TOO_BRIGHT', 'LOW_CONTRAST',
+]
 
 export function photoBlocking(input: { quality: Record<string, unknown> | null }): PhotoBlock[] {
   const raw = input.quality?.blocking
   return Array.isArray(raw) ? PHOTO_BLOCKS.filter((code) => raw.includes(code)) : []
+}
+
+/**
+ * What the AI saw on a photo (owner 2026-12-03, `BE/docs/FE_API_GUIDE.md` 7z-22): sentences to show as they are, never codes.
+ * Empty when the customer did not tick the box, the check is off or the AI found nothing. A suggestion: only what the system's
+ * check found as well stops the order (it is then in `photoBlocking`).
+ */
+export function photoAiNotes(input: { quality: Record<string, unknown> | null }): string[] {
+  const ai = input.quality?.ai as { status?: string; issue_texts?: unknown } | undefined
+  if (!ai || ai.status !== 'CHECKED' || !Array.isArray(ai.issue_texts)) return []
+  return ai.issue_texts.filter((x): x is string => typeof x === 'string')
 }
 
 export interface OrderInput {
@@ -448,8 +464,18 @@ export const deleteInput = (orderId: number, inputId: number) => api(`/orders/${
 export const ACCEPTED_UPLOADS = ['image/jpeg', 'image/png', 'application/pdf']
 export const MAX_UPLOAD_MB = 20
 
-/** Three steps: ask for a signed link, PUT the file straight to storage (no token), then confirm. */
-export async function uploadOriginal(orderId: number, file: File): Promise<OrderInput> {
+/** Whether the AI check of photos is on, and the sentence shown with the box above the upload area (7z-22). */
+export interface AiPhotoCheckInfo { available: boolean; consentText: string }
+export async function getAiPhotoCheckInfo(): Promise<AiPhotoCheckInfo> {
+  const r = await api<{ available: boolean; consent_text: string }>('/orders/ai-photo-check/info')
+  return { available: r.available, consentText: r.consent_text }
+}
+
+/**
+ * Three steps: ask for a signed link, PUT the file straight to storage (no token), then confirm. With `aiConsent` (the box
+ * above the upload area is ticked) the AI looks at the photo during the confirm, so it takes a few seconds longer.
+ */
+export async function uploadOriginal(orderId: number, file: File, aiConsent = false): Promise<OrderInput> {
   const ticket = await api<{ input_id: number; upload_url: string; method: string }>(`/orders/${orderId}/inputs/upload-url`, {
     method: 'POST',
     body: { kind: 'ORIGINAL_IMAGE', mime_type: file.type, size_bytes: file.size },
@@ -461,7 +487,9 @@ export async function uploadOriginal(orderId: number, file: File): Promise<Order
     throw new ApiError(0, 'NETWORK', e instanceof Error ? e.message : 'Network error')
   }
   if (!res.ok) throw new ApiError(res.status, 'UPLOAD_FAILED', `Upload failed (${res.status})`)
-  return toInput(await api<RawInput>(`/orders/${orderId}/inputs/${ticket.input_id}/confirm`, { method: 'POST' }))
+  return toInput(await api<RawInput>(`/orders/${orderId}/inputs/${ticket.input_id}/confirm`, {
+    method: 'POST', body: { ai_consent: aiConsent },
+  }))
 }
 
 /** Temporary link (10 minutes) to a stored original. */

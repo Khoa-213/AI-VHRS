@@ -713,3 +713,93 @@ class JobStock {
         lines: [for (final l in j['lines'] as List<dynamic>? ?? const []) StockLine.fromJson(l as Map<String, dynamic>)],
       );
 }
+
+// ─── What the customer sent ──────────────────────────────────────────
+
+/// One original the customer uploaded with the order. A photo is fetched as bytes from the job
+/// (`.../customer-original/photos/{inputId}`), turned and cropped as the customer set it; a PDF only
+/// has a signed link ([fileUrl], 10 minutes).
+class CustomerPhoto {
+  final int inputId;
+  final bool isPdf;
+  final String? fileUrl;
+  const CustomerPhoto({required this.inputId, this.isPdf = false, this.fileUrl});
+
+  factory CustomerPhoto.fromJson(Map<String, dynamic> j) => CustomerPhoto(
+        inputId: (j['input_id'] as num).toInt(),
+        isPdf: j['is_pdf'] as bool? ?? false,
+        fileUrl: j['file_url'] as String?,
+      );
+}
+
+/// `GET /technician/jobs/{id}/customer-original`: the sketch the customer sent with the order (drawn
+/// in the order's paper, pen and ink; [sketchPages] is 0 when it was sent without one) and their
+/// original photos. Read only.
+class CustomerOriginal {
+  final int sketchPages;
+  final List<CustomerPhoto> photos;
+  const CustomerOriginal({this.sketchPages = 0, this.photos = const []});
+
+  bool get isEmpty => sketchPages == 0 && photos.isEmpty;
+
+  factory CustomerOriginal.fromJson(Map<String, dynamic> j) {
+    final sketch = j['sketch'] as Map<String, dynamic>?;
+    return CustomerOriginal(
+      sketchPages: (sketch?['pages'] as num?)?.toInt() ?? 0,
+      photos: [for (final p in (j['photos'] as List? ?? const [])) CustomerPhoto.fromJson(p as Map<String, dynamic>)],
+    );
+  }
+}
+
+// ─── AI check of a product photo (suggestions only) ──────────────────
+
+/// One difference between the text the robot was to write and what the AI read: MISSING, EXTRA, CHANGED or DIACRITIC.
+class AiTextDiff {
+  final String kind;
+  final int atWord;
+  final String? expected, read;
+  const AiTextDiff({required this.kind, required this.atWord, this.expected, this.read});
+
+  factory AiTextDiff.fromJson(Map<String, dynamic> j) => AiTextDiff(
+        kind: j['kind'] as String? ?? '',
+        atWord: (j['at_word'] as num?)?.toInt() ?? 0,
+        expected: j['expected'] as String?,
+        read: j['read'] as String?,
+      );
+}
+
+/// `POST/GET .../ai-check(s)`: a [QualityEvaluation] whose metrics hold the AI's look at the photo. [finding] is the AI's
+/// own word (NOTHING_FOUND, LOOK_CLOSER, NOT_CHECKED); it never fails a sheet.
+class AiCheck {
+  final QualityEvaluation row;
+  const AiCheck(this.row);
+
+  Map<String, dynamic> get _m => row.metrics;
+  String get finding => _m['finding'] as String? ?? '';
+  String get status => _m['status'] as String? ?? '';
+  List<String> get issueTexts => [for (final x in (_m['issue_texts'] as List? ?? const [])) '$x'];
+  String? get view => _m['view'] as String?;
+  String? get label => _m['label'] as String?;
+  bool? get labelMatches => _m['label_matches'] as bool?;
+  String? get expectedSource => _m['expected_source'] as String?;
+  String? get provider => _m['provider'] as String?;
+  Map<String, dynamic>? get _text => _m['text'] as Map<String, dynamic>?;
+  bool get textCompared => _text != null;
+  int get wordsUnread => (_text?['words_unread'] as num?)?.toInt() ?? 0;
+  List<AiTextDiff> get differences =>
+      [for (final d in (_text?['differences'] as List? ?? const [])) AiTextDiff.fromJson(d as Map<String, dynamic>)];
+}
+
+/// `GET /technician/ai-check/status`.
+class AiCheckStatus {
+  final bool enabled, available;
+  final int dailyCap, usedToday;
+  const AiCheckStatus({this.enabled = false, this.available = false, this.dailyCap = 0, this.usedToday = 0});
+
+  factory AiCheckStatus.fromJson(Map<String, dynamic> j) => AiCheckStatus(
+        enabled: j['enabled'] as bool? ?? false,
+        available: j['available'] as bool? ?? false,
+        dailyCap: (j['daily_cap'] as num?)?.toInt() ?? 0,
+        usedToday: (j['used_today'] as num?)?.toInt() ?? 0,
+      );
+}
