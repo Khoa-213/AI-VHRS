@@ -170,6 +170,14 @@
   border:2px solid var(--t1);box-shadow:0 12px 32px var(--sh-5);opacity:0;transform:translate(-50%,-50%) scale(.6);transition:opacity .18s,transform .25s cubic-bezier(.2,.8,.2,1)}
 .ov-loupe.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 
+/* The steps fill one after another when the page opens. */
+.ov .vh-timeline i{position:relative;overflow:hidden}
+.ov .vh-timeline .done i,.ov .vh-timeline .now i{background:var(--fx-08)}
+.ov .vh-timeline i::after{content:'';position:absolute;inset:0;transform:scaleX(0);transform-origin:left}
+.ov .vh-timeline .done i::after{background:var(--fx-55);transform:scaleX(1);animation:ov-fill .5s cubic-bezier(.2,.8,.2,1) calc(var(--i,0) * 140ms) both}
+.ov .vh-timeline .now i::after{background:var(--accent-fill);transform:scaleX(1);animation:ov-fill .9s cubic-bezier(.2,.8,.2,1) calc(var(--i,0) * 140ms) both}
+@keyframes ov-fill{from{transform:scaleX(0)}}
+
 @media (prefers-reduced-motion:reduce){
   .ov-desk .opv-img,.ov-desk .opv-svg,.ov .vh-timeline i::after,.ov-live b::before{animation:none}
   .ov-desk .opv-img,.ov-desk .opv-svg,.ov-loupe{transition:none}

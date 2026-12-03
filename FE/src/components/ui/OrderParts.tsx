@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { ORDER_HREF } from '../../constants'
 import { useT } from '../../i18n'
 import { Link } from '../../router/router'
@@ -8,7 +9,7 @@ export function OrderTimeline({ labels, idx }: { labels: string[]; idx: number }
   return (
     <div className="vh-timeline">
       {labels.map((label, i) => (
-        <div key={label} className={i < idx ? 'done' : i === idx ? 'now' : ''}>
+        <div key={label} className={i < idx ? 'done' : i === idx ? 'now' : ''} style={{ '--i': i } as CSSProperties}>
           <i />
           <span>{label}</span>
         </div>
