@@ -18,6 +18,7 @@ import '../widgets/job_flow.dart';
 import '../widgets/job_ai_check.dart';
 import '../widgets/job_quality.dart';
 import '../widgets/job_widgets.dart';
+import '../widgets/job_workspace.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
 
@@ -316,6 +317,8 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
       children: [
         JobFeedback(loading: !photosQ.hasValue && photosQ.isLoading, error: photosQ.hasError ? photosQ.error : null, retry: () => ref.invalidate(jobPhotosProvider(id))),
         FlowMessages(busy: flowBusy, error: flowError, notice: flowNotice),
+        CustomerOriginalCard(jobId: id, hintKey: 'dk.orig.qcHint'),
+        const SizedBox(height: 16),
         if (photos.isNotEmpty) grid,
         if (photos.isNotEmpty) ...[
           const SizedBox(height: 16),
