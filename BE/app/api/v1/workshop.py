@@ -19,7 +19,7 @@ from app.api.order_schemas import OrderOut
 from app.api.ops_schemas import JobOut, PaymentOut
 from app.api.photo_schemas import WorkshopPhotoOut
 from app.api.schemas import ErrorOut, Page
-from app.api.staff_schemas import (AcceptIn, AdjustIn, FileLinkOut, OptionSummary, QuotationCreateIn, QuotationOut, RejectIn,
+from app.api.staff_schemas import (AcceptIn, AdjustIn, CustomerSketchOut, FileLinkOut, OptionSummary, QuotationCreateIn, QuotationOut, RejectIn,
                                    RequestInfoIn, SketchDetailOut, SketchGenerateIn, SketchManualIn, SketchOut,
                                    SketchPatchIn, StaffStrokeEditIn, StaffStrokeEditOut, WorkshopInputOut,
                                    WorkshopOrderDetail, WorkshopOrderRow,
@@ -41,6 +41,8 @@ from app.services.payments import PaymentService
 from app.services.workshop_access import WorkshopAccess
 from app.services.quotations import QuotationService, option_summaries
 from app.services.sketches import SketchService
+from app.services.sketch_work import SketchWorkService, inputs_hash
+from app.core.ratelimit import rate_limit
 from app.services.staff_orders import StaffOrderService
 from app.services.studio import studio_for_order
 from app.services.ai.assistant import order_assistant_log
@@ -199,6 +201,40 @@ def create_manual_sketch(order_id: int, body: SketchManualIn, svc: Sketches) -> 
     row = svc.create_manual(order_id, body.trajectory, body.approach_note,
                             body.suggested_complexity.value if body.suggested_complexity else None)
     return sketch_out(row, svc.preview_urls(row), None, svc)
+
+
+def _sent_sketch(order_id: int, session: SessionDep, actor: WorkshopDep, storage: StorageDep):
+    """The customer's working sketch of an order the caller may read (Manager: any sent order; Staff: theirs and the pool)."""
+    order = WorkshopAccess(session, actor).order(order_id)
+    work = SketchWorkService(session, actor, storage)
+    return order, work, work.sent_sketch(order)
+
+
+@router.get("/orders/{order_id}/customer-sketch", response_model=CustomerSketchOut | None,
+            summary="Phác thảo khách gửi kèm đơn (vẽ trên giấy, bút, mực của đơn); null: đơn gửi không kèm phác thảo",
+            responses={404: {"description": "ORDER_NOT_FOUND"}, 503: {"description": "STORAGE_NOT_CONFIGURED"}})
+def customer_sketch(order_id: int, session: SessionDep, actor: WorkshopDep, storage: StorageDep) -> CustomerSketchOut | None:
+    order, _, sent = _sent_sketch(order_id, session, actor, storage)
+    if sent is None:
+        return None
+    rev, doc = sent
+    return CustomerSketchOut(revision_id=rev.id, pages=len(geo.to_pages(doc)),
+                             preview_url=f"/api/v1/workshop/orders/{order.id}/customer-sketch/preview",
+                             inputs_changed=bool(rev.inputs_hash) and rev.inputs_hash != inputs_hash(session, order),
+                             created_at=rev.created_at)
+
+
+@router.get("/orders/{order_id}/customer-sketch/preview", response_class=Response,
+            responses={200: {"content": {"image/jpeg": {}}},
+                       404: {"description": "ORDER_NOT_FOUND / SKETCH_NOT_GENERATED / PAGE_NOT_FOUND"}},
+            dependencies=[Depends(rate_limit("sketch_preview", 60, 60))],
+            summary="Ảnh một trang của phác thảo khách gửi (màu mực, độ rộng nét, mặt giấy của đơn; có dấu AI)")
+def customer_sketch_preview(order_id: int, session: SessionDep, actor: WorkshopDep, storage: StorageDep,
+                            page: Annotated[int, Query(ge=1, le=20)] = 1) -> Response:
+    order, work, sent = _sent_sketch(order_id, session, actor, storage)
+    if sent is None:
+        raise AppError(404, "SKETCH_NOT_GENERATED", "Đơn được gửi không kèm phác thảo.")
+    return Response(work.render(order, sent[1], page), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/orders/{order_id}/sketches", response_model=list[SketchOut], summary="Các phiên bản phác thảo")

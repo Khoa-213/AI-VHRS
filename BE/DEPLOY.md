@@ -35,7 +35,7 @@ exists before the new code reads the order's `shipping_*` columns.
 
 | Variable | Meaning |
 |---|---|
-| `PUBLIC_BASE_URL` | public `https` address of this API, e.g. `https://ai-vhrs-be.onrender.com` (no trailing slash). The gateways and carriers call back to it |
+| `PUBLIC_BASE_URL` | public `https` address of this API, e.g. `https://ai-vhrs.onrender.com` (no trailing slash). The gateways and carriers call back to it |
 | `PAYMENT_MODE` | `mock` (default) / `sandbox` (the gateways' TEST environments, test money) / `live` (**real money**: only with production credentials and the owner's say-so) |
 | `PUBLIC_VERIFY_URL` | U8: web-app page that shows a product's verification, e.g. `https://<app>.vercel.app/verify` (no trailing slash). The certificate card's QR code points to `{PUBLIC_VERIFY_URL}/{code}`; the default `http://localhost:5173/verify` only works locally, so set it before printing real cards |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | U5 studio AI assistant, Google Gemini (e.g. model `gemini-3.5-flash-lite` on the free tier). The free tier may use the data to improve Google's products: enable billing on the project before real customers use it. Key only in the environment, never in the repo |

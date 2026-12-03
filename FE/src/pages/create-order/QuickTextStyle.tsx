@@ -71,8 +71,8 @@ export default function QuickTextStyle({ fontSize, onFontSize, templates, templa
       <div className="co-quick-row">
         <span className="co-quick-label">{t('co.quick.style')}</span>
         <span className="co-quick-name">{current?.name ?? t('co.quick.noStyle')}</span>
-        <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={disabled || !templates.length} onClick={() => setPicking(true)}>
-          <PencilSimpleLine size={14} aria-hidden="true" /> {t('co.quick.change')}
+        <button type="button" className="co-quick-link" disabled={disabled || !templates.length} onClick={() => setPicking(true)}>
+          <PencilSimpleLine size={13} aria-hidden="true" /> <span>{t('co.quick.change')}</span>
         </button>
       </div>
       <div className="co-quick-row">
@@ -80,8 +80,8 @@ export default function QuickTextStyle({ fontSize, onFontSize, templates, templa
         <span className="co-quick-name">
           {t('co.quick.layoutSum', { align: alignment ? t(`co.align.${alignment}`) : t('co.quick.auto'), pos: t(`co.place.${place.vertical}`) })}
         </span>
-        <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={disabled} onClick={() => setPlacing(true)}>
-          <Ruler size={14} aria-hidden="true" /> {t('co.quick.layoutBtn')}
+        <button type="button" className="co-quick-link" disabled={disabled} onClick={() => setPlacing(true)}>
+          <Ruler size={13} aria-hidden="true" /> <span>{t('co.quick.layoutBtn')}</span>
         </button>
       </div>
 
@@ -142,7 +142,8 @@ function LayoutDialog({ preview, onClose, children }: { preview: string | null; 
   )
 }
 
-function StylePicker({ templates, templateId, text, broken, onBroken, onPick, onClose }: {
+/** The writing styles as picture cards in a dialog: the "Change style" button here, and the assistant's answers. */
+export function StylePicker({ templates, templateId, text, broken, onBroken, onPick, onClose }: {
   templates: Template[]
   templateId: number | null
   text: string
@@ -170,18 +171,26 @@ function StylePicker({ templates, templateId, text, broken, onBroken, onPick, on
           <X size={16} aria-hidden="true" />
         </button>
       </header>
-      <div className="co-shelf-grid co-quick-tray" style={{ '--tile': '176px' } as CSSProperties} role="group" aria-label={t('co.styleLabel')}>
-        {templates.map((s) => (
-          <TemplateCard
-            tile
-            key={s.id}
-            template={s}
-            text={text}
-            on={templateId === s.id}
-            onPick={() => onPick(s.id)}
-            onBroken={() => onBroken(s.id)}
-            broken={broken.includes(s.id)}
-          />
+      {/* One group per kind of style, as the backend names them (the shelf of step 1 groups them the same way). */}
+      <div className="co-quick-tray">
+        {[...new Set(templates.map((s) => s.kind))].map((kind) => (
+          <section key={kind} className="co-quick-group" aria-label={t(`tpl.${kind}`)}>
+            <h3 className="co-quick-group-title">{t(`tpl.${kind}`)}</h3>
+            <div className="co-shelf-grid" style={{ '--tile': '176px' } as CSSProperties}>
+              {templates.filter((s) => s.kind === kind).map((s) => (
+                <TemplateCard
+                  tile
+                  key={s.id}
+                  template={s}
+                  text={text}
+                  on={templateId === s.id}
+                  onPick={() => onPick(s.id)}
+                  onBroken={() => onBroken(s.id)}
+                  broken={broken.includes(s.id)}
+                />
+              ))}
+            </div>
+          </section>
         ))}
       </div>
     </dialog>

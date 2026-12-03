@@ -211,20 +211,36 @@ try {
       if (route !== '/staff') assert.equal(await evaluate(`document.querySelector('.staff-back')?.getAttribute('href')`), '/staff', `Back link on ${route}`)
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'), `No horizontal overflow: ${route} ${theme} ${lang} ${width}`)
       assert.equal(await evaluate(`/\\b(mgr|adm|err|os|js|rb|td)\\.[a-zA-Z]+\\.?[A-Za-z0-9_]*\\b/.test(document.querySelector('.ws-manager .main2').innerText.replace(/[\\w.-]+@[\\w.-]+/g,''))`), false, `No raw translation keys: ${route} ${lang}`)
+      if (route === '/staff' && width === 1440) {
+        // "Handle now" sits on the warning's row (owner 2026-12-03), and a status of the donut lifts and shows its count.
+        if (await evaluate(`!!document.querySelector('.mgr-banner-go')`)) {
+          assert.ok(await evaluate(`(()=>{const b=document.querySelector('.mgr-banner-go').getBoundingClientRect(),x=document.querySelector('.mgr-banner-text').getBoundingClientRect();return b.left>=x.right-1&&b.top<x.bottom&&b.bottom>x.top})()`),'Handle now is beside the warning')
+        }
+        await wait(`document.querySelectorAll('.ws-donut-legend button').length>0`, 'Status donut legend')
+        await evaluate(`document.querySelector('.ws-donut-legend button').click()`)
+        await wait(`document.querySelector('.ws-donut-legend button').getAttribute('aria-pressed')==='true'`, 'Status picked')
+        await evaluate(`document.querySelector('.ws-donut-legend button').dispatchEvent(new MouseEvent('mouseleave'))`)
+        assert.equal(await evaluate(`document.querySelector('.ws-donut-mid b').textContent`), await evaluate(`document.querySelector('.ws-donut-legend button b').textContent`), 'The middle shows the picked status count')
+        assert.equal(await evaluate(`document.querySelectorAll('.ws-donut-svg circle.on').length`), 1, 'Its slice is lifted')
+        await evaluate(`document.querySelector('.ws-donut-legend button').click()`)
+        await wait(`document.querySelector('.ws-donut-legend button').getAttribute('aria-pressed')==='false'`, 'Second click lets go')
+      }
       if (route === '/staff/review') {
-        await wait(`!!document.querySelector('.ol-filter .adm-select-trigger')`, 'Manager stage selector')
-        assert.equal(await evaluate(`document.querySelectorAll('.ol-stages button').length`),0,'No wrapping stage pills')
-        await evaluate(`document.querySelector('.ol-filter .adm-select-trigger').click()`)
-        await wait(`!!document.querySelector('[role=listbox]')`, 'Manager filter menu')
-        assert.equal(await evaluate(`document.querySelectorAll('[role=option]').length`),6,'All stage filters retained')
-        assert.ok(await evaluate(`(()=>{const r=document.querySelector('[role=listbox]').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()`),'Stage menu stays inside viewport')
-        await evaluate(`document.querySelector('[role=option]:last-child').click()`)
-        await wait(`!document.querySelector('[role=listbox]')`, 'Stage selection closes menu')
-        assert.ok(await evaluate(`document.querySelector('.ol-filter .adm-select-trigger').textContent.includes('(0)')`),'Closed stage count shown')
-        await evaluate(`document.querySelector('.ol-filter .adm-select-trigger').click()`)
-        await wait(`!!document.querySelector('[role=listbox]')`, 'Reopen stage menu')
-        await evaluate(`document.querySelector('[role=option]').click()`)
-        await wait(`document.querySelectorAll('.ol-row').length===3`, 'Open stage restores orders')
+        // Stages are a 2 x 2 board above one stage's list (owner 2026-12-03), not groups that open under each other.
+        await wait(`document.querySelectorAll('.ol-board .ol-st').length===4`, 'Manager stage board')
+        assert.equal(await evaluate(`document.querySelectorAll('.ol-sec-head[aria-expanded]').length`),0,'No stacked groups to open')
+        assert.equal(await evaluate(`document.querySelectorAll('.ol-st.on').length`),1,'One stage is shown')
+        assert.ok(await evaluate(`(()=>{const on=document.querySelector('.ol-st.on');return !on.classList.contains('zero')||[...document.querySelectorAll('.ol-st')].every((x)=>x.classList.contains('zero'))})()`),'The first stage with orders opens')
+        const firstStage = await evaluate(`[...document.querySelectorAll('.ol-st')].indexOf(document.querySelector('.ol-st.on'))`)
+        const shownRows = await evaluate(`document.querySelectorAll('.ol-row').length`)
+        assert.equal(shownRows, Math.min(20, Number(await evaluate(`document.querySelector('.ol-st.on .ol-st-n').textContent`))),'The list is the chosen stage')
+        assert.ok(await evaluate(`[...document.querySelectorAll('.ol-st')].every((x)=>{const r=x.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})`),'Stage tiles stay inside the viewport')
+        await evaluate(`document.querySelector('.ol-closed').click()`)
+        await wait(`document.querySelector('.ol-closed').getAttribute('aria-pressed')==='true'&&!document.querySelector('.ol-st.on')`, 'Closed orders open')
+        assert.ok(await evaluate(`document.querySelector('.ol-closed').textContent.includes('0')`),'Closed stage count shown')
+        assert.equal(await evaluate(`document.querySelectorAll('.ol-row').length`),0)
+        await evaluate(`document.querySelectorAll('.ol-st')[${firstStage}].click()`)
+        await wait(`document.querySelectorAll('.ol-row').length===${shownRows}`, 'Back to the stage restores its orders')
       }
       if (lang !== 'en' && width !== 768) await shot(`${theme}-${lang}-${width}${route.replaceAll('/', '_')}`)
     }

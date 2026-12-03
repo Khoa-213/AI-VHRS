@@ -1,0 +1,36 @@
+/* An ink on the shelf (InkShelf.tsx): a drop of the ink over a small pool of it on paper-white, unlike the pen tiles
+   (pen-shelf.css), which draw a line. The card lifts and is ringed like a paper; the drop falls and the pool ripples on
+   hover. Name, price and tick reuse .co-ptile-name / .co-ptile-price / .co-ptile-check. --ink is the ink's colour. */
+.co-inktile{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;min-width:0;padding:0;border:0;background:none;color:var(--t1);font:inherit;text-align:center;cursor:pointer}
+.co-inktile-card{--ink:#1a1d26;position:relative;display:block;width:84px;aspect-ratio:3/2;overflow:hidden;border-radius:6px;background:#fbfaf5;box-shadow:0 1px 2px var(--sh-5),0 6px 14px color-mix(in srgb,var(--sh-5) 60%,transparent);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+
+/* The pool: a soft blot of the ink, darker at its heart, as ink soaks into paper. */
+.co-inktile-pool{position:absolute;left:50%;bottom:7px;width:46px;height:11px;border-radius:50%;transform:translateX(-50%);
+  background:radial-gradient(closest-side,var(--ink) 0 55%,color-mix(in srgb,var(--ink) 45%,transparent) 80%,transparent);
+  transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.co-inktile-ripple{position:absolute;left:50%;bottom:7px;width:46px;height:11px;border-radius:50%;border:1.5px solid var(--ink);opacity:0;transform:translateX(-50%);pointer-events:none}
+.co-inktile-drop{position:absolute;left:50%;top:5px;width:20px;height:27px;transform:translateX(-50%);filter:drop-shadow(0 2px 2px color-mix(in srgb,var(--ink) 35%,transparent));transition:transform .3s cubic-bezier(.3,.7,.4,1)}
+
+.co-inktile:hover .co-inktile-card{transform:translateY(-5px) rotate(-2deg);box-shadow:0 2px 4px var(--sh-5),0 14px 24px color-mix(in srgb,var(--sh-5) 80%,transparent)}
+.co-inktile:hover .co-inktile-drop{animation:co-ink-fall .7s cubic-bezier(.5,0,.6,1)}
+.co-inktile:hover .co-inktile-pool{transform:translateX(-50%) scale(1.12)}
+.co-inktile:hover .co-inktile-ripple{animation:co-ink-ripple .7s ease-out .3s}
+@keyframes co-ink-fall{0%{transform:translateX(-50%)}45%{transform:translateX(-50%) translateY(14px) scaleY(1.12)}55%{transform:translateX(-50%) translateY(14px) scale(1.15,.75);opacity:0}56%{transform:translateX(-50%) translateY(-10px);opacity:0}100%{transform:translateX(-50%);opacity:1}}
+@keyframes co-ink-ripple{from{opacity:.7;transform:translateX(-50%) scale(.6)}to{opacity:0;transform:translateX(-50%) scale(1.7)}}
+
+.co-inktile.on .co-inktile-card{transform:translateY(-7px);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent),0 16px 26px color-mix(in srgb,var(--sh-5) 90%,transparent)}
+.co-inktile.on .co-inktile-pool{transform:translateX(-50%) scale(1.25)}
+.co-inktile.on .co-ptile-name{color:var(--accent-text)}
+.co-inktile:focus-visible{outline:none}
+.co-inktile:focus-visible .co-inktile-card{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+.co-shelf-dialog .co-inktile.on .co-inktile-card{box-shadow:0 0 0 2px var(--pop),0 0 0 4px var(--accent)}
+
+/* The chosen ink's line under the shelf: a round drop of its colour. */
+.co-inktile-dot{border-radius:50%}
+
+@media (max-width:640px){.co-inktile-card{width:74px}}
+@media (prefers-reduced-motion:reduce){
+  .co-inktile-card,.co-inktile-pool,.co-inktile-drop{transition:none}
+  .co-inktile:hover .co-inktile-card,.co-inktile.on .co-inktile-card{transform:none}
+  .co-inktile:hover .co-inktile-drop,.co-inktile:hover .co-inktile-ripple{animation:none}
+}

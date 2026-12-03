@@ -216,6 +216,17 @@ class SketchBackdropOut(BaseModel):
     error: str | None = None     # PDF_NOT_SUPPORTED_AI / FILE_MISSING / INVALID_IMAGE / NO_STROKES_FOUND ...
 
 
+class CustomerSketchOut(BaseModel):
+    """2026-12-03: the working sketch the customer sent with the order (drawn in the order's paper, pen and ink), for the
+    workshop to see before and after taking the order. Version 1 of the workshop is made from it when the order is taken."""
+    revision_id: int
+    pages: int = Field(description="số trang; ảnh từng trang ở preview_url với ?page=1..pages")
+    preview_url: str = Field(description="GET (kèm Bearer) → image/jpeg; thêm ?page=N cho trang N")
+    inputs_changed: bool = Field(description=(
+        "nội dung / ảnh / vật tư của đơn đã đổi sau khi vẽ phác thảo này (thường false: đơn đã gửi không sửa được)"))
+    created_at: datetime
+
+
 class StaffStrokeEditOut(SketchOut):
     report: dict[str, Any]               # {op, page, changed, added, removed, untouched_verified, max_point_shift_mm, limits}
 

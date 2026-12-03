@@ -341,6 +341,22 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-12-03 – Staff / Manager xem đúng phác thảo khách gửi (không đổi DB; API thêm `GET /workshop/orders/{id}/customer-sketch` và `.../customer-sketch/preview`; `docs/FE_API_GUIDE.md` 7z-20)** (chủ dự án: "staff chỉ nhận đc bản đơn giản chứ ko phải bản gốc của khách hàng... manager cũng ko nhận được... khách hàng lúc chờ nhân viên accept đơn cũng ko thấy").
+  - Trước đây xưởng không có API nào đọc phác thảo làm việc của khách trước khi nhận đơn. FE vì vậy hiện ảnh mẫu của kiểu chữ.
+  - `SketchWorkService.sent_sketch` / `render`: dùng chung cách vẽ với ảnh của khách. Quyền đọc như chi tiết đơn của xưởng (`WorkshopAccess`).
+  - Test: `test_v2_working_sketch.py::test_the_workshop_sees_the_sketch_the_customer_sent_before_and_after_taking_the_order`. Chạy CỤC BỘ, chưa chạy Supabase.
+
+- **2026-12-02 – Trợ lý AI không nói mã kỹ thuật với khách; sửa địa chỉ Render trong `DEPLOY.md` (không đổi DB, không đổi API)**. Chủ dự án gửi một câu trả lời của trợ lý có câu "ảnh thứ 2 bị quá mờ (`TOO_BLURRY`)".
+  - Dữ liệu ảnh mà trợ lý đọc (`photo_gate.for_assistant`, dùng chung cho trợ lý của đơn và của studio) có thêm `blocking_reasons`, là lý do bằng lời.
+  - Lời nhắc có thêm luật: không viết mã viết hoa, tên công cụ, tên trường hay id vào câu trả lời. Đây là luật cho mô hình, không phải bộ lọc, nên vẫn cần xem lại các câu trả lời thật.
+  - `DEPLOY.md` và chú thích trong `config.py` đổi `ai-vhrs-be.onrender.com` thành `ai-vhrs.onrender.com` (địa chỉ đang chạy).
+  - Test mới: `test_photo_gate.py::test_the_assistant_reads_the_reasons_in_words_not_only_the_codes`. Các test trợ lý và cổng ảnh chạy CỤC BỘ: 50 passed.
+
+- **2026-12-02 – Chat trợ lý AI kèm danh sách vật tư / mẫu chữ có hình để khách chọn (không đổi DB; API chỉ thêm `reply.catalog`; `docs/FE_API_GUIDE.md` 7z-19)** (chủ dự án: "FE muốn thể hiện hình ảnh cho giấy bút mực trong đoạn chat của người dùng với AI trợ lý, chỉnh BE để FE có thể lấy được giao diện").
+  - `api/v1/order_assistant.py`: mỗi tin trả lời có `catalog` = những gì trợ lý đã tra bằng `list_materials` / `list_templates` trong tin đó. Gồm giấy, hoặc bút kèm màu mực của một giấy, hoặc mẫu chữ; cùng dạng `/catalog/*` nên có ảnh. Danh sách đọc lại từ danh mục mỗi lần trả, kể cả khi xem lại lịch sử chat; thứ đã ngừng bán không còn. Mở lịch sử chat thì mỗi loại chỉ đọc danh mục một lần.
+  - Lời nhắc trợ lý trên đơn (luật 2): sau khi tra, không chép lại cả danh sách kèm id, chỉ mời khách chọn ở các thẻ bên dưới và gợi ý 1–3 lựa chọn. Cần phát hành cùng phần FE vẽ thẻ.
+  - Test: `test_v2_ai_proposals.py::test_an_answer_carries_the_catalog_it_looked_up_with_pictures`. Suite chạy trên Postgres CỤC BỘ, chưa chạy Supabase.
+
 - **2026-12-01 – Chặn ảnh không phục dựng được ngay ở bước đặt đơn OT-1 (không đổi DB; API thêm `quality_result.blocking`, mã `PHOTO_UNUSABLE`, tham số Admin `ot1_photo_gate`)** (chủ dự án: "nếu ảnh quá vỡ hoặc không thể phục dựng 1 cách hoàn hảo thì yêu cầu khách up lại tấm khác ngay từ bước order, staff chỉ đánh giá lại và từ chối những trường hợp hệ thống không thể phát hiện được"). Chi tiết và số đo: `docs/benchmarks/OT1_PHOTO_GATE_2026-12-01.md`; hợp đồng: `docs/FE_API_GUIDE.md` 7z-18.
   - `handwriting_image.analyze_image` đo thêm 4 luật trên chính ảnh (không chạy bộ phục dựng, dưới 0,3 s): ảnh quá nhỏ (cạnh ngắn < 300 px), quá mờ so với bề rộng nét, rung tay, vỡ hạt; cộng `NO_WRITING` cũ. Ngưỡng chọn trên 90 trang chữ tay có đáp án × 15 kiểu làm hỏng + 22 ảnh của chủ dự án: **0 / 448 ảnh tốt bị chặn** (kể cả phóng to 2 đến 4 lần), **488 / 866 ảnh hỏng (F1 < 80) bị chặn**. Chỉ số tự chấm của bộ phục dựng không dùng được (ảnh mờ nặng vẫn 97 đến 99).
   - `photo_gate.py`: ảnh gốc đơn OT-1 (và ảnh bản nháp studio RESTORE) bị chặn khi tham số Admin `ot1_photo_gate` bật (mặc định bật). Ảnh vẫn nằm trong đơn; gửi đơn / `provide-info` / gửi bản nháp trả `ORDER_INCOMPLETE` có mục `PHOTO_UNUSABLE`; "Xem bản phục hồi", trợ lý AI và xem trước studio trả `422 PHOTO_UNUSABLE`. Cảnh báo cũ (`issues`) giữ nguyên, vẫn chỉ cảnh báo. Trợ lý AI được báo `quality.blocking` và mời khách đổi ảnh.

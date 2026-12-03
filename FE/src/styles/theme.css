@@ -5,8 +5,14 @@
  *
  * Light palette notes: pure white page, cool blue-grey neutrals for the
  * surfaces on top of it (no warm cream), off-black ink instead of pure
- * black, one accent (the brand orange) with a darker text variant that
- * passes AA on light.
+ * black. The brand colours are the running border of the sign-in card and
+ * the AI panel. Black and white lead (owner, 2026-12-03, after trying
+ * Aqua Splash): on dark the accent is white and solid marks are white with
+ * ink text; on light it is ink with white text. The only "colour" left is
+ * the running border, a light going round (--run-*: white on dark, ink on
+ * light), on the sign-in card, the AI panel and the chosen Create Order
+ * card. State colours (good, warn, danger) stay for states. Each has a
+ * text variant that passes AA on its theme.
  */
 
 :root {
@@ -49,11 +55,23 @@
   --h1-d: #eef0f3;
 
   /* brand accent */
-  --accent: #ff5a3c;
-  --accent-hover: #ff7357;
-  --accent-text: #ff7a5c;
-  --accent-text-hover: #ff9a80;
+  --brand-a: #ffffff;
+  --brand-b: #d6d9df;
+  --brand-c: #ffffff;
+  --accent-fill: linear-gradient(135deg, var(--brand-a), var(--brand-b) 55%, var(--brand-c));
+  --accent: #f2f3f5;
+  --accent-hover: #ffffff;
+  --accent-text: #f2f3f5;
+  --accent-text-hover: #ffffff;
+  --accent-pop: #ffffff;
+  --accent-pop-text: #ffffff;
   --on-accent: #0b0d13;
+  /* the running border (sign-in, AI panel, chosen Create Order card): a white light going round */
+  --run-1: #5f6570;
+  --run-2: #b9bdc5;
+  --run-3: #ffffff;
+  --run-head: #ffffff;
+  --run-glint: #ffffff;
 
   /* inverted button (white on dark, ink on light) */
   --btn-inv-bg: #ffffff;
@@ -166,11 +184,23 @@
   --h1-c: #5a6479;
   --h1-d: #1b2233;
 
-  --accent: #ff5a3c;
-  --accent-hover: #ff7357;
-  --accent-text: #cf3516;
-  --accent-text-hover: #a82a10;
-  --on-accent: #0b0d13;
+  --brand-a: #0b0d13;
+  --brand-b: #2b303b;
+  --brand-c: #0b0d13;
+  --accent-fill: linear-gradient(135deg, var(--brand-a), var(--brand-b) 55%, var(--brand-c));
+  --accent: #111318;
+  --accent-hover: #000000;
+  --accent-text: #111318;
+  --accent-text-hover: #000000;
+  --accent-pop: #111318;
+  --accent-pop-text: #111318;
+  --on-accent: #ffffff;
+  /* on white the light going round is ink */
+  --run-1: #c3c7cf;
+  --run-2: #5d6370;
+  --run-3: #0b0d13;
+  --run-head: #0b0d13;
+  --run-glint: #2b303b;
 
   --btn-inv-bg: #0f1420;
   --btn-inv-fg: #f4f6fa;

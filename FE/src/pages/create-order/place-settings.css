@@ -7,10 +7,10 @@
 .co-psel-btn{display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:10px 12px;border:1px solid var(--line-strong);border-radius:14px;background:linear-gradient(135deg,transparent,var(--tray));color:var(--t1);font:inherit;text-align:left;cursor:pointer}
 .co-psel-btn:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line-strong))}
 .co-psel-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.co-psel.open .co-psel-btn{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.co-psel.open .co-psel-btn{border-color:var(--accent)}
 .co-psel-text{display:flex;flex:1 1 auto;flex-direction:column;gap:2px;min-width:0}
 .co-psel-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--t5)}
-.co-psel-dot{width:6px;height:6px;border-radius:999px;background:var(--accent)}
+.co-psel-dot{width:6px;height:6px;border-radius:999px;background:var(--accent-fill)}
 .co-psel-value{font-size:14px;font-weight:700;color:var(--t1);overflow-wrap:anywhere}
 .co-psel-caret{flex:0 0 auto;color:var(--t5)}
 .co-psel.open .co-psel-caret{transform:rotate(180deg)}
@@ -57,4 +57,37 @@
   .co-psel-margins-form{width:100%}
   .co-psel-pop,.co-psel:last-child .co-psel-pop{left:0;right:auto}
   .co-psel-pop.wide{width:100%;min-width:0}
+}
+
+/* Margin and line spacing fields (NumField): compact, the side's icon and name over − value +. The sheet beside them
+   lights up the margin being edited. */
+.co-psets .co-place-grid{gap:8px;overflow:visible;border-radius:0}
+.co-num{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 10px 9px;border:1px solid var(--line-strong);border-radius:12px;background:linear-gradient(135deg,transparent,var(--tray));cursor:text;transition:border-color .2s,box-shadow .2s,background-color .2s}
+.co-num:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--line-strong))}
+.co-num:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.co-num-head{display:flex;align-items:center;gap:6px;min-width:0}
+.co-num-icon{display:inline-flex;flex:0 0 auto;color:var(--t5);transition:color .2s,transform .2s}
+.co-num:focus-within .co-num-icon,.co-num:hover .co-num-icon{color:var(--accent-text);transform:scale(1.12)}
+.co-num-label{overflow:hidden;font-size:12px;font-weight:600;color:var(--t5);text-overflow:ellipsis;white-space:nowrap}
+.co-num-ctl{display:flex;align-items:center;gap:4px}
+.co-num-btn{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface,transparent);color:var(--t1);cursor:pointer;transition:background-color .15s,border-color .15s,transform .12s}
+.co-num-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent-text)}
+.co-num-btn:active:not(:disabled){transform:scale(.86)}
+.co-num-btn:disabled{opacity:.35;cursor:default}
+.co-num-val{display:flex;flex:1 1 auto;align-items:baseline;justify-content:center;gap:3px;min-width:0;overflow:hidden}
+.co-num-val input{width:100%;min-width:2ch;max-width:6ch;padding:0;border:0;background:transparent;color:var(--t1);font:inherit;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center;outline:none}
+.co-num-unit{flex:0 0 auto;font-size:11px;font-weight:600;color:var(--t5)}
+.co-num.bad{border-color:#d9480f;box-shadow:0 0 0 3px color-mix(in srgb,#d9480f 16%,transparent)}
+.co-num.bad .co-num-val input{color:#d9480f}
+.co-psel-margins .co-place-grid .co-num:last-child{grid-column:1 / -1}
+
+/* The edited margin on the sheet: a band of the accent colour that breathes; the writing area glides to new values. */
+.co-psheet-hot{fill:var(--accent);opacity:.28;animation:co-psheet-breathe 1.6s ease-in-out infinite}
+@keyframes co-psheet-breathe{0%,100%{opacity:.16}50%{opacity:.38}}
+.co-psheet.big .co-psheet-frame,.co-psheet.big .co-psheet-hot{transition:x .25s ease,y .25s ease,width .25s ease,height .25s ease}
+.co-psheet.big .co-psheet-ink{transition:stroke .2s}
+.co-psheet.big .co-psheet-ink.hot{stroke:var(--accent)}
+@media (prefers-reduced-motion:reduce){
+  .co-psheet-hot{animation:none}
+  .co-num,.co-num-icon,.co-num-btn,.co-psheet.big .co-psheet-frame,.co-psheet.big .co-psheet-hot{transition:none}
 }

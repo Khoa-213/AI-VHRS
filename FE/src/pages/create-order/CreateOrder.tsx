@@ -17,7 +17,7 @@ import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
 import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
 import { draftPathFor, drawPathFor } from './draft'
-import { Sparkle } from '@phosphor-icons/react'
+import { ArrowLeft, Camera, PencilSimpleLine, Sparkle, Storefront, TextAa, User, type Icon } from '@phosphor-icons/react'
 import OrderAssistant from './ai/OrderAssistant'
 import AiPolicyDialog from './ai/AiPolicyDialog'
 import SketchView from './ai/SketchView'
@@ -25,8 +25,11 @@ import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
 import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
+import EstimateTicket from './EstimateTicket'
 import CloseUp from './CloseUp'
 import PaperShelf from './PaperShelf'
+import PenShelf from './PenShelf'
+import InkShelf from './InkShelf'
 import PlaceSettings from './PlaceSettings'
 import Shelf from './Shelf'
 import TextStyleBar from './TextStyleBar'
@@ -41,10 +44,17 @@ import './create-order.css'
 import './order-entry.css'
 import './co-home.css'
 import './ai/order-ai.css'
+import './co-top.css'
 
 const MODES: InputMode[] = ['text', 'upload', 'draw']
 /** What the assistant works from: typed words (a template order) or photos of handwriting (a restoration order). It does not draw on the canvas. */
 const AI_MODES: InputMode[] = ['text', 'upload']
+/** The picture on each source card. */
+const MODE_ICONS: Record<InputMode, Icon> = { text: TextAa, upload: Camera, draw: PencilSimpleLine }
+function ModeIcon({ mode }: { mode: InputMode }) {
+  const Picture = MODE_ICONS[mode]
+  return <Picture weight="duotone" />
+}
 const STEPS = ['co.step.0', 'co.step.1', 'co.step.2']
 const MAX_QTY = 10000
 
@@ -136,8 +146,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   const papers = useAsync(getPapers, [])
   const templates = useAsync(getTemplates, [])
-  const pens = useAsync(() => getPens(paperId), [paperId])
-  const inks = useAsync(() => (penId ? getInks(penId) : Promise.resolve([])), [penId])
+  // Each list says which paper (pen) it was loaded for. `useAsync` keeps the previous list while the next one loads, and the
+  // checks below would then judge a new pen or ink against the old paper's (pen's) list: when the assistant changed pen and
+  // ink together, its ink was dropped here and "only one ink" could even save another one over it.
+  const pensQ = useAsync(async () => ({ key: paperId, list: await getPens(paperId) }), [paperId])
+  const inksQ = useAsync(async () => ({ key: penId, list: penId ? await getInks(penId) : [] }), [penId])
+  const pensFresh = pensQ.data?.key === paperId
+  const inksFresh = inksQ.data?.key === penId
+  const pens = { data: pensFresh ? pensQ.data!.list : null, loading: !pensFresh && !pensQ.error }
+  const inks = { data: inksFresh ? inksQ.data!.list : null, loading: !inksFresh && !inksQ.error }
 
   // ---------- saving: one queue, so changes reach the server in the order they were made ----------
 
@@ -318,6 +335,28 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const pickInk = (id: number) => {
     setInkId(id)
     void patch({ ink_color_id: id })
+  }
+  /**
+   * A paper, pen or ink picked on the cards under an assistant's answer. Pens come for the paper the assistant looked up, so a
+   * pen (or its ink) can bring that paper with it: everything goes in one change of the order, never one per field, so the
+   * pen the backend keeps after the paper is the one picked.
+   */
+  const pickFromChat = ({ paperId: pa, penId: pe, inkId: ik }: { paperId?: number; penId?: number; inkId?: number }) => {
+    const change: OrderPatch = {}
+    if (pa !== undefined && pa !== paperId) {
+      change.paper_type_id = pa
+      setPaperId(pa)
+    }
+    if (pe !== undefined && pe !== penId) {
+      change.pen_type_id = pe
+      change.ink_color_id = ik ?? null
+      setPenId(pe)
+      setInkId(ik ?? null)
+    } else if (ik !== undefined && ik !== inkId) {
+      change.ink_color_id = ik
+      setInkId(ik)
+    }
+    if (Object.keys(change).length) void patch(change)
   }
   // Owner 2026-11-30: only one pen fits the paper (or one ink the pen): it is chosen at once, there is nothing to pick.
   // Not while "the workshop chooses the rest" is on, and never over a choice already made.
@@ -622,6 +661,22 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     }
   }
 
+  // Upload mode draws the restoration by itself once the photos are in and usable (owner 2026-12-01), as the text mode draws
+  // its preview: the customer sees it in the chosen paper, pen and ink, and the order reaches the workshop with it (the
+  // Staff's version 1 is the customer's sketch). Tried once per set of photos, so a failure is not retried in a loop; the
+  // button draws it again. With the assistant the restoration is the assistant's turn.
+  const autoRestoredFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (aiOn || mode !== 'upload' || sketch || !canRestore || !photoSig || autoRestoredFor.current === photoSig) return
+    const timer = window.setTimeout(() => {
+      autoRestoredFor.current = photoSig
+      void restore()
+    }, 800)
+    return () => window.clearTimeout(timer)
+    // `restore` is a new function every render; it reads the same values listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiOn, mode, sketch, canRestore, photoSig])
+
   // The sketch follows the form. Paper, pen and ink only change how it looks: the picture is asked for again (`sketchLook`).
   // The words, their layout, the drawing, the photos (rotation, crop) and the paper size change the strokes: once that change
   // is saved and the server says the sketch is out of date, it is drawn again. Strokes the customer or the assistant edited
@@ -736,6 +791,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   }
 
   const openStep = (i: number) => (i <= maxStep ? goTo(i) : undefined)
+  // The way back sits above each later step's title: the Back button at the foot of the page is far below a long form.
+  const backTo = step > 0 && (
+    <button type="button" className="co-backto" disabled={aiBusy} onClick={() => goTo(step - 1)}>
+      <ArrowLeft size={14} weight="bold" aria-hidden="true" /> {t('co.backTo', { step: t(STEPS[step - 1]) })}
+    </button>
+  )
 
   // ---------- guards ----------
 
@@ -805,6 +866,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const materialsLabel = suggest
     ? (!leftToWorkshop ? picked : picked ? t('co.sum.suggestRest', { picked }) : t('co.sum.suggest'))
     : picked || t('co.sum.notChosen')
+  const charsLabel = est ? (est.charsMin === est.charsMax ? String(est.charsMax) : `${est.charsMin} – ${est.charsMax}`) : null
   const range = est ? (est.priceMin === est.priceMax ? fmt(est.priceMax) : `${fmt(est.priceMin)} – ${fmt(est.priceMax)}`) : '–'
   const saveLabel = pending > 0 || uploading > 0 ? t('co.saving') : order ? t('co.saved') : ''
   const rewrite = order?.status === 'NEED_INFO'
@@ -892,23 +954,32 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   </div>
 
                   {aiPicked && (
-                    <div className="co-tray co-tray--2" role="radiogroup" aria-label={t('oa.from')}>
+                    <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-label={t('oa.from')}>
                       {AI_MODES.map((m) => (
                         <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
                           disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
-                          <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
-                          <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                          <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
+                          <span className="co-pick-text">
+                            <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
+                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                          </span>
+                          <span className="co-pick-radio" aria-hidden="true" />
                         </button>
                       ))}
                     </div>
                   )}
 
                   {!aiPicked && (
-                    <div className="co-tray co-tray--3">
+                    <div className="co-tray co-tray--3 co-pick co-pick--stack" role="radiogroup" aria-label={t('co.s1.title')}>
                       {MODES.map((m) => (
-                        <button key={m} className={`co-opt${mode === m ? ' on' : ''}`} disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
-                          <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
-                          <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`co.mode.${m}.sub`)}</span>
+                        <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
+                          disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
+                          <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
+                          <span className="co-pick-text">
+                            <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
+                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`co.mode.${m}.sub`)}</span>
+                          </span>
+                          <span className="co-pick-radio" aria-hidden="true" />
                         </button>
                       ))}
                     </div>
@@ -936,7 +1007,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             placeholder={t('co.placeholder')}
                             onChange={(e) => changeText(e.target.value)}
                           />
-                          <div className="co-meta vh-mono">
+                          <div className="co-meta">
                             <span>{t('co.chars', { n: text.length })}</span>
                             <span>{est ? t('co.charsCounted', { min: est.charsMin, max: est.charsMax }) : ''}</span>
                           </div>
@@ -1049,7 +1120,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           </svg>
                         </span>
                         <span className="co-drop-title">{t('co.dropPhoto')}</span>
-                        <span className="co-meta vh-mono">{t('co.dropMeta', { mb: MAX_UPLOAD_MB })}</span>
+                        <span className="co-meta">{t('co.dropMeta', { mb: MAX_UPLOAD_MB })}</span>
                       </label>
                       {uploading > 0 && <p className="co-hint" role="status">{t('co.uploading')}</p>}
                       {aiOn && <p className="co-hint">{t('oa.photoHint')}</p>}
@@ -1103,7 +1174,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                       </div>
                       <div className="co-sheet-text">
                         <span className="co-sheet-title">{t(strokes > 0 ? 'co.drawReady' : 'co.drawNone')}</span>
-                        <span className="co-meta vh-mono">{t(strokes === 1 ? 'co.stroke' : 'co.strokes', { n: strokes })}</span>
+                        <span className="co-meta">{t(strokes === 1 ? 'co.stroke' : 'co.strokes', { n: strokes })}</span>
                         <button className="co-btn co-btn--solid co-btn--sm" disabled={busy} onClick={() => void openCanvas()}>
                           {t(strokes > 0 ? 'co.editCanvas' : 'co.openCanvas')}
                         </button>
@@ -1116,18 +1187,27 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
               {step === 1 && (
                 <>
                   <div className="co-intro">
+                    {backTo}
                     <h2 className="co-h2">{t('co.s2.title')}</h2>
                     <p className="co-lede">{t('co.s2.lede')}</p>
                   </div>
 
-                  <div className="co-tray co-tray--2" role="radiogroup" aria-label={t('co.who')}>
+                  <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-label={t('co.who')}>
                     <button type="button" role="radio" aria-checked={!suggest} className={`co-opt${!suggest ? ' on' : ''}`} onClick={() => suggest && toggleSuggest(false)}>
-                      <span className="co-opt-name">{t('co.who.self')}</span>
-                      <span className="co-opt-sub">{t('co.who.selfSub')}</span>
+                      <span className="co-pick-icon" aria-hidden="true"><User weight="duotone" /></span>
+                      <span className="co-pick-text">
+                        <span className="co-opt-name">{t('co.who.self')}</span>
+                        <span className="co-opt-sub">{t('co.who.selfSub')}</span>
+                      </span>
+                      <span className="co-pick-radio" aria-hidden="true" />
                     </button>
                     <button type="button" role="radio" aria-checked={suggest} className={`co-opt${suggest ? ' on' : ''}`} onClick={() => !suggest && toggleSuggest(true)}>
-                      <span className="co-opt-name">{t('co.suggest')}</span>
-                      <span className="co-opt-sub">{t('co.suggestSub')}</span>
+                      <span className="co-pick-icon" aria-hidden="true"><Storefront weight="duotone" /></span>
+                      <span className="co-pick-text">
+                        <span className="co-opt-name">{t('co.suggest')}</span>
+                        <span className="co-opt-sub">{t('co.suggestSub')}</span>
+                      </span>
+                      <span className="co-pick-radio" aria-hidden="true" />
                     </button>
                   </div>
                   {suggest && (
@@ -1164,33 +1244,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   <div className="co-group">
                     <span className="co-group-label">2. {t('co.pen')}</span>
                     {!paperId && <span className="co-hint">{t(suggest ? 'co.skipHint' : 'co.pickPaperFirst')}</span>}
-                    <div className="co-tray co-tray--4">
-                      {(paperId ? pens.data ?? [] : []).map((o) => (
-                        <button key={o.id} className={`co-opt co-opt--pen${penId === o.id ? ' on' : ''}`} onClick={() => pickPen(o.id)}>
-                          <span className="co-nib"><span style={{ height: Math.max(1, Math.min(10, o.strokeWidthMm * 6)) }} /></span>
-                          <span className="co-choice-text">
-                            <span className="co-opt-name">{o.name}</span>
-                            <span className="co-opt-sub">{t(`pen.${o.category}`)} · {t('co.penSpec', { mm: o.strokeWidthMm })}</span>
-                            <span className="co-price">{o.surcharge ? '+' + fmt(o.surcharge) : t('co.included')}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                    {!!paperId && <PenShelf pens={pens.data ?? []} penId={penId} onPick={pickPen} />}
                     {!!paperId && !pens.loading && !pens.data?.length && <span className="co-hint">{t('co.noPens')}</span>}
                   </div>
 
                   <div className="co-group">
                     <span className="co-group-label">3. {t('co.ink')}</span>
                     {!penId && <span className="co-hint">{t(suggest ? 'co.skipHint' : 'co.pickPenFirst')}</span>}
-                    <div className="co-inks">
-                      {(penId ? inks.data ?? [] : []).map((o) => (
-                        <button key={o.id} className={`co-ink${inkId === o.id ? ' on' : ''}`} onClick={() => pickInk(o.id)} aria-pressed={inkId === o.id}>
-                          <span className="co-ink-dot" style={{ background: o.hex ?? 'var(--t5)' }} />
-                          <span className="co-ink-name">{o.name}</span>
-                          {o.unitPrice > 0 && <span className="co-price">+{fmt(o.unitPrice)}</span>}
-                        </button>
-                      ))}
-                    </div>
+                    {!!penId && <InkShelf inks={inks.data ?? []} inkId={inkId} onPick={pickInk} />}
                     {!!penId && inks.loading && <span className="co-hint">{t('co.loading')}</span>}
                     {!!penId && !inks.loading && !inks.data?.length && <span className="co-hint">{t('co.noInks')}</span>}
                   </div>
@@ -1225,6 +1286,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
               {step === 2 && (
                 <>
                   <div className="co-intro">
+                    {backTo}
                     <h2 className="co-h2">{t('co.s3.title')}</h2>
                     <p className="co-lede">{t('co.s3.lede')}</p>
                   </div>
@@ -1255,7 +1317,20 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
             {aiOn && (
               <section className="co-sketch" aria-labelledby="co-sketch-t">
                 <div className="co-sketch-head">
-                  <h3 id="co-sketch-t" className="co-h3">{t('oa.sketchTitle')}</h3>
+                  <div>
+                    <h3 id="co-sketch-t" className="co-h3">{t('oa.sketchTitle')}</h3>
+                    {/* What the picture is drawn in, so a paper or ink the assistant picked is seen to be on the order. */}
+                    {(paper || ink) && (
+                      <p className="co-sketch-mat" aria-live="polite">
+                        {paper && <span>{t('co.paper')}: <b>{paper.name}</b></span>}
+                        {ink && (
+                          <span>
+                            {t('co.ink')}: <i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} aria-hidden="true" /> <b>{ink.name}</b>
+                          </span>
+                        )}
+                      </p>
+                    )}
+                  </div>
                   <details className="oa-est">
                     <summary>
                       <span>{t('co.range')}</span>
@@ -1264,14 +1339,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <dl className="oa-est-lines">
                       <div><dt>{t('co.sum.materials')}</dt><dd>{materialsLabel}</dd></div>
                       <div><dt>{t('co.sum.qty')}</dt><dd>{qty}</dd></div>
-                      {est && <div><dt>{t('co.minDeposit')}</dt><dd>{est.minDepositPct}%</dd></div>}
                     </dl>
                     <span className="oa-fine">{t(est && !est.materialsPriced ? 'co.pickMaterialsHint' : 'co.fine')}</span>
                   </details>
                 </div>
                 <div className={`co-sketch-stage${aiBusy ? ' busy' : ''}`} aria-busy={aiBusy}>
                   {order && sketch ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy} />
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} selection={selection} onSelection={setSelection} pickLocked={aiBusy || step === 2}
+                      photos={mode === 'upload' ? photos : undefined} />
                   ) : mode === 'text' && previewSrc ? (
                     // No sketch yet: the words are drawn by the backend on the chosen paper, in the chosen pen and ink, so a
                     // paper or ink picked in step 2 shows here at once, as it does in the manual preview.
@@ -1321,16 +1396,23 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 onChanged={aiChanged}
                 onBusy={setAiBusy}
                 onConsentNeeded={consentNeeded}
+                picked={{ paperId, penId, inkId, templateId }}
+                onPickMaterial={pickFromChat}
+                onPickTemplate={mode === 'text' ? setTemplateId : undefined}
+                cardText={dText || t('co.fontSample')}
+                brokenTemplates={broken}
+                onBrokenTemplate={(id) => setBroken((b) => (b.includes(id) ? b : [...b, id]))}
+                locked={step === 2}
               />
             ) : (
-              <aside className="co-rail" aria-labelledby="co-preview-title">
+              <aside className="co-rail" aria-labelledby="co-preview-title" style={paper?.toneHex ? { ['--sheet-tone' as string]: paper.toneHex } : undefined}>
                 <h2 id="co-preview-title" className="co-h3 co-preview-title">{t('oa.sketchTitle')}</h2>
                 <div className="co-preview">
                   {/* Upload mode, step 1: the restoration sits under the photos and this box keeps the original for comparison.
                       From the materials step on it shows the restoration in the chosen paper, pen and ink, as the text mode does. */}
                   {order && sketch && (mode !== 'upload' || step > 0) ? (
-                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp
-                      outdatedKey={mode === 'upload' ? 'co.restore.stale' : undefined} />
+                    <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} closeUp ink={ink?.hex} photos={mode === 'upload' ? photos : undefined}
+                      notices={false} />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
                   ) : order && order.inputs.length ? (
@@ -1339,11 +1421,16 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     <span className="co-hint">{t('co.previewEmpty')}</span>
                   )}
                 </div>
+                {/* What is said about the sketch sits under the box, never over the picture. */}
+                {order && sketch && (mode !== 'upload' || step > 0) && (redrawing ? (
+                  <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
+                ) : sketch.inputsChanged || (mode === 'upload' && restoreStale) ? (
+                  <span className="oa-stale oa-stale--flow co-rail-note" role="status">{t(mode === 'upload' ? 'co.restore.stale' : 'oa.outdated')}</span>
+                ) : null)}
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
-                {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} />}
+                {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
-                    {sketch && restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
                     {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
                     {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
                     {(!sketch || restoreStale || sketch.inputsChanged) && (
@@ -1353,8 +1440,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     )}
                   </div>
                 )}
-                {/* After step 1 the customer sees the words on the chosen paper: letter height and style change here too. */}
-                {mode === 'text' && step > 0 && !!templates.data?.length && (
+                {/* On Materials the customer sees the words on the chosen paper: letter height, style and layout change here too. Not on
+                    Review: there a change starts with Edit on its line (it opens that step). */}
+                {mode === 'text' && step === 1 && !!templates.data?.length && (
                   <QuickTextStyle
                     fontSize={fontSize}
                     onFontSize={setFontSize}
@@ -1374,26 +1462,21 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   />
                 )}
                 <PaperPhoto paper={paper} />
-                <div className="co-rail-body">
-                  <span className="co-est-title">{t('co.estimate')}</span>
-                  <div className="co-lines">
-                    <div className="co-line"><span>{t('co.sum.materials')}</span><span>{materialsLabel}</span></div>
-                    <div className="co-line"><span>{t('co.sum.qty')}</span><span>{qty}</span></div>
-                    {est && <div className="co-line"><span>{t('co.chars.label')}</span><span>{est.charsMin === est.charsMax ? est.charsMax : `${est.charsMin} – ${est.charsMax}`}</span></div>}
-                  </div>
-                  <div className="co-total-row">
-                    <span>{t('co.range')}</span>
-                    <span className="co-total">{range}</span>
-                  </div>
-                  {est && (
-                    <div className="co-eta">
-                      <div><span>{t('co.minDeposit')}</span><b>{est.minDepositPct}%</b></div>
-                    </div>
-                  )}
-                  {est && <span className="co-fine">{t(`co.basis.${est.basis}`)}</span>}
-                  {est && !est.materialsPriced && <span className="co-fine">{t('co.pickMaterialsHint')}</span>}
-                  <span className="co-fine">{t('co.fine')}</span>
-                </div>
+                <EstimateTicket
+                  paper={paper ? { name: paper.name, swatch: paper.toneHex } : null}
+                  pen={pen ? { name: pen.name } : null}
+                  ink={ink ? { name: ink.name, swatch: ink.hex } : null}
+                  fallback={materialsLabel}
+                  qty={qty}
+                  chars={charsLabel}
+                  priceMin={est?.priceMin ?? null}
+                  priceMax={est?.priceMax ?? null}
+                  notes={[
+                    est ? t(`co.basis.${est.basis}`) : '',
+                    est && !est.materialsPriced ? t('co.pickMaterialsHint') : '',
+                    t('co.fine'),
+                  ].filter(Boolean)}
+                />
               </aside>
             )}
             <Link to="/account/drafts" className="co-btn co-btn--line co-save">{t('co.saveExit')}</Link>

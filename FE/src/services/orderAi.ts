@@ -8,6 +8,7 @@
 import { API_BASE, ApiError, api, apiFile, getTokens, refreshTokens } from './api'
 import type { Lang, TFn } from '../i18n'
 import { localizeAiPolicy } from '../utils/privacy'
+import { toInk, toPaper, toPen, toTemplate, type Ink, type Paper, type Pen, type RawInk, type RawPaper, type RawPen, type RawTemplate, type Template } from './orders'
 
 /** The draft the assistant works on (created when the first message is sent) and a reload of what changed on the server. */
 export type EnsureOrder = () => Promise<number>
@@ -146,17 +147,46 @@ export interface AiMessage {
   createdAt: string
   /** The proposal this reply made (assistant messages only). */
   proposal: AiProposal | null
+  /** What the assistant looked up in this answer, read again from the catalog (BE 7z-19), to pick from with pictures. */
+  catalog: AiCatalog | null
+}
+
+/** Papers, the pens (with their inks) of one paper, or the writing styles the assistant looked up in an answer. */
+export interface AiCatalog {
+  papers: Paper[]
+  /** The paper the pens were looked up for. */
+  paperId: number | null
+  pens: (Pen & { inks: Ink[] })[]
+  templates: Template[]
+}
+interface RawCatalog {
+  papers?: RawPaper[] | null
+  paper_type_id?: number | null
+  pens?: (RawPen & { inks?: RawInk[] | null })[] | null
+  templates?: RawTemplate[] | null
+}
+const toCatalog = (c: RawCatalog | null | undefined): AiCatalog | null => {
+  if (!c) return null
+  const out: AiCatalog = {
+    papers: (c.papers ?? []).map(toPaper),
+    paperId: c.paper_type_id ?? null,
+    pens: (c.pens ?? []).map((p) => ({ ...toPen(p), inks: (p.inks ?? []).map(toInk) })),
+    templates: (c.templates ?? []).map(toTemplate),
+  }
+  return out.papers.length || out.pens.length || out.templates.length ? out : null
 }
 
 interface RawMessage {
   id: number; role: string; content: string; status: string; created_at: string
   tool_calls?: { name: string; ok: boolean; revision_id: number | null }[]
   proposal?: RawProposal | null
+  catalog?: RawCatalog | null
 }
 const toMessage = (m: RawMessage): AiMessage => ({
   id: m.id, role: m.role.toUpperCase(), content: m.content, status: m.status, createdAt: m.created_at,
   toolCalls: (m.tool_calls ?? []).map((c) => ({ name: c.name, ok: c.ok, revisionId: c.revision_id })),
   proposal: m.proposal ? toProposal(m.proposal) : null,
+  catalog: toCatalog(m.catalog),
 })
 
 /** One conversation of an order (migration 0031: an order can have up to 20; a new one does not remember the others). */

@@ -11,7 +11,7 @@ from app.services import sketch_geometry as geo
 from app.services.motion import validate as mv
 from app.services.stroke_ai import trajectory as tj
 from tests.test_api_orders import API, _sql, _upload
-from tests.test_api_workshop import W, _err, _ot3, cust, staff, store, wcat  # noqa: F401
+from tests.test_api_workshop import W, _err, _ot3, cust, manager, staff, store, wcat  # noqa: F401
 from tests.test_motion_geometry import BOX, CFG, probes
 from tests.test_u4_regions import _scan
 from tests.conftest import auth
@@ -166,6 +166,34 @@ def test_an_order_without_a_working_sketch_is_accepted_as_before(client, cust, s
     assert client.post(f"{W}/orders/{oid}/accept", headers=sh, json={}).status_code == 200
     assert client.get(f"{W}/orders/{oid}/sketches", headers=sh).json() == []
     assert client.get(f"{API}/orders/{oid}{SK}", headers=cust).status_code == 404
+
+
+def test_the_workshop_sees_the_sketch_the_customer_sent_before_and_after_taking_the_order(client, cust, staff, manager,
+                                                                                         wcat, store):
+    (sh, _), (mh, _) = staff, manager
+    oid = _ot3(client, cust, wcat, text_="Kính gửi quý khách", submit=False)
+    rid = _work(client, cust, oid)["revision"]["id"]
+    assert client.get(f"{W}/orders/{oid}/customer-sketch", headers=sh).status_code == 404       # a draft is the customer's
+    assert client.post(f"{API}/orders/{oid}/submit", headers=cust, json={"terms_accepted": True}).status_code == 200
+    mine = client.get(f"{API}/orders/{oid}{SK}/preview", headers=cust)                         # the customer still sees it
+    assert mine.status_code == 200 and mine.headers["content-type"] == "image/jpeg"
+    for h in (sh, mh):                                                                     # pool Staff and Manager
+        r = client.get(f"{W}/orders/{oid}/customer-sketch", headers=h)
+        assert r.status_code == 200, r.text
+        out = r.json()
+        assert out["revision_id"] == rid and out["pages"] == 1 and not out["inputs_changed"]
+        assert out["preview_url"] == f"/api/v1/workshop/orders/{oid}/customer-sketch/preview"
+        img = client.get(f"{W}/orders/{oid}/customer-sketch/preview", headers=h)
+        assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg" and img.content == mine.content
+        assert client.get(f"{W}/orders/{oid}/customer-sketch/preview?page=2", headers=h).status_code == 404
+    assert client.get(f"{W}/orders/{oid}/customer-sketch", headers=cust).status_code == 403
+    assert client.post(f"{W}/orders/{oid}/accept", headers=sh, json={}).status_code == 200
+    assert client.get(f"{W}/orders/{oid}/customer-sketch", headers=sh).json()["revision_id"] == rid
+    # an order sent without one
+    bare = _ot3(client, cust, wcat)
+    assert client.get(f"{W}/orders/{bare}/customer-sketch", headers=sh).json() is None
+    r = client.get(f"{W}/orders/{bare}/customer-sketch/preview", headers=sh)
+    assert r.status_code == 404 and _err(r) == "SKETCH_NOT_GENERATED"
 
 
 # ---------------------------------------------------------------------------------------------------------- engine unit

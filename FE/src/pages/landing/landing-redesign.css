@@ -43,7 +43,7 @@
 /* ---------- hero ---------- */
 .lp-hero{--hp:0;position:relative;overflow:hidden;isolation:isolate;min-height:calc(100dvh - clamp(16px,2.2vw,32px));padding:0;display:block}
 .lp-halo{position:absolute;z-index:0;left:50%;top:48%;width:min(40vw,540px);aspect-ratio:1;translate:-50% -50%;border-radius:50%;pointer-events:none;
-  background:conic-gradient(from 0deg,rgba(255,90,60,0),rgba(255,90,60,.5),rgba(160,120,255,.45),rgba(110,170,255,.4),rgba(255,90,60,0));
+  background:conic-gradient(from 0deg,rgba(255,255,255,0),rgba(255,255,255,.5),rgba(200,204,212,.45),rgba(120,126,138,.4),rgba(255,255,255,0));
   -webkit-mask:radial-gradient(farthest-side,transparent 93%,#000 94.5%,#000 97%,transparent 100%);mask:radial-gradient(farthest-side,transparent 93%,#000 94.5%,#000 97%,transparent 100%);
   filter:blur(2px);opacity:0;animation:lp-halo-in 1.6s ease .5s forwards,lp-spin 24s linear infinite;
   transform:scale(calc(1 + var(--hp) * .5))}

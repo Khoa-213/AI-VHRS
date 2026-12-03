@@ -34,6 +34,20 @@ def blocking(quality: dict[str, Any] | None) -> list[str]:
     return list((quality or {}).get("blocking") or [])
 
 
+_FOR_ASSISTANT = ("analysed", "sharpness", "brightness", "contrast", "reason", "issues", "blocking")
+
+
+def for_assistant(quality: dict[str, Any] | None, extra: tuple[str, ...] = ()) -> dict[str, Any]:
+    """What the AI assistant reads of a photo's quality: the measures, plus the refusal reasons in words
+    (`blocking_reasons`) so its answer says them to the customer instead of the codes."""
+    q = quality or {}
+    out = {k: v for k, v in q.items() if k in _FOR_ASSISTANT + extra}
+    codes = blocking(q)
+    if codes:
+        out["blocking_reasons"] = [REASONS_VI.get(c, c) for c in codes]
+    return out
+
+
 def problems(photos: Iterable[tuple[int, dict[str, Any] | None]]) -> list[dict[str, Any]]:
     """{field, code, message, photo, reasons} for each refused photo; `photos` = (1-based number, quality_result)."""
     out = []

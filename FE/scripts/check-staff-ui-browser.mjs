@@ -75,6 +75,9 @@ try {
       else if(path.endsWith('/notifications')) data={items:[],unread_count:0,next_before_id:null}
       else if(path.endsWith('/stream')) return void fulfill(requestId,Buffer.from('event: ready\ndata: {"unread_count":0}\n\n'),200,'text/event-stream')
       else if (path === '/me') data = { id: 17, email: 'test@example.test', full_name: 'Browser Test', role: 'STAFF', status: 'ACTIVE', addresses: [], created_at: now }
+      else if (path === '/workshop/orders/44/customer-sketch') data = {revision_id:9,pages:1,preview_url:'/api/v1/workshop/orders/44/customer-sketch/preview',inputs_changed:false,created_at:now}
+      else if (path === '/workshop/orders/44/customer-sketch/preview') return void fulfill(requestId, await readFile(join(root,'dist/assets',(await import('node:fs')).readdirSync(join(root,'dist/assets')).find((f)=>f.startsWith('favicon-circle')))),200,'image/jpeg')
+      else if (path === '/workshop/orders/42/customer-sketch') data = null
       else if (path === '/workshop/orders/42' || path === '/orders/42') data = order
       else if (path === '/workshop/orders/44') data = {...order,id:44,code:'VH-POOL',assigned_staff_id:null,order_status:'SUBMITTED'}
       else if (path === '/workshop/orders/43') data = {...order,id:43,code:'VH-SKETCH',order_status:'ACCEPTED'}
@@ -219,8 +222,19 @@ try {
       }
     }
   }
+  // 2026-12-03: an order sent with a sketch shows that sketch (drawn in its paper and ink), not the plain sample of the style
+  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
+  await evaluate(`localStorage.setItem('aivhrs-lang','en')`)
+  order.order_status='SUBMITTED'
+  await goto('/staff/review/44')
+  await wait(`!!document.querySelector('.wk-content img.opv-img[src^="blob:"]')`,'the sketch the customer sent')
+  assert.equal(await evaluate(`document.querySelector('.wk-content img.opv-img').alt`),'The sketch sent with the order, page 1')
+  assert.equal(await evaluate(`document.querySelectorAll('.wk-content .opv-svg').length`),0,'The plain input is not shown over the sent sketch')
+  await goto('/staff/review/42')
+  await wait(`!!document.querySelector('.wk-content .opv-svg')`,'an order sent without a sketch keeps its own input')
+  assert.equal(await evaluate(`document.querySelectorAll('.wk-content img.opv-img').length`),0)
   assert.equal(mutations,0,'Visual navigation must not mutate orders')
   assert.deepEqual(errors,[])
-  console.log('PASS: Staff dashboard, review/request-info, fulfillment, refunds; 3 languages at 4 widths, sidebar and mobile drawer/light-dark/pipeline/chart filters/back, no overflow or data mutations. Screenshots: '+scratch)
+  console.log('PASS: Staff dashboard, review/request-info, fulfillment, refunds, the sketch the customer sent; 3 languages at 4 widths, sidebar and mobile drawer/light-dark/pipeline/chart filters/back, no overflow or data mutations. Screenshots: '+scratch)
 
 } finally { ws?.close(); browser?.kill(); server.closeAllConnections(); server.close() }
