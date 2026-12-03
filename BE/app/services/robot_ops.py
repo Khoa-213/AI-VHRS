@@ -24,6 +24,8 @@ from app.integrations.mailer import get_mailer
 from app.models.account import Account, AccountStatus, Role, RoleCode
 from app.models.ops import (ACTIVE_JOB_STATUSES, AlertCatalog, Calibration, Incident, JobEvent, JobEventType, JobStatus,
                             ProductionJob, Robot, RobotAlert, RobotCommand, RobotRun, RobotStatus, TechnicianRobot)
+from app.db.session import set_actor
+from app.models.order import Order, ProductionStatus
 from app.services import audit
 
 log = logging.getLogger("app.robot_ops")
@@ -185,11 +187,30 @@ class RobotOpsService:
                 raise AppError(409, "ROBOT_BUSY", "Robot đang có một lần chạy khác chưa kết thúc.", {"open_run_id": busy}) from None
             raise
         self.session.refresh(run)
+        if refused_reason is None and not dry_run and job.status == JobStatus.PAUSED:
+            self._resume_for_run(job, run)
         robot.last_mode, robot.last_seen_at = mode, now
         audit.record(self.session, actor_id=run.created_by, action="ROBOT_RUN_OPEN", entity_type="robot_run", entity_id=run.id,
                      new={"job_id": job.id, "robot_id": robot.id, "mode": mode, "dry_run": dry_run,
                           "authorized": bool(run.authorized_by), "refused": refused_reason is not None}, ip=self.ip)
         return run
+
+    def _resume_for_run(self, job: ProductionJob, run: RobotRun) -> None:
+        """S5 (2026-12-03): a writing run opened on a PAUSED job writes again, so the job is WRITING again, as if the workstation had
+        sent RESUME. Before, the job stayed PAUSED for the whole run and every PROGRESS of it was refused (JOB_STATE_CONFLICT):
+        the backend never saw how far a REAL run on 3/12 got. Same checks as RESUME (open_run already refused a stale simulation)."""
+        order = self.session.scalar(select(Order).where(Order.id == job.order_id).with_for_update())
+        if order is None or order.production_status != ProductionStatus.PAUSED or not jr.can_move(job.status, JobStatus.WRITING):
+            raise AppError(409, "STATE_CONFLICT", "Trạng thái sản xuất của đơn không khớp job.",
+                           {"job": job.status.value, "order_production": order.production_status.value if order else None})
+        reason = f"Máy trạm mở lần viết {run.run_id}"
+        job.status = JobStatus.WRITING
+        self.session.flush()
+        set_actor(self.session, run.created_by, reason)
+        order.production_status = ProductionStatus.WRITING
+        self.session.add(JobEvent(job_id=job.id, event_type=JobEventType.RESUME, actor_id=run.created_by,
+                                  payload={"run_id": run.run_id, "by": "run_open"}))
+        self.session.flush()
 
     def close_run(self, run_id: str, *, result: str, completed_strokes: int, total_strokes: int | None,
                   summary: dict[str, Any] | None, agent_robot_id: int | None = None) -> RobotRun:

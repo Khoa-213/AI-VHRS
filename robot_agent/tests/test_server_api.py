@@ -597,6 +597,8 @@ def test_the_desktop_app_stops_the_agent_safely_by_a_stop_line_or_by_going_away(
         {"stream": io.StringIO("")},
         {"stream": _Silent(), "parent_pid": 999999, "wait_exit": lambda pid: None},          # stdin stays open: only the pid tells
     ]):
+        from vhrs_agent import bridge
+        bridge.SHUTTING_DOWN.clear()                         # S3: set by the previous shutdown (a real agent has exited by then)
         svc, c = _running(tmp_path / str(i))
         released, codes = watch(svc, **kw)
         assert released == [True] and codes == [0] and not svc._busy, kw

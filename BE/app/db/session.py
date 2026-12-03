@@ -16,22 +16,40 @@ class Base(DeclarativeBase):
 def get_engine() -> Engine:
     # Small pool: Supabase's session pooler caps concurrent clients (DB_POOL_SIZE / DB_MAX_OVERFLOW).
     s = get_settings()
-    engine = create_engine(s.sqlalchemy_url, pool_size=s.db_pool_size, max_overflow=s.db_max_overflow, pool_pre_ping=True)
-    if s.db_lock_timeout_ms > 0:
+    engine = create_engine(s.sqlalchemy_url, pool_size=s.db_pool_size, max_overflow=s.db_max_overflow, pool_pre_ping=True,
+                           pool_timeout=s.db_pool_timeout_s, pool_recycle=s.db_pool_recycle_s,
+                           connect_args=connect_args(s.db_connect_timeout_s, s.db_tcp_user_timeout_ms))
+    sets = session_settings(s.db_lock_timeout_ms, s.db_statement_timeout_ms)
+    if sets:
         # Set on every new connection with a plain SET (not a startup option: connection poolers refuse unknown startup
         # parameters). Session-level, so it needs the session pooler / a direct connection, which this backend uses.
-        timeout = int(s.db_lock_timeout_ms)
-
         @event.listens_for(engine, "connect")
-        def _lock_timeout(dbapi_connection, _record) -> None:            # noqa: ANN001
+        def _timeouts(dbapi_connection, _record) -> None:                # noqa: ANN001
             prev = dbapi_connection.autocommit
             dbapi_connection.autocommit = True
             try:
                 with dbapi_connection.cursor() as cur:
-                    cur.execute(f"SET lock_timeout = {timeout}")
+                    for stmt in sets:
+                        cur.execute(stmt)
             finally:
                 dbapi_connection.autocommit = prev
     return engine
+
+
+def connect_args(connect_timeout_s: int, tcp_user_timeout_ms: int) -> dict[str, int]:
+    """libpq options (S6): give up connecting, and drop a connection whose peer went silent, in seconds instead of minutes."""
+    args = {"keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3}
+    if connect_timeout_s > 0:
+        args["connect_timeout"] = int(connect_timeout_s)
+    if tcp_user_timeout_ms > 0:
+        args["tcp_user_timeout"] = int(tcp_user_timeout_ms)
+    return args
+
+
+def session_settings(lock_timeout_ms: int, statement_timeout_ms: int) -> list[str]:
+    """The SET statements run on each new connection (0 = leave the server's default, which waits for ever)."""
+    return [f"SET {name} = {int(ms)}" for name, ms in (("lock_timeout", lock_timeout_ms), ("statement_timeout", statement_timeout_ms))
+            if ms > 0]
 
 
 @lru_cache

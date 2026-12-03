@@ -113,7 +113,7 @@ Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web
 | `GRIPPER_REQUIRED`, `GRIPPER_NO_DATA`, `GRIPPER_UNCALIBRATED`, `GRIPPER_ZERO_DRIFT` | Viết cần dữ liệu lực mà gripper không cho | Kiểm cổng và hiệu chuẩn gripper. Dùng gripper lò xo không cảm biến là quyết định của chủ dự án (`unsensed_gripper`), AI không tự bật | VH, CDA |
 | `ROBOT_NOT_READY`, `ROBOT_UNREACHABLE` | Robot không trả lời, đang lỗi hoặc đang dừng khẩn | Kiểm nguồn, cáp mạng, IP, trạng thái trên pendant | VH |
 | `ROBOT_CONFIG_MISMATCH` | Robot có trả lời nhưng tool / hệ toạ độ không khớp `fairino` trong `agent.json` | Sửa cấu hình cho khớp robot, không sửa robot cho khớp file | VH |
-| `CONTROLLER_BUSY`, `AGENT_BUSY` | Agent đang chạy việc khác, hoặc một tiến trình agent khác đang giữ robot | Chờ, hoặc tắt tiến trình thừa | VH |
+| `CONTROLLER_BUSY`, `AGENT_BUSY` | Agent đang chạy việc khác, hoặc một tiến trình agent khác đang giữ robot (`runs/agent.lock`) | Chờ, hoặc tắt tiến trình thừa. Từ 2026-12-03 (S4) agent tự gỡ khoá của tiến trình chắc chắn đã chết (ghi `stale_lock_cleared` trong nhật ký chạy); còn báo lỗi này nghĩa là tiến trình ghi trong khoá có thể còn sống hoặc file khoá không đọc được: kiểm `pid` trong file bằng `tasklist`, chỉ xoá khi tiến trình đó không còn | VH |
 
 ### 3.2. Hiệu chuẩn và kế hoạch
 
@@ -142,7 +142,7 @@ Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web
 | `JOB_STATE_CONFLICT` | Job chưa ở đúng bước (ví dụ gửi RUN khi chưa "Bắt đầu viết") | Làm đúng thứ tự bước | VH |
 | `STOCK_NOT_ISSUED` | Chưa xuất giấy cho job trước bước Chuẩn bị | Xuất kho giấy | VH |
 | `AGENT_OFFLINE` | Máy chủ không thấy agent sync | Kiểm agent đang chạy, mạng, `backend_url`, khoá agent | VH |
-| `ROBOT_IN_USE` | Kỹ thuật viên khác đang giữ robot | Chờ hoặc nhờ người đó nhả | VH |
+| `ROBOT_IN_USE` | Kỹ thuật viên hoặc máy khác đang giữ robot, hoặc robot còn một lần chạy chưa đóng | Chờ hoặc nhờ người đó nhả. Từ 2026-12-03 (S1) agent khởi động lại trên CÙNG máy dùng lại `runs/instance_id` nên được gia hạn khoá và gửi kết quả lần chạy đang chờ; không xoá hay sửa file đó | VH |
 | `AGENT_ACCOUNT_INACTIVE`, 401 | Tài khoản kỹ thuật viên bị khoá, hoặc khoá agent hết hạn | Admin / QL; đăng nhập lại | QL |
 
 ### 3.4. "Viết xong" và số bản

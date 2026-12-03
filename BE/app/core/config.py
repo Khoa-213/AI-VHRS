@@ -21,6 +21,17 @@ class Settings(BaseSettings):
     # client) takes a connection with it until nothing is left. 20 s is longer than any outbound call made under a lock
     # (15 s), so only a lock that is really stuck is given up on; the caller gets 409 RESOURCE_BUSY and may retry.
     db_lock_timeout_ms: int = 20000
+    # S6 (2026-12-03): on 3/12 a request waited 88 s for Supabase and then failed; the desktop app gave up after 75 s and the
+    # robot agent lost its link. A dead or stalled connection must fail in seconds, never hang a pooled connection:
+    # - statement_timeout: one statement may run this long (0 = for ever); the caller gets 503 DB_UNAVAILABLE and may retry;
+    # - connect / TCP: a new connection gives up after DB_CONNECT_TIMEOUT_S, data unacknowledged for DB_TCP_USER_TIMEOUT_MS ends
+    #   the connection, and keepalives find a silent peer within about a minute;
+    # - the pool: a request waits at most DB_POOL_TIMEOUT_S for a free connection; connections are renewed every DB_POOL_RECYCLE_S.
+    db_statement_timeout_ms: int = 60000
+    db_connect_timeout_s: int = 10
+    db_tcp_user_timeout_ms: int = 20000
+    db_pool_timeout_s: int = 15
+    db_pool_recycle_s: int = 1800
     jwt_secret: str
     jwt_algorithm: str = "HS256"
     access_token_ttl_min: int = 30

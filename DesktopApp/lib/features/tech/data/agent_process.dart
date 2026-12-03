@@ -151,6 +151,9 @@ class AgentController extends StateNotifier<AgentState> {
   Process? _proc;
   Timer? _probeTimer;
 
+  /// The technician the running agent works as (S2: a different sign-in stops it, an expired session does not).
+  String? owner;
+
   AgentController({String? dir, ProcessStarter? starter, ScreenProbe? probe, this.stopGrace = const Duration(seconds: 40)})
       : _start = starter ?? _startProcess,
         _probe = probe ?? _probeScreen,
@@ -193,6 +196,7 @@ class AgentController extends StateNotifier<AgentState> {
     final rnd = Random.secure();
     final code = List.generate(32, (_) => rnd.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
     state = AgentState(phase: AgentPhase.starting, info: info, screenCode: code, log: ['> ${info.python} -m vhrs_agent.cli serve ($email)']);
+    owner = email;
     try {
       final p = await _start(
         info.python,
@@ -230,6 +234,7 @@ class AgentController extends StateNotifier<AgentState> {
   void _exited(int code) {
     _probeTimer?.cancel();
     _proc = null;
+    owner = null;
     if (!mounted) return;
     final stopping = state.phase == AgentPhase.stopping;
     state = state.copyWith(
@@ -278,12 +283,21 @@ const realMinutes = 120;
 final agentControllerProvider = StateNotifierProvider<AgentController, AgentState>((ref) {
   // Under `flutter test` the repository's own robot_agent must not be found (and never started).
   final c = AgentController(dir: Platform.isWindows && !Platform.environment.containsKey('FLUTTER_TEST') ? findAgentDir() : null);
-  // The agent runs as the signed-in technician: when that session ends (sign out, expired), it stops the safe way.
+  // The agent runs as the signed-in technician. It stops the safe way when that technician signs out, or when somebody else
+  // signs in. S2 (2026-12-03): NOT when the app's session merely expires or the server does not answer: the agent holds its own
+  // workstation key, and a robot in the middle of a stroke must not be stopped by a token. If that key ends too, the agent
+  // pauses after the stroke by its lost-link rule.
   ref.listen<AuthState>(authNotifierProvider, (prev, next) {
-    if (prev is AuthAuthenticated && next is! AuthAuthenticated) c.stop();
+    if (agentMustStop(prev, next, c.owner)) c.stop();
   });
   return c;
 });
+
+/// S2: whether a change of sign-in ends the agent started as [owner].
+bool agentMustStop(AuthState? prev, AuthState next, String? owner) {
+  if (prev is AuthAuthenticated && next is AuthUnauthenticated) return true;            // signed out on purpose
+  return next is AuthAuthenticated && owner != null && owner.toLowerCase() != next.email.toLowerCase();
+}
 
 /// One read-only step of "Check the robot connection".
 enum CheckState { waiting, running, ok, failed, skipped }
