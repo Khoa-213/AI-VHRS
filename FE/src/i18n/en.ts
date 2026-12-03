@@ -4112,6 +4112,10 @@ export const en = {
   "ld.title": "Loading your workspace",
   "ld.sub": "Getting the latest orders, jobs and robots.",
   "ld.slow": "The server is waking up after a quiet spell. The first load can take up to a minute.",
+  "ov.loupe.on": "Magnify",
+  "ov.loupe.off": "Stop magnifying",
+  "ov.loupe.onHint": "Show a magnifier that follows the mouse over the sheet",
+  "ov.loupe.offHint": "Put the magnifier away (Esc)",
 } as const
 
 export type Key = keyof typeof en

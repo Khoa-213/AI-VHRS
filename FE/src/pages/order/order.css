@@ -191,3 +191,41 @@
   .ov-desk .opv-img,.ov-desk .opv-svg,.ov .vh-timeline i::after,.ov-live b::before{animation:none}
   .ov-desk .opv-img,.ov-desk .opv-svg,.ov-loupe{transition:none}
 }
+
+/* Pen and ink in the order details (owner 2026-12-03): pointing at the row pops up the same swatch as the Create Order
+   shelf, beside the panel, and plays its motion: the pen writes its line, the ink's drop falls and the pool ripples.
+   The keyframes are the shelf's own (pen-shelf.css, ink-shelf.css). */
+/* The swatch pops out of the panel: customer.css clips the panel, its content keeps 22 px from the edge anyway. */
+.co-root.customer-root .ov .vh-aside.vh-aside{overflow:visible;z-index:4}
+.vh-row--peek{position:relative;cursor:default}
+.vh-row--peek>span:nth-child(2){text-decoration:underline dotted var(--line-strong);text-underline-offset:4px}
+.vh-peek{position:absolute;right:calc(100% + 26px);top:50%;z-index:6;display:block;padding:10px;border-radius:14px;background:var(--bg);
+  box-shadow:0 1px 2px var(--sh-5),0 18px 40px var(--sh-5);pointer-events:none;opacity:0;transform:translate(10px,-50%) scale(.85) rotate(2deg);
+  transform-origin:right center;transition:opacity .2s,transform .35s cubic-bezier(.2,.8,.2,1)}
+.vh-peek .co-pentile-card,.vh-peek .co-inktile-card{width:132px;box-shadow:none}
+.vh-row--peek:hover .vh-peek{opacity:1;transform:translate(0,-50%) scale(1) rotate(-2deg)}
+.vh-row--peek:hover .vh-peek .co-pentile-card path{animation:co-pen-write .7s ease-out .12s both}
+.vh-row--peek:hover .vh-peek .co-inktile-drop{animation:co-ink-fall .7s cubic-bezier(.5,0,.6,1) .12s}
+.vh-row--peek:hover .vh-peek .co-inktile-pool{transform:translateX(-50%) scale(1.12)}
+.vh-row--peek:hover .vh-peek .co-inktile-ripple{animation:co-ink-ripple .7s ease-out .42s}
+/* When the panel sits under the sheet there is no room beside it: the swatch rises above the value instead. */
+@media (max-width:1000px){
+  .vh-peek{right:0;top:auto;bottom:calc(100% + 8px);transform:translateY(8px) scale(.85);transform-origin:right bottom}
+  .vh-row--peek:hover .vh-peek{transform:translateY(0) scale(1)}
+}
+@media (hover:none){.vh-peek{display:none}.vh-row--peek>span:nth-child(2){text-decoration:none}}
+@media (prefers-reduced-motion:reduce){
+  .vh-peek{transition:opacity .2s;transform:translate(0,-50%)}
+  .vh-row--peek:hover .vh-peek{transform:translate(0,-50%)}
+  .vh-row--peek:hover .vh-peek :is(.co-pentile-card path,.co-inktile-drop,.co-inktile-ripple){animation:none}
+}
+
+/* The loupe waits for its button (owner 2026-12-03): the sheet is shown as is until the magnifier is pressed. */
+.ov-loupe-btn{position:absolute;top:14px;right:14px;z-index:3;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 13px;border:1px solid var(--fx-09);
+  border-radius:999px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--t1);font:inherit;font-size:13px;font-weight:600;cursor:pointer;
+  box-shadow:0 4px 14px var(--sh-5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background .2s,color .2s,transform .2s}
+.ov-loupe-btn:hover{transform:translateY(-1px)}
+.ov-loupe-btn[aria-pressed=true]{background:var(--accent-fill);color:var(--on-accent);border-color:transparent}
+.ov-loupe-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ov-desk--armed .opv-img{cursor:zoom-in}
+@media (hover:none){.ov-loupe-btn{display:none}}
