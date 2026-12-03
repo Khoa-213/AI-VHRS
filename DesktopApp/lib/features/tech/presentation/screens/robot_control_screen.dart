@@ -313,6 +313,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final allowed = (runRefused?.result?['details'] as Map?)?['allowed'];
     final partial = runRefused?.errorCode == 'PARTIAL_JOB_EXISTS' && allowed is List && allowed.length == 2 ? allowed : null;
     final unknownOutcome = runRefused?.errorCode == 'OUTCOME_UNKNOWN';
+    final planChanged = runRefused?.errorCode == 'PLAN_CHANGED';
     void goFrom(int? from, {bool confirmUnknown = false, String? ask}) => _exec(
           CommandKind.run,
           params: _modeParams({
@@ -321,6 +322,9 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
           }),
           confirm: ask ?? t('rb.confirmReal'),
         );
+    // owner 2026-12-03: write the whole job again from stroke 1 on a NEW sheet; the agent takes it only as `restart`
+    final restartButton = TechButton(t('dk.ctl.restart'), small: true, style: CustomButtonStyle.outline,
+        onPressed: () => _exec(CommandKind.run, params: _modeParams({'restart': true}), confirm: t('dk.ctl.restartAsk')));
     final Widget? resumeChoice = !goEnabled
         ? null
         : partial != null
@@ -329,11 +333,17 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                     onPressed: () => goFrom((partial[0] as num).toInt())),
                 TechButton(t('dk.ctl.skip', {'n': (partial[1] as num).toInt() + 1}), small: true, style: CustomButtonStyle.outline,
                     onPressed: () => goFrom((partial[1] as num).toInt(), ask: t('dk.ctl.skipAsk'))),
+                restartButton,
               ])
             : unknownOutcome
-                ? TechButton(t('dk.ctl.sawPaper'), small: true,
-                    onPressed: () => goFrom(null, confirmUnknown: true, ask: t('dk.ctl.sawPaperAsk')))
-                : null;
+                ? Wrap(spacing: 8, runSpacing: 8, children: [
+                    TechButton(t('dk.ctl.sawPaper'), small: true,
+                        onPressed: () => goFrom(null, confirmUnknown: true, ask: t('dk.ctl.sawPaperAsk'))),
+                    restartButton,
+                  ])
+                : planChanged
+                    ? restartButton
+                    : null;
     final runRow = Row(
       children: [
         Expanded(
@@ -395,7 +405,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             runRow,
             const SizedBox(height: 8),
-            Text(t(partial != null ? 'dk.ctl.resumeHelp' : 'dk.ctl.unknownHelp'),
+            Text(t(partial != null ? 'dk.ctl.resumeHelp' : planChanged ? 'dk.ctl.planChangedHelp' : 'dk.ctl.unknownHelp'),
                 style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
             const SizedBox(height: 6),
             resumeChoice,

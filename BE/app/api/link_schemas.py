@@ -12,7 +12,7 @@ class CommandIn(BaseModel):
     job_id: int | None = Field(default=None, description="Bắt buộc với LOAD, PREFLIGHT, DRY_RUN, RUN, PAPER_CHANGED.")
     robot_id: int | None = Field(default=None, description="Chỉ cần khi không có job_id (IDENTIFY, PAUSE/RESUME/STOP theo robot).")
     params: dict[str, Any] = Field(default_factory=dict, description=(
-        "PREFLIGHT/DRY_RUN/RUN/IDENTIFY: `mode` MOCK|SIM|REAL. DRY_RUN/RUN/ALIGN_START: `authorization`; DRY_RUN/RUN: `speed`. RUN: `resume_from`, `confirm_unknown`."))
+        "PREFLIGHT/DRY_RUN/RUN/IDENTIFY: `mode` MOCK|SIM|REAL. DRY_RUN/RUN/ALIGN_START: `authorization`; DRY_RUN/RUN: `speed`. RUN: `resume_from`, `confirm_unknown`, `restart` (viết lại từ đầu trên giấy mới)."))
     idempotency_key: str | None = Field(default=None, max_length=80, description="Gửi lại cùng khoá thì không tạo thêm lệnh.")
 
 
