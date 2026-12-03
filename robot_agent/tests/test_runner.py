@@ -239,6 +239,34 @@ def test_stop_mid_job_records_the_interrupted_stroke_and_never_restarts_from_zer
     assert robot2.commands
 
 
+def test_restart_writes_the_whole_job_again_only_when_asked_by_name(tmp_path):
+    holder = {}
+    g = StopAfter(400, holder)
+    r, robot = runner(tmp_path, gripper=g)
+    holder["r"] = r
+    assert run(r).state == "STOPPED"
+    r2, robot2 = runner(tmp_path)
+    with pytest.raises(RunRefused) as e:
+        run(r2, resume_from=1, restart=True)                             # a restart never goes with another start stroke
+    assert e.value.code == "RESTART_WITH_RESUME" and robot2.commands == []
+    res = run(r2, restart=True)                                          # new sheet in: from stroke 0
+    assert res.state == "DONE" and res.completed_strokes == 3
+    starts = [e for e in events(tmp_path) if e["kind"] == "run_start"]
+    assert starts[-1]["start_stroke"] == 0 and starts[-1]["restart"] is True
+    r3, _ = runner(tmp_path)
+    with pytest.raises(RunRefused) as e:
+        run(r3, restart=True)                                            # written already: a restart does not open it again
+    assert e.value.code == "JOB_ALREADY_WRITTEN"
+
+
+def test_restart_after_an_unknown_outcome_needs_no_paper_check(tmp_path):
+    r, _ = runner(tmp_path, robot=SimRobot(START, speed_factor=None, fail_after_s=0.5))
+    assert run(r).state == "UNKNOWN"
+    r2, _ = runner(tmp_path)
+    res = run(r2, restart=True)                                          # a new sheet: what happened on the old one does not matter
+    assert res.state == "DONE" and res.completed_strokes == 3
+
+
 def test_over_force_stops_at_once_and_reports_it(tmp_path):
     r, robot = runner(tmp_path, gripper=grip(k=3.0))                     # a far too stiff spring model
     res = run(r)

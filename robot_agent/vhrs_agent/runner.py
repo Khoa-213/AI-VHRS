@@ -461,7 +461,7 @@ class JobRunner:
     # ---- the run
     def run(self, *, job_id: int, pages: list[Page], package_hash: str, probes: list[Any], cfg: MotionConfig,
             ws: Workspace, dry_run: bool = False, authorization: str | None = None, resume_from: int | None = None,
-            confirm_unknown: bool = False) -> RunResult:
+            confirm_unknown: bool = False, restart: bool = False) -> RunResult:
         job_dir = self.run_dir / f"job{job_id}"
         run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-j{job_id}-{uuid.uuid4().hex[:6]}"
         self.run_id = run_id
@@ -487,11 +487,12 @@ class JobRunner:
             prog = store.load() or {}
             if prog.get("digest") not in (None, digest):
                 # the approved package or the calibration changed: whatever is on the paper belongs to another plan
-                if prog.get("completed", 0) > 0 and not dry_run:
-                    raise RunRefused("PLAN_CHANGED", "Kế hoạch khác với lần chạy dở trước đó; cần giấy mới và xác nhận.")
+                if prog.get("completed", 0) > 0 and not dry_run and not restart:
+                    raise RunRefused("PLAN_CHANGED", "Kế hoạch khác với lần chạy dở trước đó; cần giấy mới và xác nhận.",
+                                     {"completed": int(prog.get("completed", 0))})
                 prog = {}
             if not dry_run:
-                prog = self._check_resume(prog, resume_from, confirm_unknown)
+                prog = self._check_resume(prog, resume_from, confirm_unknown, restart)
             moves_by_stroke = self._group(plans)
             total = len(moves_by_stroke)
             start = prog.get("resume_at", 0) if not dry_run else 0
@@ -508,7 +509,7 @@ class JobRunner:
                                       "sdk_version": getattr(self.info, "sdk_version", None), "agent_version": __version__})
             self._emit(total_strokes=total, state="DRY_RUN" if dry_run else "WRITING")
             self.log.write("run_start", job_id=job_id, mode=self.robot.mode.value, dry_run=dry_run, digest=digest,
-                           start_stroke=start, total=total)
+                           start_stroke=start, total=total, restart=bool(restart and not dry_run))
             if not dry_run:
                 self._event("PROGRESS", stroke_index=start, progress_pct=100.0 * start / max(total, 1),
                             agent_run={"run_id": run_id, "digest": digest, "total_strokes": total, "start_stroke": start,
@@ -543,20 +544,27 @@ class JobRunner:
                                         "dry_run_waived": bool(self.waive_dry_run and not dry_run and self.robot.mode == Mode.REAL)})
             return result
 
-    def _check_resume(self, prog: dict[str, Any], resume_from: int | None, confirm_unknown: bool) -> dict[str, Any]:
+    def _check_resume(self, prog: dict[str, Any], resume_from: int | None, confirm_unknown: bool,
+                      restart: bool = False) -> dict[str, Any]:
         done = int(prog.get("completed", 0))
         state = prog.get("state")
         if done == 0 and state not in ("STOPPED", "UNKNOWN", "RUNNING", "FAULT"):
             return {**prog, "resume_at": 0}
         if state == "DONE":
             raise RunRefused("JOB_ALREADY_WRITTEN", "Job này đã viết xong; chạy lại sẽ viết chồng nét.")
+        if restart:
+            # owner 2026-12-03: "viết lại từ đầu" = the operator put a NEW sheet in and asked for it by name (`restart`), never a
+            # side effect of resume_from; the half-written sheet is not written on again
+            if resume_from not in (None, 0):
+                raise RunRefused("RESTART_WITH_RESUME", "Viết lại từ đầu không đi cùng resume_from khác 0.")
+            return {**prog, "resume_at": 0, "completed": 0, "restarted_from": done}
         if state in ("RUNNING", "UNKNOWN") and not confirm_unknown:
             raise RunRefused("OUTCOME_UNKNOWN", "Lần chạy trước kết thúc không rõ (mất kết nối hoặc agent tắt đột ngột). "
                              "Kiểm tra bản viết trên giấy rồi xác nhận bằng confirm_unknown.", {"completed": done})
         allowed = {done, done + 1}
         if resume_from is None or resume_from not in allowed:
             raise RunRefused("PARTIAL_JOB_EXISTS", f"Đã viết {done} nét. Chọn resume_from={done} (viết lại nét dở) hoặc "
-                             f"{done + 1} (bỏ qua nét dở) sau khi xem tờ giấy; không tự chạy lại từ đầu.",
+                             f"{done + 1} (bỏ qua nét dở) sau khi xem tờ giấy, hoặc restart=true để viết lại từ đầu trên tờ giấy mới.",
                              {"completed": done, "allowed": sorted(allowed)})
         return {**prog, "resume_at": int(resume_from)}
 
