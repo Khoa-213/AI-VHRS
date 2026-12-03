@@ -1693,6 +1693,7 @@ export const en = {
   "wk.ol.g.sketch": "Sketch, quotation",
   "wk.ol.g.customer": "Waiting on customer",
   "wk.ol.g.production": "Production, delivery",
+  "wk.ol.lateN": "{n} late",
   "wk.ol.g.closed": "Closed",
   "wk.ol.seeAll": "See all {n} orders",
   "wk.ol.more": "Show {n} more ({left} left)",
