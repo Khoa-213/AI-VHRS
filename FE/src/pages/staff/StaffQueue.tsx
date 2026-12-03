@@ -38,7 +38,7 @@ export default function StaffQueue({ id }: { id?: number }) {
     ? GROUPS.filter((g) => g.id !== 'closed').flatMap((g) => g.statuses)
     : GROUPS.find((g) => g.id === stage)!.statuses
   const key = JSON.stringify([scope, stage, q, page, ids])
-  const counts = useAsync(queueCounts, [], 15000)
+  const counts = useAsync(queueCounts, [], 15000, { cache: 'queue-counts' })
   const list = useAsync(async () => ({ key, ...await listWork({
     unassigned: !batch && scope === 'pool', mine: !batch && scope === 'mine',
     status: batch ? undefined : q.trim() ? (scope === 'pool' ? ['SUBMITTED'] : undefined) : statuses,
@@ -94,7 +94,7 @@ export default function StaffQueue({ id }: { id?: number }) {
       rows: (current?.items ?? []).filter((o) => g.statuses.includes(o.status)), n: groupCount(g.statuses),
     }))
 
-  return <Shell area="staff" active="review" title={t('wk.title')}>
+  return <Shell area="staff" active="review" loading={!list.data && !list.error} title={t('wk.title')}>
     <div className={`wk-layout${!id ? ` staff-board${scope === 'pool' || batch || q.trim() || stage !== 'open' ? ' staff-board-single staff-intake-list' : ''}` : ''}`}>
       <aside className="ol" aria-label={t('wk.queue')}>
         <div className="ol-top">

@@ -62,7 +62,7 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
   const [q, setQ] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [filter, setFilter] = useState('ready')
-  const list = useAsync(() => allWork(), [], 30000)
+  const list = useAsync(() => allWork(), [], 30000, { cache: 'work-all' })
   const all = list.data ?? []
   const now = Date.now()
 
@@ -168,6 +168,7 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
     <Shell
       area={manager ? 'manager' : 'staff'}
       active={fulfillment ? 'fulfillment' : 'review'}
+      loading={!list.data && !list.error}
       title={t(fulfillment ? 'sp.title' : 'wk.title')}
       lede={t(fulfillment ? 'sp.lede' : 'wk.lede')}
       tools={fulfillment &&

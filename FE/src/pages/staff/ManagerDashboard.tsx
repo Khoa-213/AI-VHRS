@@ -26,10 +26,10 @@ const PERIODS = [7, 30] as const
 export default function ManagerDashboard() {
   const t = useT()
   const locale = useLocale()
-  const dash = useAsync(managerDashboard, [], 30000)
-  const robots = useAsync(managerRobotStatus, [], 30000)
-  const orders = useAsync(() => allWork(), [], 60000)
-  const staff = useAsync(getStaffDirectory, [], 60000)
+  const dash = useAsync(managerDashboard, [], 30000, { cache: 'mgr-dashboard' })
+  const robots = useAsync(managerRobotStatus, [], 30000, { cache: 'mgr-robot-status' })
+  const orders = useAsync(() => allWork(), [], 60000, { cache: 'work-all' })
+  const staff = useAsync(getStaffDirectory, [], 60000, { cache: 'staff-directory' })
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>(7)
 
   const d = dash.data
@@ -78,6 +78,7 @@ export default function ManagerDashboard() {
     <Shell
       area="manager"
       active="dashboard"
+      loading={!d && !dash.error}
       title={t('rail.dashboard')}
       tools={<Link to="/staff/reports" className="staff-primary-link">{t('mgr.nav.reports')}<ArrowRight size={17} aria-hidden /></Link>}
     >

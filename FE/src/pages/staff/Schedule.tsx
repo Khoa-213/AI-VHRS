@@ -14,7 +14,7 @@ import { ReasonPicks } from './managerKit'
 /** Manager only: paid orders waiting for a technician and a time slot, the robot optional (FR-40 to FR-42, migration 0032). This only writes the schedule; nothing contacts a robot. */
 export default function Schedule({ id }: { id?: number }) {
   const t = useT()
-  const queue = useAsync(() => scheduleQueue(), [], 30000)
+  const queue = useAsync(() => scheduleQueue(), [], 30000, { cache: 'schedule-queue' })
   const rows = queue.data?.items ?? []
   const locale = useLocale()
   const [version, setVersion] = useState(0)
@@ -24,7 +24,7 @@ export default function Schedule({ id }: { id?: number }) {
   }
   const current = rows.find((r) => r.orderId === id)
   return (
-    <Shell area="manager" active="schedule" title={t('wk.scheduleTitle')} lede={t('wk.scheduleLede')}>
+    <Shell area="manager" active="schedule" loading={!queue.data && !queue.error} title={t('wk.scheduleTitle')} lede={t('wk.scheduleLede')}>
       <div className="wk-layout">
         <aside className="wk-list" aria-label={t('wk.scheduleQueue')}>
           <h2 className="wk-list-title">{t('wk.scheduleQueue')}</h2>
@@ -83,7 +83,7 @@ function UpcomingJobs({ version, onChanged }: { version: number; onChanged: () =
 function JobList({ jobs, onChanged }: { jobs: Job[]; onChanged: () => void }) {
   const t = useT()
   const locale = useLocale()
-  const techs = useAsync(listTechnicians, [])
+  const techs = useAsync(listTechnicians, [], undefined, { cache: 'technicians' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [asking, setAsking] = useState<{ id: number; kind: 'remove' | 'move' } | null>(null)

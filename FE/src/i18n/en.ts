@@ -4109,6 +4109,9 @@ export const en = {
   "ov.policy.document.body": "1. Data we receive: original photos, handwriting samples, written content, drawings, contact details and the delivery address you provide for the order.\n2. Purpose: your data is used only to fulfil your order (restoring strokes, generating sketches, preparing quotations, writing by robot and delivery). It is not used for other purposes.\n3. Retention: your photos and stroke sets are deleted 90 days after the order is completed, unless you agree to let the workshop keep the stroke set.\n4. The workshop does not accept requests to write signatures, legal documents or documents showing signs of forgery.\n5. You confirm that you have the right to use the documents and handwriting you upload.\n6. Payments are processed through payment gateways; the workshop does not store card or bank account details.\n7. All changes to the order's status, price and production schedule are logged (who, when and why).",
   "oa.policy.noProviders": "no providers are enabled (the AI assistant is off)",
   "oa.policy.providerLine": "AI providers currently in use: {providers}.",
+  "ld.title": "Loading your workspace",
+  "ld.sub": "Getting the latest orders, jobs and robots.",
+  "ld.slow": "The server is waking up after a quiet spell. The first load can take up to a minute.",
 } as const
 
 export type Key = keyof typeof en
