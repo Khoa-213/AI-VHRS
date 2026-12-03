@@ -58,8 +58,10 @@ class AuthInterceptor extends QueuedInterceptor {
     if (err.response?.statusCode == 401 && !_isRefreshing && !_isPublic(err.requestOptions.path)) {
       _isRefreshing = true;
 
+      DioException? unavailable;
       try {
-        final refreshed = await _attemptTokenRefresh();
+        final (refreshed, failure) = await _attemptTokenRefresh();
+        unavailable = failure;
         if (refreshed) {
           // Retry the original request with the new token
           final newToken = await _storage.getAccessToken();
@@ -81,7 +83,13 @@ class AuthInterceptor extends QueuedInterceptor {
       }
 
       _isRefreshing = false;
-      // Clear stored tokens — user must re-authenticate
+      if (unavailable != null) {
+        // S2 (2026-12-03): the server did not answer the refresh (timeout, no connection, 5xx). That is not an expired
+        // session: the tokens stay and the next request tries again. On 3/12 a backend that hung for two minutes signed the
+        // technician out, and signing out stopped the agent in the middle of a REAL run.
+        return handler.next(unavailable);
+      }
+      // The server refused the refresh token: clear stored tokens, the user must sign in again
       await _storage.clearTokens();
       onSessionExpired?.call();
     }
@@ -98,11 +106,13 @@ class AuthInterceptor extends QueuedInterceptor {
       ))
         ..httpClientAdapter = _dio.httpClientAdapter;
 
-  /// Attempts to refresh the access token using the stored refresh token.
-  Future<bool> _attemptTokenRefresh() async {
+  /// Attempts to refresh the access token using the stored refresh token: (true, null) when refreshed; (false, null) when the
+  /// server refused it (or there is none): the session is over; (false, error) when the server could not be asked or answered
+  /// with a server error: the session may well still be valid.
+  Future<(bool, DioException?)> _attemptTokenRefresh() async {
     final refreshToken = await _storage.getRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
-      return false;
+      return (false, null);
     }
 
     try {
@@ -129,12 +139,18 @@ class AuthInterceptor extends QueuedInterceptor {
         }
 
         _logger.i('Token refreshed successfully');
-        return true;
+        return (true, null);
       }
+    } on DioException catch (e) {
+      _logger.e('Token refresh request failed', error: e);
+      if (!refreshRejected(e.response?.statusCode)) return (false, e);
     } catch (e) {
       _logger.e('Token refresh request failed', error: e);
     }
 
-    return false;
+    return (false, null);
   }
 }
+
+/// S2: answers of `/auth/refresh` that end the session. Anything else (no answer, timeout, 5xx, 429) leaves it as it is.
+bool refreshRejected(int? status) => status == 400 || status == 401 || status == 403 || status == 404 || status == 422;

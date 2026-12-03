@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from typing import Any, Callable
 
 import httpx
@@ -19,6 +20,11 @@ from app.services.stroke_ai.trajectory import Page
 _EVENT_FIELDS = ("stroke_index", "progress_pct", "force_summary")
 PACKAGE_READ_TIMEOUT_S = 90.0      # BE verifies the stored package; its storage read alone can take up to 60 s
 TRAJECTORY_READ_TIMEOUT_S = 60.0
+# S3 (2026-12-03): set when the agent is shutting down. Every call to the backend then fails at once instead of waiting for its
+# timeout: on 3/12 the backend hung and the alert + event sent on the way out took 30 s, so the agent exited before it had
+# queued the run's result or released its lock. What still has to reach the backend (the run's result) waits in the
+# CloseOutbox and is sent by the next agent; the run log keeps the rest.
+SHUTTING_DOWN = threading.Event()
 
 
 def _load_timeout(read_s: float) -> httpx.Timeout:
@@ -53,6 +59,8 @@ class BackendBridge:
         return response.content
 
     def _req(self, method: str, path: str, **kw: Any) -> Any:
+        if SHUTTING_DOWN.is_set():
+            raise BridgeError(503, "AGENT_SHUTTING_DOWN", f"Agent đang tắt: {method} {path} để lần sau.")
         try:
             r = self.http.request(method, path, headers={"Authorization": f"Bearer {self._token()}"}, **kw)
         except httpx.TimeoutException:

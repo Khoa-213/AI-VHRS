@@ -5,13 +5,15 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger("app")
 
 # Raised by the DB state-guard triggers (invalid order/production transition, BR-xx).
 STATE_CONFLICT_SQLSTATE = "P0409"
+STATEMENT_TIMEOUT_SQLSTATE = "57014"            # query_canceled: `statement_timeout` ran out (db/session.py, S6)
 LOCK_TIMEOUT_SQLSTATE = "55P03"                  # lock_not_available: `lock_timeout` ran out (db/session.py, AR-02)
 _HTTP_CODES = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
 
@@ -20,6 +22,11 @@ class AppError(Exception):
     def __init__(self, status: int, code: str, message: str, details: Any = None):
         super().__init__(message)
         self.status, self.code, self.message, self.details = status, code, message, details
+
+
+def _db_unavailable() -> JSONResponse:
+    return JSONResponse(_body("DB_UNAVAILABLE", "Cơ sở dữ liệu đang chậm hoặc mất kết nối. Vui lòng thử lại sau giây lát."),
+                        status_code=503, headers={"Retry-After": "5"})
 
 
 def _body(code: str, message: str, details: Any = None) -> dict[str, Any]:
@@ -49,8 +56,17 @@ def register_error_handlers(app: FastAPI) -> None:
                                 status_code=409, headers={"Retry-After": "5"})
         if isinstance(exc, IntegrityError):
             return JSONResponse(_body("CONFLICT", "Dữ liệu xung đột với ràng buộc hiện có."), status_code=409)
+        if sqlstate == STATEMENT_TIMEOUT_SQLSTATE or (isinstance(exc, OperationalError) and sqlstate is None):
+            # S6: the database did not answer in time, or the connection to it broke. Nothing was written; trying again is safe.
+            log.warning("Database unavailable: %s", str(exc.orig).splitlines()[0] if exc.orig else exc)
+            return _db_unavailable()
         log.exception("Database error")
         return JSONResponse(_body("INTERNAL_ERROR", "Lỗi hệ thống."), status_code=500)
+
+    @app.exception_handler(PoolTimeoutError)
+    async def _pool_timeout(_: Request, exc: PoolTimeoutError) -> JSONResponse:
+        log.warning("No free database connection: %s", exc)            # S6: every pooled connection is busy or stuck
+        return _db_unavailable()
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:

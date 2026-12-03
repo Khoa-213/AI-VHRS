@@ -512,7 +512,7 @@ Bốn mức: 1 xanh · 2 vàng (chú ý) · 3 cam (**robot đã tự dừng an t
 
 | Việc | Endpoint |
 |---|---|
-| Mở lần chạy | `POST /technician/jobs/{id}/runs {run_id, mode: MOCK\|SIM\|REAL, dry_run, authorized, plan_digest?, total_strokes, agent_version?, robot_info?, refused_reason?}` → 201. Chạy thử cần job `PREPARING`; chạy viết cần `WRITING`/`PAUSED`; **REAL cần `authorized:true`** (người vận hành đã xác nhận; BE ghi `authorized_by/at`; DB có CHECK). Một robot chỉ có **một** lần chạy đang mở (`409 ROBOT_BUSY`). `refused_reason` = lần chạy bị từ chối ở bước kiểm tra, lưu đã đóng với kết quả `REFUSED` |
+| Mở lần chạy | `POST /technician/jobs/{id}/runs {run_id, mode: MOCK\|SIM\|REAL, dry_run, authorized, plan_digest?, total_strokes, agent_version?, robot_info?, refused_reason?}` → 201. Chạy thử cần job `PREPARING`; chạy viết cần `WRITING`/`PAUSED`, **mở lần viết cho job `PAUSED` chuyển job (và đơn) về `WRITING` kèm sự kiện `RESUME` `{payload: {run_id, by: "run_open"}}`** (2026-12-03, S5; trước đó job giữ `PAUSED` suốt lần chạy và mọi `PROGRESS` bị `409 JOB_STATE_CONFLICT`); **REAL cần `authorized:true`** (người vận hành đã xác nhận; BE ghi `authorized_by/at`; DB có CHECK). Một robot chỉ có **một** lần chạy đang mở (`409 ROBOT_BUSY`). `refused_reason` = lần chạy bị từ chối ở bước kiểm tra, lưu đã đóng với kết quả `REFUSED` |
 | Đóng lần chạy | `PATCH /technician/runs/{run_id} {result: DONE\|STOPPED\|FAULT\|UNKNOWN\|DRY_RUN_DONE\|REFUSED, completed_strokes, total_strokes?, summary?}`; gọi lại cùng kết quả là idempotent, kết quả khác → `409 RUN_ALREADY_CLOSED` |
 | Báo cảnh báo | `POST /technician/alerts {robot_id, code, job_id?, run_id?, details?}` (mã trong danh mục, sai mã → `422 UNKNOWN_ALERT`). Cảnh báo cùng (robot, mã, job) đang mở chỉ tăng `occurrences` |
 | Xem cảnh báo | `GET /technician/alerts?open=true&min_level=&robot_id=&job_id=` (robot tôi phụ trách); Manager: `GET /manager/alerts` |
@@ -1416,6 +1416,7 @@ Mọi thay đổi dưới đây đã có test trên Postgres cục bộ; **chưa
 **Chung**
 - Ảnh trên 40 triệu điểm ảnh: `422 IMAGE_TOO_LARGE {width, height, max_pixels}` ở mọi endpoint xử lý ảnh khách hoặc ảnh sản phẩm.
 - Chờ khoá dòng quá 20 giây: `409 RESOURCE_BUSY` kèm header `Retry-After: 5` (gửi lại được).
+- Cơ sở dữ liệu chậm hoặc mất kết nối (câu lệnh quá `DB_STATEMENT_TIMEOUT_MS`, mặc định 60 giây; kết nối đứt; hết kết nối trong pool sau `DB_POOL_TIMEOUT_S`): `503 DB_UNAVAILABLE` kèm `Retry-After: 5` (2026-12-03, S6; trước đó treo tới 88 giây rồi `500 INTERNAL_ERROR`). Không có gì được ghi; gửi lại được. **Không phải hết phiên**: app không được đăng xuất người dùng vì lỗi này hay vì `/auth/refresh` timeout; chỉ `400/401/403` của `/auth/refresh` mới là phiên hết hạn.
 - Route không tồn tại / sai method: `{"error": {"code": "NOT_FOUND" | "METHOD_NOT_ALLOWED", ...}, "detail": "..."}`. Lỗi không lường trước: `500 {"error": {"code": "INTERNAL_ERROR", ...}}`, có header CORS.
 - Thiếu dòng `order_types_enabled` trong `system_settings` nay nghĩa là chỉ OT-1 và OT-3.
 
