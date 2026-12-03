@@ -204,9 +204,9 @@
 @property --co-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
 @keyframes co-orbit{to{--co-angle:360deg}}
 @keyframes co-glow{0%,100%{box-shadow:0 0 12px color-mix(in srgb,var(--co-c1) var(--co-glow),transparent),0 0 26px color-mix(in srgb,var(--co-c2) calc(var(--co-glow) / 2),transparent)}50%{box-shadow:0 0 20px color-mix(in srgb,var(--co-c2) var(--co-glow),transparent),0 0 38px color-mix(in srgb,var(--co-c3) calc(var(--co-glow) / 2),transparent)}}
-/* the running border's colours in both themes (owner, 2026-12-02); on white the glow is softer and the head of the light violet */
-.co-root{--co-c1:#729dff;--co-c2:#ad83f5;--co-c3:#f291ae;--co-head:#fff;--co-glow:16%}
-:root[data-theme="light"] .co-root{--co-glow:9%;--co-head:#ad83f5}
+/* the running border's colours in both themes (owner, 2026-12-02); from the --run-* tokens; on white the glow is softer */
+.co-root{--co-c1:var(--run-1);--co-c2:var(--run-2);--co-c3:var(--run-3);--co-head:var(--run-head);--co-glow:16%}
+:root[data-theme="light"] .co-root{--co-glow:9%}
 :root[data-theme="light"] .co-root .co-opt.on::before,:root[data-theme="light"] .co-root .co-ink.on::before,:root[data-theme="light"] .co-root .co-step.cur::before{padding:1.5px}
 
 .co-root .co-opt,.co-root .co-ink,.co-root .co-step{position:relative}
