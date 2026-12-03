@@ -341,6 +341,11 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-12-03 – Staff / Manager xem đúng phác thảo khách gửi (không đổi DB; API thêm `GET /workshop/orders/{id}/customer-sketch` và `.../customer-sketch/preview`; `docs/FE_API_GUIDE.md` 7z-20)** (chủ dự án: "staff chỉ nhận đc bản đơn giản chứ ko phải bản gốc của khách hàng... manager cũng ko nhận được... khách hàng lúc chờ nhân viên accept đơn cũng ko thấy").
+  - Trước đây xưởng không có API nào đọc phác thảo làm việc của khách trước khi nhận đơn. FE vì vậy hiện ảnh mẫu của kiểu chữ.
+  - `SketchWorkService.sent_sketch` / `render`: dùng chung cách vẽ với ảnh của khách. Quyền đọc như chi tiết đơn của xưởng (`WorkshopAccess`).
+  - Test: `test_v2_working_sketch.py::test_the_workshop_sees_the_sketch_the_customer_sent_before_and_after_taking_the_order`. Chạy CỤC BỘ, chưa chạy Supabase.
+
 - **2026-12-02 – Trợ lý AI không nói mã kỹ thuật với khách; sửa địa chỉ Render trong `DEPLOY.md` (không đổi DB, không đổi API)**. Chủ dự án gửi một câu trả lời của trợ lý có câu "ảnh thứ 2 bị quá mờ (`TOO_BLURRY`)".
   - Dữ liệu ảnh mà trợ lý đọc (`photo_gate.for_assistant`, dùng chung cho trợ lý của đơn và của studio) có thêm `blocking_reasons`, là lý do bằng lời.
   - Lời nhắc có thêm luật: không viết mã viết hoa, tên công cụ, tên trường hay id vào câu trả lời. Đây là luật cho mô hình, không phải bộ lọc, nên vẫn cần xem lại các câu trả lời thật.
