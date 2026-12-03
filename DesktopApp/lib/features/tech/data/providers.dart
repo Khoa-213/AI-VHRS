@@ -178,6 +178,13 @@ final jobQualityProvider = FutureProvider.autoDispose.family<List<QualityEvaluat
   (ref, id) => ref.watch(techApiProvider).quality(id),
 );
 
+/// Whether the AI check of product photos is on (Admin switch `qc_ai_enabled`).
+final aiCheckStatusProvider = FutureProvider.autoDispose<AiCheckStatus>((ref) => ref.watch(techApiProvider).aiCheckStatus());
+
+final jobAiChecksProvider = FutureProvider.autoDispose.family<List<AiCheck>, int>(
+  (ref, id) => ref.watch(techApiProvider).aiChecks(id),
+);
+
 final jobEventsProvider = FutureProvider.autoDispose.family<List<JobEvent>, int>(
   (ref, id) => ref.watch(techApiProvider).allEvents(id),
 );
