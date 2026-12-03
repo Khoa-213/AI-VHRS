@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { CaretRight, ClipboardText, MagnifyingGlass, X } from '@phosphor-icons/react'
-import AdminSelect from '../../components/admin/AdminSelect'
+import { ClipboardText, MagnifyingGlass, X } from '@phosphor-icons/react'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
 import { useT } from '../../i18n'
@@ -15,7 +14,8 @@ import StaffQueue from './StaffQueue'
 
 type Scope = 'mine' | 'pool' | 'all'
 type GroupId = 'intake' | 'sketch' | 'customer' | 'production' | 'closed'
-type Stage = 'open' | GroupId
+/** The four stages an open order goes through, shown as a board of tiles above the list (owner 2026-12-03: open groups grew long and hid each other). */
+const OPEN_STAGES: GroupId[] = ['intake', 'sketch', 'customer', 'production']
 
 /** Orders by what has to happen next. Anything not listed (a draft never reaches the workshop) counts as closed. */
 const GROUPS: { id: GroupId; statuses: OrderStatus[] }[] = [
@@ -26,8 +26,7 @@ const GROUPS: { id: GroupId; statuses: OrderStatus[] }[] = [
   { id: 'closed', statuses: ['COMPLETED', 'CANCELLED', 'REJECTED'] },
 ]
 const groupOf = (o: WorkOrder): GroupId => GROUPS.find((g) => g.statuses.includes(o.status))?.id ?? 'closed'
-/** Rows per group in the overview, and per page of one group or a search. */
-const PREVIEW = 5
+/** Rows per page of one stage or a search. */
 const PAGE = 20
 const HOUR = 3_600_000
 /** An order waiting on the workshop this long is flagged. */
@@ -58,11 +57,11 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
   const user = useUser()
   const manager = isManagerRole(user?.apiRole)
   const [scope, setScope] = useState<Scope>(manager ? 'all' : 'mine')
-  const [stage, setStage] = useState<Stage>('open')
+  // null: follow the first stage that has orders, until a tile is picked.
+  const [picked, setPicked] = useState<GroupId | null>(null)
   const [q, setQ] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [filter, setFilter] = useState('ready')
-  const [closedGroups, setClosedGroups] = useState<GroupId[]>([])
   const list = useAsync(() => allWork(), [], 30000)
   const all = list.data ?? []
   const now = Date.now()
@@ -70,6 +69,7 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
   const inScope = (o: WorkOrder, s: Scope) => (s === 'pool' ? o.assignedStaffId === null : s === 'mine' ? o.assignedStaffId === user?.id : true)
   const scoped = all.filter((o) => inScope(o, scope))
   const ofGroup = (g: GroupId) => scoped.filter((o) => groupOf(o) === g)
+  const stage: GroupId = picked ?? OPEN_STAGES.find((g) => ofGroup(g).length > 0) ?? 'intake'
   // Open orders: the longest wait first. Closed ones: the newest first.
   const oldest = (a: WorkOrder, b: WorkOrder) => sentAt(a) - sentAt(b)
   const newest = (a: WorkOrder, b: WorkOrder) => sentAt(b) - sentAt(a)
@@ -92,7 +92,7 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
     return h < 1 ? t('wk.ol.justNow') : h < 24 ? t('wk.ol.hours', { n: h }) : t('wk.ol.days', { n: Math.floor(h / 24) })
   }
 
-  const pickStage = (s: Stage) => { setStage(s); setLimit(PAGE); setQ('') }
+  const pickStage = (s: GroupId) => { setPicked(s); setLimit(PAGE); setQ('') }
   const more = (left: number) => <button className="ol-more" onClick={() => setLimit((n) => n + PAGE)}>{t('wk.ol.more', { n: Math.min(PAGE, left), left })}</button>
 
   const row = (o: WorkOrder) => {
@@ -146,32 +146,6 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
         {!hits.length && <p className="ol-empty">{t('wk.ol.noMatch')}</p>}
       </section>
     )
-  } else if (stage === 'open') {
-    body = GROUPS.filter((g) => g.id !== 'closed').map((g) => {
-      const rows = ofGroup(g.id).sort(oldest)
-      const open = !closedGroups.includes(g.id)
-      const hidden = rows.length > PREVIEW
-      if (open) shown += Math.min(PREVIEW, rows.length)
-      total += rows.length
-      return (
-        <section key={g.id} className="ol-sec">
-          <h3>
-            <button className="ol-sec-head" aria-expanded={open} onClick={() => setClosedGroups((c) => (open ? [...c, g.id] : c.filter((x) => x !== g.id)))}>
-              <CaretRight size={12} weight="bold" className={open ? 'open' : ''} aria-hidden="true" />
-              <span>{t(`wk.ol.g.${g.id}`)}</span>
-              <em className={`ol-count g-${g.id}${rows.length ? '' : ' zero'}`}>{rows.length}</em>
-            </button>
-          </h3>
-          {open && (
-            <>
-              <ul>{rows.slice(0, PREVIEW).map(row)}</ul>
-              {hidden && <button className="ol-more" onClick={() => pickStage(g.id)}>{t('wk.ol.seeAll', { n: rows.length })}</button>}
-              {!rows.length && <p className="ol-empty">{t('wk.ol.empty')}</p>}
-            </>
-          )}
-        </section>
-      )
-    })
   } else {
     const rows = ofGroup(stage).sort(stage === 'closed' ? newest : oldest)
     shown = Math.min(limit, rows.length)
@@ -187,10 +161,8 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
 
   const scopes: Scope[] = manager ? ['all', 'pool'] : ['mine', 'pool']
   const openIn = (s: Scope) => all.filter((o) => inScope(o, s) && groupOf(o) !== 'closed').length
-  const stages: { id: Stage; n: number }[] = [
-    { id: 'open', n: scoped.filter((o) => groupOf(o) !== 'closed').length },
-    ...GROUPS.map((g) => ({ id: g.id, n: ofGroup(g.id).length })),
-  ]
+  const isLate = (o: WorkOrder) => waitsOnUs(o) && now - sentAt(o) >= LATE_MS
+  const closedCount = ofGroup('closed').length
 
   return (
     <Shell
@@ -206,7 +178,7 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
         </div>
       }
     >
-      <div className={`wk-layout${!manager && !id && !fulfillment ? ` staff-board${needle || stage !== 'open' ? ' staff-board-single' : ''}` : ''}`}>
+      <div className={`wk-layout${!manager && !id && !fulfillment ? ' staff-board staff-board-single' : ''}`}>
         <aside className="ol" aria-label={t('wk.queue')}>
           <div className="ol-top">
             {!fulfillment && <div className="ol-scope" role="group" aria-label={t('wk.ol.scope')}>
@@ -221,8 +193,22 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
               <input type="search" value={q} placeholder={t('wk.search')} aria-label={t('wk.search')} onChange={(e) => { setQ(e.target.value); setLimit(PAGE) }} />
               {!manager && q && <button type="button" className="ol-clear" aria-label={t('wk.ol.clearSearch')} onClick={() => { setQ(''); setLimit(PAGE) }}><X size={15} aria-hidden /></button>}
             </label>
-            {!fulfillment && <div className="ol-filter">
-              <AdminSelect label={t('wk.ol.stages')} value={stage} onChange={(value) => pickStage(value as Stage)} options={stages.map((s) => ({ value: s.id, label: list.data ? `${t(`wk.ol.g.${s.id}`)} (${s.n})` : t(`wk.ol.g.${s.id}`) }))} />
+            {!fulfillment && <div className="ol-board" role="group" aria-label={t('wk.ol.stages')}>
+              {OPEN_STAGES.map((g) => {
+                const rows = ofGroup(g)
+                const late = rows.filter(isLate).length
+                const on = !needle && stage === g
+                return (
+                  <button key={g} type="button" aria-pressed={on} className={`ol-st st-${g}${on ? ' on' : ''}${rows.length ? '' : ' zero'}`} onClick={() => pickStage(g)}>
+                    <b className="ol-st-n">{list.data ? rows.length : '–'}</b>
+                    <span className="ol-st-name">{t(`wk.ol.g.${g}`)}</span>
+                    {late > 0 && <small className="ol-st-late">{t('wk.ol.lateN', { n: late })}</small>}
+                  </button>
+                )
+              })}
+              <button type="button" aria-pressed={!needle && stage === 'closed'} className={`ol-closed${!needle && stage === 'closed' ? ' on' : ''}`} onClick={() => pickStage('closed')}>
+                {t('wk.ol.g.closed')} <span>{list.data ? closedCount : ''}</span>
+              </button>
             </div>}
 
           </div>

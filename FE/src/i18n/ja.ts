@@ -1677,6 +1677,7 @@ export const ja: Record<Key, string> = {
   "wk.ol.g.sketch": "スケッチ、見積もり",
   "wk.ol.g.customer": "お客様待ち",
   "wk.ol.g.production": "制作、配送",
+  "wk.ol.lateN": "遅れ {n} 件",
   "wk.ol.g.closed": "終了",
   "wk.ol.seeAll": "{n} 件すべて表示",
   "wk.ol.more": "さらに {n} 件表示（残り {left} 件）",

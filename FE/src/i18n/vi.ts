@@ -1678,6 +1678,7 @@ export const vi: Record<Key, string> = {
   "wk.ol.g.sketch": "Phác thảo, báo giá",
   "wk.ol.g.customer": "Chờ khách",
   "wk.ol.g.production": "Sản xuất, giao hàng",
+  "wk.ol.lateN": "{n} quá hạn",
   "wk.ol.g.closed": "Đã đóng",
   "wk.ol.seeAll": "Xem cả {n} đơn",
   "wk.ol.more": "Hiện thêm {n} đơn (còn {left})",
