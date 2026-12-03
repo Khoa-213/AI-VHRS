@@ -58,7 +58,7 @@ Mgr = Annotated[QualityService, Depends(_mgr)]
 
 @technician_router.post("/jobs/{job_id}/photos/{photo_id}/evaluate", response_model=QualityOut, status_code=status.HTTP_201_CREATED,
                         summary="Service G: so ảnh chụp bản viết với phác thảo đã duyệt (mm, độ phủ, Chamfer, Hausdorff, ảnh chồng)",
-                        responses={422: {"description": "PAPER_NOT_FOUND / NO_INK / NO_MATCH / PHOTO_UNREADABLE: ảnh không đo được, không đoán"}})
+                        responses={422: {"description": "PAPER_NOT_FOUND / PAPER_TOO_SMALL / NO_INK / NO_MATCH / PHOTO_UNREADABLE: ảnh không đo được, không đoán"}})
 def evaluate(job_id: int, photo_id: int, body: EvaluateIn, svc: Tech) -> QualityOut:
     return QualityOut(**svc.to_out(svc.evaluate(job_id, photo_id, body.page)))
 
