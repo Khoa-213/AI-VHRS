@@ -15,7 +15,7 @@ PAGE = tts.compose_text("Xin chào Việt Nam", font_name="futural", paper_size=
 
 
 def photo(page: Page, *, rot90=0, shift_mm=(0.0, 0.0), skew=1.0, noise=6.0, ink="#14213d", seed=0, size=(1500, 1900),
-          fill=0.8, centre=(0.5, 0.5), bg=(38, 42, 46), paper=None, distractor=False) -> bytes:
+          fill=0.8, centre=(0.5, 0.5), bg=(38, 42, 46), paper=None, distractor=False, wavy=0.0) -> bytes:
     """The sheet as a phone would see it. `fill`: share of the frame's smaller side the sheet spans; `paper`: BGR tint of a
     coloured sheet; `distractor`: a dark screen-like rectangle with text-like stripes elsewhere in the picture."""
     shifted = Page(page.paper_size, [Stroke([(x + shift_mm[0], y + shift_mm[1]) for x, y in s.points], s.kind) for s in page.strokes])
@@ -43,6 +43,11 @@ def photo(page: Page, *, rot90=0, shift_mm=(0.0, 0.0), skew=1.0, noise=6.0, ink=
     warped = cv2.warpPerspective(sheet, M, (W, H), flags=cv2.INTER_LINEAR)
     mask = cv2.warpPerspective(np.full((h, w), 255, np.uint8), M, (W, H))
     canvas[mask > 0] = warped[mask > 0]
+    if wavy:                                                         # a folded, curled sheet: its borders bend by +-`wavy` px
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        mx = xx + wavy * np.sin(yy / 90.0) + 0.5 * wavy * np.sin(yy / 23.0)
+        my = yy + wavy * np.sin(xx / 110.0)
+        canvas = cv2.remap(canvas, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     gx = np.linspace(0.75, 1.1, W, dtype=np.float32)[None, :, None]                      # uneven lighting
     rng = np.random.default_rng(seed)
     out = np.clip(canvas.astype(np.float32) * gx + rng.normal(0, noise, canvas.shape), 0, 255).astype(np.uint8)
@@ -104,6 +109,13 @@ def test_a_small_sheet_in_a_large_photo_is_flattened_from_the_full_size_picture(
     r = qe.evaluate(photo(PAGE, size=(3000, 4000), fill=0.3, centre=(0.6, 0.62)), PAGE, stroke_width_mm=0.6)
     assert r.code == "PASS", r.metrics
     assert r.metrics["photo_px_per_mm"] >= qe.MIN_PHOTO_PX_PER_MM and r.metrics["sheet_area_pct"] < 15
+
+
+def test_a_folded_sheet_with_wavy_borders_is_still_found():
+    # 2026-12-03, job VHRS-DA873033: a folded A4 sheet on a table, all four corners in view, was refused because its
+    # borders were a few pixels off the straight lines between the corners
+    r = qe.evaluate(photo(PAGE, wavy=6.0, bg=(60, 80, 110)), PAGE, stroke_width_mm=0.6)
+    assert r.metrics["sheet_found"] == "quad" and r.code in ("PASS", "NEEDS_REVIEW"), r.metrics
 
 
 def test_a_sheet_too_far_away_is_refused_with_its_resolution():

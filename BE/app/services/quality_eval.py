@@ -38,6 +38,7 @@ ASPECT_TOL = 0.25                       # |log(seen ratio / sheet ratio)|: persp
 MAX_EDGE_DENSITY = 0.12                 # a sheet is mostly plain paper; a screen, a keyboard or a book page is not
 BORDER_PX = 3                           # a corner this close to the frame edge was cut by the frame: not a whole sheet
 MIN_SIDE_EDGE = 0.6                     # every side of a sheet lies on a visible edge for most of its length (a shadow does not)
+EDGE_TOL = 0.006                        # ... within this share of the picture's diagonal (about 9 px on the 1200 px copy)
 MARGIN_MM = 2.0                         # the sheet's edge and its shadow are not ink
 INK_RATIO = 0.78                        # darker than 78 % of the paper around it = ink
 THRESHOLDS = {"pass": {"coverage_pct": 90.0, "chamfer_mm": 1.0, "extra_ink_pct": 10.0},
@@ -126,19 +127,34 @@ def _plain(small: np.ndarray, q: np.ndarray) -> bool:
     return float((edges[mask > 0] > 0).mean()) <= MAX_EDGE_DENSITY
 
 
-def _edged(edges: np.ndarray, q: np.ndarray) -> bool:
-    """Each of the four sides runs along an edge of the picture for most of its length: a real paper border, not a
-    shadow, a gradient or a region the thresholds happened to cut into a quadrilateral."""
-    h, w = edges.shape
+def _edge_fit(edge_dist: np.ndarray, q: np.ndarray, tol: float) -> float:
+    """The weakest side's share of points that lie within `tol` px of an edge of the picture (the corners left out:
+    they are rounded or shaded)."""
+    h, w = edge_dist.shape
+    worst = 1.0
     for i in range(4):
         a, b = q[i], q[(i + 1) % 4]
-        t = np.linspace(0.1, 0.9, 40)[:, None]                      # leave the corners out: they are rounded or shaded
+        t = np.linspace(0.1, 0.9, 40)[:, None]
         pts = np.round(a + (b - a) * t).astype(int)
         pts[:, 0] = pts[:, 0].clip(0, w - 1)
         pts[:, 1] = pts[:, 1].clip(0, h - 1)
-        if float((edges[pts[:, 1], pts[:, 0]] > 0).mean()) < MIN_SIDE_EDGE:
-            return False
-    return True
+        worst = min(worst, float((edge_dist[pts[:, 1], pts[:, 0]] <= tol).mean()))
+    return worst
+
+
+def _edged(edge_dist: np.ndarray, q: np.ndarray) -> bool:
+    """Each of the four sides runs along an edge of the picture for most of its length: a real paper border, not a
+    shadow, a gradient or a region the thresholds happened to cut into a quadrilateral. A real sheet is folded, curled
+    or wavy, so its border may be EDGE_TOL of the picture's diagonal away from the straight line between its corners
+    (2026-12-03: a folded A4 sheet was refused when only 1-2 px were allowed)."""
+    return _edge_fit(edge_dist, q, max(4.0, EDGE_TOL * float(np.hypot(*edge_dist.shape)))) >= MIN_SIDE_EDGE
+
+
+def _overlap(a: np.ndarray, b: np.ndarray) -> float:
+    """Intersection over union of two convex quadrilaterals."""
+    inter, _ = cv2.intersectConvexConvex(a.astype(np.float32), b.astype(np.float32))
+    union = cv2.contourArea(a.astype(np.float32)) + cv2.contourArea(b.astype(np.float32)) - inter
+    return float(inter / union) if union > 0 else 0.0
 
 
 def _refine(img: np.ndarray, corners: np.ndarray, channel: str, scale: float) -> np.ndarray:
@@ -223,13 +239,21 @@ def find_sheets(img: np.ndarray, sheet_mm: tuple[float, float]) -> list[Sheet]:
             if (r := _quad(c, w, h)) is not None:
                 found.append((r[0], r[1], name))
 
-    sheets: list[Sheet] = []
-    tol = 0.02 * float(np.hypot(w, h))
+    edge_dist = cv2.distanceTransform((all_edges == 0).astype(np.uint8), cv2.DIST_L2, 3)
+    # One sheet is found many times, in several channels and thresholds, with corners a little apart. Overlapping finds
+    # are the same sheet: keep the one whose four sides sit tightest on the picture's edges.
+    kept: list[tuple[np.ndarray, float, str, float]] = []
     for q, area, name in sorted(found, key=lambda x: -x[1]):
-        if any(np.abs(s.corners * f - q).max() < tol for s in sheets):
-            continue                                                # the same sheet, found again in another channel
-        if not _aspect_ok(q, ratio) or not _edged(all_edges, q) or not _plain(small, q):
+        if not _aspect_ok(q, ratio) or not _edged(edge_dist, q) or not _plain(small, q):
             continue
+        fit = _edge_fit(edge_dist, q, 2.0) + 0.5 * _edge_fit(edge_dist, q, 4.0)
+        same = next((i for i, k in enumerate(kept) if _overlap(k[0], q) > 0.7), None)
+        if same is None:
+            kept.append((q, area, name, fit))
+        elif fit > kept[same][3]:
+            kept[same] = (q, area, name, fit)
+    sheets: list[Sheet] = []
+    for q, area, name, _ in sorted(kept, key=lambda k: -k[1]):
         full = _refine(img, q / f, name, 1.0 / f)
         s = sorted(_sides(full))
         px_mm = min(s[0] / min(sheet_mm), s[2] / max(sheet_mm))     # the shorter of each pair of sides: the far edge counts
