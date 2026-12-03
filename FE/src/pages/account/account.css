@@ -199,8 +199,8 @@
 /* ---------- states, split by who has the next move (owner, 2026-12-03) ----------
    Owner's second pass: "too many icons, it looks made by AI; simple but effective, only effects". So: no icons, no
    gradients on the cards; type, one small colour mark per group, and motion on interaction only.
-   Group colours: pink = waits for you, blue = with the workshop, green = done, violet = drafts, grey = closed. */
-.ac{--g-action:var(--brand-c,#f291ae);--g-workshop:var(--brand-a,#729dff);--g-done:var(--good);--g-closed:var(--t5);--g-draft:var(--brand-b,#ad83f5)}
+   Group marks: ink/white = waits for you (it pulses), grey = with the workshop, green = done, light grey = drafts and closed. */
+.ac{--g-action:var(--t1);--g-workshop:var(--t3);--g-done:var(--good);--g-closed:var(--t5);--g-draft:var(--t4)}
 .ac-row--action,.ac-stat--action,.ac-tab--action{--g:var(--g-action)}
 .ac-row--workshop,.ac-stat--workshop,.ac-tab--workshop{--g:var(--g-workshop)}
 .ac-row--done,.ac-stat--done,.ac-tab--done{--g:var(--g-done)}

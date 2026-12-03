@@ -4,15 +4,15 @@
 
 @property --oa-border-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
 /* The panel's border runs like the sign-in card's (sign-in-dialog.css): a light orbits a soft gradient ring. */
-.oa{--oa-fill:color-mix(in srgb,var(--t1) 4.5%,var(--surface));position:relative;display:flex;flex-direction:column;min-width:0;border:2px solid transparent;border-radius:28px;overflow:hidden;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--oa-border-angle),transparent 0deg 245deg,#729dff55 275deg,#ad83f5 308deg,#f291ae 330deg,#fff3fb 346deg,#fff 352deg,transparent 357deg 360deg) border-box,linear-gradient(135deg,#729dff66,#ad83f566,#f291ae66) border-box;box-shadow:0 0 16px #ad83f51f,0 18px 40px -24px rgba(10,13,18,.35);animation:oa-border-orbit 4s linear infinite,oa-border-glow 4s ease-in-out infinite}
+.oa{--oa-fill:color-mix(in srgb,var(--t1) 4.5%,var(--surface));position:relative;display:flex;flex-direction:column;min-width:0;border:2px solid transparent;border-radius:28px;overflow:hidden;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--oa-border-angle),transparent 0deg 245deg,color-mix(in srgb,var(--run-1) 33%,transparent) 275deg,var(--run-2) 308deg,var(--run-3) 330deg,var(--run-glint) 346deg,var(--run-head) 352deg,transparent 357deg 360deg) border-box,linear-gradient(135deg,color-mix(in srgb,var(--run-1) 40%,transparent),color-mix(in srgb,var(--run-2) 40%,transparent),color-mix(in srgb,var(--run-3) 40%,transparent)) border-box;box-shadow:0 0 16px color-mix(in srgb,var(--run-2) 12%,transparent),0 18px 40px -24px rgba(10,13,18,.35);animation:oa-border-orbit 4s linear infinite,oa-border-glow 4s ease-in-out infinite}
 @keyframes oa-border-orbit{to{--oa-border-angle:360deg}}
-@keyframes oa-border-glow{0%,100%{box-shadow:0 0 12px #729dff26,0 18px 40px -24px rgba(10,13,18,.35)}50%{box-shadow:0 0 22px #ad83f540,0 0 38px #f291ae1f,0 18px 40px -24px rgba(10,13,18,.35)}}
+@keyframes oa-border-glow{0%,100%{box-shadow:0 0 12px color-mix(in srgb,var(--run-1) 15%,transparent),0 18px 40px -24px rgba(10,13,18,.35)}50%{box-shadow:0 0 22px color-mix(in srgb,var(--run-2) 25%,transparent),0 0 38px color-mix(in srgb,var(--run-3) 12%,transparent),0 18px 40px -24px rgba(10,13,18,.35)}}
 @media (prefers-reduced-motion:reduce){.oa{animation:none}}
 .oa-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* Header: avatar, title and the conversation's name, icon actions. */
 .oa-head{display:flex;align-items:center;gap:10px;padding:14px 14px 8px 18px;color:var(--t1)}
-.oa-avatar{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--btn-inv-bg);color:var(--accent-pop);font-size:18px;box-shadow:0 0 0 4px color-mix(in srgb,var(--t1) 6%,transparent)}
+.oa-avatar{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--btn-inv-bg);color:var(--btn-inv-fg);font-size:18px;box-shadow:0 0 0 4px color-mix(in srgb,var(--t1) 6%,transparent)}
 .oa-avatar--sm{width:30px;height:30px;font-size:15px;box-shadow:none}
 .oa-head-text{flex:1;display:flex;flex-direction:column;min-width:0;line-height:1.3}
 .oa-head-text b{font-size:15px;font-weight:600}
@@ -82,7 +82,7 @@
 /* Suggestions on an empty chat. */
 .oa-try{display:flex;flex-wrap:wrap;gap:8px;padding-left:40px}
 .oa-suggest{display:flex;align-items:center;gap:8px;max-width:100%;padding:6px 14px 6px 6px;border:0;border-radius:999px;background:var(--oa-fill);color:var(--t2);font-family:inherit;font-size:13.5px;font-weight:500;line-height:1.4;text-align:left;cursor:pointer;transition:background .15s,color .15s}
-.oa-suggest:hover:not(:disabled){background:color-mix(in srgb,#ad83f5 14%,var(--oa-fill));color:var(--t1)}
+.oa-suggest:hover:not(:disabled){background:color-mix(in srgb,var(--run-2) 14%,var(--oa-fill));color:var(--t1)}
 .oa-suggest:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
 .oa-suggest:disabled{opacity:.5;cursor:not-allowed}
 .oa-suggest-icon{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:6px;box-sizing:border-box;border-radius:50%;background:var(--surface);color:var(--t2)}
@@ -190,7 +190,7 @@
 .oa-link:disabled{opacity:.5;cursor:not-allowed}
 
 .oa-composer{display:flex;flex-direction:column;border-radius:22px;background:var(--oa-fill);transition:background .15s,box-shadow .15s}
-.oa-composer:focus-within{background:var(--surface);box-shadow:0 0 0 1.5px #ad83f580,0 0 0 5px #ad83f51f}
+.oa-composer:focus-within{background:var(--surface);box-shadow:0 0 0 1.5px color-mix(in srgb,var(--run-2) 50%,transparent),0 0 0 5px color-mix(in srgb,var(--run-2) 12%,transparent)}
 .oa-composer.busy{opacity:.7}
 .oa-chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px 0}
 .oa-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 4px 3px 10px;border-radius:999px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text);font-size:12px;font-weight:700}
@@ -381,7 +381,7 @@
 
 /* The writing styles an answer looked up: one row that opens them as pictures (the "Change style" dialog). */
 .oa-styles{display:flex;align-items:center;gap:12px;width:100%;margin-top:8px;padding:8px 18px 8px 8px;border:0;border-radius:999px;background:var(--oa-fill);color:var(--t1);font:inherit;text-align:left;cursor:pointer;transition:background .15s}
-.oa-styles:hover:not(:disabled){background:color-mix(in srgb,#ad83f5 14%,var(--oa-fill))}
+.oa-styles:hover:not(:disabled){background:color-mix(in srgb,var(--run-2) 14%,var(--oa-fill))}
 .oa-styles:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .oa-styles:disabled{opacity:.6;cursor:default}
 .oa-styles-icon{flex:none;width:36px;height:36px;padding:7px;box-sizing:border-box;border-radius:50%;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text)}
