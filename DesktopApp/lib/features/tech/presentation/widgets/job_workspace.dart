@@ -343,7 +343,10 @@ Widget _refPlaceholder(String text) => Container(
 /// thumbnails that open large. For comparison only; the robot writes the final sketch.
 class CustomerOriginalCard extends ConsumerWidget {
   final int jobId;
-  const CustomerOriginalCard({super.key, required this.jobId});
+
+  /// The line under the pictures: the job workspace points at the final sketch above, QC at the product photos.
+  final String hintKey;
+  const CustomerOriginalCard({super.key, required this.jobId, this.hintKey = 'dk.orig.hint'});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -381,7 +384,7 @@ class CustomerOriginalCard extends ConsumerWidget {
           body,
           if (o != null && !o.isEmpty) ...[
             const SizedBox(height: 10),
-            Text(t('dk.orig.hint'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
+            Text(t(hintKey), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
           ],
         ],
       ),
