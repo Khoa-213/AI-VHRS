@@ -69,10 +69,15 @@
 .ws.ws-manager .mgr-table tr.on>*{background:var(--acc-soft)}
 
 /* line chart (the Staff dashboard drawing) */
-.ws.ws-manager .mgr-chart{display:flex;flex-direction:column;gap:12px}
-.ws.ws-manager .mgr-chart svg{display:block;width:100%;height:auto;min-height:150px}
-.ws.ws-manager .mgr-chart .readout{min-height:20px;margin:0;font-size:13px;font-weight:600;color:var(--ink2)}
-.ws.ws-manager .mgr-chart circle.on{stroke:var(--card);stroke-width:2}
+.ws.ws-manager .mgr-chart{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
+.ws.ws-manager .mgr-chart-fig{position:relative;flex:1;min-height:220px}
+.ws.ws-manager .mgr-chart-fig>svg{position:absolute;inset:0;display:block;overflow:visible}
+.ws.ws-manager .mgr-chart-fig text{font-size:11px;fill:var(--ink3);font-variant-numeric:tabular-nums}
+.ws.ws-manager .mgr-chart-band{outline:none;cursor:crosshair}
+.ws.ws-manager .mgr-chart-band:focus-visible{fill:color-mix(in srgb,var(--staff-focus) 10%,transparent)}
+.ws.ws-manager .mgr-chart-tip{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;gap:1px;padding:6px 10px;border-radius:9px;background:var(--ink);color:var(--card);font-size:12px;line-height:1.35;white-space:nowrap;pointer-events:none;box-shadow:0 6px 18px rgba(16,20,40,.18)}
+.ws.ws-manager .mgr-chart-tip b{font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+.ws.ws-manager .mgr-chart-tip span{opacity:.75}
 
 /* robots */
 .ws.ws-manager .mgr-robots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px}
@@ -192,3 +197,21 @@
 .mgr-reason:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
 .mgr-reason:focus-visible { outline: 2px solid var(--navy, #1f3a8a); outline-offset: 2px; }
 .mgr-reason:disabled { opacity: .5; cursor: default; }
+
+/* Dashboard lower board (owner 2026-12-03): no holes between boxes. Row A: the to-do list beside a stack of today's jobs and
+   the robots, both columns ending together. Row B: three panels of one height. */
+.ws.ws-manager .mgr-dash-a{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.ws.ws-manager .mgr-dash-side{display:flex;flex-direction:column;gap:18px;min-width:0}
+/* Long lists of today's jobs and robots no longer stretch the row (owner 2026-12-03): the to-do list sets the row's height,
+   the stack takes that height (at least 520px) and each list scrolls inside its panel. */
+@media(min-width:901px){
+.ws.ws-manager .mgr-dash-side{contain:size;min-height:520px}
+.ws.ws-manager .mgr-dash-side>.panel{flex:1 1 auto;min-height:190px}
+.ws.ws-manager .mgr-dash-side .list{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;margin-right:-8px;padding-right:8px}
+}
+@media(max-width:900px){.ws.ws-manager .mgr-dash-side .list{max-height:350px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}}
+/* The last rows fade out so a cut-off list reads as "scroll for more"; the fade sits in the bottom 36px only. */
+.ws.ws-manager .mgr-dash-side .list{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 36px),transparent);padding-bottom:24px}
+.ws.ws-manager .mgr-dash-b{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:stretch}
+@media(max-width:1280px){.ws.ws-manager .mgr-dash-b{grid-template-columns:repeat(2,minmax(0,1fr))}.ws.ws-manager .mgr-dash-b>.panel:last-child{grid-column:1 / -1}}
+@media(max-width:900px){.ws.ws-manager .mgr-dash-a,.ws.ws-manager .mgr-dash-b{grid-template-columns:1fr}}

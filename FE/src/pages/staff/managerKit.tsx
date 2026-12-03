@@ -1,11 +1,11 @@
 import { CheckCircle, Info, PauseCircle, PencilLine, Warning, WarningOctagon, WifiSlash } from '@phosphor-icons/react'
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useT } from '../../i18n'
 import type { RobotStatus } from '../../services/robot'
 
 /**
  * Building blocks of the Manager screens in the Staff frame (`staff-ui.css`, `staff-theme.css`, `manager-ui.css`): panels,
- * workshop chips, the Staff period switch and the Staff line chart with its data table. Colours come from theme tokens only.
+ * workshop chips, the Staff period switch and the Staff area chart with its data table. Colours come from theme tokens only.
  */
 
 /** Workshop chip tones (`ws.css`, re-coloured for dark mode by `staff-theme.css`), plus `navy` for the Staff accent. */
@@ -70,52 +70,111 @@ export function Period<T extends string | number | boolean>({ options, value, on
 
 export interface Point { label: string; long: string; value: number; readout: string }
 
+/** A round top for the value axis: 2 × (1, 2 or 5 × 10^k), never below 2 so counts get whole-number ticks. */
+function niceTop(v: number) {
+  const half = Math.max(1, v / 2)
+  const mag = 10 ** Math.floor(Math.log10(half))
+  return 2 * ([1, 2, 5, 10].find((m) => m * mag >= half) ?? 10) * mag
+}
+
 /**
- * The Staff dashboard's line chart (ink line over the accent area). Each point takes focus and shows its value above the
- * chart; `Show table` opens the same numbers, so the chart is never the only way to read them.
+ * The Manager's area chart (owner 2026-12-03, option B of the preview: smooth line over a fading gradient, a crosshair and a
+ * value bubble on hover). It is drawn at the box's real pixel size, so labels stay 11px at every width, and it grows to the
+ * height its panel gives it. Each day is a focusable band that shows its value; `Show table` opens the same numbers, so the
+ * chart is never the only way to read them.
  */
 export function LineChart({ points, caption, column, locale }: { points: Point[]; caption: string; column: string; locale: string }) {
   const t = useT()
   const [hi, setHi] = useState<number | null>(null)
+  const [box, setBox] = useState({ w: 0, h: 0 })
+  const fig = useRef<HTMLDivElement>(null)
+  const grad = `mgr-area-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
+  useEffect(() => {
+    const el = fig.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   const n = points.length
+  const { w: W, h: H } = box
   const max = Math.max(...points.map((p) => p.value), 0)
   const min = Math.min(...points.map((p) => p.value), 0)
-  const top = max <= 0 ? 2 : max
-  const span = top - min || 1
-  const x = (i: number) => (n === 1 ? 360 : 40 + (i * 640) / (n - 1))
-  const y = (v: number) => 194 - ((v - min) / span) * 148
-  const line = `M${points.map((p, i) => `${x(i)},${y(p.value)}`).join(' L')}`
-  const every = Math.max(1, Math.ceil(n / 7))
+  const top = niceTop(max)
+  const bottom = min < 0 ? -niceTop(-min) : 0
+  const ticks = bottom < 0 ? [top, 0, bottom] : [top, top / 2, 0]
+  const tickText = (v: number) => v.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 1 })
+  const L = 8 + Math.max(...ticks.map((v) => tickText(v).length)) * 7, R = 10, T = 12, B = 28
+  const pw = Math.max(1, W - L - R), ph = Math.max(1, H - T - B)
+  const x = (i: number) => (n === 1 ? L + pw / 2 : L + (i * pw) / (n - 1))
+  const y = (v: number) => T + ph - ((v - bottom) / (top - bottom)) * ph
+  // Control points level with each end: the curve is smooth and never dips past a value it passes through.
+  const line = points.map((p, i) => {
+    if (!i) return `M${x(0)},${y(p.value)}`
+    const mx = (x(i) - x(i - 1)) / 2
+    return `C${x(i - 1) + mx},${y(points[i - 1].value)} ${x(i) - mx},${y(p.value)} ${x(i)},${y(p.value)}`
+  }).join('')
+  const most = Math.max(2, Math.floor(pw / 64))
+  const every = Math.max(1, Math.ceil(n / most))
   const shown = hi === null ? null : points[hi]
-  const scale = (k: number) => top - (span * k) / 2
+  const band = n > 1 ? pw / (n - 1) : pw
+
   return (
     <div className="mgr-chart">
-      <p className="readout" aria-live="polite">{shown ? `${shown.long}: ${shown.readout}` : ' '}</p>
-      <svg viewBox="0 0 720 240" role="group" aria-label={caption}>
-        {[0, 1, 2].map((k) => (
-          <g key={k}>
-            <path d={`M40 ${46 + k * 74}H680`} stroke="var(--line)" />
-            <text x="0" y={50 + k * 74} fill="var(--ink3)" fontSize="11">{Math.round(scale(k)).toLocaleString(locale, { notation: 'compact' })}</text>
-          </g>
-        ))}
-        {n > 1 && <path d={`${line} L${x(n - 1)},${y(min)} L${x(0)},${y(min)} Z`} fill="var(--acc-soft)" />}
-        {n > 1 && <path d={line} fill="none" stroke="var(--ink)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
-        {points.map((p, i) => (i % every === 0 || i === n - 1
-          ? <text key={`l${i}`} x={x(i)} y="226" textAnchor="middle" fontSize="11" fill="var(--ink3)">{p.label}</text>
-          : null))}
-        {points.map((p, i) => (
-          <circle
-            key={i}
-            cx={x(i)} cy={y(p.value)} r={hi === i ? 6 : 4}
-            className={hi === i ? 'on' : undefined}
-            fill="var(--ink)"
-            tabIndex={0}
-            aria-label={`${p.long}: ${p.readout}`}
-            onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)}
-            onFocus={() => setHi(i)} onBlur={() => setHi(null)}
-          />
-        ))}
-      </svg>
+      <p className="staff-sr" aria-live="polite">{shown ? `${shown.long}: ${shown.readout}` : ''}</p>
+      <div className="mgr-chart-fig" ref={fig}>
+        {W > 0 && (
+          <svg width={W} height={H} role="group" aria-label={caption}>
+            <defs>
+              <linearGradient id={grad} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stopColor="var(--staff-series-2)" stopOpacity=".32" />
+                <stop offset="1" stopColor="var(--staff-series-2)" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {ticks.map((v) => (
+              <g key={v}>
+                <path d={`M${L} ${y(v)}H${W - R}`} stroke="var(--line)" strokeDasharray={v === bottom ? undefined : '3 4'} />
+                <text x={L - 8} y={y(v) + 4} textAnchor="end">{tickText(v)}</text>
+              </g>
+            ))}
+            {n > 1 && <path d={`${line}L${x(n - 1)},${y(bottom)}L${x(0)},${y(bottom)}Z`} fill={`url(#${grad})`} />}
+            {n > 1 && <path d={line} fill="none" stroke="var(--staff-series-2)" strokeWidth="2.25" strokeLinecap="round" />}
+            {points.map((p, i) => ((n - 1 - i) % every === 0
+              ? <text key={`l${i}`} x={x(i)} y={H - 8} textAnchor={n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'}>{p.label}</text>
+              : null))}
+            {shown && hi !== null && (
+              <g className="mgr-chart-hi" aria-hidden>
+                <path d={`M${x(hi)} ${T}V${y(bottom)}`} stroke="var(--ink3)" strokeDasharray="3 3" />
+                <circle cx={x(hi)} cy={y(shown.value)} r="5" fill="var(--card)" stroke="var(--staff-series-2)" strokeWidth="2.5" />
+              </g>
+            )}
+            {n === 1 && hi === null && <circle cx={x(0)} cy={y(points[0].value)} r="4" fill="var(--staff-series-2)" />}
+            {points.map((p, i) => (
+              <rect
+                key={`h${i}`}
+                className="mgr-chart-band"
+                x={Math.max(L, x(i) - band / 2)} y={T}
+                width={Math.min(x(i) + band / 2, W - R) - Math.max(L, x(i) - band / 2)} height={ph}
+                fill="transparent"
+                tabIndex={0}
+                aria-label={`${p.long}: ${p.readout}`}
+                onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)}
+                onFocus={() => setHi(i)} onBlur={() => setHi(null)}
+              />
+            ))}
+          </svg>
+        )}
+        {shown && hi !== null && W > 0 && (
+          <div
+            className="mgr-chart-tip"
+            aria-hidden
+            style={{ left: Math.min(Math.max(x(hi), 70), W - 70), top: y(shown.value) - 12 }}
+          >
+            <b>{shown.readout}</b><span>{shown.long}</span>
+          </div>
+        )}
+      </div>
       <details className="staff-chart-data">
         <summary>{t('adm.viz.table')}</summary>
         <table>
