@@ -233,10 +233,10 @@ class SketchWorkService:
                                {"edited_strokes": summary["edited"], "current_revision_id": current.id,
                                 "by": {k: summary[k] for k in geo.EDITORS},
                                 "edits": len(ops), "reapplicable_edits": back})
-        if order.order_type == OrderType.OT1_COPY_RESTORE and photo_gate.enforced(self.catalog):
+        if order.order_type == OrderType.OT1_COPY_RESTORE:      # the gate (Admin switch) and what AI + system agreed on
             photos = sorted((r for r in OrderRepository(self.session).inputs(order.id)
                              if r.kind == OrderInputKind.ORIGINAL_IMAGE), key=lambda r: (r.sort_order, r.id))
-            photo_gate.refuse((n, r.quality_result) for n, r in enumerate(photos, 1))     # 422 PHOTO_UNUSABLE
+            photo_gate.refuse(((n, r.quality_result) for n, r in enumerate(photos, 1)), gate_on=photo_gate.enforced(self.catalog))     # 422 PHOTO_UNUSABLE
         paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
         gen = run_engine(self.session, self._store(), order, paper_size=paper.sheet if paper else "A4", seed=None)
         regions = gen.regions if order.order_type == OrderType.OT1_COPY_RESTORE else None

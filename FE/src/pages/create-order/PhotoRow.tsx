@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useT } from '../../i18n'
-import { cropOf, getInputFileUrl, photoBlocking, photoIssues, type CropBox, type OrderInput } from '../../services/orders'
+import { cropOf, getInputFileUrl, photoAiNotes, photoBlocking, photoIssues, type CropBox, type OrderInput } from '../../services/orders'
 
 const num = (v: unknown): number | null => (typeof v === 'number' ? v : null)
 
@@ -43,6 +43,7 @@ export default function PhotoRow({
   const q = input.quality
   const blocks = photoBlocking(input)
   const issues = blocks.length ? [] : photoIssues(input)           // a refused photo says why once, in the red block
+  const aiNotes = blocks.length ? [] : photoAiNotes(input)         // the AI's own findings, when they did not refuse the photo
   const rot = input.rotation
   const swap = rot === 90 || rot === 270
   const W = nat ? (swap ? nat.h : nat.w) : 1
@@ -87,6 +88,14 @@ export default function PhotoRow({
           <b>{t('co.quality.title')}</b>
           <ul>{issues.map((code) => <li key={code}>{t(`co.quality.${code}`)}</li>)}</ul>
           <span>{t('co.quality.still')}</span>
+        </div>
+      )}
+
+      {aiNotes.length > 0 && (
+        <div className="co-quality" role="status">
+          <b>{t('co.ai.title')}</b>
+          <ul>{aiNotes.map((note) => <li key={note}>{note}</li>)}</ul>
+          <span>{t('co.ai.still')}</span>
         </div>
       )}
 

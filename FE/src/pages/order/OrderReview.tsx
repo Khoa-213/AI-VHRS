@@ -23,6 +23,9 @@ import StrayMoney from './StrayMoney'
 import PrivacyDialog from './PrivacyDialog'
 import FulfillmentStatus from './FulfillmentStatus'
 import ReviewPanel from './ReviewPanel'
+import SheetDesk from './SheetDesk'
+import { PenCard } from '../create-order/PenShelf'
+import { InkCard } from '../create-order/InkShelf'
 import './order.css'
 
 /** Statuses from the first payment step on: an order in one of them can have payments, so it can have money to send back. */
@@ -129,9 +132,10 @@ export default function OrderReview({ id }: { id: string | null }) {
   const rows = [
     { k: t('ov.type'), v: t(`ot.${order.type}`) },
     { k: t('or.contentRow'), v: content },
-    { k: t('or.paper'), v: order.workshopSuggest && !paper ? t('co.sum.suggest') : paper?.name ?? '–' },
-    { k: t('or.pen'), v: pen?.name ?? '–' },
-    { k: t('or.ink'), v: ink?.name ?? '–' },
+    { k: t('or.paper'), v: order.workshopSuggest && !paper ? t('co.sum.suggest') : paper?.name ?? '–', swatch: paper?.toneHex ?? (paper ? '#fbfaf5' : undefined) },
+    // Pointing at the pen or the ink shows it as the shelf of Create Order does: the pen writes its line, the ink drops.
+    { k: t('or.pen'), v: pen?.name ?? '–', peek: pen ? <PenCard widthMm={pen.strokeWidthMm} badge={`${pen.strokeWidthMm} mm`} /> : undefined },
+    { k: t('or.ink'), v: ink?.name ?? '–', swatch: ink?.hex ?? undefined, peek: ink ? <InkCard hex={ink.hex} /> : undefined },
     { k: t('or.qty'), v: String(order.quantity) },
     ...(order.note ? [{ k: t('co.sum.note'), v: order.note }] : []),
     { k: t(order.total !== null ? 'or.total' : 'ov.estimate'), v: money(order) },
@@ -217,9 +221,9 @@ export default function OrderReview({ id }: { id: string | null }) {
                 )}
               </div>
             ) : (
-              <div className="or-stage">
+              <SheetDesk>
                 <OrderPreview order={order} sketchUrls={quotation?.sketch?.imageUrls} inkColor={ink?.hex} viewer="customer" />
-              </div>
+              </SheetDesk>
             )}
 
             {quotation?.sketch && (
@@ -278,7 +282,7 @@ export default function OrderReview({ id }: { id: string | null }) {
 
               {status === 'SUBMITTED' && (
                 <>
-                  <div className="vh-callout vh-callout--amber"><b>{t('or.pendingTitle')}</b><span>{t('or.pendingBody')}</span></div>
+                  <div className="vh-callout vh-callout--amber ov-live"><b>{t('or.pendingTitle')}</b><span>{t('or.pendingBody')}</span></div>
                   {cancelBlock}
                 </>
               )}

@@ -89,6 +89,22 @@ def _apply_orientation(img: np.ndarray, rotation_deg: int, crop_box: dict[str, A
     return img
 
 
+def oriented_jpeg(data: bytes, rotation_deg: int = 0, crop_box: dict[str, Any] | None = None) -> bytes:
+    """The customer's photo as the order uses it (turned, then cut to the crop box, like `analyze_image`), in colour, at
+    most `MAX_SIDE_PX` on its long side, as JPEG: for people to look at, not to measure."""
+    img = image_guard.decode(data, cv2.IMREAD_COLOR)
+    if img is None:
+        raise AppError(422, "INVALID_IMAGE", "Không đọc được ảnh.")
+    img = _apply_orientation(img, rotation_deg, crop_box)
+    scale = MAX_SIDE_PX / max(img.shape[:2])
+    if scale < 1:
+        img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if not ok:
+        raise AppError(422, "INVALID_IMAGE", "Không đọc được ảnh.")
+    return buf.tobytes()
+
+
 def _estimate_chars(gray: np.ndarray) -> tuple[int, int, int]:
     """Return (low, high, point estimate) of the number of letters."""
     h, w = gray.shape

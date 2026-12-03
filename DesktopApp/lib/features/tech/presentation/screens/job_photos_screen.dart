@@ -15,6 +15,7 @@ import '../../data/tech_api.dart';
 import '../../domain/job.dart';
 import '../../i18n/tech_strings.dart';
 import '../widgets/job_flow.dart';
+import '../widgets/job_ai_check.dart';
 import '../widgets/job_quality.dart';
 import '../widgets/job_widgets.dart';
 import '../widgets/tech_shell.dart';
@@ -79,13 +80,25 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
     });
     final kind = _kind;
     setState(() => _pending = (key: ticket.photoKey, kind: kind));
-    await api.registerPhoto(widget.jobId, photoKey: ticket.photoKey, kind: kind);
+    final photo = await api.registerPhoto(widget.jobId, photoKey: ticket.photoKey, kind: kind);
     if (mounted) {
       setState(() {
         _pending = null;
         _progress = null;
       });
     }
+    _askAi(photo.id);
+  }
+
+  /// When the Admin has the AI check on, the new photo is looked at at once, so a bad one is taken again on the spot.
+  /// In the background: a failure only leaves the photo unchecked (the AI card can ask again).
+  void _askAi(int photo) {
+    final status = ref.read(aiCheckStatusProvider).valueOrNull;
+    if (status == null || !status.available) return;
+    final api = ref.read(techApiProvider);
+    api.aiCheck(widget.jobId, photo).then((_) {}, onError: (_) {}).whenComplete(() {
+      if (mounted) ref.invalidate(jobAiChecksProvider(widget.jobId));
+    });
   }
 
   Future<void> _pickFile() async {
@@ -307,6 +320,8 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
         if (photos.isNotEmpty) ...[
           const SizedBox(height: 16),
           JobQualityCard(jobId: id, photos: photos, disabled: blocked),
+          const SizedBox(height: 16),
+          JobAiCheckCard(jobId: id, photos: photos, disabled: blocked),
         ],
         if (photosQ.hasValue && !photosQ.hasError && photos.isEmpty)
           EmptyCard(title: t('td.flow.photos'), body: t('td.flow.noPhotos')),

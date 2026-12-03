@@ -163,8 +163,26 @@ function logFailure(method: string, path: string, e: ApiError) {
   console.warn(`[api] ${method} ${path} -> ${e.status} ${e.code}`, e.message, e.details ?? '')
 }
 
+/**
+ * GETs that are already on their way, by path and token (speed review 2026-12-03): when two parts of a screen ask for the
+ * same thing at once (the sidebar counts and the page, two panels of the schedule), the request goes out once. Each caller
+ * gets its own copy of the answer, so one caller changing it cannot touch another's.
+ */
+const inFlight = new Map<string, Promise<unknown>>()
+
 /** JSON request. Resolves to `undefined` for empty answers (204). */
-export async function api<T = unknown>(path: string, opts: Options = {}): Promise<T> {
+export function api<T = unknown>(path: string, opts: Options = {}): Promise<T> {
+  if ((opts.method ?? 'GET') !== 'GET' || opts.body !== undefined) return request<T>(path, opts)
+  const key = `${opts.auth === false ? '-' : opts.token ?? getTokens()?.access ?? ''} ${path}`
+  let p = inFlight.get(key)
+  if (!p) {
+    p = request(path, opts).finally(() => inFlight.delete(key))
+    inFlight.set(key, p)
+  }
+  return p.then((v) => (v === undefined ? v : structuredClone(v)) as T)
+}
+
+async function request<T>(path: string, opts: Options): Promise<T> {
   let res = await send(path, opts)
   const canRefresh = (opts.auth ?? true) && !opts.token && getTokens() !== null
   if (res.status === 401 && canRefresh) {
@@ -248,12 +266,12 @@ export function authErrorKey(e: unknown): string {
  * read them all before sorting, or a new row never shows.
  */
 export async function allPages<T>(load: (page: number) => Promise<{ items: T[]; total: number }>, pageSize: number): Promise<T[]> {
-  const out: T[] = []
-  for (let page = 1; ; page++) {
-    const r = await load(page)
-    out.push(...r.items)
-    if (!r.items.length || page * pageSize >= r.total) return out
-  }
+  const first = await load(1)
+  if (!first.items.length || pageSize >= first.total) return first.items
+  // The first page tells how many there are: the rest are asked for together instead of one after the other.
+  const pages = Math.ceil(first.total / pageSize)
+  const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => load(i + 2)))
+  return [first.items, ...rest.map((r) => r.items)].flat()
 }
 
 /** Newest first by the given ISO timestamp (missing ones last), then by id, newest first. */

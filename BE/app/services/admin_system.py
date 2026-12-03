@@ -126,6 +126,10 @@ SPECS: dict[str, Spec] = {
     "ot1_photo_gate": Spec(_bool, True, "Chặn ảnh không phục dựng được ngay khi khách đặt đơn chép lại (OT-1)"),
     "htr_enabled": Spec(_bool, False, "Bật đọc chữ trên ảnh thư (OT-1) bằng AI để gợi ý chữ cho từng vùng"),
     "htr_daily_pages": Spec(_int(0, 100_000), 100, "Số trang ảnh AI đọc tối đa mỗi ngày (toàn hệ thống)"),
+    # owner 2026-12-03: AI looks at photos (services/photo_ai.py, services/quality_ai.py); suggestions only, both count
+    # against htr_daily_pages
+    "photo_ai_check_enabled": Spec(_bool, False, "Bật AI kiểm tra ảnh khách tải lên (chất lượng ảnh; OT-2: chữ cái và dấu còn thiếu trong mẫu)"),
+    "qc_ai_enabled": Spec(_bool, False, "Bật AI kiểm tra ảnh thành phẩm của kỹ thuật viên (chất lượng ảnh, nhãn ảnh, chữ so với nội dung đơn)"),
 }
 TOGGLEABLE_INTEGRATIONS = ("GHN",)        # the only flag of integrations_enabled the code reads
 

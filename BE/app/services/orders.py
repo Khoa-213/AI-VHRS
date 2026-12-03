@@ -425,7 +425,12 @@ class OrderService:
         # MSG04: the other findings only warn (BR-04); a refused photo is a warning as well
         row.is_quality_warning = result.warning or bool(row.quality_result["blocking"])
 
-    def confirm_upload(self, order_id: int, input_id: int) -> OrderInput:
+    def _ai_check(self, order: Order, row: OrderInput) -> None:
+        """Owner 2026-12-03: the AI looks at the photo by itself, with the customer's consent (`services/photo_ai.py`)."""
+        from app.services.photo_ai import PhotoAiService
+        PhotoAiService(self.session, self.customer, self.storage, ip=self.ip).auto(order, row)
+
+    def confirm_upload(self, order_id: int, input_id: int, *, ai_consent: bool = False) -> OrderInput:
         order = self._get_editable(order_id)
         row = self.orders.input(order.id, input_id)
         if row is None or row.kind not in IMAGE_KINDS or not row.file_url:
@@ -441,6 +446,8 @@ class OrderService:
             raise AppError(422, "INVALID_FILE", "File phải là jpg, png hoặc pdf và không quá dung lượng cho phép.")
         row.mime_type, row.file_size_bytes = real_mime, len(data)
         self._analyse_row(order, row, data)
+        if ai_consent:
+            self._ai_check(order, row)
         self._touch_and_price(order)
         return row
 
@@ -454,9 +461,12 @@ class OrderService:
         if "crop_box" in changes:
             row.crop_box = changes["crop_box"]
         if row.quality_result is not None and row.file_url:   # already uploaded: re-run the analysis
+            consented = bool(row.quality_result.get("ai_consent"))
             data = self._read_object(row.file_url)
             if data is not None:
                 self._analyse_row(order, row, data)
+                if consented:                                 # the AI's answer was about the photo as it was
+                    self._ai_check(order, row)
         self._touch_and_price(order)
         return row
 
@@ -493,8 +503,10 @@ class OrderService:
         t = order.order_type
         if t == OrderType.OT1_COPY_RESTORE and OrderInputKind.ORIGINAL_IMAGE not in kinds:
             problems.append({"field": "inputs", "message": "Vui lòng tải ảnh bản gốc."})
-        if t == OrderType.OT1_COPY_RESTORE and photo_gate.enforced(self.catalog):
-            problems.extend(photo_gate.problems(self._numbered_photos(inputs)))
+        if t in (OrderType.OT1_COPY_RESTORE, OrderType.OT2_LEARNED_STYLE):
+            # OT-1: the photo gate (Admin switch) and, for both, what the AI and the system agreed on (owner 2026-12-03)
+            gate_on = t == OrderType.OT1_COPY_RESTORE and photo_gate.enforced(self.catalog)
+            problems.extend(photo_gate.problems(self._numbered_photos(inputs), gate_on=gate_on))
         if t == OrderType.OT2_LEARNED_STYLE:
             texts = [r for r in inputs if r.kind == OrderInputKind.TEXT_CONTENT]
             has_style = any(r.handwriting_style_id for r in texts)

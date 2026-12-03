@@ -103,6 +103,26 @@ class TechApi {
   /// The sketch, materials and instructions beside the steps. Read only: unlike the package it logs no download.
   Future<JobReference> reference(int id) async => JobReference.fromJson(await _get('${_job(id)}/reference'));
 
+  /// What the customer sent with the order: their sketch and original photos (read only).
+  Future<CustomerOriginal> customerOriginal(int id) async =>
+      CustomerOriginal.fromJson(await _get('${_job(id)}/customer-original'));
+
+  /// One page of the customer's sketch as JPEG bytes (the app's own token, so not `Image.network`).
+  Future<Uint8List> customerSketchPage(int id, int page) =>
+      _bytes('${_job(id)}/customer-original/sketch', {'page': page});
+
+  /// One original photo of the customer, turned and cropped as they set it, as JPEG bytes.
+  Future<Uint8List> customerPhoto(int id, int inputId) => _bytes('${_job(id)}/customer-original/photos/$inputId');
+
+  Future<Uint8List> _bytes(String path, [Map<String, dynamic>? query]) => _guard(() async {
+        final data = await _client.get<List<int>>(
+          path,
+          queryParameters: query,
+          options: Options(responseType: ResponseType.bytes, receiveTimeout: ApiConstants.receiveTimeout),
+        );
+        return Uint8List.fromList(data);
+      });
+
   Future<TechJob> _action(int id, String action, [Object? body]) async =>
       TechJob.fromJson(await _post('${_job(id)}/$action', body));
 
@@ -304,6 +324,20 @@ class TechApi {
   Future<List<QualityEvaluation>> quality(int id) async {
     final r = await _guard(() => _client.get<List<dynamic>>('${_job(id)}/quality'));
     return [for (final q in r) QualityEvaluation.fromJson(q as Map<String, dynamic>)];
+  }
+
+  /// AI check of the photos (suggestions only): on or off, today's count against the cap.
+  Future<AiCheckStatus> aiCheckStatus() async =>
+      AiCheckStatus.fromJson(await _get('/technician/ai-check/status'));
+
+  /// The AI looks at a product photo of page [page]: photo problems, the label, the text read against the text written.
+  Future<AiCheck> aiCheck(int id, int photoId, {int page = 1}) async =>
+      AiCheck(QualityEvaluation.fromJson(await _post('${_job(id)}/photos/$photoId/ai-check', {'page': page})));
+
+  /// Every AI check of the job, newest first.
+  Future<List<AiCheck>> aiChecks(int id) async {
+    final r = await _guard(() => _client.get<List<dynamic>>('${_job(id)}/ai-checks'));
+    return [for (final q in r) AiCheck(QualityEvaluation.fromJson(q as Map<String, dynamic>))];
   }
 
   Future<void> removePhoto(int id, int photoId) => _guard(() => _client.delete<void>('${_job(id)}/photos/$photoId'));

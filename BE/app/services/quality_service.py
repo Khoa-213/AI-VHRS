@@ -14,6 +14,7 @@ from app.models.account import RoleCode
 from app.models.ops import ProductionJob, ProductPhoto, QualityEvaluation
 from app.repositories.ops import PhotoRepository
 from app.services import audit, quality_eval
+from app.services.ai.photo_check import ADVISORY as AI_ADVISORY, METHOD as AI_METHOD
 from app.services.stroke_ai import trajectory as tj
 from app.services.technician import TechnicianJobService
 
@@ -67,14 +68,18 @@ class QualityService(TechnicianJobService):
                           "chamfer_mm": res.metrics["chamfer_mm"]}, ip=self.ip)
         return row
 
-    def list(self, job_id: int) -> list[QualityEvaluation]:
+    def list(self, job_id: int, *, ai: bool = False) -> list[QualityEvaluation]:
+        """Service G rows by default; the AI checks (`photo_check.METHOD`, owner 2026-12-03) share the table and are listed
+        apart, so the clients of `/quality` keep reading Service G metrics only."""
         if self.tech.role.code == RoleCode.MANAGER.value:           # the Manager reads any job; the technician only their own (BR-19)
             job = self.session.get(ProductionJob, job_id)
             if job is None:
                 raise AppError(404, "JOB_NOT_FOUND", "Không tìm thấy job.")
         else:
             job = self._job(job_id)
-        return list(self.session.scalars(select(QualityEvaluation).where(QualityEvaluation.job_id == job.id)
+        return list(self.session.scalars(select(QualityEvaluation).where(QualityEvaluation.job_id == job.id,
+                                                                        (QualityEvaluation.method == AI_METHOD) if ai
+                                                                        else (QualityEvaluation.method != AI_METHOD))
                                          .order_by(QualityEvaluation.id.desc())))
 
     def to_out(self, row: QualityEvaluation) -> dict[str, Any]:
@@ -85,4 +90,5 @@ class QualityService(TechnicianJobService):
             except AppError:
                 url = None
         return {"id": row.id, "photo_id": row.photo_id, "job_id": row.job_id, "page": row.page_no, "method": row.method,
-                "verdict": row.verdict, "metrics": row.metrics, "overlay_url": url, "created_at": row.created_at, "advisory": ADVISORY}
+                "verdict": row.verdict, "metrics": row.metrics, "overlay_url": url, "created_at": row.created_at,
+                "advisory": AI_ADVISORY if row.method == AI_METHOD else ADVISORY}
