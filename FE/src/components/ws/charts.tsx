@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 /** Bars per weekday. The tallest bar is drawn with the accent hatch and carries the tooltip. Colours come from the screen's accent. */
 export function WeekBars({ values, second, labels, caption, unit }: { values: number[]; second?: number[]; labels: string[]; caption: string; unit: string }) {
   const max = Math.max(1, ...values, ...(second ?? []))
@@ -55,30 +57,68 @@ export interface Slice {
   color: string
 }
 
-/** Donut with the total in the middle and a legend beside it. */
+/**
+ * Donut with the total in the middle and a legend beside it. Pointing at or clicking a legend line lifts its slice out
+ * of the ring and the middle jumps to that line's count (owner 2026-12-03, "like the Admin's accounts by role");
+ * a click keeps it, a second click lets go.
+ */
 export function Donut({ slices, caption, centerLabel }: { slices: Slice[]; caption: string; centerLabel: string }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const [hover, setHover] = useState<number | null>(null)
+  const on = hover ?? picked
   const total = slices.reduce((a, s) => a + s.value, 0)
   const R = 68
   const C = 2 * Math.PI * R
   let off = 0
+  const arcs = slices.map((s, i) => {
+    const len = total ? (s.value / total) * C : 0
+    const mid = ((off + len / 2) / C) * 2 * Math.PI - Math.PI / 2
+    const arc = { ...s, i, len, off, dx: Math.cos(mid) * 7, dy: Math.sin(mid) * 7 }
+    off += len
+    return arc
+  })
+  const shown = on === null ? null : slices[on]
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 20 }}>
-      <svg width="190" height="190" viewBox="0 0 190 190" role="img" aria-label={caption} style={{ color: 'var(--acc)' }}>
-        <circle cx="95" cy="95" r={R} fill="none" stroke="#f0eeea" strokeWidth="30" />
-        {total > 0 && slices.map((s) => {
-          const len = (s.value / total) * C
-          const el = (
-            <circle key={s.label} cx="95" cy="95" r={R} fill="none" stroke={s.color} strokeWidth="30" strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-off} transform="rotate(-90 95 95)" />
-          )
-          off += len
-          return el
-        })}
-        <text x="95" y="98" textAnchor="middle" fontSize="30" fontWeight="700" fill="#201f23">{total}</text>
-        <text x="95" y="118" textAnchor="middle" fontSize="12" fill="#596269">{centerLabel}</text>
-      </svg>
-      <div className="legend" style={{ flex: 1, minWidth: 140 }}>
-        {slices.map((s) => <div key={s.label}><i style={{ background: s.color }} />{s.label}<b>{s.value}</b></div>)}
+    <div className="ws-donut">
+      <div className="ws-donut-svg">
+        <svg width="190" height="190" viewBox="0 0 190 190" role="img" aria-label={caption}>
+          <circle cx="95" cy="95" r={R} fill="none" stroke="var(--line)" strokeWidth="30" />
+          {total > 0 && arcs.filter((a) => a.len > 0).map((a) => (
+            <circle
+              key={a.label}
+              className={on === a.i ? 'on' : on !== null ? 'dim' : ''}
+              cx="95" cy="95" r={R} fill="none" stroke={a.color}
+              strokeWidth={on === a.i ? 36 : 30}
+              strokeDasharray={`${a.len} ${C - a.len}`} strokeDashoffset={-a.off}
+              transform={`translate(${on === a.i ? a.dx : 0} ${on === a.i ? a.dy : 0}) rotate(-90 95 95)`}
+            />
+          ))}
+        </svg>
+        <div className="ws-donut-mid" aria-live="polite">
+          <b key={on ?? 'all'}>{shown ? shown.value : total}</b>
+          <span>{shown ? shown.label : centerLabel}</span>
+        </div>
       </div>
+      <ul className="legend ws-donut-legend">
+        {slices.map((s, i) => (
+          <li key={s.label}>
+            <button
+              type="button"
+              aria-pressed={picked === i}
+              className={on === i ? 'on' : ''}
+              onClick={() => setPicked(picked === i ? null : i)}
+              onMouseEnter={() => setHover(i)}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover(i)}
+              onBlur={() => setHover(null)}
+            >
+              <i style={{ background: s.color }} aria-hidden />
+              <span>{s.label}</span>
+              <b>{s.value}</b>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
