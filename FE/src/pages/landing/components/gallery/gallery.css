@@ -1,69 +1,65 @@
 /* Landing page gallery wall (GalleryWall), the 3D walk (GalleryFlight) and the detail card (GalleryDetail). */
 
-/* ---------- the wall: a picture rail that moves like a marquee ---------- */
-.gw{--gw-card:var(--pop,#fff);--gw-fg:var(--t1);--gw-muted:var(--tray);position:relative;max-width:1560px;margin:0 auto clamp(36px,5vw,64px);color:var(--t1)}
-.gw-abs{position:absolute;display:block}
+/* ---------- the line: sheets pinned with wooden pegs to a sagging twine, moving like a marquee ---------- */
+.gw{--twine:#a5835a;--twine-dark:#6e5435;--wood:#d9b98c;--wood-dark:#a9845a;--spring:#8d929b;position:relative;max-width:1560px;margin:0 auto clamp(36px,5vw,64px);padding-top:clamp(24px,3vw,40px);color:var(--t1)}
+:root[data-theme='light'] .gw{--twine:#9c7a50;--twine-dark:#5e4529}
 .gw-stage{position:relative;width:100%;overflow:hidden;overflow:clip;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
-.gw-rail{position:absolute;left:0;right:0;z-index:1;pointer-events:none}
-.gw-rail i{position:absolute;display:block;left:0;right:0}
-.gw-rail-shadow{top:100%;height:12px;background:#000;opacity:.4;filter:blur(5px)}
-.gw-rail-body{top:0;bottom:0;background:linear-gradient(to bottom,color-mix(in oklab,var(--gw-card) 70%,white) 0%,var(--gw-card) 16%,color-mix(in oklab,var(--gw-card) 90%,black) 30%,color-mix(in oklab,var(--gw-card) 96%,white) 46%,var(--gw-card) 62%,color-mix(in oklab,var(--gw-card) 84%,black) 86%,color-mix(in oklab,var(--gw-card) 72%,black) 100%);box-shadow:0 1px 0 color-mix(in oklab,var(--gw-fg) 14%,transparent),0 -1px 0 color-mix(in oklab,var(--gw-fg) 8%,transparent)}
-.gw-rail-groove{top:30%;height:1px;background:#000;opacity:.4}
-.gw-rail-shine{top:0;height:1px;background:#fff;opacity:.15}
-/* Dark is the default theme; these are the light values. */
-:root[data-theme='light'] .gw-rail-shadow{opacity:.07}
-:root[data-theme='light'] .gw-rail-groove{opacity:.1}
-:root[data-theme='light'] .gw-rail-shine{opacity:.8}
-
-.gw-track{position:relative;z-index:2;display:flex;width:max-content}
-.gw[data-ready] .gw-track{animation:gw-run 60s linear infinite}
-.gw:hover .gw-track,.gw:has(.gw-frame:focus-visible) .gw-track,.gw[data-open] .gw-track{animation-play-state:paused}
-@keyframes gw-run{to{transform:translate3d(-50%,0,0)}}
+.gw-track{position:relative;z-index:2;display:flex;width:max-content;will-change:transform}
+/* The visitor can grab the line; a press that does not move is still a click on a sheet. */
+.gw[data-ready] .gw-stage{cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.gw-stage[data-drag],.gw-stage[data-drag] .gw-sheet{cursor:grabbing}
 .gw-set{display:flex;flex:none;margin:0;padding:0;list-style:none}
 .gw-hang{position:relative;flex:none}
-.gw-swing{position:absolute;left:0;top:0;height:0;display:block;transform:rotate(var(--rest,0deg));animation:gw-sway 6s ease-in-out infinite alternate}
-@keyframes gw-sway{from{transform:rotate(calc(var(--rest,0deg) - .55deg))}to{transform:rotate(calc(var(--rest,0deg) + .55deg))}}
-.gw:hover .gw-swing,.gw:has(.gw-frame:focus-visible) .gw-swing,.gw[data-open] .gw-swing{animation-play-state:paused}
-.gw-wire{left:0;top:0;overflow:visible;pointer-events:none;color:var(--gw-fg)}
-.gw-shadow{border-radius:2px;background:#000;opacity:.65;transform:translate3d(0,6px,0);transition:transform .45s cubic-bezier(.22,1,.36,1),opacity .45s;pointer-events:none}
-:root[data-theme='light'] .gw-shadow{opacity:.2}
-.gw-wash{opacity:0;background:radial-gradient(closest-side,color-mix(in oklab,gold 28%,transparent),transparent);transition:opacity .45s;pointer-events:none}
 
-.gw-frame{position:absolute;display:block;margin:0;padding:0;border:0;border-radius:2px;background:none;font:inherit;color:inherit;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent}
-.gw-frame:disabled{cursor:default}
-.gw-frame:focus-visible{outline:2px solid var(--accent);outline-offset:6px}
-.gw-tilt{position:absolute;inset:0;display:block;transform:perspective(1200px);transition:transform .5s cubic-bezier(.22,1,.36,1);will-change:transform}
+/* Twine: one cord across the line, drawn again each frame through the pegs (a brown cord, a darker twist, its shadow). */
+.gw-twine{position:absolute;left:0;top:0;z-index:1;overflow:visible;pointer-events:none}
+.gw-twine path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.gw-twine-shadow{stroke:#000;stroke-opacity:.35;stroke-width:2.4;transform:translate(1px,5px);filter:blur(2px)}
+:root[data-theme='light'] .gw-twine-shadow{stroke-opacity:.12}
+.gw-twine-body{stroke:var(--twine);stroke-width:2.4}
+.gw-twine-twist{stroke:var(--twine-dark);stroke-width:2.4;stroke-dasharray:1.6 2.4;opacity:.75}
+
+/* A sheet is a small pendulum around its pegs: GalleryWall moves it (transform) every frame. */
+.gw-swing{position:absolute;display:block;height:0;will-change:transform}
+.gw-swing[data-lit]{z-index:5}
+
+/* The bare sheet: no frame, a paper shadow on the wall, a faint curl at the bottom and the pegs' pinch at the top. */
+.gw-sheet{position:absolute;left:0;display:block;margin:0;padding:0;border:0;border-radius:1px;background:#f3ecdc;font:inherit;color:inherit;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent;
+  box-shadow:0 1px 1px rgba(0,0,0,.12),3px 14px 22px -6px rgba(0,0,0,.55);transform-origin:50% 0;transition:transform .5s cubic-bezier(.22,1,.36,1),box-shadow .5s cubic-bezier(.22,1,.36,1)}
+:root[data-theme='light'] .gw-sheet{box-shadow:0 1px 1px rgba(40,30,20,.1),3px 14px 22px -8px rgba(40,30,20,.3)}
+.gw-sheet:disabled{cursor:default}
+.gw-sheet:focus-visible{outline:2px solid var(--accent);outline-offset:6px}
+.gw-sheet[data-lit]{transform:translateY(4px) scale(1.05);box-shadow:0 1px 1px rgba(0,0,0,.1),6px 26px 36px -8px rgba(0,0,0,.55)}
+:root[data-theme='light'] .gw-sheet[data-lit]{box-shadow:0 1px 1px rgba(40,30,20,.1),6px 26px 36px -10px rgba(40,30,20,.32)}
+.gw-paper{position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(0,0,0,.1),transparent 7%),linear-gradient(to top,rgba(0,0,0,.07),transparent 9%),linear-gradient(100deg,rgba(255,255,255,.1),transparent 40%,transparent 75%,rgba(0,0,0,.05))}
 .gw-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none;-webkit-user-select:none;animation:gw-img-in .5s ease-out both}
 @keyframes gw-img-in{from{opacity:0}to{opacity:1}}
-/* A frame whose picture is still being drawn: a soft light passes over the bare sheet. */
+/* A sheet whose picture is still being drawn: a soft light passes over it. */
 .gw-wait{position:absolute;inset:0;display:block;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.28) 50%,transparent 65%);background-size:250% 100%;animation:gw-wait 1.6s linear infinite}
 @keyframes gw-wait{from{background-position:120% 0}to{background-position:-130% 0}}
-.gw-light{opacity:0;transition:opacity .45s}
-.gw-dim{opacity:0;transition:opacity .45s}
-.gw-glare{transition:transform .6s cubic-bezier(.22,1,.36,1)}
-/* The frame under the pointer lifts off the wall and its picture light comes on; the others dim a little. */
-.gw-frame[data-lit] .gw-tilt{transform:perspective(1200px) translateZ(26px) rotateX(-6deg) scale(1.06)}
-.gw-frame[data-lit] .gw-light{opacity:1}
-.gw-frame[data-lit] .gw-glare{transform:translate3d(-9%,0,0)}
-.gw-swing:has(.gw-frame[data-lit]){z-index:5;animation:none;transform:rotate(0deg);transition:transform .5s cubic-bezier(.22,1,.36,1)}
-.gw-swing:has(.gw-frame[data-lit]) .gw-shadow{transform:translate3d(0,16px,0) scale(1.035,1.07);opacity:.45}
-:root[data-theme='light'] .gw-swing:has(.gw-frame[data-lit]) .gw-shadow{opacity:.14}
-.gw-swing:has(.gw-frame[data-lit]) .gw-wash{opacity:1}
-.gw-hang:has(.gw-frame[data-lit]){z-index:5}
-.gw-stage:has(.gw-frame[data-lit]) .gw-frame:not([data-lit]) .gw-dim{opacity:.08}
 
-.gw-caption{min-height:3rem;margin-top:6px;padding:0 24px;text-align:center}
+/* Wooden clothes peg. */
+.gw-peg{position:absolute;z-index:2;overflow:visible;pointer-events:none;transform-origin:50% 30%;filter:drop-shadow(1px 3px 2px rgba(0,0,0,.35))}
+:root[data-theme='light'] .gw-peg{filter:drop-shadow(1px 3px 2px rgba(40,30,20,.22))}
+.gw-peg-wood{fill:var(--wood)}
+.gw-peg-split{stroke:var(--wood-dark);stroke-width:.9;opacity:.8}
+.gw-peg-grain{fill:none;stroke:var(--wood-dark);stroke-width:.5;opacity:.45}
+.gw-peg-spring{fill:var(--spring);stroke:#5d626b;stroke-width:.5}
+.gw-peg-edge{fill:none;stroke:var(--wood-dark);stroke-width:.7;opacity:.7}
+
+.gw-caption{min-height:3rem;margin-top:2px;padding:0 24px;text-align:center}
 .gw-caption p{margin:0}
 .gw-caption-title{font-size:15px;font-weight:600;color:var(--t1)}
-.gw-caption-sub{margin-top:2px!important;font-size:13px;line-height:1.5;color:var(--t5);text-wrap:balance}
+.gw-caption-sub{margin-top:2px!important;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 6px;font-size:13px;line-height:1.5;color:var(--t5);text-wrap:balance}
 .gw-caption-sub span{color:var(--t2)}
+.gw-ink{display:inline-block;width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--fx-2)}
 
 @media(max-width:760px){.gw-stage{-webkit-mask-image:none;mask-image:none}}
 @media(prefers-reduced-motion:reduce){
-  .gw[data-ready] .gw-track,.gw-swing,.gw-wait,.gw-img{animation:none}
-  .gw-stage{overflow-x:auto;overflow-y:hidden;-webkit-mask-image:none;mask-image:none}
-  .gw-set[aria-hidden]{display:none}
-  .gw-tilt,.gw-shadow,.gw-light,.gw-wash,.gw-glare,.gw-dim{transition:none}
+  .gw-wait,.gw-img{animation:none}
+  .gw-stage{-webkit-mask-image:none;mask-image:none}
+  .gw-sheet{transition:none}
 }
 
 /* ---------- the walk: pieces drifting past in depth ---------- */
