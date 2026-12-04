@@ -369,7 +369,7 @@ export const vi: Record<Key, string> = {
   "lp.eyebrow": "Phục dựng chữ viết tiếng Việt bằng robot",
   "lp.sub": "Lời của bạn được AI phác nét và viết bằng mực thật trên giấy thật nhờ cánh tay robot 6 trục Fairino.",
   "lp.explore": "Khám phá robot demo",
-  "lp.modes.title": "Bạn mang [[đôi tay]]. Chúng tôi mang {{cánh tay robot}}.",
+  "lp.modes.title": "Bạn trao [[nét chữ của mình]], AI học nét, {{viết nên tâm tình}}.",
   "lp.modes.you": "Bạn",
   "lp.modes.lede": "Mọi chế độ đều kết thúc giống nhau: một quỹ đạo mượt, đã kiểm tra, được viết bằng mực thật.",
   "lp.mode.text.title": "Văn bản + font nét đơn",

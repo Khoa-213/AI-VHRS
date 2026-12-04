@@ -82,10 +82,14 @@ Text that stays English is a bug unless it is in the exceptions list above.
 - **Requests**: `api()` sends one request for identical GETs that are in flight at the same time (each caller gets its own copy); `allPages` reads page 1, then the other pages together; the sidebar counts in `Shell` are asked for together.
 - **Code splitting**: every screen but the landing page is `lazy()` in `App.tsx`; the workshop screens are fetched in the background once a Staff or Manager is signed in. Only English is in the first download: `i18n/index.ts` fetches `vi` / `ja` with `loadLang` (`main.tsx` waits for the saved language before the first render; `setLang` switches once the words are in).
 
+## Landing page hero ring (2026-12-04)
+
+The ring behind the hero title (`.lp-halo`, `landing-redesign.css`) keeps its pink, purple and blue gradient (owner: brought back after the black and white palette had greyed it), with a light running round it (`.lp-halo::after`, white head on dark, deep purple on light). Reduced motion: still ring, no light.
+
 ## Landing page modes section (2026-12-04)
 
-"Bring your hand. We bring the arm." (`pages/landing/components/Modes.tsx`, `pages/landing/modes.css`; owner: livelier, the words like a shared document, the cards less stiff).
-- **Heading**: two people editing one line. In `lp.modes.title` the visitor's words are wrapped in `[[...]]` (selected by a cursor flagged `lp.modes.you`, neutral) and the robot's in `{{...}}` (typed letter by letter by an orange cursor flagged FR3). Keep both markers in all three languages. It plays when the section comes into view and again when the pointer comes back to the heading.
+Slogan "Bạn trao nét chữ của mình, AI học nét, viết nên tâm tình." (owner 2026-12-04; `pages/landing/components/Modes.tsx`, `pages/landing/modes.css`; owner: livelier, the words like a shared document, centred, the cards less stiff).
+- **Heading**: two people editing one line. In `lp.modes.title` the visitor's words are wrapped in `[[...]]` (selected by a cursor flagged `lp.modes.you`, neutral) and the robot's in `{{...}}` (typed letter by letter by an orange cursor flagged AI). Keep both markers in all three languages. It plays when the section comes into view and again when the pointer comes back to the heading.
 - **Cards**: the hero's round corners (24 px), a tilt toward the pointer with a light that follows it, and the site's running border (`--run-*`) on hover. No icons (owner's rule: icons on every tile look AI-made): a number and a small scene per mode that plays on view and again on hover: the sample sheet writes itself with a nib, a photo of handwriting is scanned and its strokes traced in ink, a pencil draws a line on a tablet. The scribbles are shapes, not letters. Reduced motion shows the end state.
 
 ## Landing page gallery wall (2026-12-04)

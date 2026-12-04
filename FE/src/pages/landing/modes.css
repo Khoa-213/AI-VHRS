@@ -1,8 +1,11 @@
-/* "Bring your hand. We bring the arm." (Modes.tsx): the heading as a shared document, the three mode cards. */
+/* The modes section (Modes.tsx): the heading as a shared document, the three mode cards. */
 .lp-modes{--bot:#ff5b3a;--paper-ink:#1b2440}
 
 /* ---------- heading: the visitor's cursor selects, the robot's cursor types ---------- */
-.lp-h2-modes{max-width:16ch}
+.lp-h2-modes{max-width:20ch;text-wrap:balance}
+/* Centred (owner 2026-12-04). */
+.lp-modes .lp-modes-head{align-self:center;align-items:center;max-width:820px;text-align:center}
+.lp-modes .lp-modes-lede{max-width:640px}
 .lp-mark{position:relative;display:inline-block;white-space:nowrap;isolation:isolate}
 .lp-mark::before{content:"";position:absolute;inset:.1em -.06em .02em;z-index:-1;border-radius:.1em;background:var(--mk-bg);transform:scaleX(0);transform-origin:0 50%}
 .lp-mark--you{--mk:var(--t1);--mk-fg:var(--bg);--mk-bg:color-mix(in srgb,var(--t1) 13%,transparent)}

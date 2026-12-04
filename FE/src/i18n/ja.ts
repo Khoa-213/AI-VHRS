@@ -368,7 +368,7 @@ export const ja: Record<Key, string> = {
   "lp.eyebrow": "ロボットによるベトナム語の手書き文字の復元",
   "lp.sub": "あなたの言葉をAIがなぞり、Fairinoの6軸ロボットアームが本物のインクで本物の紙に書きます。",
   "lp.explore": "ロボットのデモを見る",
-  "lp.modes.title": "あなたの[[手]]と、私たちの{{ロボットアーム}}。",
+  "lp.modes.title": "あなたは[[自分の筆跡]]を託し、AIがその線を学んで{{想いを綴ります}}。",
   "lp.modes.you": "あなた",
   "lp.modes.lede": "どのモードも同じ結果になります。確認済みのなめらかな軌跡が、本物のインクで書かれます。",
   "lp.mode.text.title": "テキスト＋シングルラインフォント",

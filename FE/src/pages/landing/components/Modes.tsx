@@ -6,14 +6,16 @@ import { useT } from '../../../i18n'
 import '../modes.css'
 
 /*
- * "Bring your hand. We bring the arm." (owner 2026-12-04: livelier, the words like a shared document, the cards less stiff).
- * The heading is two people editing one line: the visitor's cursor selects their part (`[[...]]` in `lp.modes.title`) and
- * the robot's orange cursor, flagged FR3, types its part (`{{...}}`). The cards have the hero's round corners, tilt toward
+ * The slogan "You hand over your handwriting, the AI learns its strokes and writes what you feel" (owner 2026-12-04:
+ * livelier, the words like a shared document, centred, the cards less stiff). The heading is two people editing one line:
+ * the visitor's cursor selects their part (`[[...]]` in `lp.modes.title`) and the orange cursor, flagged AI, types its
+ * part (`{{...}}`). The cards have the hero's round corners, tilt toward
  * the pointer and get the site's running border on hover; instead of an icon each one acts out its mode: the sample sheet
  * writes itself, a photo of handwriting is scanned and its strokes traced in ink, a pencil draws a line on a tablet.
  */
 
-const ROBOT = 'FR3'
+/** The flag on the typing cursor: the slogan's second half is the AI's (owner 2026-12-04). */
+const ROBOT = 'AI'
 /** Sample customer content (AGENTS.md exceptions: stays Vietnamese). */
 const SAMPLE = 'An khang thịnh vượng'
 
