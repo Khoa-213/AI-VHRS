@@ -82,6 +82,16 @@ Text that stays English is a bug unless it is in the exceptions list above.
 - **Requests**: `api()` sends one request for identical GETs that are in flight at the same time (each caller gets its own copy); `allPages` reads page 1, then the other pages together; the sidebar counts in `Shell` are asked for together.
 - **Code splitting**: every screen but the landing page is `lazy()` in `App.tsx`; the workshop screens are fetched in the background once a Staff or Manager is signed in. Only English is in the first download: `i18n/index.ts` fetches `vi` / `ja` with `loadLang` (`main.tsx` waits for the saved language before the first render; `setLang` switches once the words are in).
 
+## Landing page gallery wall (2026-12-04)
+
+The row of finished pieces above the call to action (`pages/landing/components/gallery/`, used by `Cta.tsx`) is a picture-rail wall, not the old web-font marquee (`Marquee.tsx` is gone).
+- **Data** (`services/gallery.ts`, public calls only, started once per visit when the landing page is up and the browser is idle; the wall reads it with `useGallery`): the workshop's showcase posts first (`GET /catalog/showcase`), then, up to 10 pieces, samples made from the newest catalog rows (paper, a pen that fits it, one of its inks that can be read on that sheet by WCAG contrast, a writing style) and drawn by the backend from the robot's strokes (`fetchStyledPreview` with `materials`). Rows whose code starts with `pytest_` are left out. The sample words (`SAMPLES`) are sample customer content and stay Vietnamese; their names are `n.*` keys. No letter is drawn with a web font.
+- **Speed** (measured 2026-12-04: the backend draws one picture in about 1.5 s, 720 KB, and draws them one after the other): the wall never waits for the pictures. The frames hang as soon as the catalog answered, in the sheet's colour with a passing light, and each picture drops in when it arrives, two requests at a time in the order of the wall (the pens and inks of all pieces are asked first, together, so they do not wait behind the pictures). Each picture is then made smaller (WebP, 840 px wide) and kept in Cache Storage (`aivhrs-gallery-v2`) under the materials it was drawn from, with the list of pieces in localStorage: the next visit shows the whole wall at once from the browser, and only a piece whose materials changed is drawn again.
+- **Wall** (`GalleryWall.tsx`, `FrameArt.tsx`): frames hang from a rail on hooks and wires and move like a marquee (CSS animation, two identical laps). Pointing at the wall or focusing a frame with the keyboard stops it (a frame opened with the mouse gives its focus back, so the wall runs again after the card is closed); the frame under the pointer lifts and its picture light comes on. With reduced motion it stands still and scrolls sideways.
+- **Click**: `GalleryFlight.tsx` (three.js, `lazy`, so it is not in the first download) is a 3D walk through the pieces. It is not endless: after 3 scroll gestures (`STEPS`; wheel, swipe or arrow keys) the chosen piece comes forward, the screen brightens to white and the detail card opens. "Skip" goes there at once, Esc closes. With reduced motion or without WebGL the card opens directly.
+- **Detail card** (`GalleryDetail.tsx`): an endless, snapping slider over all the pieces: facts on the left (paper, pen, ink with its colour, writing style, sheet), the picture on the right, "Order one like this" to Create Order. A showcase post only has its title and description (the backend does not return its materials).
+- Text: `lp.gw.*`. Styles: `gallery/gallery.css` (dark is the default theme, light values under `:root[data-theme='light']`).
+
 ## Customer orders come from the API
 
 The customer flow (create, submit, privacy, quotation, deposit) talks to the backend through `src/services/orders.ts`
@@ -153,6 +163,7 @@ Everything that belongs to the signed-in user lives under `/account` (`src/pages
 (theme, language), order history, drafts, payment methods. The top bar and the landing page are for browsing only:
 no order history, drafts or cart there. A new user-owned feature gets a section in `Account.tsx`, not a new top bar item.
 The avatar in the top bar opens `/account`; sign out lives in the account navigation.
+Every role but the customer (Staff, Manager, Admin, Technician) sees `/account` under its workspace top bar only (`AccountFrame` in `Account.tsx` renders `components/ws/WorkspaceHeader.tsx`, no sidebar; the account keeps its own navigation), never the site's top bar. `Shell` and `AdminFrame` use the same `WorkspaceHeader`. Customers keep the site frame.
 
 ## Phone number: verification and reminders
 

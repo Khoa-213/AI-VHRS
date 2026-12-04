@@ -28,8 +28,52 @@
 .lp-start-btn{margin:0;height:38px;display:inline-flex;align-items:center;gap:10px;padding:0 22px 0 5px;border-radius:999px;background:var(--pill);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:var(--t1);font-size:12.5px;font-weight:600;white-space:nowrap}
 .lp-start-btn:hover{background:var(--tray-hover);color:var(--t1);transform:none}
 .lp-start-dot{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+
+/* Glass navbar (2026-12-04): the logo, links and tools sit on one band of frosted glass, edge to edge across the top. The pane blurs and
+   brightens what scrolls under it; a hairline edge, a light along its top and a soft shadow lift it off the page. The pills
+   inside are lighter panes of the same glass and no longer blur on their own (one blur for the whole bar).
+   Landing page only: the customer pages (`.co-root`) keep their full-width header band (co-home.css). */
+.lp-root:not(.co-root)>.lp-header{
+  --glass:linear-gradient(135deg,rgba(255,255,255,.13),rgba(255,255,255,.045) 55%,rgba(255,255,255,.085));
+  --glass-solid:rgba(16,19,26,.9);
+  /* A dark wash under the highlights: the white logo and links stay readable when something bright scrolls under the bar. */
+  --glass-tint:rgba(13,15,21,.58);
+  --glass-edge:rgba(255,255,255,.16);
+  --glass-top:rgba(255,255,255,.3);
+  --glass-shadow:0 14px 38px -14px rgba(0,0,0,.6),0 2px 8px rgba(0,0,0,.24);
+  --pill:rgba(255,255,255,.09);
+  --pill-edge:rgba(255,255,255,.1);
+  --pill-hover:rgba(255,255,255,.16);
+}
+:root[data-theme="light"] .lp-root:not(.co-root)>.lp-header{
+  --glass:linear-gradient(135deg,rgba(255,255,255,.52),rgba(255,255,255,.2) 55%,rgba(255,255,255,.38));
+  --glass-solid:rgba(255,255,255,.94);
+  --glass-tint:rgba(255,255,255,.18);
+  --glass-edge:rgba(255,255,255,.85);
+  --glass-top:rgba(255,255,255,.95);
+  --glass-shadow:0 14px 34px -16px rgba(24,34,56,.3),0 2px 8px rgba(24,34,56,.07),0 0 0 1px rgba(24,34,56,.05);
+  --pill:rgba(255,255,255,.46);
+  --pill-edge:rgba(24,34,56,.08);
+  --pill-hover:rgba(255,255,255,.9);
+}
+:root:not([data-theme="light"]) .lp-root:not(.co-root)>.lp-header{--pill:rgba(255,255,255,.09)}
+.lp-root:not(.co-root)>.lp-header .lp-header-inner{
+  position:relative;margin:0;padding:12px clamp(16px,3.4vw,52px);border-radius:0;
+  background:var(--glass-solid);border:0;border-bottom:1px solid var(--glass-edge);
+  box-shadow:inset 0 -1px 0 rgba(255,255,255,.04),var(--glass-shadow);
+  pointer-events:auto;
+}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  .lp-root:not(.co-root)>.lp-header .lp-header-inner{background:var(--glass),linear-gradient(var(--glass-tint),var(--glass-tint));-webkit-backdrop-filter:blur(22px) saturate(175%);backdrop-filter:blur(22px) saturate(175%)}
+}
+.lp-root:not(.co-root)>.lp-header .lp-nav-group,.lp-root:not(.co-root)>.lp-header .lp-tools,.lp-root:not(.co-root)>.lp-header .lp-start-btn{background:var(--pill);box-shadow:inset 0 0 0 1px var(--pill-edge);-webkit-backdrop-filter:none;backdrop-filter:none}
+.lp-root:not(.co-root)>.lp-header .lp-start-btn{transition:background-color .2s}
+.lp-root:not(.co-root)>.lp-header .lp-start-btn:hover{background:var(--pill-hover)}
+.lp-root:not(.co-root)>.lp-header .lp-nav .lp-nav-group a:hover,.lp-root:not(.co-root)>.lp-header .lp-tools .lp-icon-btn:hover{background:var(--pill-hover)}
+@media (prefers-reduced-transparency:reduce){.lp-root:not(.co-root)>.lp-header .lp-header-inner{background:var(--glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media (max-width:1100px){
   .lp-header-inner{display:flex;flex-wrap:wrap;row-gap:10px}
+  .lp-root:not(.co-root)>.lp-header .lp-header-inner{padding:10px 16px}
   .lp-nav{order:3;width:100%;overflow-x:auto;justify-content:safe center;scrollbar-width:none}
   .lp-nav::-webkit-scrollbar{display:none}
   .lp-actions{margin-left:auto}
