@@ -17,8 +17,7 @@ import LanguageToggle from '../ui/LanguageToggle'
 import NotificationBell from '../ui/NotificationBell'
 import SkipLink from '../ui/SkipLink'
 import AttentionFlowBar from './AttentionFlowBar'
-import BrandLogo from '../ui/BrandLogo'
-import AppearanceSwitch from '../ui/AppearanceSwitch'
+import WorkspaceHeader from './WorkspaceHeader'
 import './ws.css'
 import './workshop.css'
 import './staff-ui.css'
@@ -180,22 +179,7 @@ export default function Shell({
     {loading && <PageLoader />}
     <div inert={loading || undefined} aria-busy={loading || undefined} className={`ws ws-staff${area === 'staff' && user?.apiRole === 'STAFF' ? ' ws-staff-glass' : ''}${area === 'manager' ? ' ws-manager' : ''}${sidebarOpen ? ' staff-sidebar-open' : ''}${active === 'fulfillment' ? ' ws-fulfillment' : ''}`}>
       <SkipLink />
-      <header className="staff-header">
-        <div className="staff-header-brand">
-          <button ref={menuButton} type="button" className="staff-sidebar-menu" aria-label={t('adm.menuOpen')} aria-expanded={sidebarOpen} aria-controls="staff-sidebar" onClick={() => setSidebarOpen(true)}><List size={22} aria-hidden /></button>
-          <Link to={home} className="staff-brand" aria-label={t('rail.staffMark')}><BrandLogo /></Link>
-        </div>
-        <div className="staff-header-tools">
-          <NotificationBell variant="ws" />
-          <AppearanceSwitch className="staff-theme" />
-          <LanguageToggle />
-          <div className="staff-user">
-            <Link to="/account/profile" className="staff-user-button" aria-label={t('acct.nav.profile')} title={t('acct.nav.profile')}>
-              <span className="avatar">{initials(name)}</span><span className="staff-user-name">{name}<small>{role}</small></span>
-            </Link>
-          </div>
-        </div>
-      </header>
+      <WorkspaceHeader menu={<button ref={menuButton} type="button" className="staff-sidebar-menu" aria-label={t('adm.menuOpen')} aria-expanded={sidebarOpen} aria-controls="staff-sidebar" onClick={() => setSidebarOpen(true)}><List size={22} aria-hidden /></button>} />
       <aside ref={sidebar} className="staff-sidebar" id="staff-sidebar" aria-label={navLabel}>
         <div className="staff-sidebar-head">
           <button type="button" className="staff-sidebar-close" aria-label={t('adm.menuClose')} onClick={() => setSidebarOpen(false)}><X size={20} aria-hidden /></button>
