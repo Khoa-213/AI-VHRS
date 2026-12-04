@@ -4127,7 +4127,7 @@ export const en = {
   "ov.loupe.off": "Stop magnifying",
   "ov.loupe.onHint": "Show a magnifier that follows the mouse over the sheet",
   "ov.loupe.offHint": "Put the magnifier away (Esc)",
-  "lp.gw.caption": "Drawn today from the workshop's newest papers, pens and inks. Point at a sheet to stop the line, click it to step inside.",
+  "lp.gw.caption": "Drawn today from the workshop's newest papers, pens and inks. Drag the line to run it, point at a sheet to stop, click to step inside.",
   "lp.gw.loading": "Pinning up today's pieces…",
   "lp.gw.open": "Click to view",
   "lp.gw.frameAria": "View {name}",

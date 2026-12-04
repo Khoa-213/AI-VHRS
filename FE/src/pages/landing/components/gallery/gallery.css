@@ -4,26 +4,24 @@
 .gw{--twine:#a5835a;--twine-dark:#6e5435;--wood:#d9b98c;--wood-dark:#a9845a;--spring:#8d929b;position:relative;max-width:1560px;margin:0 auto clamp(36px,5vw,64px);padding-top:clamp(24px,3vw,40px);color:var(--t1)}
 :root[data-theme='light'] .gw{--twine:#9c7a50;--twine-dark:#5e4529}
 .gw-stage{position:relative;width:100%;overflow:hidden;overflow:clip;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
-.gw-track{position:relative;display:flex;width:max-content}
-.gw[data-ready] .gw-track{animation:gw-run 60s linear infinite}
-.gw:hover .gw-track,.gw:has(.gw-sheet:focus-visible) .gw-track,.gw[data-open] .gw-track{animation-play-state:paused}
-@keyframes gw-run{to{transform:translate3d(-50%,0,0)}}
+.gw-track{position:relative;z-index:2;display:flex;width:max-content;will-change:transform}
+/* The visitor can grab the line; a press that does not move is still a click on a sheet. */
+.gw[data-ready] .gw-stage{cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.gw-stage[data-drag],.gw-stage[data-drag] .gw-sheet{cursor:grabbing}
 .gw-set{display:flex;flex:none;margin:0;padding:0;list-style:none}
 .gw-hang{position:relative;flex:none}
 
-/* Twine: a brown cord with a darker twist along it and a soft shadow on the wall behind. */
-.gw-twine{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
-.gw-twine path{fill:none;stroke-linecap:round}
+/* Twine: one cord across the line, drawn again each frame through the pegs (a brown cord, a darker twist, its shadow). */
+.gw-twine{position:absolute;left:0;top:0;z-index:1;overflow:visible;pointer-events:none}
+.gw-twine path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .gw-twine-shadow{stroke:#000;stroke-opacity:.35;stroke-width:2.4;transform:translate(1px,5px);filter:blur(2px)}
 :root[data-theme='light'] .gw-twine-shadow{stroke-opacity:.12}
 .gw-twine-body{stroke:var(--twine);stroke-width:2.4}
 .gw-twine-twist{stroke:var(--twine-dark);stroke-width:2.4;stroke-dasharray:1.6 2.4;opacity:.75}
 
-/* A sheet sways a little around its pegs, the one-peg ones more. */
-.gw-swing{position:absolute;display:block;height:0;transform:rotate(var(--rest,0deg));animation:gw-sway 6s ease-in-out infinite alternate}
-@keyframes gw-sway{from{transform:rotate(calc(var(--rest,0deg) - var(--sway,.5deg)))}to{transform:rotate(calc(var(--rest,0deg) + var(--sway,.5deg)))}}
-.gw:hover .gw-swing,.gw:has(.gw-sheet:focus-visible) .gw-swing,.gw[data-open] .gw-swing{animation-play-state:paused}
-.gw-swing[data-lit]{z-index:5;animation:none;transform:rotate(0deg);transition:transform .5s cubic-bezier(.22,1,.36,1)}
+/* A sheet is a small pendulum around its pegs: GalleryWall moves it (transform) every frame. */
+.gw-swing{position:absolute;display:block;height:0;will-change:transform}
+.gw-swing[data-lit]{z-index:5}
 
 /* The bare sheet: no frame, a paper shadow on the wall, a faint curl at the bottom and the pegs' pinch at the top. */
 .gw-sheet{position:absolute;left:0;display:block;margin:0;padding:0;border:0;border-radius:1px;background:#f3ecdc;font:inherit;color:inherit;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent;
@@ -59,10 +57,9 @@
 
 @media(max-width:760px){.gw-stage{-webkit-mask-image:none;mask-image:none}}
 @media(prefers-reduced-motion:reduce){
-  .gw[data-ready] .gw-track,.gw-swing,.gw-wait,.gw-img{animation:none}
-  .gw-stage{overflow-x:auto;overflow-y:hidden;-webkit-mask-image:none;mask-image:none}
-  .gw-set[aria-hidden]{display:none}
-  .gw-sheet,.gw-swing[data-lit]{transition:none}
+  .gw-wait,.gw-img{animation:none}
+  .gw-stage{-webkit-mask-image:none;mask-image:none}
+  .gw-sheet{transition:none}
 }
 
 /* ---------- the walk: pieces drifting past in depth ---------- */
