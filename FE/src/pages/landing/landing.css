@@ -49,15 +49,6 @@
 .lp-h2-modes{margin:0;font-size:clamp(34px,4.4vw,60px);font-weight:800;line-height:1.02;letter-spacing:-.04em;color:var(--t1)}
 .lp-modes-lede{margin:0;font-size:16px;line-height:1.6;color:var(--t4);text-wrap:pretty}
 .lp-mode-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}
-.lp-mode-card{display:flex;flex-direction:column;gap:18px;padding:clamp(22px,3vw,36px);border-radius:2px;background:linear-gradient(135deg,transparent,var(--tray));transition:opacity var(--dur) ease var(--d),transform var(--dur) cubic-bezier(.2,.7,.2,1) var(--d)}
-.lp-mode-card:hover{background:linear-gradient(135deg,transparent,var(--tray-hover))}
-.lp-mode-card--lead{grid-row:1 / span 2}
-.lp-mode-icon{display:flex;color:var(--t1)}
-.lp-mode-body{display:flex;flex-direction:column;gap:10px}
-.lp-mode-body h3{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;color:var(--t1)}
-.lp-mode-body p{margin:0;max-width:52ch;font-size:15px;line-height:1.6;color:var(--t4);text-wrap:pretty}
-.lp-sample{flex:1;min-height:180px;display:flex;align-items:center;justify-content:center;padding:24px;border-radius:2px;background:#f3ecdc;box-shadow:0 18px 30px var(--sh-4);font-family:'Dancing Script',cursive;font-size:clamp(30px,3.4vw,48px);color:#1b2440;line-height:1.2;text-align:center}
-.lp-mode-link{margin-top:auto;display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:var(--t1)}
 
 .lp-cta-section{background:var(--bg);padding:0 clamp(16px,3vw,32px) clamp(80px,10vw,120px)}
 .lp-cta-card{max-width:1320px;margin:0 auto;padding:clamp(40px,6vw,72px);background:radial-gradient(closest-side,var(--tray-hover) 0%,color-mix(in srgb,var(--tray) 80%,transparent) 42%,color-mix(in srgb,var(--tray) 28%,transparent) 74%,transparent 100%);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:28px;transition:opacity var(--dur) ease,transform var(--dur) cubic-bezier(.2,.7,.2,1)}
@@ -67,9 +58,9 @@
 
 @media (max-width:900px){
   .lp-mode-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
-  .lp-mode-card--lead{grid-row:auto}
+  .lp-mode-cell--lead{grid-row:auto}
 }
 @media (prefers-reduced-motion:reduce){
-  .lp-hero-inner,.lp-modes-head,.lp-mode-card,.lp-cta-card{transition:none}
+  .lp-hero-inner,.lp-modes-head,.lp-mode-cell,.lp-cta-card{transition:none}
 }
 
