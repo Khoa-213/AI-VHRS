@@ -384,7 +384,7 @@ export const en = {
   "lp.eyebrow": "Vietnamese handwriting restoration with robotics",
   "lp.sub": "Your words, traced by AI and written in real ink on real paper by a Fairino 6-axis robotic arm.",
   "lp.explore": "Explore Robot Demo",
-  "lp.modes.title": "You hand over [[your handwriting]], the AI learns its strokes and {{writes what you feel}}.",
+  "lp.modes.title": "You hand over [[your handwriting]], {{the AI learns its strokes}} and writes what you feel.",
   "lp.modes.you": "You",
   "lp.modes.lede": "Every mode ends the same way: a smooth, verified trajectory written in real ink.",
   "lp.mode.text.title": "Text + Single-Line Font",

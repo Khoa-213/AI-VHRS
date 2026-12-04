@@ -84,12 +84,12 @@ Text that stays English is a bug unless it is in the exceptions list above.
 
 ## Landing page hero ring (2026-12-04)
 
-The ring behind the hero title (`.lp-halo`, `landing-redesign.css`) keeps its pink, purple and blue gradient (owner: brought back after the black and white palette had greyed it), with a light running round it (`.lp-halo::after`, white head on dark, deep purple on light). Reduced motion: still ring, no light.
+The ring behind the hero title (`.lp-halo`, `landing-redesign.css`) keeps its pink, purple and blue gradient (owner: brought back after the black and white palette had greyed it), with a light running round it (`.lp-halo::after`, white head on dark, deep purple on light). The FR3 arm on the right (`.lp-arm`) is whole in the frame again (it had slid out on wide screens), mirrored to face the title; it breathes, turns a little toward the pointer (`--ax`, `--ay` set by `Hero.tsx`) and writes a flourish of light in the ring's colours out of its flange, again and again (`.lp-arm-ink`, `.lp-arm-tip`). Reduced motion: still ring, no light, the flourish drawn and still.
 
 ## Landing page modes section (2026-12-04)
 
 Slogan "Bạn trao nét chữ của mình, AI học nét, viết nên tâm tình." (owner 2026-12-04; `pages/landing/components/Modes.tsx`, `pages/landing/modes.css`; owner: livelier, the words like a shared document, centred, the cards less stiff).
-- **Heading**: two people editing one line. In `lp.modes.title` the visitor's words are wrapped in `[[...]]` (selected by a cursor flagged `lp.modes.you`, neutral) and the robot's in `{{...}}` (typed letter by letter by an orange cursor flagged AI). Keep both markers in all three languages. It plays when the section comes into view and again when the pointer comes back to the heading.
+- **Heading**: two people editing one line, the two ideas stressed in the hero ring's pink, violet and blue (`--g1..3`, deeper on light). In `lp.modes.title` the visitor's words are wrapped in `[[...]]` (a cursor flagged `lp.modes.you` sweeps the gradient over them, then a hand-drawn gradient stroke underlines them) and the AI's in `{{...}}` (typed letter by letter in gradient letters by a cursor flagged AI, then the colours keep flowing through them). Keep both markers in all three languages. It plays when the section comes into view and again when the pointer comes back to the heading.
 - **Cards**: the hero's round corners (24 px), a tilt toward the pointer with a light that follows it, and the site's running border (`--run-*`) on hover. No icons (owner's rule: icons on every tile look AI-made): a number and a small scene per mode that plays on view and again on hover: the sample sheet writes itself with a nib, a photo of handwriting is scanned and its strokes traced in ink, a pencil draws a line on a tablet. The scribbles are shapes, not letters. Reduced motion shows the end state.
 
 ## Landing page gallery wall (2026-12-04)

@@ -7,14 +7,14 @@ import '../modes.css'
 
 /*
  * The slogan "You hand over your handwriting, the AI learns its strokes and writes what you feel" (owner 2026-12-04:
- * livelier, the words like a shared document, centred, the cards less stiff). The heading is two people editing one line:
- * the visitor's cursor selects their part (`[[...]]` in `lp.modes.title`) and the orange cursor, flagged AI, types its
- * part (`{{...}}`). The cards have the hero's round corners, tilt toward
+ * livelier, centred, the two ideas stressed in the hero ring's pink, violet and blue). The heading is two people editing
+ * one line: the visitor's cursor sweeps the gradient over their part (`[[...]]` in `lp.modes.title`) and underlines it
+ * with a hand-drawn stroke; the AI's cursor types its part (`{{...}}`) in gradient letters that then keep flowing. The cards have the hero's round corners, tilt toward
  * the pointer and get the site's running border on hover; instead of an icon each one acts out its mode: the sample sheet
  * writes itself, a photo of handwriting is scanned and its strokes traced in ink, a pencil draws a line on a tablet.
  */
 
-/** The flag on the typing cursor: the slogan's second half is the AI's (owner 2026-12-04). */
+/** The flag on the typing cursor: "the AI learns its strokes" is the AI's part (owner 2026-12-04). */
 const ROBOT = 'AI'
 /** Sample customer content (AGENTS.md exceptions: stays Vietnamese). */
 const SAMPLE = 'An khang thịnh vượng'
@@ -80,8 +80,18 @@ function Title({ text, you }: { text: string; you: string }) {
       {text.split(/(\[\[.*?\]\]|\{\{.*?\}\})/).map((part, i) => {
         if (part.startsWith('[[')) {
           return (
-            <span key={i} className="lp-mark lp-mark--you">
+            <span key={i} className="lp-mark lp-mark--you" data-text={part.slice(2, -2)}>
               <span className="lp-mark-text">{part.slice(2, -2)}</span>
+              <svg className="lp-mark-line" viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="lp-mark-g" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" style={{ stopColor: "var(--g1)" }} />
+                    <stop offset=".55" style={{ stopColor: "var(--g2)" }} />
+                    <stop offset="1" style={{ stopColor: "var(--g3)" }} />
+                  </linearGradient>
+                </defs>
+                <path d="M3 13 C52 5 96 17 150 10 C196 4 250 15 297 8" pathLength={1} />
+              </svg>
               <span className="lp-caret" aria-hidden="true"><i>{you}</i></span>
             </span>
           )
