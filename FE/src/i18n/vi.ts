@@ -4117,8 +4117,6 @@ export const vi: Record<Key, string> = {
   "lp.gw.open": "Nhấp để xem",
   "lp.gw.frameAria": "Xem {name}",
   "lp.gw.flightAria": "Đang bước vào phòng tranh để xem {name}",
-  "lp.gw.flightHint": "Cuộn để bước vào · còn {n} lần",
-  "lp.gw.flightArrive": "Đây rồi",
   "lp.gw.skip": "Xem ngay tác phẩm",
   "lp.gw.close": "Đóng",
   "lp.gw.detailAria": "Chi tiết {name}",

@@ -4116,8 +4116,6 @@ export const ja: Record<Key, string> = {
   "lp.gw.open": "クリックして見る",
   "lp.gw.frameAria": "{name}を見る",
   "lp.gw.flightAria": "ギャラリーに入り、{name}へ向かっています",
-  "lp.gw.flightHint": "スクロールして進む · あと{n}回",
-  "lp.gw.flightArrive": "こちらです",
   "lp.gw.skip": "作品へ進む",
   "lp.gw.close": "閉じる",
   "lp.gw.detailAria": "{name}の詳細",

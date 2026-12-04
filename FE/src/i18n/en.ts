@@ -4132,8 +4132,6 @@ export const en = {
   "lp.gw.open": "Click to view",
   "lp.gw.frameAria": "View {name}",
   "lp.gw.flightAria": "Walking into the gallery to {name}",
-  "lp.gw.flightHint": "Scroll to walk in · {n} to go",
-  "lp.gw.flightArrive": "Here it is",
   "lp.gw.skip": "Skip to the piece",
   "lp.gw.close": "Close",
   "lp.gw.detailAria": "Details of {name}",

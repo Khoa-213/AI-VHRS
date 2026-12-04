@@ -324,13 +324,11 @@ export default function GalleryFlight({ pieces, index, onDone, onClose }: {
 
   const piece = pieces[index]
   const name = piece.source === 'sample' ? tn(piece.title) : piece.title
-  const left = Math.max(0, STEPS - steps)
   return (
     <div className="gf" ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t('lp.gw.flightAria', { name })}>
       <canvas ref={canvas} className="gf-canvas" aria-hidden="true" />
       <p className="gf-title" aria-hidden="true">{name}</p>
       <div className="gf-foot">
-        <p className="gf-hint" role="status">{left > 0 ? t('lp.gw.flightHint', { n: left }) : t('lp.gw.flightArrive')}</p>
         <div className="gf-dots" aria-hidden="true">
           {Array.from({ length: STEPS }, (_, i) => <i key={i} className={i < steps ? 'on' : undefined} />)}
         </div>
