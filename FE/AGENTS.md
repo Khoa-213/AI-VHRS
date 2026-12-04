@@ -84,7 +84,7 @@ Text that stays English is a bug unless it is in the exceptions list above.
 
 ## Landing page hero ring (2026-12-04)
 
-The ring behind the hero title (`.lp-halo`, `landing-redesign.css`) keeps its pink, purple and blue gradient (owner: brought back after the black and white palette had greyed it), with a light running round it (`.lp-halo::after`, white head on dark, deep purple on light). The FR3 arm on the right (`.lp-arm`) is whole in the frame again (it had slid out on wide screens), mirrored to face the title; it breathes, turns a little toward the pointer (`--ax`, `--ay` set by `Hero.tsx`) and writes a flourish of light in the ring's colours out of its flange, again and again (`.lp-arm-ink`, `.lp-arm-tip`). Reduced motion: still ring, no light, the flourish drawn and still.
+The ring behind the hero title (`.lp-halo`, `landing-redesign.css`) keeps its pink, purple and blue gradient (owner: brought back after the black and white palette had greyed it), with a light running round it (`.lp-halo::after`, white head on dark, deep purple on light). The FR3 arm on the right keeps its original place and size (owner 2026-12-04: a mirrored, writing arm was tried and dropped). Reduced motion: still ring, no light.
 
 ## Landing page modes section (2026-12-04)
 
