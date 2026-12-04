@@ -237,7 +237,12 @@ export default function GalleryWall() {
       for (const path of paths) path.setAttribute('d', d)
       raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
+    // Only while the line is on screen: no work, and no battery, for a part of the page nobody looks at.
+    const seen = new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(raf)
+      if (entry.isIntersecting) { last = performance.now(); raf = requestAnimationFrame(tick) }
+    })
+    seen.observe(stage)
 
     // Sideways scrolling (a trackpad, or Shift with a mouse wheel) throws the line; plain scrolling still scrolls the page.
     const wheel = (e: WheelEvent) => {
@@ -249,6 +254,7 @@ export default function GalleryWall() {
     stage.addEventListener('wheel', wheel, { passive: false })
     return () => {
       cancelAnimationFrame(raf)
+      seen.disconnect()
       stage.removeEventListener('wheel', wheel)
     }
   }, [lap, starts, lapWidth, pieces])
