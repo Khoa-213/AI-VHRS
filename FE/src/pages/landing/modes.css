@@ -20,26 +20,24 @@
 /* The AI's flag hangs under its cursor, clear of the underline on the line above. */
 .lp-mark--bot .lp-caret i{bottom:auto;top:calc(100% - 2px);border-radius:1px 7px 7px 7px}
 
-/* Your handwriting: the colour runs over the words behind your cursor, then a pen underlines them. */
-.lp-mark--you::after{content:attr(data-text);position:absolute;left:0;top:0;background:linear-gradient(90deg,var(--g1),var(--g2) 60%,var(--g3));-webkit-background-clip:text;background-clip:text;color:transparent;clip-path:inset(-20% 100% -20% 0);pointer-events:none}
-.lp-mark-line{position:absolute;left:-2%;right:-2%;bottom:-.16em;width:104%;height:.26em;overflow:visible}
-.lp-mark-line path{fill:none;stroke:url(#lp-mark-g);stroke-width:5;stroke-linecap:round;vector-effect:non-scaling-stroke;stroke-dasharray:1;stroke-dashoffset:1}
+/* Your handwriting: the colour runs over the words behind your cursor. The coloured copy reaches .35em past the line box
+   above and below, so accents (the tilde of "ữ", the dot of "ọ") are painted too and never cut. */
+.lp-mark--you::after{content:attr(data-text);position:absolute;left:0;top:-.35em;padding:.35em 0;background:linear-gradient(90deg,var(--g1),var(--g2) 60%,var(--g3));-webkit-background-clip:text;background-clip:text;color:transparent;clip-path:inset(0 100% 0 0);pointer-events:none;white-space:nowrap}
 
-/* What the AI learns: typed letter by letter in the colours, which then keep flowing through the words. */
-.lp-mark--bot .lp-mark-text{display:inline-block;background:linear-gradient(90deg,var(--g2),var(--g3),var(--g1),var(--g2));background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;clip-path:inset(-20% 100% -20% 0)}
+/* What the AI learns: a highlighter stroke runs behind the words (the letters keep their own colour), uneven at the ends
+   like a real marker. */
+.lp-mark--bot::before{inset:.5em -.1em .04em -.06em;border-radius:.14em .34em .22em .4em;opacity:.38;filter:none;background:linear-gradient(90deg,var(--g3),var(--g2));transform:scaleX(0) skewX(-6deg)}
+:root[data-theme='light'] .lp-mark--bot::before{opacity:.3}
 
 .lp-modes[data-on] .lp-mark--you::before{animation:lp-select .9s cubic-bezier(.6,0,.3,1) .6s forwards}
-.lp-modes[data-on] .lp-mark--you::after{animation:lp-type .9s cubic-bezier(.6,0,.3,1) .6s forwards}
+.lp-modes[data-on] .lp-mark--you::after{animation:lp-reveal .9s cubic-bezier(.6,0,.3,1) .6s forwards}
 .lp-modes[data-on] .lp-mark--you .lp-caret{animation:lp-caret-in .25s ease .35s forwards,lp-caret-run .9s cubic-bezier(.6,0,.3,1) .6s forwards}
-.lp-modes[data-on] .lp-mark-line path{animation:lp-draw .8s cubic-bezier(.5,0,.3,1) 1.5s forwards}
-.lp-modes[data-on] .lp-mark--bot::before{animation:lp-select 1.4s steps(var(--n,12)) 2.3s forwards}
-.lp-modes[data-on] .lp-mark--bot .lp-mark-text{animation:lp-type 1.4s steps(var(--n,12)) 2.3s forwards,lp-flow 4s linear 3.7s infinite}
-.lp-modes[data-on] .lp-mark--bot .lp-caret{animation:lp-caret-in .25s ease 2s forwards,lp-caret-run 1.4s steps(var(--n,12)) 2.3s forwards}
-.lp-modes[data-on] .lp-caret::before{animation:lp-blink 1.05s steps(1) 4s infinite}
+.lp-modes[data-on] .lp-mark--bot::before{animation:lp-mark-on 1s cubic-bezier(.55,0,.25,1) 2s forwards}
+.lp-modes[data-on] .lp-mark--bot .lp-caret{animation:lp-caret-in .25s ease 1.7s forwards,lp-caret-run 1s cubic-bezier(.55,0,.25,1) 2s forwards}
+.lp-modes[data-on] .lp-caret::before{animation:lp-blink 1.05s steps(1) 3.4s infinite}
+@keyframes lp-reveal{to{clip-path:inset(0 0 0 0)}}
+@keyframes lp-mark-on{to{transform:scaleX(1) skewX(-6deg)}}
 @keyframes lp-select{to{transform:scaleX(1)}}
-@keyframes lp-type{to{clip-path:inset(-20% 0 -20% 0)}}
-@keyframes lp-draw{to{stroke-dashoffset:0}}
-@keyframes lp-flow{to{background-position:-300% 0}}
 @keyframes lp-caret-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @keyframes lp-caret-run{from{left:0}to{left:100%}}
 @keyframes lp-blink{50%{opacity:0}}
@@ -131,8 +129,8 @@
 @media (prefers-reduced-motion:reduce){
   .lp-mode-card,.lp-mode-card:hover{transform:none;animation:none}
   .lp-modes .lp-mark::before{animation:none!important;transform:none}
-  .lp-modes .lp-mark--bot .lp-mark-text,.lp-modes .lp-mark--you::after{animation:none!important;clip-path:none}
-  .lp-modes .lp-mark-line path{animation:none!important;stroke-dashoffset:0}
+  .lp-modes .lp-mark--you::after{animation:none!important;clip-path:none}
+  .lp-modes .lp-mark--bot::before{transform:skewX(-6deg)}
   .lp-modes .lp-caret{animation:none!important;opacity:1;left:100%}
   .lp-modes .lp-caret::before{animation:none!important}
   .lp-sample-ink,.lp-sample-nib,.lp-photo-scan,.lp-photo-trace,.lp-tab-ink,.lp-tab-nib{animation:none!important}
