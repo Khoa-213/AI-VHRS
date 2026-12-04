@@ -82,6 +82,12 @@ Text that stays English is a bug unless it is in the exceptions list above.
 - **Requests**: `api()` sends one request for identical GETs that are in flight at the same time (each caller gets its own copy); `allPages` reads page 1, then the other pages together; the sidebar counts in `Shell` are asked for together.
 - **Code splitting**: every screen but the landing page is `lazy()` in `App.tsx`; the workshop screens are fetched in the background once a Staff or Manager is signed in. Only English is in the first download: `i18n/index.ts` fetches `vi` / `ja` with `loadLang` (`main.tsx` waits for the saved language before the first render; `setLang` switches once the words are in).
 
+## Landing page modes section (2026-12-04)
+
+"Bring your hand. We bring the arm." (`pages/landing/components/Modes.tsx`, `pages/landing/modes.css`; owner: livelier, the words like a shared document, the cards less stiff).
+- **Heading**: two people editing one line. In `lp.modes.title` the visitor's words are wrapped in `[[...]]` (selected by a cursor flagged `lp.modes.you`, neutral) and the robot's in `{{...}}` (typed letter by letter by an orange cursor flagged FR3). Keep both markers in all three languages. It plays when the section comes into view and again when the pointer comes back to the heading.
+- **Cards**: the hero's round corners (24 px), a tilt toward the pointer with a light that follows it, and the site's running border (`--run-*`) on hover. No icons (owner's rule: icons on every tile look AI-made): a number and a small scene per mode that plays on view and again on hover: the sample sheet writes itself with a nib, a photo of handwriting is scanned and its strokes traced in ink, a pencil draws a line on a tablet. The scribbles are shapes, not letters. Reduced motion shows the end state.
+
 ## Landing page gallery wall (2026-12-04)
 
 The row of finished pieces above the call to action (`pages/landing/components/gallery/`, used by `Cta.tsx`) is a line of written sheets pinned with wooden clothes pegs to a sagging twine, like prints drying in a workshop: not the old web-font marquee (`Marquee.tsx` is gone), not the brass rail with wooden frames (`FrameArt.tsx` is gone) and not tray tiles (owner 2026-12-04: the frames looked machine-made, the tiles too stiff; it should feel made by hand).
