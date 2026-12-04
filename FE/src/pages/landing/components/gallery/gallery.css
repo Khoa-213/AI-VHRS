@@ -1,69 +1,54 @@
 /* Landing page gallery wall (GalleryWall), the 3D walk (GalleryFlight) and the detail card (GalleryDetail). */
 
-/* ---------- the wall: a picture rail that moves like a marquee ---------- */
-.gw{--gw-card:var(--pop,#fff);--gw-fg:var(--t1);--gw-muted:var(--tray);position:relative;max-width:1560px;margin:0 auto clamp(36px,5vw,64px);color:var(--t1)}
-.gw-abs{position:absolute;display:block}
-.gw-stage{position:relative;width:100%;overflow:hidden;overflow:clip;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
-.gw-rail{position:absolute;left:0;right:0;z-index:1;pointer-events:none}
-.gw-rail i{position:absolute;display:block;left:0;right:0}
-.gw-rail-shadow{top:100%;height:12px;background:#000;opacity:.4;filter:blur(5px)}
-.gw-rail-body{top:0;bottom:0;background:linear-gradient(to bottom,color-mix(in oklab,var(--gw-card) 70%,white) 0%,var(--gw-card) 16%,color-mix(in oklab,var(--gw-card) 90%,black) 30%,color-mix(in oklab,var(--gw-card) 96%,white) 46%,var(--gw-card) 62%,color-mix(in oklab,var(--gw-card) 84%,black) 86%,color-mix(in oklab,var(--gw-card) 72%,black) 100%);box-shadow:0 1px 0 color-mix(in oklab,var(--gw-fg) 14%,transparent),0 -1px 0 color-mix(in oklab,var(--gw-fg) 8%,transparent)}
-.gw-rail-groove{top:30%;height:1px;background:#000;opacity:.4}
-.gw-rail-shine{top:0;height:1px;background:#fff;opacity:.15}
-/* Dark is the default theme; these are the light values. */
-:root[data-theme='light'] .gw-rail-shadow{opacity:.07}
-:root[data-theme='light'] .gw-rail-groove{opacity:.1}
-:root[data-theme='light'] .gw-rail-shine{opacity:.8}
-
-.gw-track{position:relative;z-index:2;display:flex;width:max-content}
+/* ---------- the band: the landing's tray tiles moving like a marquee, a written sheet on each ---------- */
+.gw{position:relative;margin:0 auto clamp(48px,6vw,80px);color:var(--t1)}
+.gw-head{max-width:1320px;margin:0 auto clamp(26px,3vw,40px);padding-top:clamp(40px,5vw,72px);display:flex;flex-direction:column;gap:14px;transition:opacity var(--dur) ease,transform var(--dur) cubic-bezier(.2,.7,.2,1)}
+.gw-head>*{max-width:640px}
+.gw-title{margin:0;font-size:clamp(34px,4.4vw,60px);font-weight:800;line-height:1.02;letter-spacing:-.04em;color:var(--t1)}
+.gw-lede{margin:0;font-size:16px;line-height:1.6;color:var(--t4);text-wrap:pretty}
+.gw-stage{position:relative;width:100%;overflow:hidden;overflow:clip;padding:18px 0 22px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.gw-track{position:relative;display:flex;width:max-content}
 .gw[data-ready] .gw-track{animation:gw-run 60s linear infinite}
-.gw:hover .gw-track,.gw:has(.gw-frame:focus-visible) .gw-track,.gw[data-open] .gw-track{animation-play-state:paused}
+.gw-stage:hover .gw-track,.gw:has(.gw-tile:focus-visible) .gw-track,.gw[data-open] .gw-track{animation-play-state:paused}
 @keyframes gw-run{to{transform:translate3d(-50%,0,0)}}
 .gw-set{display:flex;flex:none;margin:0;padding:0;list-style:none}
-.gw-hang{position:relative;flex:none}
-.gw-swing{position:absolute;left:0;top:0;height:0;display:block;transform:rotate(var(--rest,0deg));animation:gw-sway 6s ease-in-out infinite alternate}
-@keyframes gw-sway{from{transform:rotate(calc(var(--rest,0deg) - .55deg))}to{transform:rotate(calc(var(--rest,0deg) + .55deg))}}
-.gw:hover .gw-swing,.gw:has(.gw-frame:focus-visible) .gw-swing,.gw[data-open] .gw-swing{animation-play-state:paused}
-.gw-wire{left:0;top:0;overflow:visible;pointer-events:none;color:var(--gw-fg)}
-.gw-shadow{border-radius:2px;background:#000;opacity:.65;transform:translate3d(0,6px,0);transition:transform .45s cubic-bezier(.22,1,.36,1),opacity .45s;pointer-events:none}
-:root[data-theme='light'] .gw-shadow{opacity:.2}
-.gw-wash{opacity:0;background:radial-gradient(closest-side,color-mix(in oklab,gold 28%,transparent),transparent);transition:opacity .45s;pointer-events:none}
+.gw-item{flex:none;display:flex;min-width:0}
 
-.gw-frame{position:absolute;display:block;margin:0;padding:0;border:0;border-radius:2px;background:none;font:inherit;color:inherit;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent}
-.gw-frame:disabled{cursor:default}
-.gw-frame:focus-visible{outline:2px solid var(--accent);outline-offset:6px}
-.gw-tilt{position:absolute;inset:0;display:block;transform:perspective(1200px);transition:transform .5s cubic-bezier(.22,1,.36,1);will-change:transform}
+/* One tile: the same tray as the writing-mode cards above (square corners, a soft diagonal tint). */
+.gw-tile{position:relative;flex:1;min-width:0;width:100%;overflow:hidden;display:flex;flex-direction:column;gap:16px;margin:0;border:0;border-radius:2px;background:linear-gradient(135deg,transparent,var(--tray));color:inherit;font:inherit;text-align:left;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent;transition:background-color .3s}
+.gw-tile:disabled{cursor:default}
+.gw-tile[data-lit]{background:linear-gradient(135deg,transparent,var(--tray-hover))}
+.gw-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.gw-num{position:absolute;top:12px;left:14px;font-size:11px;letter-spacing:.14em;color:var(--t5)}
+.gw-desk{display:flex;align-items:center;justify-content:center}
+/* The sheet lies a little crooked, as if just put down; under the pointer it straightens and lifts. */
+.gw-sheet{position:relative;display:block;flex:none;overflow:hidden;border-radius:2px;background:#f3ecdc;transform:rotate(var(--rest,0deg));box-shadow:0 18px 30px var(--sh-4),0 2px 6px color-mix(in oklab,black 10%,transparent);transition:transform .55s cubic-bezier(.22,1,.36,1),box-shadow .55s cubic-bezier(.22,1,.36,1)}
+.gw-sheet::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(160deg,color-mix(in oklab,white 14%,transparent),transparent 38%,transparent 70%,color-mix(in oklab,black 6%,transparent))}
+.gw-tile[data-lit] .gw-sheet{transform:translateY(-8px) rotate(0deg) scale(1.03);box-shadow:0 30px 44px var(--sh-45),0 4px 10px color-mix(in oklab,black 12%,transparent)}
 .gw-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none;-webkit-user-select:none;animation:gw-img-in .5s ease-out both}
 @keyframes gw-img-in{from{opacity:0}to{opacity:1}}
-/* A frame whose picture is still being drawn: a soft light passes over the bare sheet. */
+/* A sheet whose picture is still being drawn: a soft light passes over it. */
 .gw-wait{position:absolute;inset:0;display:block;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.28) 50%,transparent 65%);background-size:250% 100%;animation:gw-wait 1.6s linear infinite}
 @keyframes gw-wait{from{background-position:120% 0}to{background-position:-130% 0}}
-.gw-light{opacity:0;transition:opacity .45s}
-.gw-dim{opacity:0;transition:opacity .45s}
-.gw-glare{transition:transform .6s cubic-bezier(.22,1,.36,1)}
-/* The frame under the pointer lifts off the wall and its picture light comes on; the others dim a little. */
-.gw-frame[data-lit] .gw-tilt{transform:perspective(1200px) translateZ(26px) rotateX(-6deg) scale(1.06)}
-.gw-frame[data-lit] .gw-light{opacity:1}
-.gw-frame[data-lit] .gw-glare{transform:translate3d(-9%,0,0)}
-.gw-swing:has(.gw-frame[data-lit]){z-index:5;animation:none;transform:rotate(0deg);transition:transform .5s cubic-bezier(.22,1,.36,1)}
-.gw-swing:has(.gw-frame[data-lit]) .gw-shadow{transform:translate3d(0,16px,0) scale(1.035,1.07);opacity:.45}
-:root[data-theme='light'] .gw-swing:has(.gw-frame[data-lit]) .gw-shadow{opacity:.14}
-.gw-swing:has(.gw-frame[data-lit]) .gw-wash{opacity:1}
-.gw-hang:has(.gw-frame[data-lit]){z-index:5}
-.gw-stage:has(.gw-frame[data-lit]) .gw-frame:not([data-lit]) .gw-dim{opacity:.08}
 
-.gw-caption{min-height:3rem;margin-top:6px;padding:0 24px;text-align:center}
-.gw-caption p{margin:0}
-.gw-caption-title{font-size:15px;font-weight:600;color:var(--t1)}
-.gw-caption-sub{margin-top:2px!important;font-size:13px;line-height:1.5;color:var(--t5);text-wrap:balance}
-.gw-caption-sub span{color:var(--t2)}
+.gw-meta{display:flex;flex-direction:column;gap:5px;min-height:40px}
+.gw-name{font-size:15px;font-weight:800;letter-spacing:-.015em;line-height:1.25;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gw-mats{display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;line-height:1.4;color:var(--t4)}
+.gw-mats span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gw-ink{flex:none;display:block;width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--fx-2)}
+.gw-bar{display:block;height:10px;border-radius:2px;background:var(--tray)}
+/* "Click to view" slides up in place of nothing; the page's link style (bold, arrow). */
+.gw-go{position:absolute;right:14px;top:10px;font-size:12px;font-weight:700;color:var(--t1);opacity:0;transform:translateY(4px);transition:opacity .3s,transform .3s}
+.gw-tile[data-lit] .gw-go{opacity:1;transform:none}
 
-@media(max-width:760px){.gw-stage{-webkit-mask-image:none;mask-image:none}}
+.gw-hint{max-width:1320px;margin:4px auto 0;padding:0 clamp(16px,3vw,32px);font-size:13px;line-height:1.5;color:var(--t5);text-align:center;text-wrap:balance}
+
+@media(max-width:760px){.gw-stage{-webkit-mask-image:none;mask-image:none}.gw-head{padding-left:4px;padding-right:4px}}
 @media(prefers-reduced-motion:reduce){
-  .gw[data-ready] .gw-track,.gw-swing,.gw-wait,.gw-img{animation:none}
+  .gw[data-ready] .gw-track,.gw-wait,.gw-img{animation:none}
   .gw-stage{overflow-x:auto;overflow-y:hidden;-webkit-mask-image:none;mask-image:none}
   .gw-set[aria-hidden]{display:none}
-  .gw-tilt,.gw-shadow,.gw-light,.gw-wash,.gw-glare,.gw-dim{transition:none}
+  .gw-sheet,.gw-go,.gw-tile{transition:none}
 }
 
 /* ---------- the walk: pieces drifting past in depth ---------- */
