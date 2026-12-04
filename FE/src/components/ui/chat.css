@@ -1,21 +1,32 @@
 .chat{display:flex;flex-direction:column;gap:12px}
 .chat-title{display:flex;align-items:center;gap:10px;margin:0;font-size:16px;font-weight:800;color:var(--t1)}
-.chat-unread{min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;background:var(--accent-fill);color:var(--on-accent);font-size:11px;line-height:20px;text-align:center;border-radius:2px}
+.chat-unread{min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;background:var(--accent-fill);color:var(--on-accent);font-size:11px;line-height:20px;text-align:center;border-radius:999px}
 .chat-log{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow:auto;padding:12px;background:linear-gradient(135deg,transparent,var(--tray))}
 .chat-note{margin:0;font-size:13px;color:var(--t5)}
-.chat-msg{align-self:flex-start;max-width:85%;display:flex;flex-direction:column;gap:4px;padding:8px 12px;border-radius:2px;background:var(--fx-06)}
-.chat-msg.mine{align-self:flex-end;background:var(--tray-on)}
+/* Bubbles are soft like the customer's other cards; the corner nearest the speaker stays tighter, so a run of messages
+   reads as one voice. */
+.chat-msg{align-self:flex-start;max-width:85%;display:flex;flex-direction:column;gap:4px;padding:10px 14px;border-radius:18px 18px 18px 6px;background:var(--fx-06);
+  animation:chat-in .25s ease-out}
+.chat-msg.mine{align-self:flex-end;border-radius:18px 18px 6px 18px;background:var(--tray-on)}
+@keyframes chat-in{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.chat-msg{animation:none}}
 .chat-msg p{margin:0;font-size:14px;line-height:1.5;color:var(--t1);white-space:pre-wrap;overflow-wrap:anywhere}
-.chat-msg img{display:block;max-width:100%;max-height:180px;border-radius:2px}
+.chat-msg img{display:block;max-width:100%;max-height:180px;border-radius:12px}
 .chat-time{font-size:11px;color:var(--t5)}
 .chat-compose{display:flex;flex-direction:column;gap:8px}
 .chat-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .chat-actions .vh-btn--primary{margin-left:auto}
 /* ORDER_CARD: the order a customer is asking about */
-.chat-msg--card{gap:8px;min-width:220px;border:1px solid var(--fx-12)}
+.chat-msg--card{gap:8px;min-width:220px;padding:12px;border:1px solid var(--fx-12)}
 .chat-card-tag{font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--accent-text)}
-.chat-card{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:10px;background:var(--pop)}
+.chat-card{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:14px;background:var(--pop)}
 .chat-card b{font-size:14px;color:var(--t1)}
 .chat-card>span{font-size:12px;color:var(--t4)}
 .chat-card-meta{color:var(--t5)}
 .chat-card-link{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--accent-text)}
+/* The order's status inside the chat is a round dot, like the rest of the customer's pages. */
+.chat .vh-chip::before,.cd .vh-chip::before{border-radius:50%}
+.chat-compose .vh-textarea{border-radius:16px;transition:border-color .2s}
+/* One line around the box: the customer pages' focus ring (outline 2 px away) would draw a second one. */
+.chat .chat-compose .vh-textarea.vh-textarea:hover{border-color:var(--t4)}
+.chat .chat-compose .vh-textarea.vh-textarea:focus,.chat .chat-compose .vh-textarea.vh-textarea:focus-visible{outline:none;box-shadow:none;border-color:var(--t1)}

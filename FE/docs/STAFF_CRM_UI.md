@@ -1,6 +1,7 @@
 # Staff CRM presentation
 
-The three PNGs and `PROMPT_CODEX.md` in `crm_video_reference/` guide the visual style, mapped to the existing workshop domain.
+The visual style follows a CRM dashboard reference, mapped to the existing workshop domain. The reference pictures were
+removed from the repository on 2026-12-04 (owner); they remain in git history (commit 56ad8fe).
 
 ## Open the UI
 
