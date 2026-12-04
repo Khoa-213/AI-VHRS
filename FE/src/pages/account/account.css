@@ -279,3 +279,8 @@
   .ac-stat,.ac-stat::after,.ac-row::before,.ac-row-title,.ac-tab::after{transition:none}
   .ac-stat:hover,.ac-row:hover .ac-row-title{transform:none}
 }
+
+/* Every role but the customer: the account under the workspace top bar, without the workspace sidebar. */
+.ws.ws-staff.ws-account{grid-template-columns:minmax(0,1fr)}
+.ws.ws-staff.ws-account>.app2{grid-column:1}
+.ws.ws-staff.ws-account .main2.co-root.ac-ws{display:block;min-height:0;max-width:1320px;margin:0 auto;padding:clamp(8px,2vw,24px) clamp(0px,2vw,32px)}

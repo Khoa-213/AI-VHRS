@@ -1,10 +1,12 @@
 import { openAuth } from '../../store/authDialog'
 import {
-  ArrowLeft, Check, CheckCircle, ClockCounterClockwise, NotePencil, PencilSimple, Plus, SignOut, SlidersHorizontal, SquaresFour, User as UserIcon, WarningCircle,
+  Check, CheckCircle, ClockCounterClockwise, NotePencil, PencilSimple, Plus, SignOut, SlidersHorizontal, SquaresFour, User as UserIcon, WarningCircle,
 } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import PhoneVerify from '../../components/account/PhoneVerify'
 import CustomerFrame from '../../components/layout/CustomerFrame'
+import SkipLink from '../../components/ui/SkipLink'
+import WorkspaceHeader from '../../components/ws/WorkspaceHeader'
 import { ORDER_HREF } from '../../constants'
 import { GROUPS, statusesOf, type StatusGroup } from '../../constants/orderStatus'
 import { useAsync } from '../../hooks/useAsync'
@@ -33,6 +35,25 @@ const CUSTOMER_ONLY: Section[] = ['overview', 'orders', 'drafts']
 function Frame({ children, narrow = false }: { children: React.ReactNode; narrow?: boolean }) {
   return (
     <CustomerFrame label="Account" className="ac-frame" narrow={narrow}>{children}</CustomerFrame>
+  )
+}
+
+/**
+ * Every role but the customer keeps the top bar of its workspace on the account page (no sidebar, the account has its own
+ * navigation), so the header does not change when they open their profile. Customers keep the site frame.
+ */
+function AccountFrame({ children }: { children: React.ReactNode }) {
+  const user = useUser()
+  if (!user || user.role === 'customer') return <Frame>{children}</Frame>
+  return (
+    <div className="ws ws-staff ws-account">
+      <SkipLink />
+      <WorkspaceHeader />
+      <div className="app2">
+        {/* `co-root` brings the account's own buttons and fields (scoped to the site frame) into the workspace. */}
+        <main className="main2 co-root ac-ws" id="main">{children}</main>
+      </div>
+    </div>
   )
 }
 
@@ -75,9 +96,8 @@ export default function Account({ section }: { section: Section }) {
   )
 
   return (
-    <Frame>
+    <AccountFrame>
       <div className="ac">
-        {user.role === 'staff' && <Link to="/staff" className="ac-workspace-back"><ArrowLeft size={18} aria-hidden />{t('nav.staffDash')}</Link>}
         <header className="ac-head">
           {profile.avatar
             ? <img src={profile.avatar} alt="" className="ac-avatar" />
@@ -127,7 +147,7 @@ export default function Account({ section }: { section: Section }) {
           </section>
         </div>
       </div>
-    </Frame>
+    </AccountFrame>
   )
 }
 

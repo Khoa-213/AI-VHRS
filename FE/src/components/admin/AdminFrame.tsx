@@ -4,12 +4,9 @@ import { useAsync } from '../../hooks/useAsync'
 import { useT } from '../../i18n'
 import { Link, navigate } from '../../router/router'
 import { listAccounts } from '../../services/admin'
-import { signOut, useUser } from '../../store/store'
-import AppearanceSwitch from '../ui/AppearanceSwitch'
-import BrandLogo from '../ui/BrandLogo'
-import LanguageToggle from '../ui/LanguageToggle'
-import NotificationBell from '../ui/NotificationBell'
+import { signOut } from '../../store/store'
 import SkipLink from '../ui/SkipLink'
+import WorkspaceHeader from '../ws/WorkspaceHeader'
 import '../ws/ws.css'
 import '../ws/workshop.css'
 import '../ws/staff-ui.css'
@@ -20,8 +17,6 @@ import './admin-shell.css'
 import './admin-ui.css'
 
 export type AdminKey = 'overview' | 'accounts' | 'announce' | 'audit' | 'settings'
-
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?'
 
 /** Shared admin navigation and theme-aware workspace, with a drawer on small screens. */
 export default function AdminFrame({
@@ -34,7 +29,6 @@ export default function AdminFrame({
   children: ReactNode
 }) {
   const t = useT()
-  const user = useUser()
   const [open, setOpen] = useState(false)
   // Locked accounts are the thing an Admin has to look at, so they get a count on the menu.
   const locked = useAsync(async () => (await listAccounts({ status: 'LOCKED', pageSize: 1 })).total, [], 120000)
@@ -54,27 +48,11 @@ export default function AdminFrame({
     { key: 'settings', to: '/admin/settings', icon: <Gear size={22} aria-hidden /> },
   ]
 
-  const name = user?.name ?? t('role.admin')
   const close = () => setOpen(false)
   return (
     <div className={`ws ws-staff adm adm-app${open ? ' staff-sidebar-open' : ''}`}>
       <SkipLink />
-      <header className="staff-header">
-        <div className="staff-header-brand">
-          <button type="button" className="staff-sidebar-menu" aria-label={t('adm.menuOpen')} aria-expanded={open} aria-controls="staff-sidebar" onClick={() => setOpen(true)}><List size={22} aria-hidden /></button>
-          <Link to="/admin" className="staff-brand" aria-label={t('rail.adminMark')}><BrandLogo /></Link>
-        </div>
-        <div className="staff-header-tools">
-          <NotificationBell variant="ws" />
-          <AppearanceSwitch className="staff-theme adm-theme" />
-          <LanguageToggle />
-          <div className="staff-user">
-            <Link to="/account/profile" className="staff-user-button" aria-label={t('acct.nav.profile')} title={t('acct.nav.profile')}>
-              <span className="avatar">{initials(name)}</span><span className="staff-user-name">{name}<small>{t('role.admin')}</small></span>
-            </Link>
-          </div>
-        </div>
-      </header>
+      <WorkspaceHeader themeClass="staff-theme adm-theme" menu={<button type="button" className="staff-sidebar-menu" aria-label={t('adm.menuOpen')} aria-expanded={open} aria-controls="staff-sidebar" onClick={() => setOpen(true)}><List size={22} aria-hidden /></button>} />
       <aside className="staff-sidebar" id="staff-sidebar" aria-label={t('adm.navAria')}>
         <div className="staff-sidebar-head">
           <button type="button" className="staff-sidebar-close" aria-label={t('adm.menuClose')} onClick={close}><X size={20} aria-hidden /></button>

@@ -73,18 +73,3 @@
   .lp-hero-inner,.lp-modes-head,.lp-mode-card,.lp-cta-card{transition:none}
 }
 
-/* Finished pieces running above the call to action. Two identical sets, the track slides by exactly one set. */
-.lp-mq{max-width:1320px;margin:0 auto clamp(40px,6vw,72px);overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
-.lp-mq-track{display:flex;width:max-content;animation:lp-mq 70s linear infinite}
-.lp-mq:hover .lp-mq-track{animation-play-state:paused}
-.lp-mq-set{display:flex;gap:28px;margin:0;padding:12px 28px 20px 0;list-style:none}
-.lp-mq-item{flex:none;display:flex;flex-direction:column;align-items:center;gap:12px}
-.lp-mq-paper{height:196px;border-radius:3px;box-shadow:0 14px 26px color-mix(in srgb,var(--sh-5) 100%,transparent);display:flex;align-items:center;justify-content:center;padding:10%;box-sizing:border-box;overflow:hidden}
-.lp-mq-paper span{font-size:17px;line-height:1.15;text-align:center;overflow-wrap:anywhere}
-.lp-mq-name{font-size:13px;font-weight:600;color:var(--t5);white-space:nowrap}
-@keyframes lp-mq{to{transform:translateX(-50%)}}
-@media (prefers-reduced-motion:reduce){
-  .lp-mq{-webkit-mask-image:none;mask-image:none;overflow-x:auto}
-  .lp-mq-track{animation:none}
-  .lp-mq-set[aria-hidden]{display:none}
-}
