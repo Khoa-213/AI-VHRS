@@ -1,54 +1,68 @@
 /* Landing page gallery wall (GalleryWall), the 3D walk (GalleryFlight) and the detail card (GalleryDetail). */
 
-/* ---------- the band: the landing's tray tiles moving like a marquee, a written sheet on each ---------- */
-.gw{position:relative;margin:0 auto clamp(48px,6vw,80px);color:var(--t1)}
-.gw-head{max-width:1320px;margin:0 auto clamp(26px,3vw,40px);padding-top:clamp(40px,5vw,72px);display:flex;flex-direction:column;gap:14px;transition:opacity var(--dur) ease,transform var(--dur) cubic-bezier(.2,.7,.2,1)}
-.gw-head>*{max-width:640px}
-.gw-title{margin:0;font-size:clamp(34px,4.4vw,60px);font-weight:800;line-height:1.02;letter-spacing:-.04em;color:var(--t1)}
-.gw-lede{margin:0;font-size:16px;line-height:1.6;color:var(--t4);text-wrap:pretty}
-.gw-stage{position:relative;width:100%;overflow:hidden;overflow:clip;padding:18px 0 22px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+/* ---------- the line: sheets pinned with wooden pegs to a sagging twine, moving like a marquee ---------- */
+.gw{--twine:#a5835a;--twine-dark:#6e5435;--wood:#d9b98c;--wood-dark:#a9845a;--spring:#8d929b;position:relative;max-width:1560px;margin:0 auto clamp(36px,5vw,64px);padding-top:clamp(24px,3vw,40px);color:var(--t1)}
+:root[data-theme='light'] .gw{--twine:#9c7a50;--twine-dark:#5e4529}
+.gw-stage{position:relative;width:100%;overflow:hidden;overflow:clip;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
 .gw-track{position:relative;display:flex;width:max-content}
 .gw[data-ready] .gw-track{animation:gw-run 60s linear infinite}
-.gw-stage:hover .gw-track,.gw:has(.gw-tile:focus-visible) .gw-track,.gw[data-open] .gw-track{animation-play-state:paused}
+.gw:hover .gw-track,.gw:has(.gw-sheet:focus-visible) .gw-track,.gw[data-open] .gw-track{animation-play-state:paused}
 @keyframes gw-run{to{transform:translate3d(-50%,0,0)}}
 .gw-set{display:flex;flex:none;margin:0;padding:0;list-style:none}
-.gw-item{flex:none;display:flex;min-width:0}
+.gw-hang{position:relative;flex:none}
 
-/* One tile: the same tray as the writing-mode cards above (square corners, a soft diagonal tint). */
-.gw-tile{position:relative;flex:1;min-width:0;width:100%;overflow:hidden;display:flex;flex-direction:column;gap:16px;margin:0;border:0;border-radius:2px;background:linear-gradient(135deg,transparent,var(--tray));color:inherit;font:inherit;text-align:left;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent;transition:background-color .3s}
-.gw-tile:disabled{cursor:default}
-.gw-tile[data-lit]{background:linear-gradient(135deg,transparent,var(--tray-hover))}
-.gw-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.gw-num{position:absolute;top:12px;left:14px;font-size:11px;letter-spacing:.14em;color:var(--t5)}
-.gw-desk{display:flex;align-items:center;justify-content:center}
-/* The sheet lies a little crooked, as if just put down; under the pointer it straightens and lifts. */
-.gw-sheet{position:relative;display:block;flex:none;overflow:hidden;border-radius:2px;background:#f3ecdc;transform:rotate(var(--rest,0deg));box-shadow:0 18px 30px var(--sh-4),0 2px 6px color-mix(in oklab,black 10%,transparent);transition:transform .55s cubic-bezier(.22,1,.36,1),box-shadow .55s cubic-bezier(.22,1,.36,1)}
-.gw-sheet::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(160deg,color-mix(in oklab,white 14%,transparent),transparent 38%,transparent 70%,color-mix(in oklab,black 6%,transparent))}
-.gw-tile[data-lit] .gw-sheet{transform:translateY(-8px) rotate(0deg) scale(1.03);box-shadow:0 30px 44px var(--sh-45),0 4px 10px color-mix(in oklab,black 12%,transparent)}
+/* Twine: a brown cord with a darker twist along it and a soft shadow on the wall behind. */
+.gw-twine{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.gw-twine path{fill:none;stroke-linecap:round}
+.gw-twine-shadow{stroke:#000;stroke-opacity:.35;stroke-width:2.4;transform:translate(1px,5px);filter:blur(2px)}
+:root[data-theme='light'] .gw-twine-shadow{stroke-opacity:.12}
+.gw-twine-body{stroke:var(--twine);stroke-width:2.4}
+.gw-twine-twist{stroke:var(--twine-dark);stroke-width:2.4;stroke-dasharray:1.6 2.4;opacity:.75}
+
+/* A sheet sways a little around its pegs, the one-peg ones more. */
+.gw-swing{position:absolute;display:block;height:0;transform:rotate(var(--rest,0deg));animation:gw-sway 6s ease-in-out infinite alternate}
+@keyframes gw-sway{from{transform:rotate(calc(var(--rest,0deg) - var(--sway,.5deg)))}to{transform:rotate(calc(var(--rest,0deg) + var(--sway,.5deg)))}}
+.gw:hover .gw-swing,.gw:has(.gw-sheet:focus-visible) .gw-swing,.gw[data-open] .gw-swing{animation-play-state:paused}
+.gw-swing[data-lit]{z-index:5;animation:none;transform:rotate(0deg);transition:transform .5s cubic-bezier(.22,1,.36,1)}
+
+/* The bare sheet: no frame, a paper shadow on the wall, a faint curl at the bottom and the pegs' pinch at the top. */
+.gw-sheet{position:absolute;left:0;display:block;margin:0;padding:0;border:0;border-radius:1px;background:#f3ecdc;font:inherit;color:inherit;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent;
+  box-shadow:0 1px 1px rgba(0,0,0,.12),3px 14px 22px -6px rgba(0,0,0,.55);transform-origin:50% 0;transition:transform .5s cubic-bezier(.22,1,.36,1),box-shadow .5s cubic-bezier(.22,1,.36,1)}
+:root[data-theme='light'] .gw-sheet{box-shadow:0 1px 1px rgba(40,30,20,.1),3px 14px 22px -8px rgba(40,30,20,.3)}
+.gw-sheet:disabled{cursor:default}
+.gw-sheet:focus-visible{outline:2px solid var(--accent);outline-offset:6px}
+.gw-sheet[data-lit]{transform:translateY(4px) scale(1.05);box-shadow:0 1px 1px rgba(0,0,0,.1),6px 26px 36px -8px rgba(0,0,0,.55)}
+:root[data-theme='light'] .gw-sheet[data-lit]{box-shadow:0 1px 1px rgba(40,30,20,.1),6px 26px 36px -10px rgba(40,30,20,.32)}
+.gw-paper{position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(0,0,0,.1),transparent 7%),linear-gradient(to top,rgba(0,0,0,.07),transparent 9%),linear-gradient(100deg,rgba(255,255,255,.1),transparent 40%,transparent 75%,rgba(0,0,0,.05))}
 .gw-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none;-webkit-user-select:none;animation:gw-img-in .5s ease-out both}
 @keyframes gw-img-in{from{opacity:0}to{opacity:1}}
 /* A sheet whose picture is still being drawn: a soft light passes over it. */
 .gw-wait{position:absolute;inset:0;display:block;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.28) 50%,transparent 65%);background-size:250% 100%;animation:gw-wait 1.6s linear infinite}
 @keyframes gw-wait{from{background-position:120% 0}to{background-position:-130% 0}}
 
-.gw-meta{display:flex;flex-direction:column;gap:5px;min-height:40px}
-.gw-name{font-size:15px;font-weight:800;letter-spacing:-.015em;line-height:1.25;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gw-mats{display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;line-height:1.4;color:var(--t4)}
-.gw-mats span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gw-ink{flex:none;display:block;width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--fx-2)}
-.gw-bar{display:block;height:10px;border-radius:2px;background:var(--tray)}
-/* "Click to view" slides up in place of nothing; the page's link style (bold, arrow). */
-.gw-go{position:absolute;right:14px;top:10px;font-size:12px;font-weight:700;color:var(--t1);opacity:0;transform:translateY(4px);transition:opacity .3s,transform .3s}
-.gw-tile[data-lit] .gw-go{opacity:1;transform:none}
+/* Wooden clothes peg. */
+.gw-peg{position:absolute;z-index:2;overflow:visible;pointer-events:none;transform-origin:50% 30%;filter:drop-shadow(1px 3px 2px rgba(0,0,0,.35))}
+:root[data-theme='light'] .gw-peg{filter:drop-shadow(1px 3px 2px rgba(40,30,20,.22))}
+.gw-peg-wood{fill:var(--wood)}
+.gw-peg-split{stroke:var(--wood-dark);stroke-width:.9;opacity:.8}
+.gw-peg-grain{fill:none;stroke:var(--wood-dark);stroke-width:.5;opacity:.45}
+.gw-peg-spring{fill:var(--spring);stroke:#5d626b;stroke-width:.5}
+.gw-peg-edge{fill:none;stroke:var(--wood-dark);stroke-width:.7;opacity:.7}
 
-.gw-hint{max-width:1320px;margin:4px auto 0;padding:0 clamp(16px,3vw,32px);font-size:13px;line-height:1.5;color:var(--t5);text-align:center;text-wrap:balance}
+.gw-caption{min-height:3rem;margin-top:2px;padding:0 24px;text-align:center}
+.gw-caption p{margin:0}
+.gw-caption-title{font-size:15px;font-weight:600;color:var(--t1)}
+.gw-caption-sub{margin-top:2px!important;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 6px;font-size:13px;line-height:1.5;color:var(--t5);text-wrap:balance}
+.gw-caption-sub span{color:var(--t2)}
+.gw-ink{display:inline-block;width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--fx-2)}
 
-@media(max-width:760px){.gw-stage{-webkit-mask-image:none;mask-image:none}.gw-head{padding-left:4px;padding-right:4px}}
+@media(max-width:760px){.gw-stage{-webkit-mask-image:none;mask-image:none}}
 @media(prefers-reduced-motion:reduce){
-  .gw[data-ready] .gw-track,.gw-wait,.gw-img{animation:none}
+  .gw[data-ready] .gw-track,.gw-swing,.gw-wait,.gw-img{animation:none}
   .gw-stage{overflow-x:auto;overflow-y:hidden;-webkit-mask-image:none;mask-image:none}
   .gw-set[aria-hidden]{display:none}
-  .gw-sheet,.gw-go,.gw-tile{transition:none}
+  .gw-sheet,.gw-swing[data-lit]{transition:none}
 }
 
 /* ---------- the walk: pieces drifting past in depth ---------- */
