@@ -4212,6 +4212,7 @@ export const ja: Record<Key, string> = {
   "hs.w.pad.title": "枠 {char}",
   "hs.w.pad.hint": "文字の底を下の線に、小文字は上の線まで。",
   "hs.w.pad.close": "閉じる",
+  "hs.w.pad.checking": "いま書いたマスを確認しています…",
   "hs.w.pad.slip": "いま書いた {char} のマスが {like} に見えます。",
   "hs.w.pad.slipWhy": "このままだと、注文にこの文字があるたびにロボットは {like} を書きます。隣のマスにずれて書いた可能性があります。",
   "hs.w.pad.rewrite": "{char} を書き直す",

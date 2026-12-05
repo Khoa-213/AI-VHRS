@@ -4228,6 +4228,7 @@ export const en = {
   "hs.w.pad.title": "Box {char}",
   "hs.w.pad.hint": "Rest the letter on the lower line; small letters reach the upper line.",
   "hs.w.pad.close": "Close",
+  "hs.w.pad.checking": "Checking the box you just wrote…",
   "hs.w.pad.slip": "The {char} box you just wrote looks like {like}.",
   "hs.w.pad.slipWhy": "Kept as it is, the robot will write {like} wherever an order has this letter. You may have slipped into the next box.",
   "hs.w.pad.rewrite": "Write {char} again",

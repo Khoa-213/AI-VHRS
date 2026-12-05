@@ -39,10 +39,10 @@ function BoxSvg({ lay, strokes }: { lay: SheetLayout; strokes: Stroke[] }) {
 /** A box just written that looks like the letter next to it on the sheet (the backend's `suspects`). */
 interface Slip { cell: string; char: string; like: string }
 
-function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRewrite, onKeep }: {
+function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRewrite, onKeep, checking }: {
   lay: SheetLayout; cell: SheetCell; strokes: Stroke[]; onChange: (s: Stroke[]) => void
   onPrev: (() => void) | null; onNext: (() => void) | null; onClose: () => void
-  slip: Slip | null; onRewrite: (cell: string) => void; onKeep: (cell: string) => void
+  slip: Slip | null; onRewrite: (cell: string) => void; onKeep: (cell: string) => void; checking: boolean
 }) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
@@ -121,7 +121,7 @@ function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRe
       <div className="hw-pad-in">
         <div className="hw-pad-head">
           <span className="hw-pad-char">{cell.char}</span>
-          <span className="hw-pad-hint">{t('hs.w.pad.hint')}</span>
+          <span className="hw-pad-hint">{checking ? <em className="hw-pad-checking" role="status">{t('hs.w.pad.checking')}</em> : t('hs.w.pad.hint')}</span>
           <button type="button" className="hw-pad-x" aria-label={t('hs.w.pad.close')} title={t('hs.w.pad.close')} onClick={() => ref.current?.close()}>
             <X size={18} weight="bold" aria-hidden />
           </button>
@@ -242,20 +242,45 @@ export default function StyleWriter({ id }: { id: number }) {
       return { ...tr, [page]: set }
     })
     setDirty((x) => ({ ...x, [page]: true }))
+    ver.current[page] = (ver.current[page] ?? 0) + 1
+    touched.current.add(cid)
+  }
+
+  // Saves go one after the other (never skipped while another is on its way): leaving a box saves the page in the
+  // background, and a save that was refused because one was running lost the check of the box just written.
+  const latest = useRef({ style, drawn, traced, dirty })
+  latest.current = { style, drawn, traced, dirty }
+  const ver = useRef<Record<number, number>>({})                  // bumped by every change of a page
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  const [checking, setChecking] = useState(0)
+  const lastFresh = useRef<Style | null>(null)                    // the style as the last save left it
+  const putPage = (pg: number): Promise<Style | null> => {
+    const run = queue.current.then(async () => {
+      const L = latest.current
+      if (!L.style) return null
+      // already sent by a save queued before this one: its answer holds this box's check too
+      if (!L.dirty[pg]) return lastFresh.current
+      const v = ver.current[pg] ?? 0
+      const body = Object.entries(L.drawn[pg] ?? {}).filter(([, s]) => s.length)
+        .map(([cell, strokes]) => (L.traced[pg]?.has(cell) ? { cell, strokes, traced: true } : { cell, strokes }))
+      const res = await putDrawnPage(L.style.id, pg, body, PEN_MM)
+      setStatus((st) => ({ ...st, ...Object.fromEntries(res.cells.map((c) => [c.cell, c.status])) }))
+      if ((ver.current[pg] ?? 0) === v) setDirty((x) => ({ ...x, [pg]: false }))
+      const fresh = await getStyle(L.style.id)
+      lastFresh.current = fresh
+      setStyle(fresh)
+      return fresh
+    })
+    queue.current = run.catch(() => undefined)
+    return run
   }
 
   const save = async (pg = page): Promise<Style | null> => {
-    if (!style || !dirty[pg] || busy) return null
+    if (!style || !dirty[pg]) return null
     setErr('')
     setBusy('save')
     try {
-      const body = Object.entries(drawn[pg] ?? {}).filter(([, s]) => s.length)
-        .map(([cell, strokes]) => (traced[pg]?.has(cell) ? { cell, strokes, traced: true } : { cell, strokes }))
-      const res = await putDrawnPage(style.id, pg, body, PEN_MM)
-      setStatus((st) => ({ ...st, ...Object.fromEntries(res.cells.map((c) => [c.cell, c.status])) }))
-      setDirty((x) => ({ ...x, [pg]: false }))
-      const fresh = await getStyle(style.id)
-      setStyle(fresh)
+      const fresh = await putPage(pg)
       if (lay) await loadRead(lay)
       return fresh
     } catch (e) {
@@ -270,14 +295,27 @@ export default function StyleWriter({ id }: { id: number }) {
   // said at once, in the pad, while they are still writing (not only after the pad is closed).
   const [slip, setSlip] = useState<Slip | null>(null)
   const kept = useRef<Record<string, string>>({})                 // box -> its strokes when the customer chose to keep it
+  const touched = useRef<Set<string>>(new Set())                  // boxes written since their page was last checked
   const leaveBox = async (from: string) => {
-    const before = new Set((style?.suspects ?? []).map((x) => x.cell))
-    const fresh = await save()
-    if (!fresh) return
-    const own = (x: { cell: string }) => kept.current[x.cell] !== JSON.stringify(strokesOf(x.cell))
-    const mine = fresh.suspects.filter((x) => x.pageNo === page && own(x))
-    const hit = mine.find((x) => x.cell === from) ?? mine.find((x) => !before.has(x.cell))
-    setSlip(hit ? { cell: hit.cell, char: hit.char, like: hit.like } : null)
+    if (!touched.current.has(from)) return
+    const pg = page
+    const before = new Set((latest.current.style?.suspects ?? []).map((x) => x.cell))
+    const mineNow = new Set(touched.current)
+    setChecking((n) => n + 1)
+    try {
+      const fresh = await putPage(pg)
+      if (!fresh) return
+      for (const c of mineNow) touched.current.delete(c)
+      const own = (x: { cell: string }) => kept.current[x.cell] !== JSON.stringify(latest.current.drawn[pg]?.[x.cell] ?? null)
+      const flagged = fresh.suspects.filter((x) => x.pageNo === pg && own(x))
+      const hit = flagged.find((x) => x.cell === from) ?? flagged.find((x) => mineNow.has(x.cell)) ?? flagged.find((x) => !before.has(x.cell))
+      if (hit) setSlip({ cell: hit.cell, char: hit.char, like: hit.like })
+      if (lay) void loadRead(lay)
+    } catch (e) {
+      setErr(errText(t, orderErrorKey(e)))
+    } finally {
+      setChecking((n) => n - 1)
+    }
   }
   const goTo = (from: string, to: string | null) => {
     setPad(to)
@@ -500,6 +538,7 @@ export default function StyleWriter({ id }: { id: number }) {
             slip={slip && slip.cell !== padCell.id ? slip : null}
             onRewrite={(c) => { setSlip(null); setPad(c) }}
             onKeep={(c) => { kept.current[c] = JSON.stringify(strokesOf(c)); setSlip(null) }}
+            checking={checking > 0}
           />
         )}
       </div>

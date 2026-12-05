@@ -4213,6 +4213,7 @@ export const vi: Record<Key, string> = {
   "hs.w.pad.title": "Ô {char}",
   "hs.w.pad.hint": "Chân chữ ở vạch dưới, thân chữ thường cao tới vạch trên.",
   "hs.w.pad.close": "Đóng",
+  "hs.w.pad.checking": "Đang kiểm tra ô vừa viết…",
   "hs.w.pad.slip": "Ô {char} vừa viết trông giống chữ {like}.",
   "hs.w.pad.slipWhy": "Giữ nguyên thì robot sẽ viết chữ {like} mỗi khi đơn có chữ này. Có thể bạn đã viết lệch sang ô bên cạnh.",
   "hs.w.pad.rewrite": "Viết lại ô {char}",

@@ -65,6 +65,9 @@
 .hw-pad-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .hw-pad-char{font-size:28px;font-weight:600;letter-spacing:-.02em}
 .hw-pad-hint{font-size:13px;color:var(--t5);flex:1}
+.hw-pad-checking{font-style:normal;color:var(--t1);animation:hw-pulse 1.2s ease-in-out infinite}
+@keyframes hw-pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.hw-pad-checking{animation:none}}
 .hw-pad-x{display:grid;place-items:center;width:34px;height:34px;flex:none;border:1px solid var(--line-strong);border-radius:50%;background:transparent;color:inherit;cursor:pointer}
 .hw-pad-x:hover{background:var(--line)}
 .hw-pad-x:focus-visible{outline:2px solid currentColor;outline-offset:2px}
