@@ -552,3 +552,67 @@ def test_a_letter_the_tracer_reads_in_part_is_not_ok():
     ks = [c for c in r["cells"] if c["char"] == "K"]
     assert ks and all(c["status"] == "INCOMPLETE" and c["missed_mm"] > ss.MISSED_MAX_MM for c in ks)
     assert all(c["status"] == "OK" for c in r["cells"] if c["char"] != "K")
+
+
+# ---- 2026-12-05: a box written for the character next to it (the writer slipped a box) -----------------------------------
+def _hand_page(page: int, slip: dict[str, str] | None = None, seed: int = 7) -> list[dict]:
+    """A page as a hand writes it: every box its letter a little different (size, slant, wobble); `slip` {box: the
+    character actually written in it}."""
+    rng = np.random.default_rng(seed + page)
+    out = []
+    for c in (c for c in ss.layout() if c.page == page):
+        polys = _drawn((slip or {}).get(c.id, c.char))
+        sx, sy, shear = rng.uniform(0.94, 1.06), rng.uniform(0.94, 1.06), rng.uniform(-0.06, 0.06)
+        ox = _x_offset(c, polys) - c.x
+        strokes = []
+        for s in polys:
+            pts = []
+            for x, y in s:
+                y2 = (y - 9) * sy
+                pts.append([round(ox + (x * sx - y2 * shear) * HU + rng.normal(0, 0.06), 3),
+                            round(ss.BASELINE + y2 * HU + rng.normal(0, 0.06), 3)])
+            strokes.append(pts)
+        out.append({"cell": c.id, "strokes": strokes})
+    return out
+
+
+def _box_of(ch: str, k: int = 0) -> str:
+    return [c.id for c in ss.layout() if c.char == ch][k]
+
+
+SLIP = {_box_of("B"): "A", _box_of("C", 0): "B", _box_of("C", 1): "B"}     # "A" three times, "B" three times (style 580)
+
+
+def test_boxes_written_for_the_next_character_are_flagged_and_nothing_else():
+    clean = [ss.read_drawn(_hand_page(p), p) for p in (1, 2, 3)]
+    assert ss.misplaced(clean) == {}
+    slipped = [ss.read_drawn(_hand_page(p, SLIP), p) for p in (1, 2, 3)]
+    assert ss.misplaced(slipped) == {_box_of("B"): "A", _box_of("C", 0): "B", _box_of("C", 1): "B"}
+    # a box the Manager dropped is not judged; one hand all alike (no spread to measure) is not judged either
+    assert _box_of("B") not in ss.misplaced(slipped, {_box_of("B")})
+    assert ss.misplaced([ss.read_drawn(_drawn_page(p), p) for p in (1, 2, 3)]) == {}
+
+
+def test_the_customer_is_warned_of_a_slipped_box_and_may_still_submit(client, store):
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": "Lệch ô", "right_to_use_confirmed": True}).json()["id"]
+    for page in (1, 2, 3):
+        assert client.put(f"{API}/styles/{sid}/pages/{page}/drawn", headers=cust,
+                          json={"cells": _hand_page(page, SLIP)}).status_code == 200
+    st = client.get(f"{API}/styles/{sid}", headers=cust).json()
+    assert {(s["cell"], s["char"], s["like"]) for s in st["suspects"]} == {
+        (_box_of("B"), "B", "A"), (_box_of("C", 0), "C", "B"), (_box_of("C", 1), "C", "B")}
+    cells = {c["cell"]: c for c in client.get(f"{API}/styles/{sid}/cells", headers=cust).json()}
+    assert cells[_box_of("C", 0)]["like"] == "B" and cells[_box_of("C", 0)]["status"] == "OK"
+    assert cells[_box_of("D", 0)]["like"] is None
+    # written again where it belongs: the warning goes
+    fixed = [b for b in _hand_page(2) if b["cell"] in SLIP]
+    rest = [b for b in _hand_page(2, SLIP) if b["cell"] not in SLIP]
+    assert client.put(f"{API}/styles/{sid}/pages/2/drawn", headers=cust, json={"cells": rest + fixed}).status_code == 200
+    assert client.get(f"{API}/styles/{sid}", headers=cust).json()["suspects"] == []
+    # a warning never blocks: slipped again, it is still sent, and the Manager sees the same boxes
+    assert client.put(f"{API}/styles/{sid}/pages/2/drawn", headers=cust,
+                      json={"cells": _hand_page(2, SLIP)}).status_code == 200
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).json()["status"] == "PENDING_REVIEW"
+    det = client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()
+    assert len(det["suspects"]) == 3 and next(c for c in det["cells"] if c["cell"] == _box_of("B"))["like"] == "A"
