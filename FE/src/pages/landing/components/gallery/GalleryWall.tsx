@@ -14,8 +14,8 @@ const GalleryFlight = lazy(() => import('./GalleryFlight'))
  * its own it runs from right to left; the visitor can drag or swipe it either way, scroll it sideways (trackpad, Shift +
  * wheel) or push it with the arrow keys, and it glides on and slows down. Pointing at the belt slows it to a stop; the card
  * under the pointer comes forward. A click opens the piece: a short 3D walk (`GalleryFlight`), then its detail card
- * (`GalleryDetail`). Every picture comes from the backend (`services/gallery.ts`); the caption on a card is its name, paper
- * and ink.
+ * (`GalleryDetail`). Every picture comes from the backend (`services/gallery.ts`). Under each card hangs a small placard with
+ * its number and name only (owner 2026-12-05: no paper or ink on the belt, the name outside the picture).
  *
  * The belt is a flat row turned in 3D (CSS perspective + rotateY); GalleryWall only moves each card along the row every
  * frame and sets how much it has faded. The ends of the row are worked out from the stage's width so a card always comes
@@ -69,7 +69,7 @@ function geometry(width: number): Geometry {
   // The right end: a card's width past the right edge. The left end: a little short of the left edge, where it has faded.
   const to = rowAt(w / 2, persp) + cardW
   const from = rowAt(-w / 2, persp) - cardW * 0.4
-  return { persp, cardH, cardW, gap, from, to, stageH: Math.round(cardH * 1.7 + 40) }
+  return { persp, cardH, cardW, gap, from, to, stageH: Math.round(cardH * 2.05 + 40) }
 }
 
 export default function GalleryWall() {
@@ -282,18 +282,14 @@ export default function GalleryWall() {
                   onClick={(e) => p?.image && show(c.index, e.currentTarget, e.detail === 0)}
                 >
                   {p?.image ? <img src={p.image} alt="" draggable={false} decoding="async" className="gw-img" /> : <span className="gw-wait" aria-hidden="true" />}
-                  {p && (
-                    <span className="gw-card-cap" aria-hidden="true">
-                      <span className="gw-card-name">{nameOf(p)}</span>
-                      {(p.paper || p.ink) && (
-                        <span className="gw-card-meta">
-                          {p.inkHex && <i className="gw-ink" style={{ background: p.inkHex }} />}
-                          {[p.paper, p.ink].filter(Boolean).join(' · ')}
-                        </span>
-                      )}
-                    </span>
-                  )}
                 </button>
+                {p && (
+                  // A placard under the picture, as in a museum: a stem from the card, its number, its name.
+                  <span className="gw-label" aria-hidden="true">
+                    <span className="gw-label-no">{String(c.index + 1).padStart(2, '0')}</span>
+                    <span className="gw-label-name">{nameOf(p)}</span>
+                  </span>
+                )}
               </div>
             )
           })}
