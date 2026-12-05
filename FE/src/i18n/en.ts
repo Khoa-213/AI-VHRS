@@ -4195,6 +4195,7 @@ export const en = {
   "hs.w.approved": "Approved. Pick it under \"Written with\" when you create an order.",
   "hs.w.rejected": "The workshop did not accept it: {note}",
   "hs.w.missing": "Still without a usable sample: {list}",
+  "hs.w.pageMissing": "Page {n} still has no usable sample for: {list}. Tap a box to write it again.",
   "hs.w.issues": "{n} boxes to write again",
   "hs.w.photographed": "This page came from a photo of the printed sheet. Writing on the screen replaces it.",
   "hs.w.paper": "Or print the sheet, write by hand and photograph each page.",

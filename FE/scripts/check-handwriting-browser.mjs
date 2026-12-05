@@ -1,6 +1,7 @@
 // Real Chromium DOM test of the customer's own handwriting (OT-2), every API call intercepted (no backend, no data).
 // Covers: Account > My handwriting (list, create), the writer (three pages of boxes, writing a box with a pen in the large
-// pad, Next, the page saved as strokes in millimetres when the pad closes, the backend's box states, Send to the workshop),
+// pad, Next, the page saved as strokes in millimetres when the pad closes, the backend's box states, a page from a photo with
+// the letters the reader did not accept listed, Send to the workshop),
 // and Create Order's "Written with" (my approved handwriting makes an OT-2 order, the text carries handwriting_style_id,
 // "Preview in my hand" draws the sketch), then vi / ja at desktop and phone width. Run `npm run build` first.
 import assert from 'node:assert/strict'
@@ -27,7 +28,7 @@ const CHARS = [...'abcdefghijklmnopqrstuvwxyzơưđ'].flatMap((c) => [c, c, c]).
 const cells = CHARS.map((char, k) => ({ id: `p${Math.floor(k / 72) + 1}c${String(k % 72).padStart(2, '0')}`, page: Math.floor(k / 72) + 1, index: k % 72, char, row: Math.floor((k % 72) / 8), col: k % 8 }))
 const layout = { sheet_version: 'SHEET_V1', pages: 3, box_mm: 20, baseline_mm: 14, x_height_mm: 6, cols: 8, cells }
 
-const state = { styles: [], nextStyle: 5, drawn: {}, puts: [], submitted: false, order: null, texts: [], sketch: null, generated: 0 }
+const state = { stored: 0, styles: [], nextStyle: 5, drawn: {}, puts: [], submitted: false, order: null, texts: [], sketch: null, generated: 0 }
 const styleOut = (s) => ({
   id: s.id, name: s.name, status: s.status, sheet_version: 'SHEET_V1', right_to_use_confirmed: true, keep_consent: false,
   coverage_pct: s.pages.length ? 100 : 0, missing: [], issues: s.issues ?? [], review_note: null, submitted_at: null, approved_at: null,
@@ -61,6 +62,7 @@ const errors = []
 const log = []
 
 function answer(method, host, path, postData) {
+  if (host === 'storage.test') { state.stored++; return [{}] }       // the signed storage link of a sheet photo
   const body = postData ? JSON.parse(postData) : {}
   if (path === '/me') return [{ id: 17, email: 'test@example.test', full_name: 'Browser Test', role: 'CUSTOMER', status: 'ACTIVE', addresses: [], created_at: now }]
   if (path === '/studio/assistant/status') return [{ enabled: false, available: false, providers: [], messages_left_today: 0, daily_message_limit: 30, sends_photos: false }]
@@ -90,6 +92,17 @@ function answer(method, host, path, postData) {
     s.pages = [1, 2, 3]
     s.issues = out.filter((c) => c.status !== 'OK' && c.status !== 'EMPTY').map((c) => ({ cell: c.cell, char: c.char, status: c.status }))
     return [{ page_no: Number(drawn[2]), cells: out }]
+  }
+  // a photo of a printed page: the fake reader cannot use the first box (empty) and the fourth (noisy) of the page
+  const ticket = /^\/styles\/(\d+)\/pages\/(\d+)\/upload-url$/.exec(path)
+  if (ticket) return [{ upload_id: 'u1', upload_url: 'https://storage.test/u1', method: 'PUT' }]
+  const confirm = /^\/styles\/(\d+)\/pages\/(\d+)\/confirm$/.exec(path)
+  if (confirm) {
+    const s = state.styles.find((x) => x.id === Number(confirm[1]))
+    const out = cells.filter((c) => c.page === Number(confirm[2])).map((c) => ({ cell: c.id, char: c.char, status: c.index === 0 ? 'EMPTY' : c.index === 3 ? 'NOISY' : 'OK' }))
+    delete state.drawn[`${confirm[1]}-${confirm[2]}`]
+    s.issues = out.filter((c) => c.status !== 'OK')                  // as the backend: empty boxes are issues too
+    return [{ page_no: Number(confirm[2]), cells: out }]
   }
   const submit = /^\/styles\/(\d+)\/submit$/.exec(path)
   if (submit) { const s = state.styles.find((x) => x.id === Number(submit[1])); s.status = 'PENDING_REVIEW'; state.submitted = true; return [styleOut(s)] }
@@ -204,6 +217,23 @@ try {
   assert.equal(await evaluate(`[...document.querySelectorAll('.hw-bar button')].some((b) => b.textContent === 'Save page' && !b.disabled)`), false, 'nothing left to save')
   await shot('hw-2-written.png', '.hw-grid')
 
+  // 2b. Page 2 from a photo of the printed sheet: the boxes the reader did not accept are listed by their letters.
+  await click('.hw-tab:nth-child(2)')
+  await wait(`document.querySelector('.hw-tab.on')?.innerText.startsWith('Page 2') && document.querySelector('.hw-box-char')?.innerText === 'y'`, 'page 2')
+  assert.equal(await evaluate(`[...document.querySelectorAll('.hw-note--warn')].some((p) => p.innerText.startsWith('Page 2'))`), false, 'no list before the photo')
+  const photo = join(scratch, 'page2.png'); await writeFile(photo, PNG)
+  const { root: doc } = await command('DOM.getDocument')
+  const { nodeId } = await command('DOM.querySelector', { nodeId: doc.nodeId, selector: '.hw-file' })
+  await command('DOM.setFileInputFiles', { nodeId, files: [photo] })
+  await wait(`[...document.querySelectorAll('.hw-note--warn')].some((p) => p.innerText.startsWith('Page 2'))`, 'missing letters of the photographed page')
+  assert.equal(state.stored, 1, 'the photo went to the signed storage link')
+  assert.equal(await evaluate(`[...document.querySelectorAll('.hw-note--warn')].find((p) => p.innerText.startsWith('Page 2')).innerText`),
+    'Page 2 still has no usable sample for: y z. Tap a box to write it again.')
+  assert.ok(await evaluate(`document.body.innerText.includes('This page came from a photo')`), 'the photographed note shows right after the upload')
+  await shot('hw-2b-photo.png')
+  await click('.hw-tab:nth-child(1)')
+  await wait(`document.querySelector('.hw-tab.on')?.innerText.startsWith('Page 1')`, 'back to page 1')
+
   // 3. Send to the workshop (the fake workshop marks every page done after one save).
   await wait(`!document.querySelector('.hw-bar:last-of-type button').disabled`, 'Send enabled')
   await click('.hw-bar:last-of-type button')
@@ -249,7 +279,7 @@ try {
   }
 
   assert.deepEqual(errors, [], errors.join('\n'))
-  console.log('PASS: my handwriting (list, create, the writer: 72 boxes a page, a box written with a pen in the pad, Next, the page saved as millimetre strokes on close, box states, Send; Create Order: my approved handwriting makes an OT-2 order with handwriting_style_id, preview draws the sketch, back to a template; vi/ja at 1440 and 390). All API calls intercepted.')
+  console.log('PASS: my handwriting (list, create, the writer: 72 boxes a page, a box written with a pen in the pad, Next, the page saved as millimetre strokes on close, box states, a photographed page listing its missing letters, Send; Create Order: my approved handwriting makes an OT-2 order with handwriting_style_id, preview draws the sketch, back to a template; vi/ja at 1440 and 390). All API calls intercepted.')
 } finally {
   try { ws?.close() } catch { /* closing */ }
   browser?.kill()
