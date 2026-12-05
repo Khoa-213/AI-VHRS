@@ -148,16 +148,21 @@ class StyleService:
         except AppError:
             store.delete(path)                     # a photo that is not a readable page of the sheet is not kept
             raise
+        return self._put_page(row, page_no, path, sniff_mime(data), result, "STYLE_PAGE_UPLOAD")
+
+    def _put_page(self, row: HandwritingStyle, page_no: int, path: str, mime: str, result: dict,
+                  action: str) -> HandwritingStylePage:
+        """The page's row: replaced when the page was done before (its old file deleted), else added."""
+        store = self._store()
         old = self.s.scalar(select(HandwritingStylePage).where(HandwritingStylePage.style_id == row.id,
                                                                HandwritingStylePage.page_no == page_no))
         if old is not None:
             old_path = old.file_url
-            old.file_url, old.mime_type, old.read_result, old.uploaded_at = path, sniff_mime(data), result, _now()
+            old.file_url, old.mime_type, old.read_result, old.uploaded_at = path, mime, result, _now()
             page = old
         else:
             old_path = None
-            page = HandwritingStylePage(style_id=row.id, page_no=page_no, file_url=path, mime_type=sniff_mime(data),
-                                        read_result=result)
+            page = HandwritingStylePage(style_id=row.id, page_no=page_no, file_url=path, mime_type=mime, read_result=result)
             self.s.add(page)
         row.updated_at = _now()
         self.s.flush()
@@ -165,8 +170,31 @@ class StyleService:
             store.delete(old_path)
         counts = {k: sum(1 for c in result["cells"] if c["status"] == k) for k in ("OK", "EMPTY", "OVERFLOW", "NOISY",
                                                                                     "MARKS_UNCLEAR")}
-        self._audit("STYLE_PAGE_UPLOAD", row.id, new={"page_no": page_no, "cells": counts})
+        self._audit(action, row.id, new={"page_no": page_no, "cells": counts})
         return page
+
+    # ---- a page written on the web with a pen (owner 2026-12-05) -----------------------------------------------------
+    def save_drawn(self, style_id: int, page_no: int, cells: list[dict], pen_width_mm: float) -> HandwritingStylePage:
+        """The strokes the customer drew in the boxes of one page (iPad + Apple Pencil, or any pointer), kept as a JSON
+        file where a photographed page keeps its photo, and read like one (`sample_sheet.read_drawn`). Sent again, the
+        page is replaced: the customer can go on with a page later (`drawn_cells`)."""
+        row = self._draft(style_id)
+        result = sheet.read_drawn(cells, page_no, pen_width_mm)
+        kept = {"format": sheet.DRAWN_FORMAT, "page": page_no, "pen_width_mm": round(float(pen_width_mm), 3),
+                "cells": [{"cell": c["cell"], "strokes": c["strokes"]} for c in cells
+                          if isinstance(c, dict) and c.get("strokes")]}
+        path = f"styles/{row.id}/p{page_no}-{uuid.uuid4().hex}.json"
+        self._store().write(path, json.dumps(kept, ensure_ascii=False).encode("utf-8"), "application/json")
+        return self._put_page(row, page_no, path, "application/json", result, "STYLE_PAGE_DRAWN")
+
+    def drawn_cells(self, style_id: int, page_no: int) -> dict | None:
+        """What the customer drew on a page, to go on with it; None when the page was photographed or not done."""
+        row = self._own(style_id)
+        page = next((p for p in page_results(self.s, row.id) if p.page_no == page_no), None)
+        if page is None or page.mime_type != "application/json":
+            return None
+        data = self._store().read(page.file_url)
+        return json.loads(data) if data else None
 
     def submit(self, style_id: int) -> HandwritingStyle:
         row = self._draft(style_id)
@@ -236,4 +264,6 @@ def cell_image(session: Session, storage: ObjectStorage | None, row: Handwriting
     data = storage.read(page.file_url)
     if data is None:
         raise AppError(410, "PHOTO_PURGED", "Ảnh phiếu đã bị xoá theo chính sách lưu trữ.")
+    if page.mime_type == "application/json":                      # drawn on the web: the strokes themselves, drawn
+        return sheet.drawn_cell_png(json.loads(data), cell_id)
     return sheet.cell_png(data, page.page_no, cell_id)

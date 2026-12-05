@@ -198,6 +198,18 @@ def _db_clean():
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _switches_in_memory():
+    """Runtime switches (Admin -> System) are read from an empty in-memory store while the suite runs, so every test sees the
+    environment's defaults. 2026-12-03: an admin turned `motion_validation_required` on in the shared database (2026-11-29) and
+    91 tests that calibrate without the motion block failed with SIMULATION_FAILED. Tests that need overrides still swap in
+    their own MemoryStore; `test_runtime_switches.py` checks DbStore on a prefix no server reads."""
+    from app.core import runtime_switches as rs
+    old = rs.use_store(rs.MemoryStore())
+    yield
+    rs.use_store(old)
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _all_order_types_open(_db_clean):
     """The seed restricts customers to OT-1/OT-3 (LI-10); tests exercise every type, so the restriction is
     lifted while the suite runs and put back afterwards. Under scripts/run_tests_sharded.py the runner does it once for all

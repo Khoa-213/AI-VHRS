@@ -394,5 +394,6 @@ def test_after_recalibrating_a_paused_job_nothing_writes_until_a_new_simulation_
         assert r.status_code == 201, r.text
     r, _ = open_run(client, tech, jid)
     assert r.status_code == 201, r.text
-    _post(client, tech, jid, "events", {"event_type": "RESUME"}, status=201)
+    # S5 (2026-12-03): opening a writing run on the PAUSED job resumes it; a RESUME sent after that has nothing left to resume
     assert _sql("select status::text from production_jobs where id=:j", j=jid) == "WRITING"
+    assert _err(_post(client, tech, jid, "events", {"event_type": "RESUME"}, status=409)) == "JOB_STATE_CONFLICT"

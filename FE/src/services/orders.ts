@@ -300,6 +300,8 @@ export interface OrderInput {
   qualityWarning: boolean
   text: string | null
   templateId: number | null
+  /** OT-2: the customer's own approved handwriting the words are written with (`handwriting_style_id`). */
+  styleId: number | null
   fontSizeMm: number | null
   alignment: Alignment | null
   /** Placement on the sheet, line spacing and styles of parts of the text, as the backend stores them. */
@@ -354,7 +356,7 @@ export interface RawInput {
   id: number; kind: InputKind; sort_order: number; mime_type: string | null; file_size_bytes: number | null
   quality_result: Record<string, unknown> | null; is_quality_warning: boolean
   rotation_deg?: number | null; crop_box?: Record<string, unknown> | null
-  text_content: string | null; template_id: number | null; font_size_mm: string | null
+  text_content: string | null; template_id: number | null; handwriting_style_id?: number | null; font_size_mm: string | null
   alignment: Alignment | null; canvas_data: CanvasData | null; file_url?: string | null
   layout?: TextLayout | null
 }
@@ -377,7 +379,7 @@ export interface RawOrder {
 export const toInput = (i: RawInput): OrderInput => ({
   id: i.id, kind: i.kind, sortOrder: i.sort_order, mime: i.mime_type, size: i.file_size_bytes,
   quality: i.quality_result, qualityWarning: i.is_quality_warning, rotation: i.rotation_deg ?? 0, cropBox: i.crop_box ?? null,
-  text: i.text_content, templateId: i.template_id, fontSizeMm: num(i.font_size_mm), alignment: i.alignment,
+  text: i.text_content, templateId: i.template_id, styleId: i.handwriting_style_id ?? null, fontSizeMm: num(i.font_size_mm), alignment: i.alignment,
   layout: i.layout ?? null,
   canvas: i.canvas_data, fileUrl: i.file_url ?? null,
 })
@@ -446,6 +448,8 @@ export async function putText(
   id: number,
   body: {
     text_content: string; template_id?: number | null; font_size_mm?: number | null; alignment?: Alignment | null
+    /** OT-2: write with this approved style of the customer's instead of a template (7y, O3). */
+    handwriting_style_id?: number | null
     /** Replaces the stored layout. Without it (and without `keep_layout`) the backend clears the formatting. */
     layout?: TextLayout | null
     /** No `layout` sent: the stored one follows the new text (styles stay on the characters that were kept). */
@@ -500,11 +504,12 @@ export async function getInputFileUrl(orderId: number, inputId: number): Promise
 
 // ---------- submit, cancel ----------
 
-export const submitOrder = async (id: number): Promise<Order> =>
-  toOrder(await api<RawOrder>(`/orders/${id}/submit`, { method: 'POST', body: { terms_accepted: true } }))
+/** `confirmRightToUse`: an OT-2 order (BR-23), the customer confirms the handwriting is theirs to use. */
+export const submitOrder = async (id: number, confirmRightToUse = false): Promise<Order> =>
+  toOrder(await api<RawOrder>(`/orders/${id}/submit`, { method: 'POST', body: { terms_accepted: true, confirm_right_to_use: confirmRightToUse } }))
 
-export const provideInfo = async (id: number): Promise<Order> =>
-  toOrder(await api<RawOrder>(`/orders/${id}/provide-info`, { method: 'POST', body: { terms_accepted: true } }))
+export const provideInfo = async (id: number, confirmRightToUse = false): Promise<Order> =>
+  toOrder(await api<RawOrder>(`/orders/${id}/provide-info`, { method: 'POST', body: { terms_accepted: true, confirm_right_to_use: confirmRightToUse } }))
 
 export const cancelOrder = async (id: number, reason: string): Promise<Order> =>
   toOrder(await api<RawOrder>(`/orders/${id}/cancel`, { method: 'POST', body: { reason } }))
@@ -821,6 +826,17 @@ export const chooseDelivery = async (id: number, choice: DeliveryChoice): Promis
 
 /** Backend error codes that have their own translated text (keys live under `err.`). */
 const ERROR_KEYS: Record<string, string> = {
+  // OT-2: the customer's own handwriting (7y)
+  INVALID_STYLE: 'err.styleInvalid',
+  STYLE_UNAVAILABLE: 'err.styleInvalid',
+  RIGHT_TO_USE_REQUIRED: 'err.rightToUse',
+  TOO_MANY_DRAFT_STYLES: 'err.tooManyDraftStyles',
+  STYLE_NOT_DRAFT: 'err.styleNotDraft',
+  SHEET_PAGES_MISSING: 'err.sheetPagesMissing',
+  SHEET_CORNERS_NOT_FOUND: 'err.sheetCorners',
+  SHEET_PAGE_UNREADABLE: 'err.sheetUnreadable',
+  SHEET_PAGE_MISMATCH: 'err.sheetMismatch',
+  INVALID_STROKES: 'err.invalidStrokes',
   // 7z-16: paper sheet, pen preset, password, announcements
   SHEET_SIZE_NOT_IN_CLASS: 'err.sheetNotInClass',
   SHEET_LARGER_THAN_SIZE: 'err.sheetNotInClass',

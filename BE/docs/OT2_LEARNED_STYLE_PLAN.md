@@ -151,6 +151,8 @@ Khác kế hoạch:
 
 Việc còn lại của O2: đo trên phiếu thật do chủ dự án và 1 thành viên viết (ảnh không commit).
 
+**Đo trên phiếu thật (2026-12-05):** 2 bộ phiếu chủ dự án gửi. Bộ đọc cũ chỉ đạt độ phủ 31 % và 57 %; đã sửa bộ đọc (tìm lại từng ô, góc nhoè, giữ chấm, dấu so với chữ viết), nay 100 % cả hai. Chi tiết: `docs/benchmarks/O2_real_sheets_2026-12-05.md`. Còn lại: nét của chữ nghiêng có móc bị tách vụn (bộ dò nét chung với OT-1).
+
 ## 10. O3 chi tiết: viết nội dung bằng bộ nét (2026-11-21, chủ dự án DUYỆT O3-a … O3-f theo khuyến nghị cùng ngày)
 
 Không đổi DB (không migration).
@@ -228,6 +230,7 @@ Khác kế hoạch / cần biết:
   - khoảng cách chữ 0,15 x-height mỗi bên;
   - khoảng trắng giữa từ 0,8 x-height;
   - tỉ lệ chữ hoa / chữ thường 1,45 khi bộ nét không có chữ hoa.
-- Admin vẫn không bật được OT-2 trong `order_types_enabled` (khoá trong code); mở ở O4 khi chủ dự án quyết định.
+- O4 (2026-12-05, chủ dự án quyết định sau khi deploy trang viết trên màn hình): bỏ khoá OT-2 trong validator của
+  `order_types_enabled`; bật trên Supabase bằng `AdminSystemService.set_setting` (Admin id 1, có audit).
 
-Việc còn lại: đo trên phiếu thật (mục 9 và các số đo ở trên), rồi O4.
+Việc còn lại: đo nối chữ liền trên bộ nét thật vẽ trên màn hình (`docs/benchmarks/O2_real_sheets_2026-12-05.md` mục 4).

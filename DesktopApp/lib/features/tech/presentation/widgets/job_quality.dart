@@ -25,6 +25,16 @@ class JobQualityCard extends ConsumerStatefulWidget {
 class _JobQualityCardState extends ConsumerState<JobQualityCard> {
   int? _busy;
   final Map<int, int> _pages = {};
+
+  /// Sheets in the approved sketch, from the job reference; 10 while it is unknown (not loaded yet, or storage could
+  /// not answer), the backend still refusing a page past the end with PAGE_OUT_OF_RANGE.
+  int _pageCount({bool watch = true}) {
+    final p = jobReferenceProvider(widget.jobId);
+    final r = (watch ? ref.watch(p) : ref.read(p)).valueOrNull;
+    return r != null && !r.pagesAssumed && r.pages > 0 ? r.pages : 10;
+  }
+
+  int _page(int photo, int count) => (_pages[photo] ?? 1).clamp(1, count);
   ({int photo, String text})? _error;
   bool _history = false;
 
@@ -36,7 +46,7 @@ class _JobQualityCardState extends ConsumerState<JobQualityCard> {
       _error = null;
     });
     try {
-      await ref.read(techApiProvider).evaluatePhoto(widget.jobId, photo, page: _pages[photo] ?? 1);
+      await ref.read(techApiProvider).evaluatePhoto(widget.jobId, photo, page: _page(photo, _pageCount(watch: false)));
     } catch (e) {
       if (mounted) setState(() => _error = (photo: photo, text: techErrorText(t, e)));
     }
@@ -48,6 +58,7 @@ class _JobQualityCardState extends ConsumerState<JobQualityCard> {
   @override
   Widget build(BuildContext context) {
     final t = ref.watch(tProvider);
+    final pageCount = _pageCount();
     final q = ref.watch(jobQualityProvider(widget.jobId));
     final results = q.valueOrNull ?? const <QualityEvaluation>[];
     String kind(int photoId) {
@@ -66,7 +77,8 @@ class _JobQualityCardState extends ConsumerState<JobQualityCard> {
             _PhotoRow(
               label: t('td.flow.photo.${p.kind.code}'),
               latest: results.where((r) => r.photoId == p.id).firstOrNull,
-              page: _pages[p.id] ?? 1,
+              page: _page(p.id, pageCount),
+              pageCount: pageCount,
               busy: _busy == p.id,
               locked: widget.disabled || _busy != null,
               error: _error?.photo == p.id ? _error!.text : null,
@@ -114,7 +126,7 @@ class _JobQualityCardState extends ConsumerState<JobQualityCard> {
 class _PhotoRow extends ConsumerWidget {
   final String label;
   final QualityEvaluation? latest;
-  final int page;
+  final int page, pageCount;
   final bool busy, locked;
   final String? error;
   final ValueChanged<int> onPage;
@@ -123,6 +135,7 @@ class _PhotoRow extends ConsumerWidget {
     required this.label,
     required this.latest,
     required this.page,
+    required this.pageCount,
     required this.busy,
     required this.locked,
     required this.error,
@@ -159,7 +172,7 @@ class _PhotoRow extends ConsumerWidget {
                 child: FlowSelect<int>(
                   label: t('tq.page'),
                   value: page,
-                  options: {for (var i = 1; i <= 10; i++) i: '$i'},
+                  options: {for (var i = 1; i <= pageCount; i++) i: '$i'},
                   onChanged: locked ? null : onPage,
                 ),
               ),

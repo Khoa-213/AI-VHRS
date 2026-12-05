@@ -44,6 +44,10 @@ class CharGlyph:
     marks: list[Poly]
     advance: float
     tones: list[Poly] = field(default_factory=list)
+    # A writer's own letter (OT-2, `style_source`): which character, and its x-height in layout units, for `join_letters`.
+    ch: str = ""
+    xh: float = 0.0
+    ordered: bool = False          # strokes in the writer's order and direction (drawn on the screen), not the tracer's
 
 
 def font_name_from_uri(font_uri: str) -> str:
@@ -163,6 +167,91 @@ class HersheySource:
 
 
 
+# Connected writing from a writer's own letters (owner 2026-12-05: "viết liền"): for letters written on the screen.
+JOIN_IN = 0.35                             # a lead-in begins this close above the baseline (x-heights) ...
+JOIN_OUT = 0.5                             # ... a lead-out ends this close above it
+JOIN_BELOW = 0.2                           # either may dip this far under it
+JOIN_EDGE = 0.3                            # ... and this close to the letter's own side (x-heights)
+JOIN_GAP = (-0.25, 1.0)                    # the pen crosses at most this far to the next letter (x-heights)
+JOIN_SPAN = 0.3                            # over how much of a tail its heading is read (x-heights)
+
+
+def _heading(stroke: list, from_end: bool, span: float) -> tuple[float, float]:
+    """(dx, dy) of the pen over the first (or, `from_end`, the last) `span` of a stroke: a lead-in rises to the right away
+    from the baseline, a lead-out runs to the right; a printed stem ends coming straight down."""
+    pts = stroke[::-1] if from_end else stroke
+    x0, y0 = pts[0]
+    far = pts[-1]
+    run = 0.0
+    for a, b in zip(pts, pts[1:]):
+        run += math.hypot(b[0] - a[0], b[1] - a[1])
+        if run >= span:
+            far = b
+            break
+    dx, dy = far[0] - x0, far[1] - y0
+    return (-dx, -dy) if from_end else (dx, dy)
+
+
+def join_letters(letters: list[dict], baseline: float) -> tuple[list[tuple[str, list]], int]:
+    """The strokes of one word, with the pen kept on the paper between two letters a cursive hand connects: a letter that
+    ends near the baseline at its right side and a next letter that begins near the baseline at its left side (the
+    lead-out and lead-in that hand writes) become one stroke, bridged by a short line. Printed letters begin at the top,
+    so nothing of theirs is joined. The marks (t bar, i dot, hat) of joined letters wait for the end of the word, as a
+    writer dots the i's last; a letter joined to nothing keeps its marks right after it (S4).
+
+    `letters`: [{"ch", "xh", "ordered", "base": [poly], "marks": [poly]}] placed in one coordinate system (y down),
+    `baseline` its baseline y, `xh` each letter's x-height there. Only letters written on the screen (`ordered`: the
+    strokes begin and end where the writer's pen did) are joined: the strokes traced from a photographed sheet are the
+    tracer's, in no order and no direction, and reading their tails back was measured unreliable (2 of 32 pairs of a
+    cursive hand found, 1 false pair of a printed one; `docs/benchmarks/O2_real_sheets_2026-12-05.md`, section 4).
+    Returns ([("base" | "mark", poly)], joins)."""
+    ordered: list[tuple[str, list]] = []
+    deferred: list[list] = []
+    joins = 0
+    prev: dict | None = None
+    for let in letters:
+        base = [list(p) for p in let["base"]]
+        u = float(let["xh"]) or 1.0
+        # the dot of an "i" written as its own sample is a short stroke after the body: it waits like a mark
+        long = [k for k, st in enumerate(base) if _length(st) >= 0.3 * u]
+        base, bits = (base[:long[-1] + 1], base[long[-1] + 1:]) if long else (base, [])
+        joined = False
+        if (prev is not None and base and prev["base"] and let.get("ordered") and prev["ordered"]
+                and let["ch"].islower() and prev["ch"].islower()):
+            last, first = prev["base"][-1], base[0]
+            e, b = last[-1], first[0]
+            right = max(x for st in prev["base"] for x, _ in st)
+            left = min(x for st in base for x, _ in st)
+            # where the pen is, and where it is going: a tail runs sideways; a stem ends (or, read backwards, starts) upright
+            odx, ody = _heading(last, True, JOIN_SPAN * u)
+            idx, idy = _heading(first, False, JOIN_SPAN * u)
+            out_ok = (baseline - JOIN_OUT * u <= e[1] <= baseline + JOIN_BELOW * u and e[0] >= right - JOIN_EDGE * u
+                      and odx > 0.6 * abs(ody))
+            in_ok = (baseline - JOIN_IN * u <= b[1] <= baseline + JOIN_BELOW * u and b[0] <= left + JOIN_EDGE * u
+                     and idx > 0.45 * abs(idy))                              # a lead-in climbs: up to about 65 degrees
+            if out_ok and in_ok and JOIN_GAP[0] * u <= b[0] - e[0] <= JOIN_GAP[1] * u:
+                last.extend([(e[0] + (b[0] - e[0]) * t, e[1] + (b[1] - e[1]) * t) for t in (1 / 3, 2 / 3)] + first)
+                base = base[1:]
+                joined = True
+                joins += 1
+        if prev is not None:
+            if joined:
+                deferred.extend(prev["after"])
+            else:
+                ordered += prev["after"]
+        ordered += [("base", st) for st in base]
+        prev = {"ch": let["ch"], "ordered": bool(let.get("ordered")), "base": (prev["base"] + base) if joined and prev else base,
+                "after": [("base", st) for st in bits] + [("mark", m) for m in let["marks"]]}
+    if prev is not None:
+        ordered += prev["after"]
+    ordered += deferred
+    return ordered, joins
+
+
+def _length(stroke: list) -> float:
+    return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(stroke, stroke[1:]))
+
+
 @dataclass
 class _Word:
     chars: list[CharGlyph]
@@ -279,6 +368,7 @@ def compose_text(text: str, *, font_name: str | None = None, paper_size: str, fo
             # breve); the word's TONE marks come after the word. Before, every mark waited for the end of the word.
             ordered: list[tuple[str, Poly]] = []
             tones: list[Poly] = []
+            letters: list[dict] = []
             for c in w.chars:
                 s = 1.0 + rng.uniform(-variation, variation)          # S2 natural variation (seeded)
                 dy = rng.uniform(-variation, variation) * 6.0
@@ -286,10 +376,17 @@ def compose_text(text: str, *, font_name: str | None = None, paper_size: str, fo
 
                 def place(poly, cx=cx, s=s, dy=dy, cursor=cursor):
                     return [(cursor + cx + (x - cx) * s, y * s + dy + 9.0 * (1 - s)) for x, y in poly]
-                ordered += [("base", place(p)) for p in c.base] + [("mark", place(p)) for p in c.marks]
+                letters.append({"ch": c.ch, "xh": c.xh, "ordered": c.ordered, "base": [place(p) for p in c.base],
+                                "marks": [place(p) for p in c.marks]})
                 tones += [place(p) for p in c.tones]
                 cursor += c.advance
             cursor += gap
+            if getattr(source, "joins", False):               # a writer's own hand: connected where it connects
+                ordered, n = join_letters(letters, 9.0)
+                source.joined_pairs = getattr(source, "joined_pairs", 0) + n
+            else:
+                for let in letters:
+                    ordered += [("base", p) for p in let["base"]] + [("mark", p) for p in let["marks"]]
             word_group = len(page.strokes)                # U7: the word's strokes stay together, in this order
             for kind, poly in ordered + [("mark", t) for t in tones]:
                 pts = [(m.left + ux * scale, line_top + (uy + CAP_UNITS - 9.0 + HEADROOM_UNITS) * scale) for ux, uy in poly]

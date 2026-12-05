@@ -246,6 +246,7 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
                 cursor += gap
             word_group = len(page.strokes)                # U7: the word's strokes stay together, in this order
             tones: list = []
+            letters: list[dict] = []
             for item in word.items:
                 # 2026-11-29 (owner: "viết thứ tự chữ cái sai"): each letter is finished before the next one starts: its
                 # body, then its own marks (t bar, i dot, circumflex / breve); the word's TONE marks after the word (S4).
@@ -264,14 +265,20 @@ def compose_styled(text: str, layout: TextLayout, *, font_name: str | None = Non
                             pts.append((m.left + x0 + (cx + (ux - cx) * s) * item.k,
                                         baseline + (s * (uy - BASELINE_U) + dy) * item.k))
                         target.append(pts)
-                for kind, polys in (("base", bases), ("mark", marks)):
-                    for pts in polys:
-                        page.strokes.append(Stroke(pts, kind, word_group))
+                letters.append({"ch": item.glyph.ch, "xh": item.glyph.xh * item.k, "ordered": item.glyph.ordered,
+                                "base": bases, "marks": marks})
                 cursor += item.advance_mm
                 if item.style.underline:
                     extend(under[item.style.underline], x0, cursor, item.k, True)
                 if item.style.strike:
                     extend(struck, x0, cursor, item.k, True)
+            if getattr(source, "joins", False):           # a writer's own hand: connected where it connects
+                ordered, n = tts.join_letters(letters, baseline)
+                source.joined_pairs = getattr(source, "joined_pairs", 0) + n
+            else:
+                ordered = [(k, p) for let in letters for k, ps in (("base", let["base"]), ("mark", let["marks"])) for p in ps]
+            for kind, pts in ordered:
+                page.strokes.append(Stroke(pts, kind, word_group))
             for pts in tones:
                 page.strokes.append(Stroke(pts, "mark", word_group))
 
