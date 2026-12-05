@@ -151,6 +151,8 @@ Khác kế hoạch:
 
 Việc còn lại của O2: đo trên phiếu thật do chủ dự án và 1 thành viên viết (ảnh không commit).
 
+**Đo trên phiếu thật (2026-12-05):** 2 bộ phiếu chủ dự án gửi. Bộ đọc cũ chỉ đạt độ phủ 31 % và 57 %; đã sửa bộ đọc (tìm lại từng ô, góc nhoè, giữ chấm, dấu so với chữ viết), nay 100 % cả hai. Chi tiết: `docs/benchmarks/O2_real_sheets_2026-12-05.md`. Còn lại: nét của chữ nghiêng có móc bị tách vụn (bộ dò nét chung với OT-1).
+
 ## 10. O3 chi tiết: viết nội dung bằng bộ nét (2026-11-21, chủ dự án DUYỆT O3-a … O3-f theo khuyến nghị cùng ngày)
 
 Không đổi DB (không migration).
