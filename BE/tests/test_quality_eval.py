@@ -63,6 +63,26 @@ def test_a_faithful_photo_passes_with_small_mm_errors_whatever_the_orientation()
         assert r.overlay_jpeg[:3] == bytes([0xFF, 0xD8, 0xFF])
 
 
+def _centred(page: Page) -> Page:
+    xs = [x for s in page.strokes for x, _ in s.points]
+    ys = [y for s in page.strokes for _, y in s.points]
+    dx, dy = page.width_mm / 2 - (min(xs) + max(xs)) / 2, page.height_mm / 2 - (min(ys) + max(ys)) / 2
+    return Page(page.paper_size, [Stroke([(x + dx, y + dy) for x, y in s.points], s.kind) for s in page.strokes])
+
+
+def test_one_line_centred_on_the_page_is_not_read_upside_down():
+    # 2026-12-05, job 4484: one centred line looks almost the same turned 180 degrees once blurred; the upside-down reading
+    # scored higher and a good sheet got FAIL (coverage 58 %). Close readings are now measured in full. The writing sits
+    # 2 mm off the plan, as on the real sheet: that is what tips the blurred match towards the 180-degree reading.
+    page = _centred(tts.compose_text("Cảm ơn quý khách hàng.", font_name="futural", paper_size="A4", font_size_mm=4.0, seed=1)[0])
+    for rot in (0, 2):
+        r = qe.evaluate(photo(page, rot90=rot, shift_mm=(1.0, 2.0), paper=(90, 210, 120), bg=(70, 120, 170)), page,
+                        stroke_width_mm=0.6)
+        assert r.code == "PASS", (rot, r.metrics)
+        # upright the ink lies on the plan (100 % / 0 % here); read upside down it still scrapes a PASS (91 % / 9 %)
+        assert r.metrics["coverage_pct"] >= 97 and r.metrics["extra_ink_pct"] <= 3, (rot, r.metrics)
+
+
 def test_a_shifted_writing_is_aligned_and_the_shift_is_reported():
     r = qe.evaluate(photo(PAGE, shift_mm=(3.0, -2.0)), PAGE, stroke_width_mm=0.6)
     a = r.metrics["alignment"]

@@ -4,7 +4,8 @@ Input: a photo of the written sheet and the approved sketch page. Output: millim
 
   1. find the sheet anywhere in the photo (any colour, any table: four channels, several thresholds, the sheet's own
      proportions) and flatten the full-size photo (perspective warp) to the sheet's real size at PX_PER_MM;
-  2. pick the one of the four possible orientations that matches the sketch best;
+  2. pick the one of the four possible orientations that matches the sketch best (readings that score close on a blurred
+     match, such as a centred line and its 180-degree turn, are measured in full and the best fit kept);
   3. take the ink (anything clearly darker than the paper around it, so any ink colour works) and thin it to a centre-line;
   4. fine-align the ink to the sketch (small shift/rotation, reported, never hidden);
   5. measure, in mm: coverage (how much of the planned line has ink within `tol_mm`), extra ink, Chamfer, HD95, Hausdorff.
@@ -45,6 +46,7 @@ THRESHOLDS = {"pass": {"coverage_pct": 90.0, "chamfer_mm": 1.0, "extra_ink_pct":
               "review": {"coverage_pct": 70.0},
               "tol_mm": 1.0, "source": "DEFAULT_UNCALIBRATED"}
 METHOD = "service-g/1"
+ORIENT_CLOSE = 0.8                      # readings scoring within 80 % of the best blurred match are measured in full
 
 
 class EvalError(AppError):
@@ -359,34 +361,44 @@ def evaluate(photo: bytes, page: Page, *, stroke_width_mm: float = 0.5, tol_mm: 
                         {"photo_px_per_mm": round(big.px_per_mm, 2), "min_px_per_mm": MIN_PHOTO_PX_PER_MM,
                          "sheet_area_pct": round(100 * big.area_frac, 2)})
 
-    best = None
+    cands = []
     for sheet in sharp[:4]:                                         # more than one sheet-like region: the one with this writing
         for k in range(4):                                          # which corner is the sheet's top-left? try all four
             rolled = np.roll(sheet.corners, -k, axis=0)
             flat = _warp(img, rolled, page.width_mm, page.height_mm)
             ink = ink_mask(flat)
-            score = _ncc(_blur(ink), _blur(thick))
-            if best is None or score > best[0]:
-                best = (score, flat, ink, sheet)
-    score, flat, ink, sheet = best
+            cands.append((_ncc(_blur(ink), _blur(thick)), flat, ink, sheet))
+    cands.sort(key=lambda c: -c[0])
+    score = cands[0][0]
     warnings: list[str] = []
     if len(sharp) > 1:
         warnings.append(f"Ảnh có {len(sharp)} vùng giống tờ giấy; đã chọn vùng khớp phác thảo nhất.")
     if score < 0.05:
         raise EvalError(422, "NO_MATCH", "Ảnh không khớp với phác thảo (không thấy chữ tương ứng). Kiểm tra đúng tờ và đúng đơn.",
                         {"match_score": round(score, 3)})
-    ink, align = _align(ink, thick)
-    skel = recovery.zhang_suen(ink)
-    if skel.sum() == 0:
-        raise EvalError(422, "NO_INK", "Không thấy nét mực trên tờ giấy trong ảnh.")
-
+    # The blurred match cannot tell a writing from itself turned 180 degrees when it is centred on the page (one line in the
+    # middle: job 4484, 2026-12-05, the upside-down reading scored higher and failed a good sheet). Every reading that scores
+    # close to the best is measured in full and the one whose ink lies best on the plan is kept.
     mm = 1.0 / PX_PER_MM
     dt_plan = cv2.distanceTransform((1 - thin).astype(np.uint8), cv2.DIST_L2, 5) * mm        # distance to the plan's centre-line
-    dt_ink = cv2.distanceTransform((1 - skel.astype(np.uint8)), cv2.DIST_L2, 5) * mm          # distance to the measured centre-line
-    d_extra = dt_plan[skel]                                          # measured ink -> plan ("is there ink where it should not be")
-    d_missing = dt_ink[thin > 0]                                     # plan -> measured ink ("is the planned line there")
-    coverage = 100.0 * float((d_missing <= tol).mean())
-    extra = 100.0 * float((d_extra > tol).mean())
+    best = None
+    for cand_score, flat, ink, sheet in cands:
+        if cand_score < ORIENT_CLOSE * score:
+            break
+        ink, align = _align(ink, thick)
+        skel = recovery.zhang_suen(ink)
+        if skel.sum() == 0:
+            continue
+        dt_ink = cv2.distanceTransform((1 - skel.astype(np.uint8)), cv2.DIST_L2, 5) * mm      # distance to the measured centre-line
+        d_extra = dt_plan[skel]                                      # measured ink -> plan ("is there ink where it should not be")
+        d_missing = dt_ink[thin > 0]                                 # plan -> measured ink ("is the planned line there")
+        coverage = 100.0 * float((d_missing <= tol).mean())
+        extra = 100.0 * float((d_extra > tol).mean())
+        if best is None or coverage - extra > best[0]:
+            best = (coverage - extra, cand_score, flat, sheet, align, skel, dt_ink, d_extra, d_missing, coverage, extra)
+    if best is None:
+        raise EvalError(422, "NO_INK", "Không thấy nét mực trên tờ giấy trong ảnh.")
+    _, score, flat, sheet, align, skel, dt_ink, d_extra, d_missing, coverage, extra = best
     chamfer = 0.5 * (float(d_extra.mean()) + float(d_missing.mean()))
     allv = np.concatenate([d_extra, d_missing])
     metrics = {"coverage_pct": round(coverage, 1), "extra_ink_pct": round(extra, 1), "chamfer_mm": round(chamfer, 3),
