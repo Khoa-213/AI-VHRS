@@ -224,6 +224,12 @@
 .co-preview .opv-text{font-size:14px;max-height:100%;overflow:hidden}
 
 /* Upload mode: the restored strokes, drawn by the backend from the photos, under the photo rows. */
+.co-src{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.co-src-title{font-size:13px;font-weight:600;color:var(--t3)}
+.co-src-row{display:flex;flex-wrap:wrap;gap:8px}
+.co-src-opt{padding:8px 14px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;font:inherit;font-size:14px;color:var(--t2);cursor:pointer;transition:transform .15s,border-color .15s,background .15s}
+.co-src-opt:hover:not(:disabled){transform:translateY(-1px);border-color:var(--t3)}
+.co-src-opt.on{background:var(--t1);border-color:var(--t1);color:var(--bg,#fff)}
 .co-restore{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line-strong);border-radius:16px}
 .co-restore-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
 .co-restore-copy{display:flex;flex-direction:column;gap:4px;flex:1 1 240px;min-width:0}

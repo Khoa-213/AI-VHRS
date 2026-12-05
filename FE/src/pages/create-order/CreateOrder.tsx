@@ -16,6 +16,7 @@ import type { InputMode } from '../../types'
 import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
 import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
+import { getMyStyles } from '../../services/styles'
 import { draftPathFor, drawPathFor } from './draft'
 import { ArrowLeft, Camera, PencilSimpleLine, Sparkle, Storefront, TextAa, User, type Icon } from '@phosphor-icons/react'
 import OrderAssistant from './ai/OrderAssistant'
@@ -58,7 +59,9 @@ function ModeIcon({ mode }: { mode: InputMode }) {
 const STEPS = ['co.step.0', 'co.step.1', 'co.step.2']
 const MAX_QTY = 10000
 
-const typeOf = (m: InputMode): OrderType => (m === 'upload' ? 'OT1_COPY_RESTORE' : 'OT3_TEMPLATE')
+/** The order type of a mode; typed words written with the customer's own approved handwriting (`styleId`) are an OT-2 order. */
+const typeOf = (m: InputMode, styleId: number | null = null): OrderType =>
+  m === 'upload' ? 'OT1_COPY_RESTORE' : m === 'text' && styleId ? 'OT2_LEARNED_STYLE' : 'OT3_TEMPLATE'
 
 function initialMode(): InputMode | null {
   const m = /mode=(text|upload|draw)/.exec(window.location.hash)
@@ -80,9 +83,9 @@ function withSpans(base: TextLayout | null | undefined, spans: Span[], text: str
 }
 
 /** What the autosave compares: the text input as the server has it, in the form's own terms. */
-function savedKey(tx: { text: string | null; templateId: number | null; alignment: Alignment | null; fontSizeMm: number | null; layout: TextLayout | null } | undefined): string {
+function savedKey(tx: { text: string | null; templateId: number | null; styleId: number | null; alignment: Alignment | null; fontSizeMm: number | null; layout: TextLayout | null } | undefined): string {
   const stored = spansFromLayout(tx?.layout, textLength(tx?.text ?? ''))
-  return `${tx?.text ?? ''}|${tx?.templateId ?? null}|${tx?.alignment ?? null}|${tx?.fontSizeMm ? String(tx.fontSizeMm) : ''}|${placeKey(placeFromLayout(tx?.layout))}|${spansKey(stored)}`
+  return `${tx?.text ?? ''}|${tx?.templateId ?? null}|${tx?.styleId ?? null}|${tx?.alignment ?? null}|${tx?.fontSizeMm ? String(tx.fontSizeMm) : ''}|${placeKey(placeFromLayout(tx?.layout))}|${spansKey(stored)}`
 }
 
 /** The order is a draft on the server from the first thing the customer enters; every change is saved there. */
@@ -107,6 +110,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const [mode, setMode] = useState<InputMode>(() => initialMode() ?? 'text')
   const [text, setText] = useState('')
   const [templateId, setTemplateId] = useState<number | null>(null)
+  // OT-2 (7y): the customer's own approved handwriting the words are written with, instead of a template.
+  const [styleId, setStyleId] = useState<number | null>(null)
+  const [unsupported, setUnsupported] = useState<string[]>([])
   const [alignment, setAlignment] = useState<Alignment | null>(null)
   const [fontSize, setFontSize] = useState('')
   /** Where the text sits on the sheet: top / middle / bottom, the margins, the line spacing. */
@@ -154,6 +160,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const aiPicked = aiOn || aiWait
 
   const papers = useAsync(getPapers, [])
+  const myStyles = useAsync(async () => (user ? getMyStyles() : []), [user?.id])
   const templates = useAsync(getTemplates, [])
   // Each list says which paper (pen) it was loaded for. `useAsync` keeps the previous list while the next one loads, and the
   // checks below would then judge a new pen or ink against the old paper's (pen's) list: when the assistant changed pen and
@@ -171,8 +178,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const creating = useRef<PromiseLike<Order> | null>(null)
   const loaded = useRef(false)
   const lastSaved = useRef<string>('')
-  const wanted = useRef<OrderType>(typeOf(mode))
-  wanted.current = typeOf(mode)
+  const wanted = useRef<OrderType>(typeOf(mode, styleId))
+  wanted.current = typeOf(mode, styleId)
 
   const adopt = useCallback((o: Order) => {
     orderRef.current = o
@@ -231,7 +238,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     setErr('')
     setEst(null)
     if (given === null) {
-      setText(''); setSpans([]); setTemplateId(null); setAlignment(null); setFontSize('')
+      setText(''); setSpans([]); setTemplateId(null); setStyleId(null); setAlignment(null); setFontSize('')
       setPaperId(null); setPenId(null); setInkId(null); setSuggest(false); setQty(1); setNote('')
       setLoading(false)
       return
@@ -247,6 +254,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         const tx = o.inputs.find((i) => i.kind === 'TEXT_CONTENT')
         setText(tx?.text ?? '')
         setTemplateId(tx?.templateId ?? null)
+        setStyleId(o.type === 'OT2_LEARNED_STYLE' ? tx?.styleId ?? null : null)
         setAlignment(tx?.alignment ?? null)
         setFontSize(tx?.fontSizeMm ? String(tx.fontSizeMm) : '')
         setPlace(placeFromLayout(tx?.layout))
@@ -296,7 +304,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const dText = useDebounced(text, 700)
   const dSize = useDebounced(fontSize, 700)
   const dPlace = useDebounced(place, 700)
-  const textKey = `${dText}|${templateId}|${alignment}|${dSize}|${placeKey(dPlace)}|${spansKey(spans)}`
+  const textKey = `${dText}|${styleId ? null : templateId}|${styleId}|${alignment}|${dSize}|${placeKey(dPlace)}|${spansKey(spans)}`
   useEffect(() => {
     if (loading) return
     if (!loaded.current) {
@@ -305,13 +313,13 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     }
     // Wait until the typing has settled, so a value still on its way is never saved.
     if (text !== dText || fontSize !== dSize || place !== dPlace) return
-    if (mode !== 'text' || !dText.trim() || templateId === null || textKey === lastSaved.current) return
+    if (mode !== 'text' || !dText.trim() || (templateId === null && styleId === null) || textKey === lastSaved.current) return
     lastSaved.current = textKey
     setErr('')
     const size = Number(dSize)
     enqueue(async () => {
       const o = await ensure()
-      const fields = { text_content: dText, template_id: templateId, alignment, font_size_mm: dSize && size > 0 ? size : null }
+      const fields = { text_content: dText, template_id: styleId ? null : templateId, handwriting_style_id: styleId, alignment, font_size_mm: dSize && size > 0 ? size : null }
       // The placement and the styles of parts of the text are the text's layout, and a PUT replaces the whole layout.
       // The form keeps both itself (the styles follow the typing, `remapSpans`). Settings of single paragraphs, made by the
       // assistant or the studio, are numbered by paragraph: when the words changed, the text is saved first with
@@ -474,7 +482,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const chooseMode = async (m: InputMode): Promise<boolean> => {
     if (m === mode && m !== 'draw') return true
     setErr('')
-    const next = typeOf(m)
+    const next = typeOf(m, styleId)
     const cur = orderRef.current
     if (cur && cur.type !== next) {
       const stale = cur.inputs.filter((i) => (next === 'OT1_COPY_RESTORE' ? i.kind !== 'ORIGINAL_IMAGE' : i.kind === 'ORIGINAL_IMAGE'))
@@ -496,6 +504,54 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     setMode(m)
     if (m === 'draw') await openCanvas()
     return true
+  }
+
+  /** Writes the typed words with one of the customer's own approved styles (OT-2), or with a template again (null). */
+  const chooseStyle = async (sid: number | null) => {
+    if (sid === styleId) return
+    setErr('')
+    setUnsupported([])
+    const next: OrderType = sid ? 'OT2_LEARNED_STYLE' : 'OT3_TEMPLATE'
+    const cur = orderRef.current
+    if (cur && cur.type !== next) {
+      // An OT-2 order holds typed words (and sample photos), never a canvas drawing left from the drawing mode.
+      const stale = next === 'OT2_LEARNED_STYLE' ? cur.inputs.filter((i) => i.kind === 'CANVAS') : []
+      if (stale.length && !window.confirm(t('co.switchWarn'))) return
+      setBusy(true)
+      try {
+        await enqueue(async () => {
+          for (const i of stale) await deleteInput(cur.id, i.id)
+          const o = await patchOrder(cur.id, { order_type: next })
+          adopt({ ...o, inputs: cur.inputs.filter((i) => !stale.includes(i)) })
+        })
+      } catch (e) {
+        fail(e)
+        return
+      } finally {
+        setBusy(false)
+      }
+    }
+    setStyleId(sid)
+  }
+
+  /** OT-2: draws the words in the customer's own handwriting (the workshop's engine) and shows the sketch under the form. */
+  const previewStyle = async () => {
+    const id = orderRef.current?.id
+    if (!id || !styleId || restoring) return
+    setErr('')
+    setUnsupported([])
+    setRestoring(true)
+    try {
+      await idle()
+      setSketch(await redrawSketch(id))
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'UNSUPPORTED_CHARS' && Array.isArray(e.details)) {
+        setUnsupported([...new Set((e.details as { char?: string }[]).map((d) => d.char ?? '').filter(Boolean))])
+      }
+      fail(e)
+    } finally {
+      setRestoring(false)
+    }
   }
 
   /**
@@ -619,7 +675,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   // Paragraph settings only fit the text they were stored with; the styles of parts are the form's own, cut to the text drawn.
   const previewLayout = JSON.stringify(layoutWithPlace(withSpans(storedText?.text === dPreview ? storedText.layout : null, spans, dPreview.slice(0, 2000)), dPlaceView))
   // With materials chosen the picture is drawn on that paper, in that pen and ink, as the order's sketch (BE 7z-15).
-  const previewSrc = useStyledPreview(mode === 'text' ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
+  const previewSrc = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
   useEffect(() => {
     if (loading) return
     let live = true
@@ -773,7 +829,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const materialsOk = suggest || !!(paperId && penId && inkId)
 
   const valid = (i: number) => {
-    if (i === 0) return mode === 'text' ? text.trim().length > 0 && templateId !== null : mode === 'upload' ? photos.length > 0 && !photoBlocked : strokes > 0
+    if (i === 0) return mode === 'text' ? text.trim().length > 0 && (templateId !== null || styleId !== null) : mode === 'upload' ? photos.length > 0 && !photoBlocked : strokes > 0
     if (i === 1) return materialsOk && qty >= 1
     return true
   }
@@ -802,7 +858,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     try {
       await idle() // everything typed so far is saved first
       const o = await ensure()
-      const sent = o.status === 'NEED_INFO' ? await provideInfo(o.id) : await submitOrder(o.id)
+      const mine = o.type === 'OT2_LEARNED_STYLE'                 // BR-23: the handwriting is the customer's to use
+      const sent = o.status === 'NEED_INFO' ? await provideInfo(o.id, mine) : await submitOrder(o.id, mine)
       navigate(orderPath(sent.id, 'review'))
     } catch (e) {
       const fields = incompleteFields(e)
@@ -1074,7 +1131,43 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             <p className="co-sub-hint">{t('co.t.2.sub')}</p>
                           </div>
                         </div>
-                        <div role="group" aria-label={t('co.styleLabel')}>
+                        {!!myStyles.data?.length && (
+                          <div className="co-src" role="group" aria-label={t('co.src.title')}>
+                            <span className="co-src-title">{t('co.src.title')}</span>
+                            <div className="co-src-row">
+                              <button type="button" className={`co-src-opt${!styleId ? ' on' : ''}`} disabled={busy} onClick={() => void chooseStyle(null)}>{t('co.src.template')}</button>
+                              {myStyles.data.map((s) => (
+                                <button key={s.id} type="button" className={`co-src-opt${styleId === s.id ? ' on' : ''}`} disabled={busy} onClick={() => void chooseStyle(s.id)}>
+                                  {t('co.src.mine', { name: s.name })}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {styleId && (
+                          <section className="co-restore" aria-labelledby="co-src-h" aria-busy={restoring}>
+                            <div className="co-restore-head">
+                              <div className="co-restore-copy">
+                                <h3 id="co-src-h" className="co-restore-title">{t('co.src.previewTitle')}</h3>
+                                <p className="co-hint">{t(sketch ? 'co.src.ready' : 'co.src.intro')}</p>
+                              </div>
+                              <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!order || !dText.trim() || restoring || busy} onClick={() => void previewStyle()}>
+                                {t(restoring ? 'co.restore.working' : sketch ? 'co.src.previewAgain' : 'co.src.preview')}
+                              </button>
+                            </div>
+                            {unsupported.length > 0 && (
+                              <p className="co-quality co-quality--block" role="alert">{t('co.src.unsupported', { chars: unsupported.join(' ') })}</p>
+                            )}
+                            {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
+                            {order && sketch && (
+                              <div className="co-restore-stage">
+                                <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} outdatedKey="oa.outdated" />
+                              </div>
+                            )}
+                            <p className="co-hint">{t('co.src.right')}</p>
+                          </section>
+                        )}
+                        <div role="group" aria-label={t('co.styleLabel')} hidden={!!styleId}>
                           {/* One row per kind of style (as the backend names them); "+N" opens the whole kind. */}
                           <Shelf
                             groups={[...new Set((templates.data ?? []).map((s) => s.kind))].map((kind) => ({
@@ -1486,7 +1579,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 )}
                 {/* On Materials the customer sees the words on the chosen paper: letter height, style and layout change here too. Not on
                     Review: there a change starts with Edit on its line (it opens that step). */}
-                {mode === 'text' && step === 1 && !!templates.data?.length && (
+                {mode === 'text' && !styleId && step === 1 && !!templates.data?.length && (
                   <QuickTextStyle
                     fontSize={fontSize}
                     onFontSize={setFontSize}

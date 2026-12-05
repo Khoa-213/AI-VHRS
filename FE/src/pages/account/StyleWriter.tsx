@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import CustomerFrame from '../../components/layout/CustomerFrame'
+import { useT } from '../../i18n'
+import { Link } from '../../router/router'
+import { errText, orderErrorKey } from '../../services/orders'
+import {
+  getDrawnPage, getSheetLayout, getStyle, putDrawnPage, sheetPdfUrl, submitStyle, uploadSheetPage,
+  type CellStatus, type SheetCell, type SheetLayout, type Stroke, type Style,
+} from '../../services/styles'
+import './styles.css'
+
+type Strokes = Record<string, Stroke[]>            // cell id -> strokes (mm from the box's top-left)
+const PEN_MM = 0.5
+
+/** The box as a small picture: the printed border, the baseline and x-height ticks, and the strokes drawn in it. */
+function BoxSvg({ lay, strokes }: { lay: SheetLayout; strokes: Stroke[] }) {
+  const b = lay.boxMm
+  const base = lay.baselineMm
+  const xh = base - lay.xHeightMm
+  return (
+    <svg viewBox={`-1.5 -1 ${b + 3} ${b + 2}`} aria-hidden>
+      <rect x={0} y={0} width={b} height={b} fill="none" stroke="#bbb" strokeWidth={0.25} />
+      {[base, xh].map((y) => <path key={y} d={`M-1.5 ${y}H0 M${b} ${y}h1.5`} stroke="#333" strokeWidth={0.3} />)}
+      {strokes.map((s, i) => (
+        <polyline key={i} points={s.map((p) => `${p[0]},${p[1]}`).join(' ')} fill="none" stroke="#1b2440" strokeWidth={PEN_MM}
+          strokeLinecap="round" strokeLinejoin="round" />
+      ))}
+    </svg>
+  )
+}
+
+/**
+ * One box, large, to write in with a pen (iPad + Apple Pencil), a finger or the mouse. Points are kept in millimetres of
+ * the box, so what is sent is what the printed sheet would hold. Every move redraws the whole box: a box has few strokes.
+ */
+function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose }: {
+  lay: SheetLayout; cell: SheetCell; strokes: Stroke[]; onChange: (s: Stroke[]) => void
+  onPrev: (() => void) | null; onNext: (() => void) | null; onClose: () => void
+}) {
+  const t = useT()
+  const ref = useRef<HTMLDialogElement>(null)
+  const cv = useRef<HTMLCanvasElement>(null)
+  const cur = useRef<Stroke | null>(null)
+  const size = Math.min(380, Math.max(240, (typeof window === 'undefined' ? 380 : window.innerWidth) - 72))
+  const dpr = typeof window === 'undefined' ? 1 : Math.min(2, window.devicePixelRatio || 1)
+
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) d.showModal()
+  }, [])
+
+  const paint = useCallback((live: Stroke | null) => {
+    const c = cv.current
+    if (!c) return
+    const ctx = c.getContext('2d')!
+    const k = (size * dpr) / lay.boxMm
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, c.width, c.height)
+    ctx.setTransform(k, 0, 0, k, 0, 0)
+    ctx.lineWidth = 0.08
+    ctx.strokeStyle = '#555'
+    for (const y of [lay.baselineMm, lay.baselineMm - lay.xHeightMm]) {
+      ctx.setLineDash([0.4, 0.4])
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(lay.boxMm, y); ctx.stroke()
+    }
+    ctx.setLineDash([])
+    ctx.lineCap = ctx.lineJoin = 'round'
+    ctx.strokeStyle = '#1b2440'
+    ctx.lineWidth = PEN_MM
+    for (const s of [...strokes, ...(live ? [live] : [])]) {
+      ctx.beginPath()
+      s.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])))
+      if (s.length === 1) ctx.lineTo(s[0][0] + 0.01, s[0][1])
+      ctx.stroke()
+    }
+  }, [strokes, size, dpr, lay])
+  useEffect(() => paint(null), [paint])
+
+  const mm = (e: RPointerEvent<HTMLCanvasElement>): [number, number] => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const f = lay.boxMm / r.width
+    const clamp = (v: number) => Math.min(lay.boxMm, Math.max(0, v))
+    return [Math.round(clamp((e.clientX - r.left) * f) * 100) / 100, Math.round(clamp((e.clientY - r.top) * f) * 100) / 100]
+  }
+  const down = (e: RPointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* not every device */ }
+    cur.current = [mm(e)]
+    paint(cur.current)
+  }
+  const move = (e: RPointerEvent<HTMLCanvasElement>) => {
+    if (!cur.current) return
+    const p = mm(e)
+    const last = cur.current[cur.current.length - 1]
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.12) return
+    cur.current.push(p)
+    paint(cur.current)
+  }
+  const up = () => {
+    if (!cur.current) return
+    const s = cur.current
+    cur.current = null
+    onChange([...strokes, s])
+  }
+
+  return (
+    <dialog ref={ref} className="hw-pad" onClose={onClose} aria-label={t('hs.w.pad.title', { char: cell.char })}>
+      <div className="hw-pad-in">
+        <div className="hw-pad-head">
+          <span className="hw-pad-char">{cell.char}</span>
+          <span className="hw-pad-hint">{t('hs.w.pad.hint')}</span>
+        </div>
+        <canvas ref={cv} width={size * dpr} height={size * dpr} style={{ width: size, height: size }}
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+        <div className="hw-pad-row">
+          <div>
+            <button type="button" className="co-btn co-btn--ghost co-btn--sm" disabled={!strokes.length} onClick={() => onChange(strokes.slice(0, -1))}>{t('hs.w.pad.undo')}</button>
+            <button type="button" className="co-btn co-btn--ghost co-btn--sm" disabled={!strokes.length} onClick={() => onChange([])}>{t('hs.w.pad.clear')}</button>
+          </div>
+          <div>
+            <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!onPrev} onClick={() => onPrev?.()}>{t('hs.w.pad.prev')}</button>
+            {onNext
+              ? <button type="button" className="co-btn co-btn--solid co-btn--sm" onClick={onNext}>{t('hs.w.pad.next')}</button>
+              : <button type="button" className="co-btn co-btn--solid co-btn--sm" onClick={() => ref.current?.close()}>{t('hs.w.pad.done')}</button>}
+          </div>
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+/**
+ * The writer of one handwriting style: the three pages of the sample sheet as boxes to write in on the screen (tap a box,
+ * write it large, go on to the next), saved page by page (`PUT .../drawn`), or photographed from the printed sheet
+ * (`uploadSheetPage`); then sent to the Manager. The states of the boxes are the backend's reading, never a local guess.
+ */
+export default function StyleWriter({ id }: { id: number }) {
+  const t = useT()
+  const [style, setStyle] = useState<Style | null>(null)
+  const [lay, setLay] = useState<SheetLayout | null>(null)
+  const [page, setPage] = useState(1)
+  const [drawn, setDrawn] = useState<Record<number, Strokes>>({})
+  const [status, setStatus] = useState<Record<string, CellStatus>>({})
+  const [dirty, setDirty] = useState<Record<number, boolean>>({})
+  const [pad, setPad] = useState<string | null>(null)
+  const [busy, setBusy] = useState<'save' | 'submit' | 'upload' | 'pdf' | null>(null)
+  const [err, setErr] = useState('')
+  const [loadErr, setLoadErr] = useState('')
+
+  const load = useCallback(async () => {
+    const [s, l] = await Promise.all([getStyle(id), getSheetLayout()])
+    setStyle(s)
+    setLay(l)
+    const st: Record<string, CellStatus> = {}
+    for (const i of s.issues) st[i.cell] = i.status
+    const pages = await Promise.all(Array.from({ length: l.pages }, (_, k) => getDrawnPage(id, k + 1).catch(() => null)))
+    const all: Record<number, Strokes> = {}
+    pages.forEach((p, k) => {
+      if (!p) return
+      all[k + 1] = Object.fromEntries(p.cells.map((c) => [c.cell, c.strokes]))
+      for (const c of p.cells) if (!(c.cell in st) && c.strokes.length) st[c.cell] = 'OK'
+    })
+    // a photographed page: every box the backend did not flag read fine
+    for (const pg of s.pages) {
+      if (all[pg.pageNo]) continue
+      for (const c of l.cells) if (c.page === pg.pageNo && !(c.id in st)) st[c.id] = 'OK'
+    }
+    setDrawn(all)
+    setStatus(st)
+  }, [id])
+  useEffect(() => {
+    load().catch((e) => setLoadErr(errText(t, orderErrorKey(e))))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load])
+
+  const cells = useMemo(() => (lay ? lay.cells.filter((c) => c.page === page) : []), [lay, page])
+  const editable = style?.status === 'DRAFT'
+  const strokesOf = (cid: string) => drawn[page]?.[cid] ?? []
+
+  const setStrokes = (cid: string, s: Stroke[]) => {
+    setDrawn((d) => ({ ...d, [page]: { ...(d[page] ?? {}), [cid]: s } }))
+    setDirty((x) => ({ ...x, [page]: true }))
+  }
+
+  const save = async (pg = page) => {
+    if (!style || !dirty[pg] || busy) return
+    setErr('')
+    setBusy('save')
+    try {
+      const body = Object.entries(drawn[pg] ?? {}).filter(([, s]) => s.length).map(([cell, strokes]) => ({ cell, strokes }))
+      const res = await putDrawnPage(style.id, pg, body, PEN_MM)
+      setStatus((st) => ({ ...st, ...Object.fromEntries(res.cells.map((c) => [c.cell, c.status])) }))
+      setDirty((x) => ({ ...x, [pg]: false }))
+      setStyle(await getStyle(style.id))
+    } catch (e) {
+      setErr(errText(t, orderErrorKey(e)))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const submit = async () => {
+    if (!style || busy) return
+    setErr('')
+    setBusy('submit')
+    try {
+      setStyle(await submitStyle(style.id))
+    } catch (e) {
+      setErr(errText(t, orderErrorKey(e)))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const upload = async (file: File | undefined) => {
+    if (!style || !file || busy) return
+    setErr('')
+    setBusy('upload')
+    try {
+      const res = await uploadSheetPage(style.id, page, file)
+      setStatus((st) => ({ ...st, ...Object.fromEntries(res.cells.map((c) => [c.cell, c.status])) }))
+      setDrawn((d) => ({ ...d, [page]: {} }))
+      setDirty((x) => ({ ...x, [page]: false }))
+      setStyle(await getStyle(style.id))
+    } catch (e) {
+      setErr(errText(t, orderErrorKey(e)))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const openPdf = async () => {
+    setBusy('pdf')
+    try {
+      window.open(await sheetPdfUrl(), '_blank', 'noopener')
+    } catch (e) {
+      setErr(errText(t, orderErrorKey(e)))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const switchPage = (n: number) => {
+    void save(page)
+    setPage(n)
+  }
+
+  const padIndex = pad ? cells.findIndex((c) => c.id === pad) : -1
+  const padCell = padIndex >= 0 ? cells[padIndex] : null
+  const pageDone = (n: number) => style?.pages.some((p) => p.pageNo === n) ?? false
+  const allDone = !!style && !!lay && Array.from({ length: lay.pages }, (_, k) => k + 1).every(pageDone)
+  const anyDirty = Object.values(dirty).some(Boolean)
+  const written = cells.filter((c) => strokesOf(c.id).length || (status[c.id] && status[c.id] !== 'EMPTY')).length
+  const photographed = pageDone(page) && !drawn[page]
+  const missingWords = style?.missing.map((m) => (/^[a-z_]+$/.test(m) && m.length > 1 ? t(`hs.mark.${m}`) : m)) ?? []
+
+  return (
+    <CustomerFrame label="Handwriting" className="ac-frame">
+      <div className="hw">
+        <div className="hw-top">
+          <Link to="/account/styles" className="hw-back">← {t('hs.w.back')}</Link>
+          {style && <h1 className="hw-h1">{style.name}</h1>}
+          {style && (
+            <div className="hw-status">
+              <span>{t(`hs.st.${style.status}`)}</span>
+              <span>{t('hs.coverage', { pct: Math.round(style.coveragePct) })}</span>
+              {!!style.issues.length && <span>{t('hs.w.issues', { n: style.issues.length })}</span>}
+            </div>
+          )}
+        </div>
+        {loadErr && <p className="lg-error" role="alert">{loadErr}</p>}
+        {style?.status === 'PENDING_REVIEW' && <p className="hw-note">{t('hs.w.pending')}</p>}
+        {style?.status === 'APPROVED' && <p className="hw-note">{t('hs.w.approved')}</p>}
+        {style?.status === 'REJECTED' && <p className="hw-note hw-note--warn">{t('hs.w.rejected', { note: style.reviewNote ?? '' })}</p>}
+        {editable && !!missingWords.length && allDone && <p className="hw-note hw-note--warn">{t('hs.w.missing', { list: missingWords.join(', ') })}</p>}
+        {editable && <p className="hs-intro">{t('hs.w.how')}</p>}
+
+        {lay && style && (
+          <>
+            <div className="hw-tabs" role="tablist">
+              {Array.from({ length: lay.pages }, (_, k) => k + 1).map((n) => (
+                <button key={n} type="button" role="tab" aria-selected={page === n} className={`hw-tab${page === n ? ' on' : ''}`} onClick={() => switchPage(n)}>
+                  {t('hs.w.page', { n })}
+                  <small>{pageDone(n) ? '✓' : ''}{dirty[n] ? '•' : ''}</small>
+                </button>
+              ))}
+            </div>
+            <div className="hw-bar">
+              <span className="hw-bar-note">
+                {t('hs.w.progress', { done: written, total: cells.length })}
+                {dirty[page] ? ` · ${t('hs.w.unsaved')}` : ''}
+              </span>
+              {editable && (
+                <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!dirty[page] || !!busy} onClick={() => void save()}>
+                  {t(busy === 'save' ? 'hs.w.saving' : 'hs.w.save')}
+                </button>
+              )}
+            </div>
+            {photographed && <p className="hw-note">{t('hs.w.photographed')}</p>}
+            <div className="hw-grid">
+              {cells.map((c) => {
+                const s = strokesOf(c.id)
+                const st = status[c.id]
+                const bad = st && st !== 'OK' && st !== 'EMPTY'
+                const cls = bad ? 'hw-box--bad' : st === 'OK' ? 'hw-box--ok' : s.length ? '' : 'hw-box--empty'
+                return (
+                  <button key={c.id} type="button" className={`hw-box ${cls}`} disabled={!editable} onClick={() => setPad(c.id)}
+                    aria-label={`${c.char}${st ? `, ${t(`hs.cell.${st}`)}` : ''}`} title={st ? t(`hs.cell.${st}`) : undefined}>
+                    <span className="hw-box-char">{c.char}</span>
+                    <BoxSvg lay={lay} strokes={s} />
+                    {(bad || st === 'OK') && <i className="hw-box-mark" aria-hidden />}
+                  </button>
+                )
+              })}
+            </div>
+            {editable && (
+              <div className="hw-paper">
+                <span>{t('hs.w.paper')}</span>
+                <div className="hw-paper-row">
+                  <button type="button" className="co-btn co-btn--ghost co-btn--sm" disabled={!!busy} onClick={() => void openPdf()}>{t('hs.w.pdf')}</button>
+                  <label className="co-btn co-btn--ghost co-btn--sm">
+                    {t(busy === 'upload' ? 'hs.w.uploading' : 'hs.w.upload', { n: page })}
+                    <input type="file" accept="image/jpeg,image/png" className="hw-file" disabled={!!busy} onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = '' }} />
+                  </label>
+                </div>
+              </div>
+            )}
+            {err && <p className="lg-error" role="alert">{err}</p>}
+            {editable && (
+              <div className="hw-bar">
+                <span className="hw-bar-note">{allDone ? '' : t('hs.w.submitHint')}</span>
+                <button type="button" className="co-btn co-btn--solid" disabled={!allDone || anyDirty || !!busy} onClick={() => void submit()}>
+                  {t('hs.w.submit')}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {padCell && lay && (
+          <Pad
+            key={padCell.id}
+            lay={lay}
+            cell={padCell}
+            strokes={strokesOf(padCell.id)}
+            onChange={(s) => setStrokes(padCell.id, s)}
+            onPrev={padIndex > 0 ? () => setPad(cells[padIndex - 1].id) : null}
+            onNext={padIndex < cells.length - 1 ? () => setPad(cells[padIndex + 1].id) : null}
+            onClose={() => { setPad(null); void save() }}
+          />
+        )}
+      </div>
+    </CustomerFrame>
+  )
+}
