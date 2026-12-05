@@ -622,3 +622,32 @@ def test_the_customer_is_warned_of_a_slipped_box_and_may_still_submit(client, st
     assert client.post(f"{API}/styles/{sid}/submit", headers=cust).json()["status"] == "PENDING_REVIEW"
     det = client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()
     assert len(det["suspects"]) == 3 and next(c for c in det["cells"] if c["cell"] == _box_of("B"))["like"] == "A"
+
+
+def test_the_customer_may_say_a_flagged_box_is_written_right_and_the_manager_sees_it(client, store):
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": "Xác nhận", "right_to_use_confirmed": True}).json()["id"]
+    for page in (1, 2, 3):
+        assert client.put(f"{API}/styles/{sid}/pages/{page}/drawn", headers=cust,
+                          json={"cells": _hand_page(page, SLIP)}).status_code == 200
+    box = _box_of("C", 0)
+    r = client.post(f"{API}/styles/{sid}/cells/{_box_of('D', 0)}/confirm", headers=cust)
+    assert r.status_code == 422 and _err(r) == "CELL_NOT_FLAGGED"
+    r = client.post(f"{API}/styles/{sid}/cells/{box}/confirm", headers=cust)
+    assert r.status_code == 200, r.text
+    marks = {s["cell"]: s["confirmed"] for s in r.json()["suspects"]}
+    assert marks[box] is True and marks[_box_of("C", 1)] is False
+    # the page sent again unchanged keeps the confirmation; the box written again loses it
+    assert client.put(f"{API}/styles/{sid}/pages/2/drawn", headers=cust, json={"cells": _hand_page(2, SLIP)}).status_code == 200
+    assert {s["cell"]: s["confirmed"] for s in client.get(f"{API}/styles/{sid}", headers=cust).json()["suspects"]}[box] is True
+    again = [dict(b, strokes=[[[x + 0.3, y] for x, y in st] for st in b["strokes"]]) if b["cell"] == box else b
+             for b in _hand_page(2, SLIP)]
+    assert client.put(f"{API}/styles/{sid}/pages/2/drawn", headers=cust, json={"cells": again}).status_code == 200
+    st = client.get(f"{API}/styles/{sid}", headers=cust).json()
+    assert not any(s["confirmed"] for s in st["suspects"] if s["cell"] == box)
+    assert client.post(f"{API}/styles/{sid}/cells/{box}/confirm", headers=cust).status_code == 200
+    # the Manager sees the flag and the customer's word on it; a style under review takes no confirmation
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).json()["status"] == "PENDING_REVIEW"
+    det = client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()
+    assert next(c for c in det["cells"] if c["cell"] == box)["writer_confirmed"] is True
+    assert client.post(f"{API}/styles/{sid}/cells/{box}/confirm", headers=cust).status_code == 409
