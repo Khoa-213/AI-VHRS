@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import { X } from '@phosphor-icons/react'
 import CustomerFrame from '../../components/layout/CustomerFrame'
 import { useT } from '../../i18n'
 import { Link, navigate } from '../../router/router'
@@ -35,14 +36,22 @@ function BoxSvg({ lay, strokes }: { lay: SheetLayout; strokes: Stroke[] }) {
  * One box, large, to write in with a pen (iPad + Apple Pencil), a finger or the mouse. Points are kept in millimetres of
  * the box, so what is sent is what the printed sheet would hold. Every move redraws the whole box: a box has few strokes.
  */
-function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose }: {
+/** A box just written that looks like the letter next to it on the sheet (the backend's `suspects`). */
+interface Slip { cell: string; char: string; like: string }
+
+function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRewrite, onKeep }: {
   lay: SheetLayout; cell: SheetCell; strokes: Stroke[]; onChange: (s: Stroke[]) => void
   onPrev: (() => void) | null; onNext: (() => void) | null; onClose: () => void
+  slip: Slip | null; onRewrite: (cell: string) => void; onKeep: (cell: string) => void
 }) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
   const cv = useRef<HTMLCanvasElement>(null)
   const cur = useRef<Stroke | null>(null)
+  // a warning that arrives while the pen is down waits for the stroke to end, so the pad never moves under the pen
+  const [penDown, setPenDown] = useState(false)
+  const [shown, setShown] = useState<Slip | null>(null)
+  useEffect(() => { if (!penDown) setShown(slip) }, [slip, penDown])
   const size = Math.min(380, Math.max(240, (typeof window === 'undefined' ? 380 : window.innerWidth) - 72))
   const dpr = typeof window === 'undefined' ? 1 : Math.min(2, window.devicePixelRatio || 1)
 
@@ -88,6 +97,7 @@ function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose }: {
     if (e.button !== 0 && e.pointerType === 'mouse') return
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* not every device */ }
     cur.current = [mm(e)]
+    setPenDown(true)
     paint(cur.current)
   }
   const move = (e: RPointerEvent<HTMLCanvasElement>) => {
@@ -102,6 +112,7 @@ function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose }: {
     if (!cur.current) return
     const s = cur.current
     cur.current = null
+    setPenDown(false)
     onChange([...strokes, s])
   }
 
@@ -111,7 +122,24 @@ function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose }: {
         <div className="hw-pad-head">
           <span className="hw-pad-char">{cell.char}</span>
           <span className="hw-pad-hint">{t('hs.w.pad.hint')}</span>
+          <button type="button" className="hw-pad-x" aria-label={t('hs.w.pad.close')} title={t('hs.w.pad.close')} onClick={() => ref.current?.close()}>
+            <X size={18} weight="bold" aria-hidden />
+          </button>
         </div>
+        {shown && (
+          <div className="hw-pad-slip" role="alert">
+            <div>
+              <b>{t('hs.w.pad.slip', { char: shown.char, like: shown.like })}</b>
+              <span>{t('hs.w.pad.slipWhy', { like: shown.like })}</span>
+            </div>
+            <div className="hw-pad-slip-act">
+              {shown.cell !== cell.id && (
+                <button type="button" className="co-btn co-btn--solid co-btn--sm" onClick={() => onRewrite(shown.cell)}>{t('hs.w.pad.rewrite', { char: shown.char })}</button>
+              )}
+              <button type="button" className="co-btn co-btn--line co-btn--sm" onClick={() => onKeep(shown.cell)}>{t('hs.w.pad.keep')}</button>
+            </div>
+          </div>
+        )}
         <canvas ref={cv} width={size * dpr} height={size * dpr} style={{ width: size, height: size }}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
         <div className="hw-pad-row">
@@ -216,8 +244,8 @@ export default function StyleWriter({ id }: { id: number }) {
     setDirty((x) => ({ ...x, [page]: true }))
   }
 
-  const save = async (pg = page) => {
-    if (!style || !dirty[pg] || busy) return
+  const save = async (pg = page): Promise<Style | null> => {
+    if (!style || !dirty[pg] || busy) return null
     setErr('')
     setBusy('save')
     try {
@@ -226,13 +254,34 @@ export default function StyleWriter({ id }: { id: number }) {
       const res = await putDrawnPage(style.id, pg, body, PEN_MM)
       setStatus((st) => ({ ...st, ...Object.fromEntries(res.cells.map((c) => [c.cell, c.status])) }))
       setDirty((x) => ({ ...x, [pg]: false }))
-      setStyle(await getStyle(style.id))
+      const fresh = await getStyle(style.id)
+      setStyle(fresh)
       if (lay) await loadRead(lay)
+      return fresh
     } catch (e) {
       setErr(errText(t, orderErrorKey(e)))
+      return null
     } finally {
       setBusy(null)
     }
+  }
+
+  // Leaving a box in the pad saves the page behind the customer's back, so a box written for the letter next to it is
+  // said at once, in the pad, while they are still writing (not only after the pad is closed).
+  const [slip, setSlip] = useState<Slip | null>(null)
+  const kept = useRef<Record<string, string>>({})                 // box -> its strokes when the customer chose to keep it
+  const leaveBox = async (from: string) => {
+    const before = new Set((style?.suspects ?? []).map((x) => x.cell))
+    const fresh = await save()
+    if (!fresh) return
+    const own = (x: { cell: string }) => kept.current[x.cell] !== JSON.stringify(strokesOf(x.cell))
+    const mine = fresh.suspects.filter((x) => x.pageNo === page && own(x))
+    const hit = mine.find((x) => x.cell === from) ?? mine.find((x) => !before.has(x.cell))
+    setSlip(hit ? { cell: hit.cell, char: hit.char, like: hit.like } : null)
+  }
+  const goTo = (from: string, to: string | null) => {
+    setPad(to)
+    void leaveBox(from)
   }
 
   const submit = async () => {
@@ -375,9 +424,18 @@ export default function StyleWriter({ id }: { id: number }) {
             {photographed && <p className="hw-note">{t('hs.w.photographed')}</p>}
             {!!pageMissing.length && <p className="hw-note hw-note--warn">{t('hs.w.pageMissing', { n: page, list: pageMissing.join(' ') })}</p>}
             {!!pageSlips.length && (
-              <p className="hw-note hw-note--warn" role="status">
-                {t(editable ? 'hs.w.slip' : 'hs.w.slipLocked', { list: pageSlips.map((x) => t('hs.w.slipItem', { char: x.char, like: x.like })).join(', ') })}
-              </p>
+              <div className="hw-slip" role="status">
+                <b>{t(editable ? 'hs.w.slip' : 'hs.w.slipLocked', { list: pageSlips.map((x) => t('hs.w.slipItem', { char: x.char, like: x.like })).join(', ') })}</b>
+                {editable && (
+                  <div className="hw-slip-act">
+                    {pageSlips.map((x) => (
+                      <button key={x.cell} type="button" className="co-btn co-btn--solid co-btn--sm" onClick={() => { setSlip(null); setPad(x.cell) }}>
+                        {t('hs.w.pad.rewrite', { char: x.char })}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
             <div className="hw-grid">
               {cells.map((c) => {
@@ -436,9 +494,12 @@ export default function StyleWriter({ id }: { id: number }) {
             cell={padCell}
             strokes={strokesOf(padCell.id)}
             onChange={(s) => setStrokes(padCell.id, s)}
-            onPrev={padIndex > 0 ? () => setPad(cells[padIndex - 1].id) : null}
-            onNext={padIndex < cells.length - 1 ? () => setPad(cells[padIndex + 1].id) : null}
-            onClose={() => { setPad(null); void save() }}
+            onPrev={padIndex > 0 ? () => goTo(padCell.id, cells[padIndex - 1].id) : null}
+            onNext={padIndex < cells.length - 1 ? () => goTo(padCell.id, cells[padIndex + 1].id) : null}
+            onClose={() => { if (pad === padCell.id) goTo(padCell.id, null) }}
+            slip={slip && slip.cell !== padCell.id ? slip : null}
+            onRewrite={(c) => { setSlip(null); setPad(c) }}
+            onKeep={(c) => { kept.current[c] = JSON.stringify(strokesOf(c)); setSlip(null) }}
           />
         )}
       </div>
