@@ -83,3 +83,27 @@ mực không nét nào phủ, đo đường chéo khung của mảng dài nhất
 - Ảnh tổng hợp của test (bút 0,8–0,9 mm): "M", "w" bị cắt đỉnh 1,85 mm (dưới 2,4 × độ dày, không gắn cờ); chữ "K"/"k" vẽ theo
   font Hershey (nhánh dưới mọc từ giữa nhánh trên) **mất cả nhánh trên** (2,3–5,8 mm) ngay ở bước làm mảnh nét của bộ dò dùng
   chung với OT-1. Chưa sửa bộ dò (cần đo lại OT-1); ô đó giờ là `INCOMPLETE` thay vì `OK`.
+
+## 6. Ô viết nhầm chữ (viết lệch một ô, đo thêm 2026-12-05)
+
+Bộ "my font" (#580, đã duyệt) viết "A" ba lần và "B" ba lần ở trang 2: ô "B" đầu chứa "A", cả hai ô "C" chứa "B", nên mọi chữ "C"
+của đơn ra "B" (khách gõ "COn yêu mẹ" được "BOn"). Bộ đọc chỉ xét ô có nét rõ, không nhận dạng chữ, nên ba ô đều `OK` và lọt qua duyệt.
+
+Kiểm tra mới (`stroke_ai/sheet_check.py`, gọi từ `describe`): mỗi ô so hình (không theo cỡ, khoảng cách chamfer hai chiều trên lưới
+64 × 64) với chữ chuẩn một nét Hershey của chính nó và của chữ in ngay trước / sau, và với các ô người viết đã viết. Gắn cờ khi
+(1) gần chữ chuẩn bên cạnh hơn hẳn chữ chuẩn của nó (tỉ lệ < 0,7), (2) gần một ô thật của chữ bên cạnh như hai ô cùng chữ thường gần
+nhau (< 1,3 × trung vị của người viết, sàn 0,025), (3) gần ô đó hơn các ô cùng chữ còn lại (bỏ ô cùng chữ cũng thoả (1) và (2)),
+(4) tích (1) × (2) < 0,5. Chỉ cảnh báo, không chặn gửi duyệt.
+
+| Bộ | Ô `OK` xét | Gắn cờ | Ghi chú |
+|---|---|---|---|
+| #580 my font | 165 | p2c17 B→A, p2c19 C→B, p2c20 C→B (điểm 0,48 / 0,44 / 0,32) | đúng ba ô viết lệch |
+| #606 bản sửa của #580 | 165 | không | ba ô đã viết lại đúng |
+| #573 | 144 | không | ô gần ngưỡng nhất: "h" có chấm lạc giống "i", điểm 0,54 |
+| #574 | 165 | không | gần nhất "8" giống "7", 0,59 |
+
+- Khoảng cách giữa điểm ô thật sự lệch (≤ 0,48) và ô viết đúng gần nhất (0,54) hẹp; kết quả giữ nguyên khi đổi lưới 48 / 64 / 80.
+- Phiếu tổng hợp (chữ Hershey, mỗi ô lệch cỡ ±6 %, nghiêng ±0,06, rung 0,06 mm; test `_hand_page`): 20/20 lần đúng ba ô, không báo nhầm.
+  Rung mạnh hơn (±10 %, 0,1 mm): bắt 56/60 ô lệch, 2 báo nhầm trên 20 phiếu; rất ẩu (±15 %, 0,12 mm): 39/60, 0 báo nhầm.
+- Không bắt: cặp chữ vốn giống nhau theo hình (c/C, o/O, l/I khi viết giống), cả mọi ô của một chữ viết thành chữ không nằm cạnh nó.
+- Thời gian: ~20 ms mỗi bộ (lần đầu nạp font Hershey ~0,5 s).

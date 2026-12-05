@@ -461,6 +461,13 @@ def read_page(data: bytes, page_no: int) -> dict:
     return {"page": page_no, "sheet_version": SHEET_VERSION, "cells": cells}
 
 
+def misplaced(page_results: list[dict], rejected: set[str] | frozenset[str] = frozenset()) -> dict[str, str]:
+    """2026-12-05: {box: the neighbouring character it looks written for} (`sheet_check`): a warning, the box stays OK."""
+    from app.services.stroke_ai import sheet_check
+    cells = [c for p in page_results for c in p["cells"] if c["status"] == "OK" and c["cell"] not in rejected]
+    return sheet_check.misplaced(cells, sheet_check.checked_order(_content(), set(CARRIERS)))
+
+
 def summary(page_results: list[dict], rejected: set[str] | frozenset[str] = frozenset()) -> dict:
     """Coverage of a style from its read pages: which characters / marks have at least one usable sample."""
     have: dict[str, int] = {}
