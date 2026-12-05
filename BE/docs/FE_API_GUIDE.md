@@ -1336,6 +1336,7 @@ Khách (`CUSTOMER`), tiền tố `/api/v1/styles`:
 | `POST /styles/{id}/pages/{page_no}/upload-url` `{mime_type: image/jpeg\|image/png, size_bytes}` | Trả `{upload_id, upload_url, method, expires_in}`; PUT ảnh lên `upload_url` |
 | `POST /styles/{id}/pages/{page_no}/confirm` `{upload_id, mime_type}` | Server đọc trang (1–2 giây), trả `{page_no, cells: [{cell, char, status}]}`. Tải lại cùng trang thì thay trang cũ |
 | `GET /styles`, `GET /styles/{id}` | `{id, name, status, coverage_pct, missing, issues, review_note, pages_total, pages: [{page_no, uploaded_at, cells: {OK, EMPTY, OVERFLOW, NOISY, MARKS_UNCLEAR}}], ...}` |
+| `GET /styles/{id}/cells` (2026-12-05) | Nét server đã đọc ở mọi ô của các trang đã làm (chụp hay vẽ đều có): `[{cell, page_no, char, status, strokes, rejected}]`. `strokes` theo đơn vị x-height tính từ vạch chân chữ (y hướng xuống), đổi ra mm của ô: `x * x_height_mm`, `y * x_height_mm + baseline_mm`. Trang chụp ảnh không có nét nào khác để FE vẽ, nên khách xem bộ chữ của mình (cả sau khi duyệt) bằng route này; `rejected` là mẫu Manager đã loại |
 | `POST /styles/{id}/submit` | Cần đủ 3 trang (`422 SHEET_PAGES_MISSING`, `details.missing_pages`); → `PENDING_REVIEW` |
 | `DELETE /styles/{id}` | Xoá bộ nét và ảnh phiếu (204) |
 
@@ -1362,7 +1363,7 @@ Lỗi khi đọc ảnh: `SHEET_CORNERS_NOT_FOUND` (không thấy 4 ô vuông đe
 Manager, tiền tố `/api/v1/manager`:
 - `GET /styles?status=PENDING_REVIEW` (đã có).
 - `GET /styles/{id}`: như trên, kèm `cells` (mọi ô: `cell`, `char`, `status`, `strokes` theo đơn vị x-height,
-  `pen_width_mm`, `marks`, `rejected`, `page_no`).
+  `pen_width_mm`, `marks`, `rejected`, `page_no`), và (2026-12-05) `box: {box_mm, baseline_mm, x_height_mm}` để vẽ nét đúng tỉ lệ ô.
 - `GET /styles/{id}/cells/{cell}.png`: ảnh chụp ô. Trả `410 PHOTO_PURGED` nếu ảnh đã bị xoá theo NFR-12.
 - `PUT /styles/{id}/samples/{sample_id}` `{rejected}`: loại hoặc lấy lại một mẫu. `sample_id` là `p1c07`, hoặc
   `p3c32:acute` cho dấu.

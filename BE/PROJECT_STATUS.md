@@ -341,6 +341,7 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-12-05 – OT-2: khách xem được nét đã đọc của bộ chữ mình (không đổi DB; `docs/FE_API_GUIDE.md` 7y).** Trang chụp ảnh trước đây không trả nét nào cho khách nên trên web cả 3 trang hiện ô trống, kể cả khi đã đọc đủ và sau khi duyệt. Thêm `GET /styles/{id}/cells` (nét theo x-height, trạng thái, mẫu đã bị loại); chi tiết Manager `GET /manager/styles/{id}` thêm `box` (kích thước ô) để FE vẽ phiếu đúng tỉ lệ. Test mở rộng trong `test_ot2_style_sheet.py`. **Supabase**: 13 passed. Chưa deploy lên Render.
 - **2026-12-05 – OT-2 mở khoá (O4; không đổi DB)** (chủ dự án: "Vercel lên rồi thì bật OT2 trên Supabase luôn"). Validator `order_types_enabled` nhận cả ba loại đơn; Admin bật / tắt OT-2 trong Cài đặt hệ thống (FE thêm ô OT-2). Đã bật trên Supabase bằng `set_setting` (Admin id 1, audit `SETTING_UPDATE`). Test `test_api_admin_reports.py` dùng mã loại đơn không tồn tại làm giá trị sai.
 - **2026-12-05 – OT-2: nối chữ liền từ nét vẽ trên màn hình; hướng B (AI sinh nét) đánh giá lại (không đổi DB; `docs/benchmarks/O2_real_sheets_2026-12-05.md` mục 4)** (chủ dự án: "nếu được thì làm luôn cái AI sinh nét, viết liền").
   - Hướng B: mô hình sinh nét trực tuyến gần nhất (DiffInk, ICLR 2026) huấn luyện trên tiếng Trung, chưa thấy trọng số; dữ liệu nét tiếng Việt (HANDS-VNOnDB) chỉ cho nghiên cứu. Vẫn là nghiên cứu, không đưa vào sản phẩm.
