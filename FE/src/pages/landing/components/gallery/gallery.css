@@ -21,11 +21,18 @@
 .gw-card[data-lit]{transform:translateZ(46px) translateY(-8px);box-shadow:0 40px 60px -22px rgba(0,0,0,.75)}
 .gw-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none;-webkit-user-select:none;animation:gw-img-in .5s ease-out both}
 @keyframes gw-img-in{from{opacity:0}to{opacity:1}}
-/* The caption sits on the card: its name in the title's serif, then paper and ink in small capitals. */
-.gw-card-cap{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;gap:6px;padding:40% 16px 16px;background:linear-gradient(to top,rgba(8,8,12,.86),rgba(8,8,12,.5) 45%,transparent);pointer-events:none}
-.gw-card-name{font:400 clamp(15px,1.35vw,21px)/1.15 'Newsreader',ui-serif,Georgia,serif;letter-spacing:-.01em;color:#fff;text-wrap:balance}
-.gw-card-meta{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gw-ink{flex:none;display:inline-block;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 1px rgba(255,255,255,.5)}
+/* The placard under the card: a thin stem hangs from the card, then the number in small capitals and the name in the title's
+   serif. It lies on the belt, so it shrinks and fades with its card; under the pointer the stem grows and a line is drawn
+   under the name. */
+.gw-label{position:absolute;left:0;right:0;top:100%;display:flex;flex-direction:column;align-items:center;gap:5px;padding-top:30px;text-align:center;pointer-events:none;color:var(--t1)}
+.gw-label::before{content:"";position:absolute;top:8px;left:50%;width:1px;height:16px;background:currentColor;opacity:.35;transform-origin:50% 0;transition:transform .45s cubic-bezier(.22,1,.36,1),opacity .45s}
+.gw-label-no{font-size:10px;font-weight:600;letter-spacing:.3em;padding-left:.3em;color:var(--t5)}
+.gw-label-no::before{content:"№ "}
+.gw-label-name{position:relative;max-width:100%;padding:0 4px .12em;font:italic 400 clamp(15px,1.3vw,20px)/1.2 'Newsreader',ui-serif,Georgia,serif;letter-spacing:-.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-label-name::after{content:"";position:absolute;left:4px;right:4px;bottom:0;height:1px;background:currentColor;transform:scaleX(0);transition:transform .5s cubic-bezier(.22,1,.36,1)}
+.gw-slot:has(.gw-card[data-lit]) .gw-label{transform:translateZ(46px) translateY(-8px);transition:transform .5s cubic-bezier(.22,1,.36,1)}
+.gw-slot:has(.gw-card[data-lit]) .gw-label::before{transform:scaleY(1.5);opacity:.7}
+.gw-slot:has(.gw-card[data-lit]) .gw-label-name::after{transform:scaleX(1)}
 /* A card whose picture is still being drawn: a soft light passes over it. */
 .gw-wait{position:absolute;inset:0;display:block;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.28) 50%,transparent 65%);background-size:250% 100%;animation:gw-wait 1.6s linear infinite}
 @keyframes gw-wait{from{background-position:120% 0}to{background-position:-130% 0}}
