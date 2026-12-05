@@ -59,14 +59,16 @@ def describe(session: Session, row: HandwritingStyle, *, with_strokes: bool = Fa
     rejected = set(row.rejected_samples or [])
     s = sheet.summary([p.read_result for p in pages], rejected)
     like = sheet.misplaced([p.read_result for p in pages], rejected)
-    page_of = {c["cell"]: (p.page_no, c["char"]) for p in pages for c in p.read_result["cells"]}
+    page_of = {c["cell"]: (p.page_no, c["char"], bool(c.get("writer_confirmed"))) for p in pages for c in p.read_result["cells"]}
     out = {"id": row.id, "owner_id": row.owner_id, "name": row.name, "status": row.status, "sheet_version": row.sheet_version,
            "right_to_use_confirmed": row.right_to_use_confirmed, "keep_consent": row.keep_consent,
            "coverage_pct": float(row.coverage_pct) if row.coverage_pct is not None else s["coverage_pct"],
            "missing": s["missing"], "issues": s["issues"], "review_note": row.review_note,
            "rejected_samples": sorted(rejected),
            # boxes that look written for the character next to them (a slip along the sheet): a warning, not blocking
-           "suspects": [{"cell": k, "page_no": page_of[k][0], "char": page_of[k][1], "like": v} for k, v in sorted(like.items())], "submitted_at": row.submitted_at, "approved_at": row.approved_at,
+           # `confirmed`: the customer said it is written right after writing it again (`confirm_slip`): the Manager looks
+           "suspects": [{"cell": k, "page_no": page_of[k][0], "char": page_of[k][1], "like": v, "confirmed": page_of[k][2]}
+                        for k, v in sorted(like.items())], "submitted_at": row.submitted_at, "approved_at": row.approved_at,
            "created_at": row.created_at, "pages_total": sheet.pages(),
            "pages": [{"page_no": p.page_no, "uploaded_at": p.uploaded_at,
                       "cells": {k: sum(1 for c in p.read_result["cells"] if c["status"] == k)
@@ -171,6 +173,11 @@ class StyleService:
                                                                HandwritingStylePage.page_no == page_no))
         before = {c["cell"]: c.get("strokes") or [] for c in old.read_result.get("cells", [])} if old is not None else {}
         before_photo = old.read_result.get("photo") if old is not None else None
+        # a box the customer said is written right (`confirm_slip`) stays so while its strokes do not change
+        confirmed = {c["cell"] for c in old.read_result.get("cells", []) if c.get("writer_confirmed")} if old is not None else set()
+        for c in result["cells"]:
+            if c["cell"] in confirmed and _same(before.get(c["cell"], []), c.get("strokes") or []):
+                c["writer_confirmed"] = True
         if old is not None:
             old_path = old.file_url
             old.file_url, old.mime_type, old.read_result, old.uploaded_at = path, mime, result, _now()
@@ -217,6 +224,25 @@ class StyleService:
         path = f"styles/{row.id}/p{page_no}-{uuid.uuid4().hex}.json"
         self._store().write(path, json.dumps(kept, ensure_ascii=False).encode("utf-8"), "application/json")
         return self._put_page(row, page_no, path, "application/json", result, "STYLE_PAGE_DRAWN")
+
+    def confirm_slip(self, style_id: int, cell_id: str) -> HandwritingStyle:
+        """2026-12-05 (owner, "cách 2"): the customer says a box flagged as written for the letter next to it is written
+        right (after writing it again twice on the web). The flag stays, marked `confirmed`, for the Manager to look at; the
+        customer may send the style. Written again, the box loses the confirmation."""
+        row = self._draft(style_id)
+        pages = page_results(self.s, row.id)
+        if cell_id not in sheet.misplaced([p.read_result for p in pages], set(row.rejected_samples or [])):
+            raise AppError(422, "CELL_NOT_FLAGGED", "Ô này không bị cảnh báo viết nhầm chữ.")
+        page = next(p for p in pages if any(c["cell"] == cell_id for c in p.read_result["cells"]))
+        result = json.loads(json.dumps(page.read_result))           # a new object, so the JSON column is written
+        for c in result["cells"]:
+            if c["cell"] == cell_id:
+                c["writer_confirmed"] = True
+        page.read_result = result
+        row.updated_at = _now()
+        self.s.flush()
+        self._audit("STYLE_SLIP_CONFIRMED", row.id, new={"cell": cell_id})
+        return row
 
     def drawn_cells(self, style_id: int, page_no: int) -> dict | None:
         """What the customer drew on a page, to go on with it; None when the page was photographed or not done."""

@@ -59,7 +59,8 @@ class StyleDetailOut(BaseModel):
     rejected_samples: list[str] = []            # boxes ("p1c07") or marks ("p3c32:acute") the Manager dropped
     suspects: list[dict[str, Any]] = Field(default_factory=list, description=(
         "2026-12-05: boxes that look written for the character printed next to them (the writer slipped a box): "
-        "{cell, page_no, char, like}. A warning while the style can still be written again; it does not block submit."))
+        "{cell, page_no, char, like, confirmed}. `confirmed`: the customer said the box is written right "
+        "(POST .../cells/{cell}/confirm). A warning; the server does not block submit (the web asks to write the box again)."))
     submitted_at: datetime | None
     approved_at: datetime | None
     created_at: datetime
@@ -191,6 +192,13 @@ def page_drawn(style_id: int, page_no: int, body: DrawnPageIn, svc: Svc) -> Page
 def page_drawn_get(style_id: int, page_no: int, svc: Svc) -> DrawnPageOut | None:
     d = svc.drawn_cells(style_id, page_no)
     return DrawnPageOut(page_no=page_no, pen_width_mm=d.get("pen_width_mm") or 0.5, cells=d.get("cells") or []) if d else None
+
+
+@router.post("/{style_id}/cells/{cell_id}/confirm", response_model=StyleDetailOut,
+             summary="Khách xác nhận ô bị cảnh báo viết nhầm chữ là viết đúng (Manager vẫn thấy cảnh báo, kèm xác nhận)",
+             responses={422: {"description": "CELL_NOT_FLAGGED"}, 409: {"description": "STYLE_NOT_DRAFT"}})
+def confirm_slip(style_id: int, cell_id: str, svc: Svc) -> StyleDetailOut:
+    return _detail(svc, svc.confirm_slip(style_id, cell_id))
 
 
 @router.post("/{style_id}/submit", response_model=StyleDetailOut, summary="Gửi bộ nét cho xưởng duyệt")
