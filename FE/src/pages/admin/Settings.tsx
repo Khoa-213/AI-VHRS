@@ -22,7 +22,7 @@ const INT_RANGE: Record<string, [number, number]> = {
   max_pages_per_order: [1, 50],
   image_retention_days: [30, 3650],
 }
-const ORDER_TYPES = ['OT1_COPY_RESTORE', 'OT3_TEMPLATE'] as const
+const ORDER_TYPES = ['OT1_COPY_RESTORE', 'OT2_LEARNED_STYLE', 'OT3_TEMPLATE'] as const
 const FEES = ['FLAT_BOX_A5', 'FLAT_BOX_A4', 'TUBE'] as const
 
 /** The parameters in the order a person thinks about them; the group title is one short word above each run of rows. */
