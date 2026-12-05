@@ -1,8 +1,10 @@
 """OT-2 Phase O2 (owner approved 2026-11-20): the customer's handwriting styles built from the fixed sample sheet.
 
-Flow: POST /styles -> GET /styles/sheet.pdf (print, write by hand) -> for each page: POST .../upload-url, PUT the photo to
-`upload_url`, POST .../confirm (the page is read on the server) -> GET /styles/{id} (coverage, boxes with problems) ->
-POST /styles/{id}/submit (Manager review, `/manager/styles`). An approved style is listed by `/catalog/my-styles`.
+Flow: POST /styles -> either GET /styles/sheet.pdf (print, write by hand) and for each page POST .../upload-url, PUT the
+photo to `upload_url`, POST .../confirm (the page is read on the server), or (2026-12-05) GET /styles/sheet-layout and for
+each page PUT .../drawn with the strokes written on the screen (iPad + Apple Pencil, any pointer) -> GET /styles/{id}
+(coverage, boxes with problems) -> POST /styles/{id}/submit (Manager review, `/manager/styles`). An approved style is
+listed by `/catalog/my-styles`. The two ways mix: a page may be photographed and another drawn.
 """
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -83,6 +85,24 @@ class PageOut(BaseModel):
     cells: list[dict[str, Any]]          # {cell, char, status}; strokes are not sent back to the customer here
 
 
+class DrawnCellIn(BaseModel):
+    cell: str = Field(pattern=r"^p\d+c\d{2}$")
+    strokes: list[list[list[float]]] = Field(default_factory=list, description=(
+        "Each stroke its points [x, y] in mm from the box's top-left (a third value, e.g. pressure, is ignored); the box "
+        "is `box_mm` square, the baseline `baseline_mm` under its top (GET /styles/sheet-layout)."))
+
+
+class DrawnPageIn(BaseModel):
+    cells: list[DrawnCellIn] = Field(max_length=80)
+    pen_width_mm: float = Field(default=0.5, gt=0.1, le=2.0)
+
+
+class DrawnPageOut(BaseModel):
+    page_no: int
+    pen_width_mm: float
+    cells: list[dict[str, Any]]          # {cell, strokes} as sent, to go on with the page
+
+
 def _detail(svc: StyleService, row) -> StyleDetailOut:
     return StyleDetailOut(**svc_mod.describe(svc.s, row))
 
@@ -91,6 +111,11 @@ def _detail(svc: StyleService, row) -> StyleDetailOut:
 def sheet_pdf(_: CustomerDep) -> Response:
     return Response(sample_sheet.sheet_pdf(), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="phieu-mau-chu-{sample_sheet.SHEET_VERSION}.pdf"'})
+
+
+@router.get("/sheet-layout", summary="Các ô của phiếu mẫu để vẽ trên màn hình (mm): trang, ô, chữ, chân chữ, chiều cao chữ")
+def sheet_layout(_: CustomerDep) -> dict[str, Any]:
+    return sample_sheet.layout_out()
 
 
 @router.post("", response_model=StyleDetailOut, status_code=status.HTTP_201_CREATED, summary="Tạo bộ nét (DRAFT)")
@@ -121,6 +146,22 @@ def page_confirm(style_id: int, page_no: int, body: PageConfirmIn, svc: Svc) -> 
     page = svc.confirm_upload(style_id, page_no, body.upload_id, body.mime_type)
     return PageOut(page_no=page.page_no, cells=[{"cell": c["cell"], "char": c["char"], "status": c["status"]}
                                                 for c in page.read_result["cells"]])
+
+
+@router.put("/{style_id}/pages/{page_no}/drawn", response_model=PageOut,
+            summary="Lưu một trang viết trên màn hình (iPad + Apple Pencil, chuột): nét từng ô theo mm của ô; gửi lại thì thay trang",
+            responses={422: {"description": "INVALID_STROKES / CELL_NOT_FOUND / SHEET_PAGE_INVALID"}, 409: {"description": "STYLE_NOT_DRAFT"}})
+def page_drawn(style_id: int, page_no: int, body: DrawnPageIn, svc: Svc) -> PageOut:
+    page = svc.save_drawn(style_id, page_no, [c.model_dump() for c in body.cells], body.pen_width_mm)
+    return PageOut(page_no=page.page_no, cells=[{"cell": c["cell"], "char": c["char"], "status": c["status"]}
+                                                for c in page.read_result["cells"]])
+
+
+@router.get("/{style_id}/pages/{page_no}/drawn", response_model=DrawnPageOut | None,
+            summary="Nét đã vẽ của một trang, để vẽ tiếp; null: trang chụp ảnh hoặc chưa làm")
+def page_drawn_get(style_id: int, page_no: int, svc: Svc) -> DrawnPageOut | None:
+    d = svc.drawn_cells(style_id, page_no)
+    return DrawnPageOut(page_no=page_no, pen_width_mm=d.get("pen_width_mm") or 0.5, cells=d.get("cells") or []) if d else None
 
 
 @router.post("/{style_id}/submit", response_model=StyleDetailOut, summary="Gửi bộ nét cho xưởng duyệt")

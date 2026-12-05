@@ -18,6 +18,7 @@ The layout sizes are design values, not validated with real writers yet (the O2 
 from __future__ import annotations
 
 import unicodedata
+from typing import Any
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -156,7 +157,8 @@ def _corner_squares(gray: np.ndarray) -> np.ndarray | None:
         if a < 0.00004 * h * w or a > 0.01 * h * w:
             continue
         (cx, cy), (rw, rh), _ = cv2.minAreaRect(c)
-        if min(rw, rh) <= 0 or max(rw, rh) / min(rw, rh) > 1.4 or a / (rw * rh) < 0.8:
+        # 1.6: a square smeared by a shaken photo grows on one side (1.47 measured on a real sheet, 2026-12-05)
+        if min(rw, rh) <= 0 or max(rw, rh) / min(rw, rh) > 1.6 or a / (rw * rh) < 0.8:
             continue
         bx, by, bw_, bh_ = cv2.boundingRect(c)
         inner = bw[by + bh_ // 4:by + 3 * bh_ // 4, bx + bw_ // 4:bx + 3 * bw_ // 4]
@@ -198,6 +200,105 @@ def _px(v: float) -> int:
     return int(round(v * PX_PER_MM))
 
 
+# Owner's real sheets (2026-12-05): the four corners alone do not flatten a bent sheet photographed by a phone; in the
+# middle rows the boxes came out up to ~2 mm from where the layout puts them, the printed border entered the cut and
+# 55 of 72 boxes of a page were flagged OVERFLOW with the writing well inside. Each box is therefore found again on the
+# flattened page: its two horizontal and two vertical printed lines, near the expected place and about one box apart
+# (so the neighbour's border, 2 mm away, is never taken), and the cut and the units follow the box as found.
+SNAP_MM = 5.0                               # how far from the layout a box may have moved (rows are 7 mm apart)
+SIZE_TOL_MM = 0.8                           # how much its printed side may differ from BOX (the neighbour's line is 2 mm off)
+LINE_MIN = 0.35                             # share of a side that must be dark to count as the printed line
+
+
+def _dark(page_gray: np.ndarray) -> np.ndarray:
+    """Printed lines and ink, as 0 / 1 (the grey border is far darker than the paper around it)."""
+    bw = cv2.adaptiveThreshold(page_gray, 1, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 31, 12)
+    return bw
+
+
+def _pair(profile: np.ndarray, first: int, size: int) -> tuple[int, int] | None:
+    """(a, b): the two printed lines of one side pair, a near `first`, b about `size` after it; None when not found."""
+    r, tol = _px(SNAP_MM), _px(SIZE_TOL_MM)
+    p = np.maximum.reduce([np.roll(profile, k) for k in (-1, 0, 1)])          # a line drawn over 2-3 rows
+    best, at = -1.0, None
+    for a in range(max(first - r, 0), min(first + r, len(p) - 1) + 1):
+        lo, hi = a + size - tol, min(a + size + tol, len(p) - 1)
+        if lo > hi:
+            continue
+        b = lo + int(np.argmax(p[lo:hi + 1]))
+        score = p[a] + p[b] - 0.02 * abs(b - a - size)                     # the nearer to one box apart, the better
+        if p[a] >= LINE_MIN and p[b] >= LINE_MIN and score > best:
+            best, at = score, (a, b)
+    return at
+
+
+def _locate(dark: np.ndarray, cell: "Cell", hint: tuple[int, int] = (0, 0)) -> tuple[int, int, int, int]:
+    """(left, top, right, bottom) of the box's printed border on the flattened page, in px; the layout's (moved by
+    `hint`) where a side cannot be found. `hint` is how far the neighbour already found had moved (px): a bent sheet
+    drifts little from one box to the next but up to 5-6 mm across the page."""
+    size = _px(BOX)
+    left, top = _px(cell.x) + hint[0], _px(cell.y) + hint[1]
+    right, bottom = left + size, top + size
+    margin = _px(3.0)
+    for _ in range(2):                           # rows, then columns with the rows found, then again
+        band = dark[max(top - _px(SNAP_MM), 0):bottom + _px(SNAP_MM) + 1, left + margin:right - margin]
+        rows = band.mean(axis=1) if band.size else np.zeros(0)
+        found = _pair(rows, top - max(top - _px(SNAP_MM), 0), size) if rows.size else None
+        if found:
+            off = max(top - _px(SNAP_MM), 0)
+            top, bottom = found[0] + off, found[1] + off
+        band = dark[top + margin:bottom - margin, max(left - _px(SNAP_MM), 0):right + _px(SNAP_MM) + 1]
+        cols = band.mean(axis=0) if band.size else np.zeros(0)
+        found = _pair(cols, left - max(left - _px(SNAP_MM), 0), size) if cols.size else None
+        if found:
+            off = max(left - _px(SNAP_MM), 0)
+            left, right = found[0] + off, found[1] + off
+    return left, top, right, bottom
+
+
+# Dots (2026-12-05, real sheets): thinning turns a pen dot into a point and the tracer drops it, so a full stop, the
+# dots of ":" / ";" / "!" / "?" / "i" / "j" and the dot below of "ạ" were lost (the box EMPTY, or MARKS_UNCLEAR). A blob
+# of ink no traced path passes through is kept as a dot: a short stroke across its centre, as long as the blob is wide.
+DOTTY = set(".,:;'\"")
+DOT_MIN_MM2 = 0.12
+
+
+def _dots(ink: np.ndarray, paths: list[np.ndarray]) -> list[np.ndarray]:
+    n, lab, stats, cent = cv2.connectedComponentsWithStats((ink > 0).astype(np.uint8), connectivity=8)
+    covered = set()
+    for p in paths:
+        for x, y in np.round(p).astype(int):
+            if 0 <= y < lab.shape[0] and 0 <= x < lab.shape[1] and lab[y, x]:
+                covered.add(int(lab[y, x]))
+    out = []
+    for i in range(1, n):
+        if i in covered:
+            continue
+        w = stats[i, cv2.CC_STAT_WIDTH]
+        cx, cy = cent[i]
+        half = max(0.5, (w - 1) / 2)
+        out.append(np.array([[cx - half, cy], [cx + half, cy]], float))
+    return out
+
+
+def _boxes(dark: np.ndarray, page_no: int) -> dict[str, tuple[int, int, int, int]]:
+    """Every box of a page as found, in reading order, each search starting from its left (else upper) neighbour."""
+    found: dict[tuple[int, int], tuple[int, int, int, int]] = {}
+    out: dict[str, tuple[int, int, int, int]] = {}
+    for cell in (c for c in layout() if c.page == page_no):
+        r, c = divmod(cell.index, COLS)
+        hint = (0, 0)
+        for nr, nc in ((r, c - 1), (r - 1, c)):
+            if (nr, nc) in found:
+                ref = next(x for x in layout() if x.page == page_no and x.index == nr * COLS + nc)
+                box = found[(nr, nc)]
+                hint = (box[0] - _px(ref.x), box[1] - _px(ref.y))
+                break
+        box = _locate(dark, cell, hint)
+        found[(r, c)] = out[cell.id] = box
+    return out
+
+
 def page_number(page_gray: np.ndarray) -> int | None:
     dark = []
     for x, y in SLOTS_AT:
@@ -229,19 +330,37 @@ def _pieces(strokes: list[np.ndarray], touch: float) -> list[list[int]]:
 
 
 def _carrier_marks(strokes: list[np.ndarray], need: list[str]) -> list[dict] | None:
-    """Split a carrier box (x-height units, y down, baseline 0) into its marks; None when they cannot be told apart."""
+    """Split a carrier box (x-height units, y down, baseline 0) into its marks; None when they cannot be told apart.
+
+    Measured against the letter as written, not against the printed guides (2026-12-05, real sheets: both writers wrote
+    the "a" about 0.5-0.6 x-height tall, so tone marks in the right place sat under the printed x-height line and the dot
+    below sat on the baseline). The body is the lowest piece of some height (at least half the tallest) and what overlaps it in height; a mark is a piece wholly
+    above the body (hats and tones) or wholly under it and small (the dot below), near it across. Specks far from the
+    letter are left out; a mark that touches the letter still makes the box unclear."""
     groups = _pieces(strokes, touch=0.08)
     boxes = [(min(strokes[i][:, 0].min() for i in g), min(strokes[i][:, 1].min() for i in g),
               max(strokes[i][:, 0].max() for i in g), max(strokes[i][:, 1].max() for i in g)) for g in groups]
-    upper = [k for k, b in enumerate(boxes) if b[3] < -0.85]            # wholly above the x-height band (top is -1)
-    lower = [k for k, b in enumerate(boxes) if b[1] > 0.15 and (b[3] - b[1]) < 0.6]       # small, under the baseline
-    body = [k for k in range(len(groups)) if k not in upper and k not in lower]
-    want_up = [m for m in need if m != "dot_below"]
-    want_low = [m for m in need if m == "dot_below"]
-    if not body or len(upper) != len(want_up) or len(lower) != len(want_low):
-        return None
+    # the letter is the lowest piece of some height: a tilde can be wider than a small "a", a dot below lower than it
+    tallest = max(b[3] - b[1] for b in boxes)
+    main = max((k for k, b in enumerate(boxes) if b[3] - b[1] >= 0.5 * tallest), key=lambda k: boxes[k][3])
+    top, bot = boxes[main][1], boxes[main][3]
+    body = [k for k, b in enumerate(boxes)
+            if k == main or min(b[3], bot) - max(b[1], top) > 0.5 * max(b[3] - b[1], 1e-6)]
     hb = (min(boxes[k][0] for k in body), min(boxes[k][1] for k in body), max(boxes[k][2] for k in body),
           max(boxes[k][3] for k in body))
+
+    def near(b: tuple) -> bool:                                          # across, within half an x-height of the letter
+        cx = (b[0] + b[2]) / 2
+        return hb[0] - 0.5 <= cx <= hb[2] + 0.5
+
+    rest = [k for k in range(len(groups)) if k not in body]
+    upper = [k for k in rest if boxes[k][3] <= hb[1] + 0.05 and near(boxes[k])
+             and max(boxes[k][2] - boxes[k][0], boxes[k][3] - boxes[k][1]) >= 0.06]       # a speck is no hat or tone
+    lower = [k for k in rest if boxes[k][1] >= hb[3] - 0.05 and (boxes[k][3] - boxes[k][1]) < 0.6 and near(boxes[k])]
+    want_up = [m for m in need if m != "dot_below"]
+    want_low = [m for m in need if m == "dot_below"]
+    if len(upper) != len(want_up) or len(lower) != len(want_low):
+        return None
     upper.sort(key=lambda k: -boxes[k][3])                               # the hat sits under the tone mark
     out = []
     for name, k in list(zip(want_up, upper)) + list(zip(want_low, lower)):
@@ -267,13 +386,18 @@ def read_page(data: bytes, page_no: int) -> dict:
     if found != page_no:
         raise AppError(422, "SHEET_PAGE_MISMATCH", f"Ảnh này là trang {found} của phiếu, không phải trang {page_no}.")
     ink_page = recovery._binarise(g)
+    boxes = _boxes(_dark(g), page_no)
     cells = []
     for cell in (c for c in layout() if c.page == page_no):
-        x0, y0 = _px(cell.x + INSET), _px(cell.y + INSET)
-        x1, y1 = _px(cell.x + BOX - INSET), _px(cell.y + BOX - INSET)
+        left, top, right, bottom = boxes[cell.id]
+        sx, sy = (right - left) / _px(BOX), (bottom - top) / _px(BOX)          # px of this box per px of the layout
+        x0, y0 = left + int(round(_px(INSET) * sx)), top + int(round(_px(INSET) * sy))
+        x1, y1 = right - int(round(_px(INSET) * sx)), bottom - int(round(_px(INSET) * sy))
         ink = recovery._remove_specks(ink_page[y0:y1, x0:x1].copy())
         out = {"cell": cell.id, "char": cell.char, "status": "OK", "strokes": [], "pen_width_mm": None}
-        if int((ink > 0).sum()) < 0.6 * PX_PER_MM * PX_PER_MM:          # less than ~0.6 mm2 of ink
+        # less than ~0.6 mm2 of ink is an empty box; a full stop or a colon is a dot or two of about 0.2-0.4 mm2
+        least = DOT_MIN_MM2 if cell.char in DOTTY else 0.6
+        if int((ink > 0).sum()) < least * PX_PER_MM * PX_PER_MM:
             out["status"] = "EMPTY"
             cells.append(out)
             continue
@@ -281,11 +405,20 @@ def read_page(data: bytes, page_no: int) -> dict:
         try:
             paths, _, width_px = recovery.trace(ink)
         except AppError as exc:
-            out["status"] = "EMPTY" if exc.code == "NO_STROKES_FOUND" else "NOISY"
+            if exc.code != "NO_STROKES_FOUND":
+                out["status"] = "NOISY"
+                cells.append(out)
+                continue
+            paths, width_px = [], max(1.0, float(np.sqrt((ink > 0).sum())) / 2)    # only dots: thinning leaves no path
+        paths = paths + _dots(ink, paths)
+        if not paths:
+            out["status"] = "EMPTY"
             cells.append(out)
             continue
-        off = np.array([INSET, INSET - BASELINE])
-        strokes = [(p / PX_PER_MM + off) / XH_MM for p in paths]
+        # crop px -> mm of the box as found (its own scale), from the box top-left; then baseline origin, x-height units
+        scale = np.array([sx, sy]) * PX_PER_MM
+        corner = np.array([x0 - left, y0 - top], float)
+        strokes = [((p + corner) / scale - np.array([0.0, BASELINE])) / XH_MM for p in paths]
         out["strokes"] = [_round(s) for s in strokes]
         out["pen_width_mm"] = round(width_px / PX_PER_MM, 3)
         if int((edge > 0).sum()) > 2:
@@ -334,7 +467,8 @@ def glyph_set(page_results: list[dict], rejected: set[str] | frozenset[str] = fr
                 continue
             if c["char"] not in CARRIERS:
                 glyphs.setdefault(c["char"], []).append({"id": c["cell"], "strokes": c["strokes"],
-                                                          "pen_width_mm": c["pen_width_mm"]})
+                                                          "pen_width_mm": c["pen_width_mm"],
+                                                          "ordered": bool(c.get("ordered"))})
             for m in c.get("marks", []):
                 if f"{c['cell']}:{m['mark']}" in rejected:
                     continue
@@ -356,7 +490,112 @@ def cell_png(data: bytes, page_no: int, cell_id: str) -> bytes:
     if cell is None:
         raise AppError(404, "CELL_NOT_FOUND", "Không có ô này trên phiếu.")
     g = warp(data)
-    pad = 2.0
-    crop = g[_px(cell.y - pad):_px(cell.y + BOX + pad), _px(cell.x - pad):_px(cell.x + BOX + pad)]
+    left, top, right, bottom = _boxes(_dark(g), page_no)[cell.id]        # the box as found, as `read_page` cuts it
+    pad = _px(2.0)
+    crop = g[max(top - pad, 0):bottom + pad, max(left - pad, 0):right + pad]
     return cv2.imencode(".png", crop)[1].tobytes()
 
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# a page written on the web with a pen (owner 2026-12-05: iPad + Apple Pencil, or any pointer)
+# ---------------------------------------------------------------------------------------------------------------------
+DRAWN_FORMAT = "sheet-drawn/1"
+MAX_DRAWN_STROKES = 60                      # per box
+MAX_DRAWN_POINTS = 3000                     # per box
+
+
+def layout_out() -> dict:
+    """The sheet for a screen: the same boxes as the printed one, so a page drawn on the web is read like a photographed
+    one (`read_drawn`). Millimetres; the box is BOX square, its baseline BASELINE under the top, x-height XH_MM above."""
+    return {"sheet_version": SHEET_VERSION, "pages": pages(), "box_mm": BOX, "baseline_mm": BASELINE, "x_height_mm": XH_MM,
+            "cols": COLS, "cells": [{"id": c.id, "page": c.page, "index": c.index, "char": c.char,
+                                     "row": c.index // COLS, "col": c.index % COLS} for c in layout()]}
+
+
+def _drawn_strokes(raw: Any) -> list[np.ndarray]:
+    """Strokes of one box as sent: [[[x, y], ...], ...] in mm from the box's top-left (extra values, e.g. pressure,
+    dropped). Refused when malformed, too many, or not finite numbers."""
+    if not isinstance(raw, list) or len(raw) > MAX_DRAWN_STROKES:
+        raise AppError(422, "INVALID_STROKES", "Nét vẽ không hợp lệ.")
+    out, n = [], 0
+    for s in raw:
+        if not isinstance(s, list) or not s:
+            raise AppError(422, "INVALID_STROKES", "Nét vẽ không hợp lệ.")
+        try:
+            pts = np.array([[float(p[0]), float(p[1])] for p in s], float)
+        except (TypeError, IndexError, ValueError) as exc:
+            raise AppError(422, "INVALID_STROKES", "Nét vẽ không hợp lệ.") from exc
+        if not np.all(np.isfinite(pts)):
+            raise AppError(422, "INVALID_STROKES", "Nét vẽ không hợp lệ.")
+        n += len(pts)
+        if n > MAX_DRAWN_POINTS:
+            raise AppError(422, "INVALID_STROKES", "Nét vẽ quá dài.")
+        if len(pts) == 1:                                   # a tap: a dot, kept as a short stroke like `_dots` does
+            pts = np.array([pts[0] - (0.15, 0.0), pts[0] + (0.15, 0.0)])
+        out.append(pts)
+    return out
+
+
+def read_drawn(cells_in: list[dict], page_no: int, pen_width_mm: float = 0.5) -> dict:
+    """A page the customer wrote on the web: for each box its strokes in mm from the box's top-left, as the printed sheet
+    is laid out. Same result shape as `read_page`, so coverage, the Manager's review and the glyph set do not care where
+    a page came from; nothing a camera blurs or loses is lost here, and the strokes keep the writer's order."""
+    if not 1 <= page_no <= pages():
+        raise AppError(422, "SHEET_PAGE_INVALID", f"Phiếu có {pages()} trang.")
+    if not isinstance(cells_in, list):
+        raise AppError(422, "INVALID_STROKES", "Nét vẽ không hợp lệ.")
+    by_id = {}
+    for item in cells_in:
+        if not isinstance(item, dict) or not isinstance(item.get("cell"), str):
+            raise AppError(422, "INVALID_STROKES", "Nét vẽ không hợp lệ.")
+        by_id[item["cell"]] = item.get("strokes") or []
+    known = {c.id for c in layout() if c.page == page_no}
+    unknown = sorted(set(by_id) - known)
+    if unknown:
+        raise AppError(422, "CELL_NOT_FOUND", f"Ô {unknown[0]} không thuộc trang {page_no}.")
+    width = round(float(pen_width_mm), 3)
+    cells = []
+    for cell in (c for c in layout() if c.page == page_no):
+        strokes_mm = _drawn_strokes(by_id.get(cell.id, []))
+        out = {"cell": cell.id, "char": cell.char, "status": "OK", "strokes": [], "pen_width_mm": None}
+        if not strokes_mm:
+            out["status"] = "EMPTY"
+            cells.append(out)
+            continue
+        strokes = [(s - np.array([0.0, BASELINE])) / XH_MM for s in strokes_mm]
+        out["strokes"] = [_round(s) for s in strokes]
+        out["pen_width_mm"] = width
+        out["ordered"] = True                                   # drawn: the strokes are in the writer's own order
+        if any((s < -1e-6).any() or (s > BOX + 1e-6).any() for s in strokes_mm):
+            out["status"] = "OVERFLOW"
+        elif cell.char in CARRIERS:
+            marks = _carrier_marks(strokes, marks_of(cell.char))
+            if marks is None:
+                out["status"] = "MARKS_UNCLEAR"
+            else:
+                out["marks"] = marks
+        cells.append(out)
+    return {"page": page_no, "sheet_version": SHEET_VERSION, "source": DRAWN_FORMAT, "cells": cells}
+
+
+def drawn_cell_png(drawn: dict, cell_id: str) -> bytes:
+    """The box as the customer drew it (for the Manager's review, where a photographed sheet shows the photo): the
+    printed border and ticks, then the strokes at the pen width given."""
+    cell = next((c for c in layout() if c.id == cell_id), None)
+    cells = {c["cell"]: c for c in (drawn.get("cells") or [])}
+    if cell is None or cell_id not in cells:
+        raise AppError(404, "CELL_NOT_FOUND", "Không có ô này trên phiếu.")
+    pad = 2.0
+    size = _px(BOX + 2 * pad)
+    img = np.full((size, size), 250, np.uint8)
+    o = _px(pad)
+    cv2.rectangle(img, (o, o), (o + _px(BOX), o + _px(BOX)), 150, 2)
+    for yy in (BASELINE, BASELINE - XH_MM):
+        for x0, x1 in ((pad - 1.5, pad), (pad + BOX, pad + BOX + 1.5)):
+            cv2.line(img, (_px(x0), _px(pad + yy)), (_px(x1), _px(pad + yy)), 0, 2)
+    width = max(2, _px(float(drawn.get("pen_width_mm") or 0.5)))
+    for s in _drawn_strokes(cells[cell_id].get("strokes") or []):
+        pts = np.round((s + pad) * PX_PER_MM).astype(np.int32)
+        cv2.polylines(img, [pts], False, 20, width, cv2.LINE_AA)
+    return cv2.imencode(".png", img)[1].tobytes()

@@ -191,8 +191,11 @@ def generate_ot3(text: str | None, canvas: dict | None, *, font_uri: str | None,
             except style_source.StyleError as exc:
                 raise AppError(409, "STYLE_UNAVAILABLE", "Bộ nét của đơn không đọc được; hãy chọn bộ nét khác.") from exc
 
+            used: list = []
+
             def fresh():                                     # each composition takes the samples in the same order
-                return style_source.StyleSource(style["glyph_set"], seed)
+                used.append(style_source.StyleSource(style["glyph_set"], seed))
+                return used[-1]
             source, name = None, None
         elif outline:
             if font_loader is None:
@@ -230,8 +233,9 @@ def generate_ot3(text: str | None, canvas: dict | None, *, font_uri: str | None,
               "seed_source": seed_source}
     if style is not None:
         probe = style_source.StyleSource(style["glyph_set"], seed)
+        joins = getattr(used[-1], "joined_pairs", 0) if used else 0
         engine.update({"font_uri": None, "style_id": style["id"], "glyph_set_sha256": style["sha256"],
-                       "style_scale": probe.scale_source, "letters": "separate"})
+                       "style_scale": probe.scale_source, "letters": "joined" if joins else "separate", "joined_pairs": joins})
     if text and text.strip():
         m = grid.margins(placement.page_margins) if grid else placement.page_margins
         engine["margins_mm"] = {"top": m.top, "bottom": m.bottom, "left": m.left, "right": m.right}

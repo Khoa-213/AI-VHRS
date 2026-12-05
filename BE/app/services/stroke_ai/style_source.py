@@ -62,6 +62,8 @@ class StyleSource:
         self.a_height = statistics.median(b[3] - b[1] for b in a) if a else 1.0
         self._order: dict[str, list[int]] = {}
         self._next: dict[str, int] = {}
+        self.joins = True                 # connected writing where the hand connects (`text_to_stroke.join_letters`)
+        self.joined_pairs = 0             # how many letter pairs the last compositions joined
 
     # ---- sample choice (O3-d)
     def _pick(self, kind: str, key: str, samples: list[dict]) -> dict:
@@ -74,12 +76,15 @@ class StyleSource:
         self._next[k] = i + 1
         return samples[self._order[k][i % len(samples)]]
 
-    def _glyph(self, ch: str) -> list[Poly] | None:
+    def _glyph(self, ch: str) -> tuple[list[Poly], bool] | None:
+        """(strokes, ordered): `ordered` when the sample was written on the screen, so its strokes are in the writer's
+        order and direction (a photographed sample's are the tracer's)."""
         samples = self.glyphs.get(ch)
         if not samples:
             return None
-        polys = _polys(self._pick("g", ch, samples)["strokes"])
-        return polys or None
+        sample = self._pick("g", ch, samples)
+        polys = _polys(sample["strokes"])
+        return (polys, bool(sample.get("ordered"))) if polys else None
 
     def _mark(self, name: str) -> dict | None:
         samples = self.marks.get(name)
@@ -90,12 +95,12 @@ class StyleSource:
         return {"polys": polys, "dx": float(s["dx"]), "dy": float(s["dy"])} if polys else None
 
     # ---- composition (x-height units)
-    def _compose_xh(self, ch: str) -> tuple[list[Poly], list[Poly], list[Poly]] | None:
-        """(body, letter marks: hat / breve, tone mark). The tone is written after the word (S4), the hat right after
-        its letter (2026-11-29)."""
+    def _compose_xh(self, ch: str) -> tuple[list[Poly], list[Poly], list[Poly], bool] | None:
+        """(body, letter marks: hat / breve, tone mark, ordered). The tone is written after the word (S4), the hat right
+        after its letter (2026-11-29)."""
         direct = self._glyph(ch)
         if direct is not None:
-            return direct, [], []
+            return direct[0], [], [], direct[1]
         parts = unicodedata.normalize("NFD", ch)
         base_ch, rest = parts[0], list(parts[1:])
         if _HORN in rest:
@@ -107,9 +112,10 @@ class StyleSource:
         tones = [_TONES[m] for m in rest if m in _TONES]
         if not rest or len(hats) + len(tones) != len(rest) or len(hats) > 1 or len(tones) > 1:
             return None
-        base = self._glyph(base_ch)
-        if base is None:
+        got = self._glyph(base_ch)
+        if got is None:
             return None
+        base, ordered = got
         if base_ch in "ij":                                   # the dot of i / j gives way to the marks
             body = [s for s in base if max(p[1] for p in s) > -0.9]
             base = body or base
@@ -134,14 +140,14 @@ class StyleSource:
             left = cx + m["dx"] - (mx1 - mx0) / 2 - mx0
             floor = m["dy"] - self.a_height             # under the baseline, as measured under the "a" of the sheet
             toned.extend([(x + left, y + floor) for x, y in p] for p in m["polys"])
-        return base, marks, toned
+        return base, marks, toned, ordered
 
     # ---- layout-code interface
     def char(self, ch: str) -> CharGlyph | None:
         got = self._compose_xh(ch)
         if got is None:
             return None
-        base, marks, toned = got
+        base, marks, toned, ordered = got
         x0, _, x1, _ = _box(base + marks + toned)
         shift = SIDE_BEARING_XH - x0
 
@@ -149,7 +155,7 @@ class StyleSource:
             return [[((x + shift) * self.u, BASELINE_UNITS + y * self.u) for x, y in p] for p in polys]
 
         return CharGlyph(base=conv(base), marks=conv(marks), advance=(x1 - x0 + 2 * SIDE_BEARING_XH) * self.u,
-                         tones=conv(toned))
+                         tones=conv(toned), ch=ch, xh=self.u, ordered=ordered)
 
     def missing(self, chars: str) -> list[str]:
         """The characters of `chars` this style cannot write (no sample consumed: uses a throwaway copy)."""

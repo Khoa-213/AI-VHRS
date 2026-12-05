@@ -222,3 +222,67 @@ def test_missing_letters_a_style_that_is_gone_and_an_order_without_a_style(clien
     assert client.put(f"{API}/orders/{oid3}/inputs/text", headers=cust, json={"text_content": "Gửi mẹ"}).status_code == 200
     r = client.post(f"{API}/orders/{oid3}{SK}/generate", headers=cust)
     assert r.status_code == 422 and _err(r) == "AI_TYPE_UNSUPPORTED"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# connected writing from letters written on the screen (owner 2026-12-05, "viết liền")
+def _cursive_set(ordered: bool = True) -> dict:
+    """A small hand in x-height units (y down, baseline 0): "n" and "u" with a lead-in from the baseline and a lead-out
+    to it, "i" the same with its dot as a second stroke, "l" a plain upright stem (no tails)."""
+    def sample(strokes):
+        return {"id": "p1c00", "strokes": strokes, "pen_width_mm": 0.5, "ordered": ordered}
+    n = [[[0.0, 0.0], [0.4, -0.5], [0.5, -1.0], [0.5, 0.0], [0.7, -1.0], [1.0, -1.0], [1.1, -0.6], [1.1, 0.0], [1.4, -0.3]]]
+    u = [[[0.0, 0.0], [0.4, -0.5], [0.4, -1.0], [0.4, -0.2], [0.8, 0.0], [1.0, -1.0], [1.0, -0.2], [1.3, -0.3]]]
+    i = [[[0.0, 0.0], [0.4, -0.5], [0.4, -1.0], [0.4, -0.2], [0.7, -0.3]], [[0.4, -1.6], [0.45, -1.6]]]
+    ell = [[[0.3, -2.0], [0.3, 0.0]]]
+    return {"format": "ot2-glyphs/1", "sheet_version": "SHEET_V1", "units": "x-height, y down, baseline 0", "x_height_mm": 6,
+            "glyphs": {"n": [sample(n)], "u": [sample(u)], "i": [sample(i)], "l": [sample(ell)]}, "marks": {},
+            "coverage_pct": 4.0, "missing": []}
+
+
+def _word_strokes(pages):
+    return [s for s in pages[0].strokes]
+
+
+def test_letters_written_on_the_screen_join_where_the_hand_connects():
+    src = StyleSource(_cursive_set())
+    strokes = _word_strokes(tts.compose_text("nun", paper_size="A5", font_size_mm=10, source=src))
+    assert src.joined_pairs == 2 and len(strokes) == 1, [len(s.points) for s in strokes]     # one pen-down for the word
+    pts = strokes[0].points
+    assert all(pts[k][0] <= pts[k + 1][0] + 2.0 for k in range(len(pts) - 1))                 # the pen keeps going right
+    # a plain stem has no lead-in: the pen lifts before it and after it
+    src = StyleSource(_cursive_set())
+    strokes = _word_strokes(tts.compose_text("nlu", paper_size="A5", font_size_mm=10, source=src))
+    assert src.joined_pairs == 0 and len(strokes) == 3
+    # the dot of a joined "i" waits for the end of the word; an "i" joined to nothing keeps it right after itself
+    src = StyleSource(_cursive_set())
+    strokes = _word_strokes(tts.compose_text("in", paper_size="A5", font_size_mm=10, source=src))
+    assert src.joined_pairs == 1 and len(strokes) == 2 and len(strokes[0].points) > len(strokes[1].points)   # i+n, then the dot
+    src = StyleSource(_cursive_set())
+    strokes = _word_strokes(tts.compose_text("il", paper_size="A5", font_size_mm=10, source=src))
+    assert src.joined_pairs == 0 and len(strokes) == 3 and len(strokes[1].points) == 2                     # i, its dot, then l
+    # a capital, or a space, breaks the chain
+    src = StyleSource(_cursive_set())
+    tts.compose_text("nu nu", paper_size="A5", font_size_mm=10, source=src)
+    assert src.joined_pairs == 2
+
+
+def test_photographed_letters_are_never_joined():
+    src = StyleSource(_cursive_set(ordered=False))
+    strokes = _word_strokes(tts.compose_text("nun", paper_size="A5", font_size_mm=10, source=src))
+    assert src.joined_pairs == 0 and len(strokes) == 3
+    # the same hand drawn and photographed mixed: only pairs written on the screen join
+    gs = _cursive_set()
+    gs["glyphs"]["u"][0]["ordered"] = False
+    src = StyleSource(gs)
+    tts.compose_text("nnu", paper_size="A5", font_size_mm=10, source=src)
+    assert src.joined_pairs == 1
+
+
+def test_the_styled_composer_joins_the_same_way():
+    from app.domain import text_layout
+    from app.services.stroke_ai import styled_text
+    src = StyleSource(_cursive_set())
+    layout = text_layout.parse({"spans": [{"start": 0, "end": 3, "italic": True}]}, "nun")
+    pages = styled_text.compose_styled("nun", layout, paper_size="A5", font_size_mm=10, source=src)
+    assert src.joined_pairs == 2 and len(pages[0].strokes) == 1
