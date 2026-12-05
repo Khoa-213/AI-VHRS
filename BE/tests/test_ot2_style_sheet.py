@@ -139,6 +139,50 @@ def test_carrier_boxes_give_the_marks_alone():
     assert all(m["dy"] > 0.9 for m in marks["dot_below"])                                      # under the letter
 
 
+def _bent(img: np.ndarray, mm: float = 3.0) -> np.ndarray:
+    """The sheet bent like a page held in a hand: the middle rows pushed down by up to `mm`, the corners where they were
+    (so the four corner squares alone no longer place the boxes, as on the owner's real photos, 2026-12-05)."""
+    h, w = img.shape
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    push = mm * ss.PX_PER_MM * np.sin(np.pi * yy / h) * (0.6 + 0.4 * np.sin(np.pi * xx / w))
+    return cv2.remap(img, xx, yy - push, cv2.INTER_LINEAR, borderValue=250)
+
+
+def test_a_bent_sheet_is_read_box_by_box_and_the_strokes_stay_in_place():
+    for page in (1, 3):
+        flat = read(page, False)
+        r = ss.read_page(_photo(_bent(_draw_page(page))), page)
+        assert [c["status"] for c in r["cells"]] == ["OK"] * len(r["cells"]), [c for c in r["cells"] if c["status"] != "OK"]
+        worst = max(_chamfer(_cloud(a["strokes"]), _cloud(b["strokes"])) for a, b in zip(flat["cells"], r["cells"]))
+        assert worst < 0.12, worst                    # the box as found, not the layout: the strokes do not move
+
+
+def test_marks_are_measured_against_the_letter_as_written():
+    a = lambda y0, y1: [np.array([[1.4, y0], [1.8, y0], [1.8, y1], [1.4, y1], [1.4, y0]])]   # noqa: E731  a small "a"
+    # tone in the right place but under the printed x-height line (-1), the letter written 0.45 x-height tall
+    marks = ss._carrier_marks(a(-0.45, 0.0) + [np.array([[1.6, -0.62], [1.75, -0.8]])], ["acute"])
+    assert [m["mark"] for m in marks] == ["acute"]
+    # a dot below sitting above the baseline, under a letter written high
+    marks = ss._carrier_marks(a(-0.85, -0.41) + [np.array([[1.65, -0.08], [1.7, -0.08]])], ["dot_below"])
+    assert [m["mark"] for m in marks] == ["dot_below"] and marks[0]["dy"] > 0
+    # a tilde wider than the letter is still the mark, and a speck far up-left is left out
+    marks = ss._carrier_marks(a(-0.46, -0.11) + [np.array([[1.3, -0.8], [1.6, -1.05], [1.9, -0.8], [2.2, -1.05]]),
+                                                  np.array([[0.2, -1.6], [0.21, -1.6]])], ["tilde"])
+    assert [m["mark"] for m in marks] == ["tilde"]
+    # a breve that touches the letter cannot be told apart
+    assert ss._carrier_marks([np.array([[1.4, 0.0], [1.4, -0.5], [1.6, -0.9], [1.8, -0.5], [1.8, 0.0]])], ["breve"]) is None
+
+
+def test_a_pen_dot_is_kept_where_thinning_loses_it():
+    ink = np.zeros((120, 120), np.uint8)
+    cv2.line(ink, (60, 30), (60, 100), 255, 5)                       # the stem of an "i"
+    cv2.circle(ink, (60, 15), 3, 255, -1)                             # its dot
+    stem = [np.array([[60.0, 30.0], [60.0, 100.0]])]
+    dots = ss._dots(ink, stem)
+    assert len(dots) == 1 and abs(dots[0][:, 0].mean() - 60) < 1 and abs(dots[0][:, 1].mean() - 15) < 1
+    assert ss._dots(ink, stem + dots) == []                           # a blob a path passes through is not a dot
+
+
 def test_a_page_that_cannot_be_located_or_is_another_page_is_refused():
     with pytest.raises(AppError) as e:
         ss.read_page(photo(2), 1)
@@ -289,3 +333,91 @@ def test_sheet_photos_of_styles_not_kept_are_purged_after_the_retention_but_the_
             "style_pages_deleted"] == 0
     with _factory()() as s:                          # an order-scoped run (other tests) never looks at styles
         assert "style_pages_would_delete" not in bj.photo_purge(s, order_ids=[-1], storage=store, enabled=False)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# a page written on the web with a pen (owner 2026-12-05)
+def _drawn_mm(cell) -> list[list[list[float]]]:
+    """The Hershey glyph of a box as a pen on the screen would send it: mm from the box's top-left."""
+    polys = _drawn(cell.char)
+    ox = _x_offset(cell, polys) - cell.x
+    return [[[round(ox + x * HU, 3), round(ss.BASELINE + (y - 9) * HU, 3)] for x, y in s] for s in polys]
+
+
+def _drawn_page(page: int, skip=(), overflow=()) -> list[dict]:
+    out = []
+    for c in (c for c in ss.layout() if c.page == page):
+        if c.id in skip:
+            continue
+        strokes = _drawn_mm(c)
+        if c.id in overflow:
+            strokes = [[[x + 8.0, y] for x, y in s] for s in strokes]
+        out.append({"cell": c.id, "strokes": strokes})
+    return out
+
+
+def test_a_page_drawn_on_the_screen_reads_like_a_photographed_one():
+    r = ss.read_drawn(_drawn_page(1, skip={SKIP}, overflow={OVER}), 1)
+    by = {c["cell"]: c for c in r["cells"]}
+    assert r["source"] == "sheet-drawn/1" and by[SKIP]["status"] == "EMPTY" and by[OVER]["status"] == "OVERFLOW"
+    flat = {c["cell"]: c for c in read(1, False)["cells"]}
+    worst = 0.0
+    for cid, c in by.items():
+        if cid in (SKIP, OVER):
+            continue
+        assert c["status"] == "OK" and c["pen_width_mm"] == 0.5
+        worst = max(worst, _chamfer(_cloud(c["strokes"]), _cloud(flat[cid]["strokes"])))
+    assert worst < 0.12, worst                        # the same glyph, photographed or drawn: the same place and size
+    marks = {c["char"]: [m["mark"] for m in c["marks"]] for c in ss.read_drawn(_drawn_page(3), 3)["cells"] if c["char"] in ss.CARRIERS}
+    assert marks == {ch: ss.marks_of(ch) for ch in ss.CARRIERS}
+    assert ss.read_drawn([{"cell": "p1c00", "strokes": [[[5.0, 12.0]]]}], 1)["cells"][0]["status"] == "OK"     # a tap is a dot
+    for bad, code in (([{"cell": "p2c00", "strokes": []}], "CELL_NOT_FOUND"),
+                      ([{"cell": "p1c00", "strokes": [[[1.0, float("nan")]]]}], "INVALID_STROKES"),
+                      ([{"cell": "p1c00", "strokes": [[[1.0]]]}], "INVALID_STROKES"),
+                      ([{"cell": "p1c00", "strokes": [[[1.0, 1.0]]] * 61}], "INVALID_STROKES")):
+        with pytest.raises(AppError) as e:
+            ss.read_drawn(bad, 1)
+        assert e.value.code == code
+
+
+def test_a_style_drawn_on_the_screen_goes_through_review_and_writes(client, store):
+    from app.services.stroke_ai import text_to_stroke as tts
+    from app.services.stroke_ai.style_source import StyleSource
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    lay = client.get(f"{API}/styles/sheet-layout", headers=cust).json()
+    assert lay["pages"] == 3 and lay["box_mm"] == ss.BOX and lay["baseline_mm"] == ss.BASELINE and len(lay["cells"]) == len(ss.layout())
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": "Vẽ trên iPad", "right_to_use_confirmed": True}).json()["id"]
+    assert client.get(f"{API}/styles/{sid}/pages/1/drawn", headers=cust).json() is None
+    # page 1 drawn, in two sittings: a few boxes, then the whole page
+    first = _drawn_page(1)[:5]
+    r = client.put(f"{API}/styles/{sid}/pages/1/drawn", headers=cust, json={"cells": first, "pen_width_mm": 0.7})
+    assert r.status_code == 200, r.text
+    assert sum(1 for c in r.json()["cells"] if c["status"] == "OK") == 5
+    back = client.get(f"{API}/styles/{sid}/pages/1/drawn", headers=cust).json()
+    assert back["pen_width_mm"] == 0.7 and [c["cell"] for c in back["cells"]] == [c["cell"] for c in first]
+    r = client.put(f"{API}/styles/{sid}/pages/1/drawn", headers=cust, json={"cells": _drawn_page(1)})
+    assert r.status_code == 200 and all(c["status"] == "OK" for c in r.json()["cells"])
+    assert len([k for k in store.objects if k.startswith(f"styles/{sid}/p1-")]) == 1       # the first file replaced
+    # page 2 photographed, page 3 drawn: the two ways mix
+    assert _upload(client, cust, sid, 2, photo(2, False), store).status_code == 200
+    assert client.put(f"{API}/styles/{sid}/pages/3/drawn", headers=cust, json={"cells": _drawn_page(3)}).status_code == 200
+    r = client.put(f"{API}/styles/{sid}/pages/3/drawn", headers=cust, json={"cells": [{"cell": "p1c00", "strokes": []}]})
+    assert r.status_code == 422 and _err(r) == "CELL_NOT_FOUND"
+    st = client.get(f"{API}/styles/{sid}", headers=cust).json()
+    assert st["coverage_pct"] == 100.0 and st["missing"] == []
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).json()["status"] == "PENDING_REVIEW"
+    r = client.put(f"{API}/styles/{sid}/pages/1/drawn", headers=cust, json={"cells": []})
+    assert r.status_code == 409 and _err(r) == "STYLE_NOT_DRAFT"
+    # the Manager sees the drawn box as a picture, as a photographed one, and approves
+    det = client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()
+    assert len(det["cells"]) == len(ss.layout()) and all(c["status"] == "OK" for c in det["cells"])
+    for cid in ("p1c00", "p2c00", "p3c40"):
+        img = client.get(f"{API}/manager/styles/{sid}/cells/{cid}.png", headers=mgr)
+        assert img.status_code == 200 and img.content.startswith(b"\x89PNG"), cid
+    assert client.get(f"{API}/manager/styles/{sid}/cells/p9c00.png", headers=mgr).status_code == 404
+    assert client.post(f"{API}/manager/styles/{sid}/approve", headers=mgr).json()["status"] == "APPROVED"
+    uri = _sql("select glyph_set_uri from handwriting_styles where id=:i", i=sid)
+    gs = json.loads(store.objects[uri])
+    assert gs["coverage_pct"] == 100.0 and len(gs["glyphs"]["a"]) == 3
+    pages = tts.compose_text("Chào bạn, 2026!", paper_size="A5", font_size_mm=8, source=StyleSource(gs))
+    assert len(pages) == 1 and len(pages[0].strokes) > 10

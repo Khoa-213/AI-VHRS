@@ -19,6 +19,7 @@ import { useUser } from './store/store'
  * downloads the landing page and the shared parts, not every screen of every role. The loading page covers the wait.
  */
 const Account = lazy(() => import('./pages/account/Account'))
+const StyleWriter = lazy(() => import('./pages/account/StyleWriter'))
 const CreateOrder = lazy(() => import('./pages/create-order/CreateOrder'))
 const DrawStudio = lazy(() => import('./pages/create-order/DrawStudio'))
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'))
@@ -106,9 +107,11 @@ function Routes() {
   if (path === '/verify') return <Verify />
   const verify = /^\/verify\/([^/]+)\/?$/.exec(path)
   if (verify) return <Verify code={decodeURIComponent(verify[1])} />
+  const styleWriter = /^\/account\/styles\/(\d+)\/?$/.exec(path)
+  if (styleWriter) return <StyleWriter key={styleWriter[1]} id={Number(styleWriter[1])} />
   const account = /^\/account(?:\/([^/]+))?\/?$/.exec(path)
   if (account) {
-    const known: Section[] = ['orders', 'drafts', 'preferences', 'profile']
+    const known: Section[] = ['orders', 'drafts', 'styles', 'preferences', 'profile']
     const section = known.find((s) => s === account[1]) ?? 'overview'
     return <Account section={section} />
   }

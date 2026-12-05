@@ -1,0 +1,69 @@
+# Đọc phiếu mẫu chữ thật (OT-2, O2), đo ngày 2026-12-05
+
+Mục còn để ngỏ của O2 (`docs/OT2_LEARNED_STYLE_PLAN.md` mục 9): đo bộ đọc phiếu trên phiếu thật do người viết. Chủ dự án gửi
+**2 bộ phiếu** (mỗi bộ 3 trang `SHEET_V1`), chụp bằng điện thoại. Ảnh chỉ dùng để đo trên máy, **không commit**, không gửi
+cho dịch vụ nào.
+
+- **Bộ A**: chữ viết nghiêng, có nét móc (kiểu chữ học sinh).
+- **Bộ B**: chữ in đứng. Trang 3 có ô vuông góc dưới bên trái bị nhoè (chụp rung).
+
+Code: `app/services/stroke_ai/sample_sheet.py`. Test (ảnh tổng hợp): `tests/test_ot2_style_sheet.py`.
+
+## 1. Kết quả
+
+Số ô đọc được (`OK`) trên tổng số ô của trang; độ phủ = phần trăm chữ và dấu của phiếu có ít nhất một mẫu dùng được.
+
+| | Trang 1 | Trang 2 | Trang 3 | Độ phủ |
+|---|---|---|---|---|
+| A, bộ đọc cũ | 17/72 | 19/72 | 21/50 | 31,4 % |
+| A, bộ đọc mới | **72/72** | **72/72** | **50/50** | **100 %** |
+| B, bộ đọc cũ | 40/72 | 72/72 | không tìm thấy 4 góc | 57,0 % |
+| B, bộ đọc mới | **72/72** | **72/72** | **49/50** | **100 %** |
+
+Ô duy nhất còn bị loại (B, một ô `ă`): dấu trăng viết dính vào thân chữ, nên không tách được dấu (`MARKS_UNCLEAR`). Ô `ă` thứ
+hai của bộ B vẫn dùng được.
+
+## 2. Bộ đọc cũ sai ở đâu, sửa thế nào
+
+1. **Ô bị lệch tới 5,4 mm.** Bộ đọc nắn cả trang chỉ bằng 4 ô vuông đen ở góc. Giấy thật hơi cong và ống kính điện thoại làm
+   méo ảnh, nên ở các hàng giữa trang (và cuối trang của ảnh có góc nhoè) ô in lệch 1 đến 5,4 mm so với vị trí trên phiếu.
+   Đường viền in của ô lọt vào vùng cắt và ô bị báo `OVERFLOW`, dù chữ nằm gọn trong ô.
+   - Sửa: sau khi nắn trang, **tìm lại từng ô**: hai đường viền ngang và hai đường viền dọc in sẵn, gần vị trí dự kiến (tối đa
+     5 mm), cách nhau đúng một cỡ ô (± 0,8 mm, để không lấy nhầm viền ô bên cạnh cách 2 mm). Mỗi ô bắt đầu tìm từ độ lệch
+     của ô bên trái (hoặc ô phía trên) đã tìm được, nên độ cong tăng dần qua trang vẫn theo được. Vùng cắt và đơn vị nét
+     theo đúng ô tìm được.
+   - Dung sai cỡ ô lúc đầu đặt 1,5 mm thì lấy nhầm viền ô bên cạnh (trang 2 của B tụt từ 72 xuống 49 ô): thu xuống 0,8 mm.
+2. **Không thấy ô vuông góc nhoè.** Ô vuông bị rung dài ra một chiều (tỉ lệ cạnh 1,47, ngưỡng cũ 1,4): nới lên 1,6; vẫn giữ
+   điều kiện ô đặc và bốn ô gần cùng cỡ.
+3. **Mất chấm.** Làm mảnh nét biến một chấm bút thành một điểm và bộ dò nét bỏ nó: dấu chấm, dấu hai chấm bị coi là ô trống,
+   dấu nặng mất (`MARKS_UNCLEAR`), chấm chữ `i` lúc có lúc không. Sửa (chỉ ở bộ đọc phiếu, phục dựng OT-1 không đổi): mảng
+   mực nào không có nét dò được đi qua thì giữ thành một nét chấm ngắn; ô dấu câu dùng ngưỡng ô trống 0,12 mm² thay vì 0,6.
+4. **Dấu so với vạch in, không so với chữ.** Cả hai người viết thân chữ `a` chỉ cao khoảng 0,5 đến 0,6 lần vạch chiều cao
+   chữ, nên dấu đặt đúng chỗ vẫn nằm dưới vạch trên và dấu nặng nằm trên chân chữ. Sửa: thân chữ là mảnh thấp nhất có độ cao
+   (ít nhất nửa mảnh cao nhất); dấu trên là mảnh nằm hẳn trên đỉnh thân chữ, dấu nặng là mảnh nhỏ nằm hẳn dưới đáy thân chữ,
+   cả hai gần thân chữ theo chiều ngang; chấm bẩn ở xa bị bỏ qua.
+
+## 3. Còn lại (chưa sửa)
+
+- **Chất lượng nét của chữ nghiêng có móc (bộ A).** Viết thử một câu bằng bộ nét A thì nhiều chữ bị tách thành vài nét ngắn
+  (ví dụ `h` 3 đến 4 nét, có mẩu 2 điểm). Mẩu này đến từ bộ dò nét dùng chung với OT-1 (cùng kết quả ở bộ đọc cũ trên các ô
+  đọc được), không phải từ bước giữ chấm. Bộ B (chữ in) ít bị hơn. Manager vẫn bỏ được từng mẫu hỏng trước khi duyệt; cải
+  thiện bộ dò nét cho chữ viết tay liền nét là việc riêng.
+- Chỉ có 2 người viết, 6 ảnh: chưa đo được nhận diện người viết, và chưa thử nhiều kiểu chụp (bóng đổ, chụp xa).
+
+## 4. Nối chữ liền ("viết liền") và hướng B, đo cùng ngày
+
+**Hướng B (mô hình sinh nét few-shot, kế hoạch mục 3).** Tra cứu 2026-12-05: mô hình sinh nét **trực tuyến** (ra chuỗi điểm, không phải ảnh) gần nhất là DiffInk (ICLR 2026, mã nguồn trên GitHub, huấn luyện trên CASIA-OLHWDB tiếng Trung; chưa thấy trọng số công bố). Các mô hình few-shot khác (DiffusionPen, Handwriting Transformers) sinh **ảnh**, không dùng được cho robot. Bộ dữ liệu nét trực tuyến tiếng Việt duy nhất tìm thấy, HANDS-VNOnDB (200 người viết, 1.146 đoạn), **chỉ cho mục đích nghiên cứu, không thương mại**. Kết luận: hướng B vẫn là nghiên cứu (cần dữ liệu có giấy phép, GPU, đo), chưa đưa vào sản phẩm; không có dòng code nào giả làm việc này.
+
+**Nối chữ liền từ chính nét của khách (không AI, làm được ngay).** `text_to_stroke.join_letters`: hai chữ thường liền nhau được nối thành một nét khi chữ trước kết thúc gần chân chữ ở mép phải và chữ sau bắt đầu gần chân chữ ở mép trái, bút đi ngang (đuôi nét vào / nét ra của người viết chữ liền); chữ in bắt đầu từ trên nên không nối. Dấu (chấm i, gạch t, dấu mũ) của chữ đã nối chờ đến cuối từ.
+
+Đo trên hai bộ phiếu chụp ảnh (câu 10 từ, 32 cặp chữ thường):
+
+| Luật | A (chữ nghiêng) | B (chữ in) |
+|---|---|---|
+| Lấy đầu / cuối nét theo thứ tự bộ dò | 5 nối | 3 nối (sai) |
+| Chọn đầu nét gần chân chữ hai mép | 11 | 6 (sai) |
+| + bút phải đi ngang ở đuôi (0,3 xh) | 2 | 1 (sai) |
+| đuôi ngắn hơn (0,1 xh) | 6 | 2 (sai) |
+
+Nét dò từ ảnh không có hướng viết, nét chữ liền còn bị tách vụn (xem mục 3), nên không có luật nào vừa bắt được chữ liền của A vừa không nối nhầm B. **Quyết định:** chỉ nối chữ **viết trên màn hình** (`ordered`: nét có thứ tự và hướng thật); chữ từ ảnh chụp không bao giờ nối. Kiểm chứng bằng bộ nét tổng hợp có đuôi nét (`tests/test_ot2_compose.py`), chưa có bộ nét thật vẽ trên màn hình để đo. `engine.letters` ghi `joined` kèm `joined_pairs` khi có cặp được nối.

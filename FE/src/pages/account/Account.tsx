@@ -1,6 +1,6 @@
 import { openAuth } from '../../store/authDialog'
 import {
-  Check, CheckCircle, ClockCounterClockwise, NotePencil, PencilSimple, Plus, SignOut, SlidersHorizontal, SquaresFour, User as UserIcon, WarningCircle,
+  Check, CheckCircle, ClockCounterClockwise, NotePencil, PenNib, PencilSimple, Plus, SignOut, SlidersHorizontal, SquaresFour, User as UserIcon, WarningCircle,
 } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import PhoneVerify from '../../components/account/PhoneVerify'
@@ -21,6 +21,7 @@ import {
 } from '../../store/store'
 import { shrinkImage } from '../../utils/shrinkImage'
 import DraftsSection from './DraftsSection'
+import StylesSection from './StylesSection'
 import OrderRow from './OrderRow'
 import '../create-order/co-home.css'
 import './account.css'
@@ -28,8 +29,8 @@ import './account.css'
 /** How many sent orders each state group holds. */
 type GroupCounts = Record<StatusGroup, number>
 
-export type Section = 'overview' | 'profile' | 'preferences' | 'orders' | 'drafts'
-const CUSTOMER_ONLY: Section[] = ['overview', 'orders', 'drafts']
+export type Section = 'overview' | 'profile' | 'preferences' | 'orders' | 'drafts' | 'styles'
+const CUSTOMER_ONLY: Section[] = ['overview', 'orders', 'drafts', 'styles']
 
 /** Same shell as the homepage: floating navbar, one rounded surface, framed footer. */
 function Frame({ children, narrow = false }: { children: React.ReactNode; narrow?: boolean }) {
@@ -122,6 +123,7 @@ export default function Account({ section }: { section: Section }) {
                 <span className="ac-nav-group">{t('acct.group.orders')}</span>
                 {item('orders', '/account/orders', t('acct.nav.orders'), <ClockCounterClockwise size={20} aria-hidden />, counts.data?.orders)}
                 {item('drafts', '/account/drafts', t('acct.nav.drafts'), <NotePencil size={20} aria-hidden />, counts.data?.drafts)}
+                {item('styles', '/account/styles', t('acct.nav.styles'), <PenNib size={20} aria-hidden />)}
               </>
             )}
             <span className="ac-nav-group">{t('acct.group.settings')}</span>
@@ -138,6 +140,7 @@ export default function Account({ section }: { section: Section }) {
             {current === 'profile' && <ProfileSection />}
             {current === 'preferences' && <PreferencesSection />}
             {current === 'orders' && <OrdersSection />}
+            {current === 'styles' && <StylesSection />}
             {current === 'drafts' && (
               <>
                 <h2 className="ac-h2">{t('acct.d.title')}</h2>

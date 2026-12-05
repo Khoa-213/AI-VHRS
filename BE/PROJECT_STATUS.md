@@ -341,6 +341,19 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-12-05 – OT-2: nối chữ liền từ nét vẽ trên màn hình; hướng B (AI sinh nét) đánh giá lại (không đổi DB; `docs/benchmarks/O2_real_sheets_2026-12-05.md` mục 4)** (chủ dự án: "nếu được thì làm luôn cái AI sinh nét, viết liền").
+  - Hướng B: mô hình sinh nét trực tuyến gần nhất (DiffInk, ICLR 2026) huấn luyện trên tiếng Trung, chưa thấy trọng số; dữ liệu nét tiếng Việt (HANDS-VNOnDB) chỉ cho nghiên cứu. Vẫn là nghiên cứu, không đưa vào sản phẩm.
+  - `text_to_stroke.join_letters` (cả composer thường và có định dạng): nối hai chữ thường có đuôi nét vào / ra thành một nét, dấu của chữ đã nối chờ cuối từ; chỉ với chữ **vẽ trên màn hình** (`ordered`), vì nét dò từ ảnh không có hướng viết (đo: 2/32 cặp đúng, 1 cặp nối nhầm trên chữ in). `engine.letters = joined | separate`, `joined_pairs`.
+  - Test: `test_ot2_compose.py` (bộ nét tổng hợp có đuôi nét: nối, không nối chữ in / chữ từ ảnh, dấu chờ cuối từ, composer có định dạng). Chạy CỤC BỘ.
+- **2026-12-05 – OT-2: viết bộ nét trực tiếp trên màn hình (iPad + Apple Pencil), không đổi DB; `docs/FE_API_GUIDE.md` 7y** (chủ dự án: "người dùng sẽ mở được giao diện viết trên web sau đó tự điền nét của mình").
+  - `GET /styles/sheet-layout`, `PUT/GET /styles/{id}/pages/{n}/drawn`: nét từng ô theo mm của ô, đọc bằng `sample_sheet.read_drawn` ra cùng cấu trúc với trang chụp (độ phủ, duyệt, bộ glyph không đổi). File JSON lưu ở chỗ ảnh phiếu; Manager xem ô vẽ qua `drawn_cell_png`.
+  - Test: `test_ot2_style_sheet.py` (trang vẽ đọc như trang chụp, trộn trang chụp và vẽ, duyệt, viết bằng bộ nét vẽ). Chạy CỤC BỘ.
+  - FE (cùng ngày): Tài khoản > Nét chữ của tôi (danh sách, tạo), trang viết `/account/styles/:id` (72 ô mỗi trang, ô viết to bằng bút cảm ứng, lưu khi đóng ô, tải PDF / ảnh phiếu, gửi duyệt); Tạo đơn: hàng "Viết bằng" chọn bộ nét đã duyệt → đơn OT-2, xem thử bằng nét của mình. Kiểm tra: `FE/scripts/check-handwriting-browser.mjs`. OT-2 vẫn tắt trong `order_types_enabled` cho tới khi deploy xong và chủ dự án thử.
+- **2026-12-05 – OT-2: bộ đọc phiếu mẫu chữ đọc được phiếu thật (không đổi DB, không đổi API; `docs/benchmarks/O2_real_sheets_2026-12-05.md`)** (chủ dự án gửi 2 bộ phiếu thật, "sửa theo đề xuất của bạn").
+  - Trước: độ phủ 31 % (bộ chữ nghiêng) và 57 % (bộ chữ in, một trang không tìm thấy góc); phần lớn ô bị báo tràn viền dù chữ nằm trong ô. Sau: 100 % cả hai bộ (194/194 và 193/194 ô).
+  - `sample_sheet.py`: tìm lại viền in của từng ô sau khi nắn trang (giấy cong, ống kính méo: lệch tới 5,4 mm), bắt đầu từ độ lệch của ô bên cạnh; nới tỉ lệ cạnh ô vuông góc 1,4 → 1,6 (góc nhoè); giữ chấm bút mà bộ dò nét bỏ (dấu chấm, dấu hai chấm, chấm chữ i, dấu nặng); tách dấu theo thân chữ viết thật, không theo vạch in. Ảnh ô cho Manager (`cell_png`) cắt theo ô tìm được.
+  - Còn lại: nét của chữ nghiêng có móc vẫn bị bộ dò nét (dùng chung OT-1) tách thành vài mẩu; Manager bỏ được mẫu hỏng. Ảnh phiếu thật không commit.
+  - Test: `tests/test_ot2_style_sheet.py` thêm phiếu cong (hỏng ở bộ đọc cũ, qua ở bộ mới), dấu so với chữ viết, giữ chấm. Chạy CỤC BỘ, chưa chạy Supabase.
 - **2026-12-03 – Robot không còn bị kẹt khi backend chậm (S1–S6; không đổi DB; mã lỗi mới `503 DB_UNAVAILABLE`; `docs/FE_API_GUIDE.md` mục Chung + open run)** (chủ dự án: "Làm cả S1–S6", sau sự cố job #5251 robot 46: Supabase/Render treo ~17:24 → app dừng agent giữa run REAL → run để mở, agent mới có instance_id mới → `ROBOT_IN_USE` mãi, `runs/agent.lock` bị bỏ lại → `CONTROLLER_BUSY`).
   - S1 agent: một `instance_id` cố định cho mỗi máy trạm (`runs/instance_id`); máy khác vẫn bị từ chối.
   - S2 DesktopApp: chỉ đăng xuất khi `/auth/refresh` trả 400/401/403/404/422 (timeout hay 5xx thì giữ phiên); agent chỉ dừng khi đăng xuất thật hoặc kỹ thuật viên khác đăng nhập.

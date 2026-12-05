@@ -1,0 +1,68 @@
+/* Account > My handwriting: the list of styles, and the writer page (`StyleWriter.tsx`). Black and white like the rest
+   of the account; one small mark per state; motion only on interaction. */
+.hs{display:flex;flex-direction:column;gap:16px}
+.hs-intro{margin:0;max-width:640px;font-size:14px;line-height:1.5;color:var(--t3)}
+.hs-new{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line-strong);border-radius:16px}
+.hs-field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--t3)}
+.hs-field input{padding:10px 12px;border:1px solid var(--line-strong);border-radius:10px;background:transparent;color:var(--t1);font:inherit}
+.hs-check{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.45;color:var(--t2);cursor:pointer}
+.hs-check input{margin-top:3px;width:16px;height:16px;flex:none;accent-color:var(--t1)}
+.hs-actions{display:flex;gap:8px;flex-wrap:wrap}
+.hs-empty{margin:0;font-size:14px;color:var(--t5)}
+.hs-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;border:1px solid var(--line-strong);border-radius:16px;overflow:hidden}
+.hs-row{display:flex;align-items:center;gap:12px;padding:0 6px 0 0;border-top:1px solid var(--fx-1)}
+.hs-row:first-child{border-top:0}
+.hs-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;padding:14px 16px;color:inherit;text-decoration:none}
+.hs-row-main:hover .hs-row-name{text-decoration:underline;text-underline-offset:3px}
+.hs-row-name{font-size:15px;font-weight:600;color:var(--t1)}
+.hs-row-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--t5)}
+.hs-dot{width:8px;height:8px;border-radius:50%;background:var(--t5)}
+.hs-row--draft .hs-dot{background:transparent;box-shadow:inset 0 0 0 1.5px var(--t3)}
+.hs-row--pending_review .hs-dot{background:var(--t1);animation:hs-breathe 2.2s ease-in-out infinite}
+.hs-row--approved .hs-dot{background:var(--ok,#2e8b57)}
+.hs-row--rejected .hs-dot{background:var(--err,#c0392b)}
+@keyframes hs-breathe{0%,100%{opacity:1}50%{opacity:.35}}
+.hs-row-del{flex:none;padding:8px 10px;border:0;background:none;font:inherit;font-size:13px;color:var(--t5);cursor:pointer;opacity:0;transition:opacity .2s}
+.hs-row:hover .hs-row-del,.hs-row:focus-within .hs-row-del{opacity:1}
+.hs-row-del:hover{color:var(--t1);text-decoration:underline}
+
+/* ---- the writer ---- */
+.hw{display:flex;flex-direction:column;gap:18px;padding:8px 0 40px}
+.hw-top{display:flex;flex-direction:column;gap:6px}
+.hw-back{font-size:13px;color:var(--t3);text-decoration:none}
+.hw-back:hover{color:var(--t1);text-decoration:underline}
+.hw-h1{margin:0;font-size:clamp(24px,3vw,34px);font-weight:600;letter-spacing:-.02em}
+.hw-status{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--t3)}
+.hw-note{margin:0;padding:12px 14px;border:1px solid var(--line-strong);border-radius:12px;font-size:14px;line-height:1.5;color:var(--t2)}
+.hw-note--warn{border-color:color-mix(in srgb,var(--warn,#c9a227) 50%,transparent)}
+.hw-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line-strong)}
+.hw-tab{position:relative;padding:10px 14px;border:0;background:none;font:inherit;font-size:14px;color:var(--t3);cursor:pointer}
+.hw-tab.on{color:var(--t1);font-weight:600}
+.hw-tab.on::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;background:var(--t1)}
+.hw-tab small{margin-left:6px;font-size:12px;color:var(--t5)}
+.hw-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.hw-bar-note{font-size:13px;color:var(--t5)}
+.hw-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+@media (max-width:700px){.hw-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.hw-box{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px 6px;border:1px solid var(--line-strong);border-radius:10px;background:transparent;font:inherit;cursor:pointer;transition:transform .15s,border-color .15s}
+.hw-box:hover{transform:translateY(-2px);border-color:var(--t3)}
+.hw-box:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
+.hw-box-char{font-size:13px;font-weight:600;color:var(--t3)}
+.hw-box svg{width:100%;height:auto;aspect-ratio:1;background:#fbf8f1;border-radius:6px}
+.hw-box-mark{position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%}
+.hw-box--ok .hw-box-mark{background:var(--ok,#2e8b57)}
+.hw-box--bad .hw-box-mark{background:var(--err,#c0392b)}
+.hw-paper{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px dashed var(--line-strong);border-radius:12px;font-size:14px;color:var(--t2)}
+.hw-paper-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hw-file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+
+/* the pad: one box, large */
+.hw-pad{border:0;padding:0;border-radius:20px;background:var(--bg,#fff);color:var(--t1);max-width:calc(100vw - 24px)}
+.hw-pad::backdrop{background:rgba(0,0,0,.55)}
+.hw-pad-in{display:flex;flex-direction:column;gap:12px;padding:18px}
+.hw-pad-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.hw-pad-char{font-size:28px;font-weight:600;letter-spacing:-.02em}
+.hw-pad-hint{font-size:13px;color:var(--t5)}
+.hw-pad canvas{display:block;touch-action:none;border:1px solid var(--line-strong);border-radius:12px;background:#fbf8f1;cursor:crosshair}
+.hw-pad-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.hw-pad-row > div{display:flex;gap:8px}
