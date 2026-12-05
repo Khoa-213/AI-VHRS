@@ -1,8 +1,9 @@
 """Manager-side catalog and pricing administration: FR-30 (versioned prices), FR-39 (robots), FR-41 (materials,
 compatibility, stock), FR-42 (templates, handwriting styles).
 
-Every change is audited with its old and new values. Codes are immutable once created. Rows are never deleted
-(orders and quotations reference them); they are switched off with is_active instead.
+Every change is audited with its old and new values. Codes are immutable once created. Rows are switched off with
+is_active rather than deleted (orders and quotations reference them); only a row nothing points at yet may be deleted
+(owner, 2026-12-05: a material or template added by mistake).
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable
 
-from sqlalchemy import event, func, select, text
+from sqlalchemy import delete, event, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -411,6 +412,89 @@ class ManagerCatalogService:
         if media is not None:
             self._after_commit(lambda: media.delete(old))
         return row
+
+    # ------------------------------------------------------------------ deleting a row added by mistake (2026-12-05)
+    # Owner's rule: a material or template may be deleted only while nothing points at it: no order (so no quotation
+    # either), no goods receipt or issue in the stock ledger, no measured profile / calibration / paper position, no open
+    # studio draft. Anything else is switched off with is_active. The item's own ADJUST rows in the ledger (opening stock,
+    # counts) go with it; the audit log keeps who created, counted and deleted it.
+    def _uses(self, kind: str, row_id: int) -> dict[str, int]:
+        col = {"paper": "paper_type_id", "pen": "pen_type_id", "ink": "ink_color_id"}[kind]
+        q = {"id": row_id, "k": kind.upper()}
+        checks = {
+            "orders": f"select count(*) from orders where {col} = :id",
+            "stock": "select count(*) from stock_movements where item_kind = :k and item_id = :id "
+                     "and (kind <> 'ADJUST' or receipt_id is not null or job_id is not null)",
+            "profiles": f"select count(*) from material_profiles where {col} = :id",
+            "drafts": f"select count(*) from studio_revisions r join studio_drafts d on d.id = r.draft_id "
+                      f"where d.status = 'OPEN' and r.content->>'{col}' = cast(:id as text)",
+        }
+        if kind in ("paper", "pen"):
+            checks["calibrations"] = f"select count(*) from calibrations where {col} = :id"
+        if kind == "paper":
+            checks["paper_positions"] = "select count(*) from paper_positions where paper_type_id = :id"
+        uses = {name: int(self.session.execute(text(sql), q).scalar() or 0) for name, sql in checks.items()}
+        return {k: v for k, v in uses.items() if v}
+
+    def _in_use(self, what: str, uses: dict[str, int]) -> AppError:
+        return AppError(409, "IN_USE", f"{what} đã được dùng (đơn, phiếu kho, hồ sơ đo...), không xoá được; hãy tắt (ngừng dùng) thay vì xoá.",
+                        {"uses": uses})
+
+    def _drop_row(self, row: Any, files: list[str | None], media: Any) -> None:
+        """Delete the row inside a savepoint: a reference this service does not know of surfaces as 409 IN_USE, not 500."""
+        from sqlalchemy.exc import IntegrityError
+        try:
+            with self.session.begin_nested():
+                self.session.delete(row)
+                self.session.flush()
+        except IntegrityError as exc:
+            raise self._in_use("Mục này", {"other": 1}) from exc
+        paths = [p for p in files if p and not p.startswith(("http://", "https://"))]
+        if media is not None and paths:
+            self._after_commit(lambda: [media.delete(p) for p in paths])
+
+    def _drop_ledger(self, kind: str, row_id: int) -> None:
+        from app.models.stock import StockMovement
+        self.session.execute(delete(StockMovement).where(StockMovement.item_kind == kind.upper(),
+                                                         StockMovement.item_id == row_id))
+
+    def delete_material(self, kind: str, row_id: int, media: Any) -> None:
+        model, entity, missing = IMAGE_OF[kind]
+        row = self._locked(model, row_id, missing)
+        what = {"paper": "Loại giấy", "pen": "Loại bút", "ink": "Màu mực"}[kind]
+        uses = self._uses(kind, row.id)
+        inks = self.catalog.all_inks(row.id) if kind == "pen" else []
+        for ink in inks:                                        # a pen goes with its inks, so each ink must be free too
+            for name, n in self._uses("ink", ink.id).items():
+                uses[f"ink_{name}"] = uses.get(f"ink_{name}", 0) + n
+        if uses:
+            raise self._in_use(what, uses)
+        old = _snapshot(row, ["code", "name"])
+        files: list[str | None] = [row.image_path, getattr(row, "face_path", None)]
+        for ink in inks:
+            self._audit("CATALOG_INK_DELETE", "ink_color", ink.id, old=_snapshot(ink, ["name", "pen_type_id"]),
+                        reason=f"Xoá cùng bút {row.code}")
+            self._drop_ledger("ink", ink.id)
+            files.append(ink.image_path)
+            self.session.delete(ink)
+        if kind in ("paper", "pen"):
+            self.session.execute(delete(PaperPenCompat).where(
+                (PaperPenCompat.paper_type_id if kind == "paper" else PaperPenCompat.pen_type_id) == row.id))
+        self._drop_ledger(kind, row.id)
+        self._audit(f"CATALOG_{kind.upper()}_DELETE", entity, row.id, old=old)
+        self._drop_row(row, files, media)
+
+    def delete_template(self, template_id: int, media: Any) -> None:
+        row = self._locked(Template, template_id, "Không tìm thấy mẫu chữ.")
+        n_orders = int(self.session.execute(text("select count(*) from order_inputs where template_id = :id"), {"id": row.id}).scalar() or 0)
+        n_drafts = int(self.session.execute(text(
+            "select count(*) from studio_revisions r join studio_drafts d on d.id = r.draft_id "
+            "where d.status = 'OPEN' and r.content->>'template_id' = cast(:id as text)"), {"id": row.id}).scalar() or 0)
+        uses = {k: v for k, v in {"orders": n_orders, "drafts": n_drafts}.items() if v}
+        if uses:
+            raise self._in_use("Mẫu chữ", uses)
+        self._audit("TEMPLATE_DELETE", "template", row.id, old=_snapshot(row, ["code", "name", "kind", "font_uri"]))
+        self._drop_row(row, [row.preview_url], media)
 
     # ------------------------------------------------------------------ stock (FR-41)
     def adjust_stock(self, kind: str, row_id: int, mode: str, quantity: int, reason: str) -> Any:
