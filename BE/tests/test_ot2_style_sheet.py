@@ -29,8 +29,15 @@ SKIP, OVER = "p1c05", "p1c10"
 HU = ss.XH_MM / 14.0                    # Hershey futural: x-height 14 units, baseline at y = 9
 
 
+# "k" / "K" as a hand writes them: the stem, then the arm and the leg in one stroke. The Hershey shape (the leg starting from
+# the middle of the arm) loses the arm in the tracer: see test_a_letter_the_tracer_reads_in_part_is_not_ok.
+HAND_K = {"k": [[(4, -12), (4, 9)], [(14, -5), (5, 3), (15, 9)]], "K": [[(4, -12), (4, 9)], [(18, -12), (5, 0), (18, 9)]]}
+
+
 def _drawn(ch: str) -> list[list[tuple[float, float]]]:
     """The Hershey glyph of a box in Hershey units; marks lifted clear of the letter (a writer's gap)."""
+    if ch in HAND_K:
+        return HAND_K[ch]
     g = HersheySource("futural").char(ch)
     lift = lambda s: [(x, y - (2.5 if min(v for _, v in s) < 0 else -1.0)) for x, y in s]   # noqa: E731
     return g.base + [lift(m) for m in g.marks + g.tones]
@@ -426,3 +433,122 @@ def test_a_style_drawn_on_the_screen_goes_through_review_and_writes(client, stor
     assert gs["coverage_pct"] == 100.0 and len(gs["glyphs"]["a"]) == 3
     pages = tts.compose_text("Chào bạn, 2026!", paper_size="A5", font_size_mm=8, source=StyleSource(gs))
     assert len(pages) == 1 and len(pages[0].strokes) > 10
+
+
+# ---- 2026-12-05: notices, writing a style again, a sentence written with it, boxes the tracer read only in part ----------
+def _me(client, h) -> int:
+    return client.get(f"{API}/me", headers=h).json()["id"]
+
+
+def _notices(account_id: int, code: str) -> int:
+    return _sql("select count(*) from notifications where account_id=:a and msg_code=:c and channel='IN_APP'", a=account_id, c=code)
+
+
+def _full_style(client, cust, store, name="Bộ đủ") -> int:
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": name, "right_to_use_confirmed": True}).json()["id"]
+    for page in (1, 2, 3):
+        assert client.put(f"{API}/styles/{sid}/pages/{page}/drawn", headers=cust,
+                          json={"cells": _drawn_page(page)}).status_code == 200
+    return sid
+
+
+def test_review_tells_the_customer_and_a_style_is_written_again_without_starting_over(client, store):
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    me, mgr_id = _me(client, cust), _me(client, mgr)
+    sid = _full_style(client, cust, store)
+    # a sentence with the style while it is still written; letters it lacks are listed, the rest written
+    r = client.post(f"{API}/styles/{sid}/preview", headers=cust, json={"text": "ban ơi ~"})
+    assert r.status_code == 200, r.text
+    pv = r.json()
+    assert pv["strokes"] and pv["width_mm"] > 10 and pv["missing"] == ["~"]
+    assert client.post(f"{API}/manager/styles/{sid}/preview", headers=mgr, json={}).status_code == 404   # still a draft
+
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).status_code == 200
+    assert _notices(mgr_id, "STYLE_SUB") >= 1                                                     # the Manager is told
+    pv = client.post(f"{API}/manager/styles/{sid}/preview", headers=mgr, json={}).json()
+    assert pv["text"] and pv["strokes"]                                                           # the default sentence
+    bad = next(c["cell"] for c in client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()["cells"] if c["char"] == "b")
+    assert client.put(f"{API}/manager/styles/{sid}/samples/{bad}", headers=mgr, json={"rejected": True}).status_code == 200
+    r = client.post(f"{API}/manager/styles/{sid}/reject", headers=mgr, json={"reason": "Chữ b viết chưa rõ"})
+    assert r.status_code == 200 and _notices(me, "STYLE_NO") == 1
+
+    # turned down: back to a draft as it is, the reason and the dropped box kept
+    r = client.post(f"{API}/styles/{sid}/revise", headers=cust)
+    assert r.status_code == 201, r.text
+    d = r.json()
+    assert d["id"] == sid and d["status"] == "DRAFT" and d["review_note"] == "Chữ b viết chưa rõ" and d["rejected_samples"] == [bad]
+    # the box written again is a new sample: its drop goes; the other boxes sent back unchanged keep theirs
+    page = int(bad[1])
+    cells = _drawn_page(page)
+    for c in cells:
+        if c["cell"] == bad:
+            c["strokes"] = [[[x + 0.4, y] for x, y in s] for s in c["strokes"]]
+    assert client.put(f"{API}/styles/{sid}/pages/{page}/drawn", headers=cust, json={"cells": cells}).status_code == 200
+    assert client.get(f"{API}/styles/{sid}", headers=cust).json()["rejected_samples"] == []
+
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).status_code == 200
+    assert client.post(f"{API}/manager/styles/{sid}/approve", headers=mgr).status_code == 200
+    assert _notices(me, "STYLE_OK") == 1
+    # approved: it stays approved, a draft copy is made with its pages (files copied, not shared)
+    r = client.post(f"{API}/styles/{sid}/revise", headers=cust)
+    assert r.status_code == 201, r.text
+    cp = r.json()
+    assert cp["id"] != sid and cp["status"] == "DRAFT" and cp["name"].endswith("(bản sửa)") and cp["coverage_pct"] == 100.0
+    assert client.get(f"{API}/styles/{sid}", headers=cust).json()["status"] == "APPROVED"
+    files = lambda i: {k for k in store.objects if k.startswith(f"styles/{i}/p")}          # noqa: E731
+    assert len(files(cp["id"])) == 3 and not files(cp["id"]) & files(sid)
+    assert client.post(f"{API}/styles/{cp['id']}/revise", headers=cust).status_code == 409         # a draft is written as is
+    assert client.delete(f"{API}/styles/{cp['id']}", headers=cust).status_code == 204
+    assert len(files(sid)) == 3                                                                     # the original untouched
+
+
+def test_writing_one_box_of_a_photographed_page_again_keeps_the_photo(client, store):
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": "Ảnh rồi sửa", "right_to_use_confirmed": True}).json()["id"]
+    assert _upload(client, cust, sid, 1, photo(1), store).status_code == 200
+    shot = next(k for k in store.objects if k.startswith(f"styles/{sid}/p1-") and k.endswith(".jpg"))
+    read = {c["cell"]: c for c in client.get(f"{API}/styles/{sid}/cells", headers=cust).json()}
+    # the FE sends the boxes read in the photo (in mm, marked traced) and the one written again on the screen
+    mm = lambda strokes: [[[x * ss.XH_MM, y * ss.XH_MM + ss.BASELINE] for x, y in s] for s in strokes]   # noqa: E731
+    cells = [{"cell": k, "strokes": mm(c["strokes"]), "traced": True} for k, c in read.items() if c["strokes"]]
+    cells.append({"cell": SKIP, "strokes": _drawn_mm(next(c for c in ss.layout() if c.id == SKIP))})
+    r = client.put(f"{API}/styles/{sid}/pages/1/drawn", headers=cust, json={"cells": cells})
+    assert r.status_code == 200, r.text
+    assert {c["cell"]: c["status"] for c in r.json()["cells"]}[SKIP] == "OK"
+    assert shot in store.objects                                                         # the photo is not thrown away
+    back = client.get(f"{API}/styles/{sid}/pages/1/drawn", headers=cust).json()
+    assert sum(1 for c in back["cells"] if c.get("traced")) == len(cells) - 1
+    page = _sql("select read_result from handwriting_style_pages where style_id=:s", s=sid)
+    by = {c["cell"]: c for c in page["cells"]}
+    assert page["photo"]["path"] == shot and by[SKIP]["ordered"] is True and by["p1c00"]["ordered"] is False
+    for p in (2, 3):
+        assert client.put(f"{API}/styles/{sid}/pages/{p}/drawn", headers=cust, json={"cells": _drawn_page(p)}).status_code == 200
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).status_code == 200
+    png = client.get(f"{API}/manager/styles/{sid}/cells/p1c00.png", headers=mgr)                  # a carried-over box: its photo
+    assert png.status_code == 200 and png.content == ss.cell_png(store.objects[shot], 1, "p1c00")
+    assert client.delete(f"{API}/styles/{sid}", headers=cust).status_code == 204
+    assert shot not in store.objects
+
+
+def test_a_piece_of_ink_no_traced_stroke_covers_is_measured():
+    ink = np.zeros((200, 200), np.uint8)
+    cv2.line(ink, (20, 100), (180, 100), 255, 5)                        # a 16 mm stroke at 10 px / mm
+    whole = [np.array([[20.0, 100.0], [180.0, 100.0]])]
+    half = [np.array([[20.0, 100.0], [100.0, 100.0]])]
+    assert ss._missed_mm(ink, whole, 5, ss.PX_PER_MM) == 0.0
+    assert 7.0 < ss._missed_mm(ink, half, 5, ss.PX_PER_MM) < 8.5 > ss.MISSED_MAX_MM
+
+
+def test_a_letter_the_tracer_reads_in_part_is_not_ok():
+    """The Hershey "K" (the leg starts from the middle of the arm) loses its arm in the shared tracer: the box is INCOMPLETE,
+    not a usable sample that writes orders without it."""
+    g = HersheySource("futural").char("K")
+    real = HAND_K.pop("K")
+    HAND_K["K"] = g.base
+    try:
+        r = ss.read_page(_photo(_draw_page(2)), 2)
+    finally:
+        HAND_K["K"] = real
+    ks = [c for c in r["cells"] if c["char"] == "K"]
+    assert ks and all(c["status"] == "INCOMPLETE" and c["missed_mm"] > ss.MISSED_MAX_MM for c in ks)
+    assert all(c["status"] == "OK" for c in r["cells"] if c["char"] != "K")

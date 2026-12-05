@@ -24,7 +24,7 @@ from app.repositories.catalog import CatalogRepository
 from app.services import handwriting_styles as styles_svc
 from app.repositories.ops import JobRepository, RobotRepository
 from app.domain import material_specs
-from app.services import audit, catalog_media
+from app.services import audit, catalog_media, notifications
 from app.services.stock import Ledger
 from app.services.stroke_ai.outline_font import OUTLINE_PREFIX
 from app.services.stroke_ai.text_to_stroke import FONT_PREFIX, SUPPORTED_FONTS
@@ -506,6 +506,13 @@ class ManagerCatalogService:
             raise AppError(404, "STYLE_NOT_FOUND", "Không tìm thấy bộ nét.")
         return styles_svc.describe(self.session, row, with_strokes=True)
 
+    def style_preview(self, style_id: int, text: str | None) -> dict[str, Any]:
+        """A sentence written with the style as it stands (2026-12-05), to judge it before approving."""
+        row = self.session.get(HandwritingStyle, style_id)
+        if row is None or row.status in (StyleStatus.DRAFT, StyleStatus.DELETED):
+            raise AppError(404, "STYLE_NOT_FOUND", "Không tìm thấy bộ nét.")
+        return styles_svc.preview(self.session, row, text)
+
     def set_sample(self, style_id: int, sample_id: str, rejected: bool) -> dict[str, Any]:
         """OT-2 O2: drop (or take back) one sample before approving; `sample_id` is a box ("p1c07") or a mark of a carrier box
         ("p3c32:acute")."""
@@ -533,6 +540,8 @@ class ManagerCatalogService:
         self.session.flush()
         self._audit("STYLE_APPROVE", "handwriting_style", row.id, {"status": "PENDING_REVIEW"},
                     {"status": "APPROVED", **({"coverage_pct": gs["coverage_pct"], "missing": gs["missing"]} if gs else {})})
+        notifications.notify(self.session, account_id=row.owner_id, order_id=None, msg_code="STYLE_APPROVED", name=row.name,
+                             coverage=round(float(row.coverage_pct or 0)))
         return row
 
     def reject_style(self, style_id: int, reason: str) -> HandwritingStyle:
@@ -542,6 +551,8 @@ class ManagerCatalogService:
         self.session.flush()
         self._audit("STYLE_REJECT", "handwriting_style", row.id, {"status": "PENDING_REVIEW"}, {"status": "REJECTED"},
                     reason=reason)
+        notifications.notify(self.session, account_id=row.owner_id, order_id=None, msg_code="STYLE_REJECTED", name=row.name,
+                             reason=reason)
         return row
 
     # ------------------------------------------------------------------ robots (FR-39)

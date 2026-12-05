@@ -23,10 +23,10 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.integrations.storage import ObjectStorage
-from app.models.account import Account
+from app.models.account import Account, AccountStatus, RoleCode
 from app.models.order import HandwritingStyle, HandwritingStylePage, StyleStatus
 from app.repositories.catalog import CatalogRepository
-from app.services import audit
+from app.services import audit, notifications
 from app.services.handwriting_image import sniff_mime
 from app.services.stroke_ai import sample_sheet as sheet
 
@@ -41,6 +41,12 @@ def _now() -> datetime:
 
 def _path(style_id: int, page_no: int, upload_id: str, mime: str) -> str:
     return f"styles/{style_id}/p{page_no}-{upload_id}.{_EXT[mime]}"
+
+
+def _same(a: list, b: list, tol: float = 0.02) -> bool:
+    """Two boxes hold the same strokes (x-height units), allowing for the rounding of a box sent back from the screen."""
+    return len(a) == len(b) and all(len(sa) == len(sb) and all(abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol
+                                                               for p, q in zip(sa, sb)) for sa, sb in zip(a, b))
 
 
 def page_results(session: Session, style_id: int) -> list[HandwritingStylePage]:
@@ -60,7 +66,7 @@ def describe(session: Session, row: HandwritingStyle, *, with_strokes: bool = Fa
            "created_at": row.created_at, "pages_total": sheet.pages(),
            "pages": [{"page_no": p.page_no, "uploaded_at": p.uploaded_at,
                       "cells": {k: sum(1 for c in p.read_result["cells"] if c["status"] == k)
-                                for k in ("OK", "EMPTY", "OVERFLOW", "NOISY", "MARKS_UNCLEAR")}} for p in pages]}
+                                for k in ("OK", "EMPTY", "OVERFLOW", "NOISY", "MARKS_UNCLEAR", "INCOMPLETE")}} for p in pages]}
     if with_strokes:
         out["cells"] = [{**{k: v for k, v in c.items()}, "page_no": p.page_no, "rejected": c["cell"] in rejected}
                         for p in pages for c in p.read_result["cells"]]
@@ -158,6 +164,8 @@ class StyleService:
         store = self._store()
         old = self.s.scalar(select(HandwritingStylePage).where(HandwritingStylePage.style_id == row.id,
                                                                HandwritingStylePage.page_no == page_no))
+        before = {c["cell"]: c.get("strokes") or [] for c in old.read_result.get("cells", [])} if old is not None else {}
+        before_photo = old.read_result.get("photo") if old is not None else None
         if old is not None:
             old_path = old.file_url
             old.file_url, old.mime_type, old.read_result, old.uploaded_at = path, mime, result, _now()
@@ -166,12 +174,19 @@ class StyleService:
             old_path = None
             page = HandwritingStylePage(style_id=row.id, page_no=page_no, file_url=path, mime_type=mime, read_result=result)
             self.s.add(page)
+        if row.rejected_samples:          # a box written again is a new sample: the Manager's drop of the old one goes
+            changed = {c["cell"] for c in result["cells"] if not _same(before.get(c["cell"], []), c.get("strokes") or [])}
+            row.rejected_samples = sorted(x for x in row.rejected_samples if x.partition(":")[0] not in changed)
         row.updated_at = _now()
         self.s.flush()
-        if old_path and old_path != path:
+        kept = (result.get("photo") or {}).get("path")
+        if old_path and old_path not in (path, kept):
             store.delete(old_path)
+        old_photo = (before_photo or {}).get("path")
+        if old_photo and old_photo not in (path, kept):
+            store.delete(old_photo)
         counts = {k: sum(1 for c in result["cells"] if c["status"] == k) for k in ("OK", "EMPTY", "OVERFLOW", "NOISY",
-                                                                                    "MARKS_UNCLEAR")}
+                                                                                    "MARKS_UNCLEAR", "INCOMPLETE")}
         self._audit(action, row.id, new={"page_no": page_no, "cells": counts})
         return page
 
@@ -182,8 +197,17 @@ class StyleService:
         page is replaced: the customer can go on with a page later (`drawn_cells`)."""
         row = self._draft(style_id)
         result = sheet.read_drawn(cells, page_no, pen_width_mm)
+        # boxes written again on a photographed page: the photo stays with the page (the Manager compares the boxes carried
+        # over from it, the retention purge deletes it) instead of being thrown away with the page it replaces
+        old = next((p for p in page_results(self.s, row.id) if p.page_no == page_no), None)
+        if old is not None and not old.read_result.get("photo_deleted_at") and any(
+                isinstance(c, dict) and c.get("traced") for c in cells):
+            photo = old.read_result.get("photo") or (
+                {"path": old.file_url, "mime": old.mime_type} if old.mime_type != "application/json" else None)
+            if photo:
+                result["photo"] = photo
         kept = {"format": sheet.DRAWN_FORMAT, "page": page_no, "pen_width_mm": round(float(pen_width_mm), 3),
-                "cells": [{"cell": c["cell"], "strokes": c["strokes"]} for c in cells
+                "cells": [{"cell": c["cell"], "strokes": c["strokes"], **({"traced": True} if c.get("traced") else {})} for c in cells
                           if isinstance(c, dict) and c.get("strokes")]}
         path = f"styles/{row.id}/p{page_no}-{uuid.uuid4().hex}.json"
         self._store().write(path, json.dumps(kept, ensure_ascii=False).encode("utf-8"), "application/json")
@@ -210,7 +234,56 @@ class StyleService:
         row.coverage_pct = s["coverage_pct"]
         self.s.flush()
         self._audit("STYLE_SUBMIT", row.id, {"status": "DRAFT"}, {"status": "PENDING_REVIEW", "coverage_pct": s["coverage_pct"]})
+        for manager_id in self.s.scalars(select(Account.id).where(          # nobody waits unseen for a review (2026-12-05)
+                Account.status == AccountStatus.ACTIVE, Account.role.has(code=RoleCode.MANAGER.value))):
+            notifications.notify(self.s, account_id=manager_id, order_id=None, msg_code="STYLE_SUBMITTED", name=row.name,
+                                 coverage=round(float(s["coverage_pct"])))
         return row
+
+    def revise(self, style_id: int) -> HandwritingStyle:
+        """Write a style again without starting over (2026-12-05). A REJECTED style goes back to DRAFT as it is: the
+        Manager's reason and dropped samples stay, so the customer sees which boxes to write again. An APPROVED style stays
+        approved (orders written with it keep working) and a DRAFT copy is made with its pages and dropped samples; once
+        approved the copy is a style of its own. Returns the style to write in."""
+        row = self._own(style_id, lock=True)
+        if row.status == StyleStatus.REJECTED:
+            row.status, row.submitted_at, row.approved_at, row.approved_by = StyleStatus.DRAFT, None, None, None
+            row.updated_at = _now()
+            self.s.flush()
+            self._audit("STYLE_REOPEN", row.id, {"status": "REJECTED"}, {"status": "DRAFT"})
+            return row
+        if row.status != StyleStatus.APPROVED:
+            raise AppError(409, "STYLE_NOT_REVISABLE", "Chỉ sửa lại được bộ nét đã duyệt hoặc bị từ chối.")
+        drafts = self.s.scalar(select(func.count()).select_from(HandwritingStyle).where(
+            HandwritingStyle.owner_id == self.customer.id, HandwritingStyle.status == StyleStatus.DRAFT))
+        if (drafts or 0) >= MAX_STYLES_IN_PROGRESS:
+            raise AppError(422, "TOO_MANY_DRAFT_STYLES", f"Đã có {MAX_STYLES_IN_PROGRESS} bộ nét đang làm dở.")
+        copy = HandwritingStyle(owner_id=self.customer.id, name=f"{row.name} (bản sửa)"[:150], status=StyleStatus.DRAFT,
+                                right_to_use_confirmed=True, keep_consent=row.keep_consent, sheet_version=row.sheet_version,
+                                rejected_samples=list(row.rejected_samples or []))
+        self.s.add(copy)
+        self.s.flush()
+        store = self._store()
+        for p in page_results(self.s, row.id):
+            data = store.read(p.file_url)
+            path = p.file_url                    # a photo already purged: nothing to copy, the read strokes carry over
+            if data is not None:
+                path = re.sub(r"^styles/\d+/", f"styles/{copy.id}/", p.file_url).rsplit("-", 1)[0] + f"-{uuid.uuid4().hex}." \
+                    + p.file_url.rsplit(".", 1)[-1]
+                store.write(path, data, p.mime_type)
+            result = dict(p.read_result)
+            photo = result.get("photo")
+            if photo and (pdata := store.read(photo["path"])) is not None:
+                ppath = f"styles/{copy.id}/p{p.page_no}-{uuid.uuid4().hex}.{photo['path'].rsplit('.', 1)[-1]}"
+                store.write(ppath, pdata, photo["mime"])
+                result["photo"] = {**photo, "path": ppath}
+            elif photo:
+                result.pop("photo")
+            self.s.add(HandwritingStylePage(style_id=copy.id, page_no=p.page_no, file_url=path, mime_type=p.mime_type,
+                                            read_result=result))
+        self.s.flush()
+        self._audit("STYLE_REVISE", copy.id, None, {"from_style": row.id, "name": copy.name})
+        return copy
 
     def delete(self, style_id: int) -> None:
         row = self._own(style_id, lock=True)
@@ -219,6 +292,8 @@ class StyleService:
         for p in page_results(self.s, row.id):
             if store is not None:
                 store.delete(p.file_url)
+                if (p.read_result.get("photo") or {}).get("path"):
+                    store.delete(p.read_result["photo"]["path"])
             self.s.delete(p)
         if row.glyph_set_uri and store is not None:
             store.delete(row.glyph_set_uri)
@@ -267,5 +342,48 @@ def cell_image(session: Session, storage: ObjectStorage | None, row: Handwriting
     if data is None:
         raise AppError(410, "PHOTO_PURGED", "Ảnh phiếu đã bị xoá theo chính sách lưu trữ.")
     if page.mime_type == "application/json":                      # drawn on the web: the strokes themselves, drawn
-        return sheet.drawn_cell_png(json.loads(data), cell_id)
+        drawn = json.loads(data)
+        photo = page.read_result.get("photo")
+        if photo and any(c.get("cell") == cell_id and c.get("traced") for c in drawn.get("cells", [])):
+            shot = storage.read(photo["path"])                       # a box carried over from the photo: the photo of it
+            if shot is not None:
+                return sheet.cell_png(shot, page.page_no, cell_id)
+        return sheet.drawn_cell_png(drawn, cell_id)
     return sheet.cell_png(data, page.page_no, cell_id)
+
+
+# -------------------------------------------------------------------------------------------------------------------
+# Writing a sentence with a style before it is approved (2026-12-05): the Manager sees what orders would look like, the
+# customer sees their hand at work while still writing the sheet
+# -------------------------------------------------------------------------------------------------------------------
+PREVIEW_DEFAULT = "Chúc mừng sinh nhật, mãi bình an nhé!"
+PREVIEW_MAX_CHARS = 200
+
+
+def preview(session: Session, row: HandwritingStyle, text: str | None) -> dict[str, Any]:
+    """`text` written with the style as it stands (the boxes read so far, minus the samples the Manager dropped), by the same
+    composer as an OT-2 order. Characters the style cannot write yet are left out and listed in `missing`, so the rest can
+    still be judged. Strokes in mm of the written block, y down, its top-left at 0,0."""
+    from app.services.stroke_ai import style_source, text_to_stroke
+    pages = page_results(session, row.id)
+    if not pages:
+        raise AppError(422, "STYLE_EMPTY", "Bộ nét chưa có trang nào để viết thử.")
+    text = (text or PREVIEW_DEFAULT).strip()[:PREVIEW_MAX_CHARS] or PREVIEW_DEFAULT
+    gs = sheet.glyph_set([p.read_result for p in pages], set(row.rejected_samples or []))
+    src = style_source.StyleSource(gs, seed=0)
+    missing = src.missing(text)
+    kept = "".join(" " if c in missing else c for c in text)
+    out: dict[str, Any] = {"text": text, "missing": missing, "width_mm": 0.0, "height_mm": 0.0, "strokes": []}
+    if not kept.strip():
+        return out
+    pages_out = text_to_stroke.compose_text(kept, source=style_source.StyleSource(gs, seed=0), paper_size="A4",
+                                            font_size_mm=9.0, seed=0, margin_mm=5.0)
+    strokes = [s.points for p in pages_out[:1] for s in p.strokes if s.points]
+    if not strokes:
+        return out
+    xs = [x for s in strokes for x, _ in s]
+    ys = [y for s in strokes for _, y in s]
+    x0, y0 = min(xs) - 2.0, min(ys) - 2.0
+    out.update(width_mm=round(max(xs) - x0 + 2.0, 2), height_mm=round(max(ys) - y0 + 2.0, 2),
+               strokes=[[[round(x - x0, 2), round(y - y0, 2)] for x, y in s] for s in strokes])
+    return out
