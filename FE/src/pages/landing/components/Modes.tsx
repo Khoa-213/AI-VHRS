@@ -205,7 +205,15 @@ function tilePath({ x, y, w, h }: Tile, g: Grid): string {
 function Paint({ g, name }: { g: Grid; name: string }) {
   return (
     <svg className={`lp-mode-paint lp-mode-paint--${name}`} viewBox={`0 0 ${g.cols} ${g.rows}`} preserveAspectRatio="none" aria-hidden="true">
-      {g.tiles.map((t) => <path key={t.mode} className={`lp-paint-${t.mode}`} d={tilePath(t, g)} vectorEffect="non-scaling-stroke" />)}
+      {/* Plain strokes, no SVG filters (they made scrolling past this section stutter): each tile is filled and outlined
+          in the edge colour, then the gaps are drawn over the middle of those outlines in the page colour, which leaves a
+          hairline along every curved edge. */}
+      <g className="lp-paint-tiles">
+        {g.tiles.map((t) => <path key={t.mode} className={`lp-paint-${t.mode}`} d={tilePath(t, g)} vectorEffect="non-scaling-stroke" />)}
+      </g>
+      <g className="lp-paint-gaps">
+        {g.tiles.map((t) => <path key={t.mode} d={tilePath(t, g)} vectorEffect="non-scaling-stroke" />)}
+      </g>
     </svg>
   )
 }

@@ -49,33 +49,38 @@
 .lp-modes .lp-mode-grid{position:relative;isolation:isolate;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:1fr;gap:0}
 /* Interlock: the colours live in the SVG behind; the stroke in the page colour draws the curved gaps. Every row is the same
    height (1fr) so the cells line up with the SVG's grid. */
-.lp-mode-paint{position:absolute;inset:0;z-index:-1;width:100%;height:100%;overflow:visible;pointer-events:none}
-.lp-mode-paint path{stroke:var(--bg);stroke-width:10;stroke-linejoin:round;transition:filter .3s}
+/* Clipped to the grid's box (the outer edges are straight), on a layer of its own so the cards' small animations and the
+   glass header above never make the browser repaint it. */
+.lp-mode-paint{position:absolute;inset:0;z-index:-1;width:100%;height:100%;overflow:hidden;pointer-events:none;transform:translateZ(0)}
+.lp-paint-tiles path{stroke:var(--edge);stroke-width:12;stroke-linejoin:round;transition:fill .3s}
+.lp-paint-gaps path{fill:none;stroke:var(--bg);stroke-width:10;stroke-linejoin:round}
 .lp-mode-paint--narrow{display:none}
-/* Lifted off the page by a soft shadow, so the light tiles never melt into the white page. */
-.lp-mode-paint{filter:drop-shadow(0 28px 48px rgba(0,0,0,.45))}
-:root[data-theme='light'] .lp-mode-paint{filter:drop-shadow(0 1px 1px rgba(15,20,32,.06)) drop-shadow(0 28px 56px rgba(15,20,32,.12))}
+/* Lifted off the page by a soft shadow on the grid's box (a box-shadow, cheap to scroll; a drop-shadow filter on the SVG
+   was not). */
+.lp-modes .lp-mode-grid{box-shadow:0 28px 48px -12px rgba(0,0,0,.5)}
+:root[data-theme='light'] .lp-modes .lp-mode-grid{box-shadow:0 1px 1px rgba(15,20,32,.06),0 28px 56px -16px rgba(15,20,32,.16)}
 /* The owner's palettes (2026-12-05). Dark page: every tile the darkest colour #17181D, text cream #FFFFF3, slate #506872
-   as the accent on the paper art and the tile edges. Light page: every tile cream #FFF7E6; rust #C2410C and amber #EAB308
-   are only for the letters (amber deepened so it reads on cream), never a tile's fill. --b-* fills a tile, --i-* is its
+   as the accent on the paper art and the tile edges. Light page: the site's own light tokens, every tile --bg-2, text --t1,
+   paper accent --t3, edges --line-strong (owner 2026-12-05: not the rust/amber set). --b-* fills a tile, --i-* is its
    text and line colour, --p-* the accent on its paper art, --edge the hairline that draws each tile's curved outline. */
 .lp-modes{--edge:rgba(80,104,114,.55);
   --b-learn:#17181D;--i-learn:#FFFFF3;--p-learn:#506872;
   --b-text:#17181D;--i-text:#FFFFF3;--p-text:#506872;
   --b-upload:#17181D;--i-upload:#FFFFF3;--p-upload:#506872;
   --b-draw:#17181D;--i-draw:#FFFFF3;--p-draw:#506872}
-:root[data-theme='light'] .lp-modes{--edge:rgba(194,65,12,.3);
-  --b-learn:#FFF7E6;--i-learn:#C2410C;--p-learn:#C2410C;
-  --b-text:#FFF7E6;--i-text:color-mix(in srgb,#EAB308 58%,#000);--p-text:#C2410C;
-  --b-upload:#FFF7E6;--i-upload:#C2410C;--p-upload:#C2410C;
-  --b-draw:#FFF7E6;--i-draw:color-mix(in srgb,#EAB308 58%,#000);--p-draw:#C2410C}
-.lp-mode-paint path{filter:drop-shadow(0 0 1px var(--edge))}
+:root[data-theme='light'] .lp-modes{--edge:var(--line-strong);
+  --b-learn:var(--bg-2);--i-learn:var(--t1);--p-learn:var(--t3);
+  --b-text:var(--bg-2);--i-text:var(--t1);--p-text:var(--t3);
+  --b-upload:var(--bg-2);--i-upload:var(--t1);--p-upload:var(--t3);
+  --b-draw:var(--bg-2);--i-draw:var(--t1);--p-draw:var(--t3)}
 .lp-paint-learn{fill:var(--b-learn)}
 .lp-paint-text{fill:var(--b-text)}
 .lp-paint-upload{fill:var(--b-upload)}
 .lp-paint-draw{fill:var(--b-draw)}
-.lp-mode-grid:has(.lp-mode-cell--learn:hover) .lp-paint-learn,.lp-mode-grid:has(.lp-mode-cell--text:hover) .lp-paint-text,
-.lp-mode-grid:has(.lp-mode-cell--upload:hover) .lp-paint-upload,.lp-mode-grid:has(.lp-mode-cell--draw:hover) .lp-paint-draw{filter:drop-shadow(0 0 1px var(--edge)) brightness(1.06)}
+.lp-mode-grid:has(.lp-mode-cell--learn:hover) .lp-paint-learn{fill:color-mix(in srgb,var(--b-learn) 94%,var(--i-learn))}
+.lp-mode-grid:has(.lp-mode-cell--text:hover) .lp-paint-text{fill:color-mix(in srgb,var(--b-text) 94%,var(--i-text))}
+.lp-mode-grid:has(.lp-mode-cell--upload:hover) .lp-paint-upload{fill:color-mix(in srgb,var(--b-upload) 94%,var(--i-upload))}
+.lp-mode-grid:has(.lp-mode-cell--draw:hover) .lp-paint-draw{fill:color-mix(in srgb,var(--b-draw) 94%,var(--i-draw))}
 .lp-mode-cell{display:flex;min-width:0;transition:opacity var(--dur) ease var(--d),transform var(--dur) cubic-bezier(.2,.7,.2,1) var(--d)}
 .lp-modes .lp-mode-cell--learn{grid-column:1 / span 2;grid-row:1 / span 2}
 .lp-modes .lp-mode-cell--text{grid-column:3 / span 2;grid-row:1}
@@ -227,6 +232,7 @@
 @media (max-width:600px){
   /* A phone: plain tiles, no curves (as the bento does under 600px). */
   .lp-modes .lp-mode-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:12px}
+  .lp-modes .lp-mode-grid,:root[data-theme='light'] .lp-modes .lp-mode-grid{box-shadow:none}
   .lp-mode-paint--narrow{display:none}
   .lp-modes .lp-mode-cell--learn,.lp-modes .lp-mode-cell--text,.lp-modes .lp-mode-cell--upload,.lp-modes .lp-mode-cell--draw{grid-column:auto}
   .lp-mode-card{padding:24px;grid-template-rows:none;background:var(--fill);border-radius:28px 20px 28px 20px;overflow:hidden}
