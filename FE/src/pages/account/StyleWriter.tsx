@@ -5,7 +5,7 @@ import { useT } from '../../i18n'
 import { Link, navigate } from '../../router/router'
 import { errText, orderErrorKey } from '../../services/orders'
 import {
-  getDrawnPage, getSheetLayout, getStyle, getStyleCells, putDrawnPage, reviseStyle, sheetPdfUrl, submitStyle, toBoxMm, uploadSheetPage,
+  confirmSlip, getDrawnPage, getSheetLayout, getStyle, getStyleCells, putDrawnPage, reviseStyle, sheetPdfUrl, submitStyle, toBoxMm, uploadSheetPage,
   previewStyle, type CellStatus, type SheetCell, type SheetLayout, type Stroke, type Style,
 } from '../../services/styles'
 import StylePreview from '../../components/handwriting/StylePreview'
@@ -36,13 +36,16 @@ function BoxSvg({ lay, strokes }: { lay: SheetLayout; strokes: Stroke[] }) {
  * One box, large, to write in with a pen (iPad + Apple Pencil), a finger or the mouse. Points are kept in millimetres of
  * the box, so what is sent is what the printed sheet would hold. Every move redraws the whole box: a box has few strokes.
  */
-/** A box just written that looks like the letter next to it on the sheet (the backend's `suspects`). */
-interface Slip { cell: string; char: string; like: string }
+/** After a box came back flagged this many times (written, then written again twice) the customer may confirm it. */
+const SLIP_TRIES = 3
 
-function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRewrite, checking }: {
+/** A box just written that looks like the letter next to it on the sheet (the backend's `suspects`). */
+interface Slip { cell: string; char: string; like: string; tries: number }
+
+function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRewrite, onConfirm, checking }: {
   lay: SheetLayout; cell: SheetCell; strokes: Stroke[]; onChange: (s: Stroke[]) => void
   onPrev: (() => void) | null; onNext: (() => void) | null; onClose: () => void
-  slip: Slip | null; onRewrite: (cell: string) => void; checking: boolean
+  slip: Slip | null; onRewrite: (cell: string) => void; onConfirm: (cell: string) => void; checking: boolean
 }) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
@@ -52,6 +55,7 @@ function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRe
   const [penDown, setPenDown] = useState(false)
   const [shown, setShown] = useState<Slip | null>(null)
   useEffect(() => { if (!penDown) setShown(slip) }, [slip, penDown])
+  const canConfirm = !!shown && shown.tries >= SLIP_TRIES
   const size = Math.min(380, Math.max(240, (typeof window === 'undefined' ? 380 : window.innerWidth) - 72))
   const dpr = typeof window === 'undefined' ? 1 : Math.min(2, window.devicePixelRatio || 1)
 
@@ -131,10 +135,14 @@ function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRe
             <div>
               <b>{t('hs.w.pad.slip', { char: shown.char, like: shown.like })}</b>
               <span>{t('hs.w.pad.slipWhy', { like: shown.like })}</span>
+              {canConfirm && <span>{t('hs.w.pad.confirmHint', { char: shown.char })}</span>}
             </div>
             <div className="hw-pad-slip-act">
               {shown.cell !== cell.id && (
                 <button type="button" className="co-btn co-btn--solid co-btn--sm" onClick={() => onRewrite(shown.cell)}>{t('hs.w.pad.rewrite', { char: shown.char })}</button>
+              )}
+              {canConfirm && (
+                <button type="button" className="co-btn co-btn--line co-btn--sm" onClick={() => onConfirm(shown.cell)}>{t('hs.w.pad.confirm')}</button>
               )}
             </div>
           </div>
@@ -294,6 +302,7 @@ export default function StyleWriter({ id }: { id: number }) {
   // said at once, in the pad, while they are still writing (not only after the pad is closed).
   const [slip, setSlip] = useState<Slip | null>(null)
   const touched = useRef<Set<string>>(new Set())                  // boxes written since their page was last checked
+  const tries = useRef<Record<string, number>>({})                // how many times a box came back flagged after writing it
   const leaveBox = async (from: string) => {
     if (!touched.current.has(from)) return
     const pg = page
@@ -305,16 +314,31 @@ export default function StyleWriter({ id }: { id: number }) {
       if (!fresh) return
       for (const c of mineNow) touched.current.delete(c)
       // no "keep it": a box written for another letter has to be written again (owner 2026-12-05)
-      const flagged = fresh.suspects.filter((x) => x.pageNo === pg)
+      const flagged = fresh.suspects.filter((x) => x.pageNo === pg && !x.confirmed)
+      for (const x of flagged) if (mineNow.has(x.cell)) tries.current[x.cell] = (tries.current[x.cell] ?? 0) + 1
       const hit = flagged.find((x) => x.cell === from) ?? flagged.find((x) => mineNow.has(x.cell)) ?? flagged.find((x) => !before.has(x.cell))
-      // the red block stays until its box is written right (no "keep it"), and goes once it is
-      setSlip((cur) => (hit ? { cell: hit.cell, char: hit.char, like: hit.like }
-        : cur && fresh.suspects.some((x) => x.cell === cur.cell) ? cur : null))
+      // the red block stays until its box is written right (no "keep it"), and goes once it is; after the box came back
+      // flagged SLIP_TRIES times the customer may say it is written right (owner 2026-12-05, "cách 2")
+      const now = (x: { cell: string; char: string; like: string }): Slip => ({ ...x, tries: tries.current[x.cell] ?? 1 })
+      setSlip((cur) => {
+        if (hit) return now(hit)
+        const still = cur && flagged.find((x) => x.cell === cur.cell)
+        return still ? now(still) : null
+      })
       if (lay) void loadRead(lay)
     } catch (e) {
       setErr(errText(t, orderErrorKey(e)))
     } finally {
       setChecking((n) => n - 1)
+    }
+  }
+  const confirmBox = async (cell: string) => {
+    if (!style) return
+    try {
+      setStyle(await confirmSlip(style.id, cell))
+      setSlip(null)
+    } catch (e) {
+      setErr(errText(t, orderErrorKey(e)))
     }
   }
   const goTo = (from: string, to: string | null) => {
@@ -399,8 +423,10 @@ export default function StyleWriter({ id }: { id: number }) {
   const missingWords = style?.missing.map((m) => (/^[a-z_]+$/.test(m) && m.length > 1 ? t(`hs.mark.${m}`) : m)) ?? []
   // a photographed page: the boxes the backend's reading of the photo did not accept (empty included), to write again
   // boxes that look written for the letter next to them (a slip along the sheet): said before the style is sent
-  const slips = style?.suspects ?? []
+  // a box the customer confirmed is the Manager's to look at: it no longer holds the customer back
+  const slips = (style?.suspects ?? []).filter((x) => !x.confirmed)
   const slipOf = Object.fromEntries(slips.map((x) => [x.cell, x.like]))
+  const confirmedCells = new Set((style?.suspects ?? []).filter((x) => x.confirmed).map((x) => x.cell))
   const pageSlips = slips.filter((x) => x.pageNo === page)
   const pageMissing = editable && photographed
     ? [...new Set(cells.filter((c) => status[c.id] && status[c.id] !== 'OK').map((c) => c.char))] : []
@@ -483,7 +509,8 @@ export default function StyleWriter({ id }: { id: number }) {
                 const out = rejected.has(c.id)
                 const like = !out && st === 'OK' ? slipOf[c.id] : undefined
                 const cls = out ? 'hw-box--out' : bad || like ? 'hw-box--bad' : st === 'OK' ? 'hw-box--ok' : s.length ? '' : 'hw-box--empty'
-                const note = out ? t('hs.cell.rejected') : like ? t('hs.cell.like', { like }) : st ? t(`hs.cell.${st}`) : undefined
+                const vouched = !out && st === 'OK' && confirmedCells.has(c.id)
+                const note = out ? t('hs.cell.rejected') : like ? t('hs.cell.like', { like }) : vouched ? t('hs.cell.confirmed') : st ? t(`hs.cell.${st}`) : undefined
                 return (
                   <button key={c.id} type="button" className={`hw-box ${cls}`} disabled={!editable} onClick={() => setPad(c.id)}
                     aria-label={`${c.char}${note ? `, ${note}` : ''}`} title={note}>
@@ -537,6 +564,7 @@ export default function StyleWriter({ id }: { id: number }) {
             onClose={() => { if (pad === padCell.id) goTo(padCell.id, null) }}
             slip={slip && slip.cell !== padCell.id ? slip : null}
             onRewrite={(c) => { setSlip(null); setPad(c) }}
+            onConfirm={(c) => void confirmBox(c)}
             checking={checking > 0}
           />
         )}

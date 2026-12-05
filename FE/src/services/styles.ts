@@ -22,7 +22,7 @@ export interface Style {
   /** Boxes (`p1c07`) or marks (`p3c32:acute`) the Manager dropped. */
   rejectedSamples: string[]
   /** Boxes that look written for the character printed next to them (the writer slipped a box): a warning only. */
-  suspects: { cell: string; pageNo: number; char: string; like: string }[]
+  suspects: { cell: string; pageNo: number; char: string; like: string; confirmed: boolean }[]
   submittedAt: string | null
   approvedAt: string | null
   createdAt: string
@@ -32,14 +32,14 @@ export interface Style {
 
 interface RawStyle {
   id: number; name: string; status: StyleStatus; keep_consent: boolean; coverage_pct: number; missing: string[]
-  issues: { cell: string; char: string; status: CellStatus }[]; review_note: string | null; rejected_samples?: string[]; suspects?: { cell: string; page_no: number; char: string; like: string }[]; submitted_at: string | null
+  issues: { cell: string; char: string; status: CellStatus }[]; review_note: string | null; rejected_samples?: string[]; suspects?: { cell: string; page_no: number; char: string; like: string; confirmed?: boolean }[]; submitted_at: string | null
   approved_at: string | null; created_at: string; pages_total: number
   pages: { page_no: number; uploaded_at: string; cells: Record<CellStatus, number> }[]
 }
 
 const toStyle = (r: RawStyle): Style => ({
   id: r.id, name: r.name, status: r.status, keepConsent: r.keep_consent, coveragePct: r.coverage_pct, missing: r.missing,
-  issues: r.issues, reviewNote: r.review_note, rejectedSamples: r.rejected_samples ?? [], suspects: (r.suspects ?? []).map((x) => ({ cell: x.cell, pageNo: x.page_no, char: x.char, like: x.like })), submittedAt: r.submitted_at, approvedAt: r.approved_at, createdAt: r.created_at,
+  issues: r.issues, reviewNote: r.review_note, rejectedSamples: r.rejected_samples ?? [], suspects: (r.suspects ?? []).map((x) => ({ cell: x.cell, pageNo: x.page_no, char: x.char, like: x.like, confirmed: !!x.confirmed })), submittedAt: r.submitted_at, approvedAt: r.approved_at, createdAt: r.created_at,
   pagesTotal: r.pages_total, pages: r.pages.map((p) => ({ pageNo: p.page_no, uploadedAt: p.uploaded_at, cells: p.cells })),
 })
 
@@ -49,6 +49,9 @@ export const createStyle = async (name: string, keepConsent: boolean): Promise<S
   toStyle(await api<RawStyle>('/styles', { method: 'POST', body: { name, right_to_use_confirmed: true, keep_consent: keepConsent } }))
 export const submitStyle = async (id: number): Promise<Style> => toStyle(await api<RawStyle>(`/styles/${id}/submit`, { method: 'POST' }))
 /** Write a style again: a turned-down one reopens as it is, an approved one gives a draft copy (`POST /styles/{id}/revise`). */
+/** The customer says a box flagged as written for the letter next to it is written right (after writing it again twice). */
+export const confirmSlip = async (id: number, cell: string): Promise<Style> =>
+  toStyle(await api<RawStyle>(`/styles/${id}/cells/${cell}/confirm`, { method: 'POST' }))
 export const reviseStyle = async (id: number): Promise<Style> => toStyle(await api<RawStyle>(`/styles/${id}/revise`, { method: 'POST' }))
 export const deleteStyle = (id: number) => api(`/styles/${id}`, { method: 'DELETE' })
 

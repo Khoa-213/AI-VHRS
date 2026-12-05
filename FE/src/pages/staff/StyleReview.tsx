@@ -71,7 +71,7 @@ function Sheet({ id, pending }: { id: number; pending: boolean }) {
   if (!data) return <div className="sv"><ErrorLine err={err} /></div>
 
   const isBad = (c: ReviewCell) => c.status !== 'OK' || !!c.like
-  const noteOf = (c: ReviewCell) => (c.rejected ? t('hs.cell.rejected') : c.status === 'OK' && c.like ? t('hs.cell.like', { like: c.like }) : t(`hs.cell.${c.status}`))
+  const noteOf = (c: ReviewCell) => (c.rejected ? t('hs.cell.rejected') : c.status === 'OK' && c.like ? `${t('hs.cell.like', { like: c.like })}${c.writerConfirmed ? ` (${t('mg.sv.confirmed')})` : ''}` : t(`hs.cell.${c.status}`))
   const slips = data.cells.filter((c) => c.like && !c.rejected)
   const counts = {
     ok: data.cells.filter((c) => !isBad(c) && !c.rejected).length,
@@ -93,7 +93,7 @@ function Sheet({ id, pending }: { id: number; pending: boolean }) {
       </p>
       {!!missing.length && <p className="sv-sum sv-sum--warn">{t('mg.sv.missing', { list: missing.join(', ') })}</p>}
       {!!slips.length && (
-        <p className="sv-sum sv-sum--warn">{t('mg.sv.slips', { list: slips.map((c) => t('mg.sv.slipItem', { char: c.char, like: c.like ?? '', n: c.pageNo })).join(', ') })}</p>
+        <p className="sv-sum sv-sum--warn">{t('mg.sv.slips', { list: slips.map((c) => `${t('mg.sv.slipItem', { char: c.char, like: c.like ?? '', n: c.pageNo })}${c.writerConfirmed ? ` (${t('mg.sv.confirmed')})` : ''}`).join(', ') })}</p>
       )}
       {!pending && <p className="sv-sum">{t('mg.sv.readOnly')}</p>}
       <div className="sv-try">

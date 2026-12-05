@@ -227,6 +227,8 @@ export interface ReviewCell {
   rejected: boolean
   /** The neighbouring character the box looks written for (the writer slipped a box), or null. */
   like: string | null
+  /** The customer said the flagged box is written right. */
+  writerConfirmed: boolean
 }
 export interface StyleReview {
   id: number
@@ -241,12 +243,12 @@ export interface StyleReview {
 interface RawReview {
   id: number; name: string; status: string; coverage_pct: number; missing: string[]; pages_total: number
   box: { box_mm: number; baseline_mm: number; x_height_mm: number }
-  cells: { cell: string; page_no: number; char: string; status: ReviewCell['status']; strokes: [number, number][][]; rejected: boolean; like?: string | null }[]
+  cells: { cell: string; page_no: number; char: string; status: ReviewCell['status']; strokes: [number, number][][]; rejected: boolean; like?: string | null; writer_confirmed?: boolean }[]
 }
 const toReview = (r: RawReview): StyleReview => ({
   id: r.id, name: r.name, status: r.status, coveragePct: r.coverage_pct, missing: r.missing, pagesTotal: r.pages_total,
   box: { boxMm: r.box.box_mm, baselineMm: r.box.baseline_mm, xHeightMm: r.box.x_height_mm },
-  cells: r.cells.map((c) => ({ cell: c.cell, pageNo: c.page_no, char: c.char, status: c.status, strokes: c.strokes, rejected: c.rejected, like: c.like ?? null })),
+  cells: r.cells.map((c) => ({ cell: c.cell, pageNo: c.page_no, char: c.char, status: c.status, strokes: c.strokes, rejected: c.rejected, like: c.like ?? null, writerConfirmed: !!c.writer_confirmed })),
 })
 /** Every box of a style's sheet (`GET /manager/styles/{id}`). */
 export const styleReview = async (id: number) => toReview(await api<RawReview>(`/manager/styles/${id}`))
