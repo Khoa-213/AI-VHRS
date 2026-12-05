@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useT, useTn } from '../../../../i18n'
 import { startGallery, useGallery, type GalleryPiece } from '../../../../services/gallery'
@@ -9,38 +9,29 @@ import './gallery.css'
 const GalleryFlight = lazy(() => import('./GalleryFlight'))
 
 /*
- * The landing page's gallery: written sheets pinned with wooden clothes pegs to a sagging length of twine, like prints
- * left to dry in a workshop (owner 2026-12-04: the brass rail and wooden frames looked made by a machine, the tray tiles
- * too stiff; it should feel made by hand, and the visitor should be able to run the line).
- * The line runs on its own; the visitor can drag or swipe it, scroll it sideways (trackpad, Shift + wheel) or push it with
- * the arrow keys, and it glides on and slows down. Each sheet is a small pendulum: it swings back when the line speeds up
- * or stops, and the twine follows the pegs, with a slow ripple that grows with the speed. Pointing at the line slows it to
- * a stop; the sheet under the pointer straightens, lifts and tugs the twine down. A click opens the piece: a short 3D walk
- * (`GalleryFlight`), then its detail card (`GalleryDetail`). Every picture comes from the backend (`services/gallery.ts`).
+ * The landing page's gallery (owner 2026-12-05, after a reference): a title over a belt of portrait cards in 3D. The belt
+ * is tilted away to the left: the nearest card is large on the right, the farther ones shrink and fade into the dark. On
+ * its own it runs from right to left; the visitor can drag or swipe it either way, scroll it sideways (trackpad, Shift +
+ * wheel) or push it with the arrow keys, and it glides on and slows down. Pointing at the belt slows it to a stop; the card
+ * under the pointer comes forward. A click opens the piece: a short 3D walk (`GalleryFlight`), then its detail card
+ * (`GalleryDetail`). Every picture comes from the backend (`services/gallery.ts`); the caption on a card is its name, paper
+ * and ink.
+ *
+ * The belt is a flat row turned in 3D (CSS perspective + rotateY); GalleryWall only moves each card along the row every
+ * frame and sets how much it has faded. The ends of the row are worked out from the stage's width so a card always comes
+ * in beyond the right edge and leaves where it has faded out.
  */
 
-const SPEED = 34 // px per second, on its own
-/** Past this, a press on the line is a drag and not a click. */
+const SPEED = 46 // px of the row per second, on its own
+/** Past this, a press on the belt is a drag and not a click. */
 const DRAG_START = 6
-/** ISO sheets, portrait: the shape of a sheet before its picture is in. */
-const SHEET_ASPECT = 0.707
-const LINE_Y = 26
+const CARD_ASPECT = 0.72
+/** How far the belt is turned away. */
+const TURN = (36 * Math.PI) / 180
+const COS = Math.cos(TURN)
+const SIN = Math.sin(TURN)
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
-/** Small differences that keep the line from looking drawn by a machine, the same on every visit. */
-const jitter = (i: number, k: number) => ((((i + 1) * 9301 + k * 49297) % 233280) / 233280) * 2 - 1
-
-interface Pinned {
-  piece: GalleryPiece | null
-  index: number
-  w: number
-  h: number
-  /** Room on the line, the sheet in the middle. */
-  slot: number
-  /** Where the pegs grip the sheet, from its left edge. */
-  pegs: number[]
-  sag: number
-  tilt: number
-}
+const smooth = (a: number, b: number, x: number) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k) }
 
 function webgl(): boolean {
   try {
@@ -51,17 +42,34 @@ function webgl(): boolean {
   }
 }
 
-/** A wooden clothes peg seen from the front: two jaws of light wood and the steel spring across them. */
-function Peg({ x, y, tilt }: { x: number; y: number; tilt: number }) {
-  return (
-    <svg className="gw-peg" aria-hidden="true" width="14" height="38" viewBox="0 0 14 38" style={{ left: x - 7, top: y - 12, transform: `rotate(${tilt}deg)` }}>
-      <rect x="1.2" y="0.5" width="11.6" height="37" rx="2.2" className="gw-peg-wood" />
-      <path d="M7 1v36" className="gw-peg-split" />
-      <path d="M3 4.5c1.2 6 1.2 26 0 30M10.6 6c-.8 8-.8 22 0 28" className="gw-peg-grain" />
-      <rect x="0.4" y="13" width="13.2" height="3.4" rx="1.4" className="gw-peg-spring" />
-      <rect x="1.2" y="0.5" width="11.6" height="37" rx="2.2" className="gw-peg-edge" />
-    </svg>
-  )
+interface Geometry {
+  /** Perspective distance, px. */
+  persp: number
+  cardH: number
+  cardW: number
+  gap: number
+  /** The row's ends (in the row's own px, 0 at the stage's centre): faded out on the left, past the edge on the right. */
+  from: number
+  to: number
+  stageH: number
+}
+
+/**
+ * The point of the row (its own px, 0 at the stage's centre) seen `screen` px from the stage's centre. The row is turned so
+ * its right side comes toward the viewer: a point at x is drawn at x·cos·P / (P − x·sin).
+ */
+const rowAt = (screen: number, persp: number) => (screen * persp) / (COS * persp + screen * SIN)
+
+function geometry(width: number): Geometry {
+  const w = Math.max(width, 320)
+  const persp = Math.max(1000, w * 0.85)
+  const cardH = Math.round(clamp(w * 0.19, 190, 330))
+  const cardW = Math.round(cardH * CARD_ASPECT)
+  const gap = Math.round(cardH * 0.17)
+  // The right end: a card's width past the right edge. The left end: a little short of the left edge, where it has faded.
+  const to = rowAt(w / 2, persp) + cardW
+  const from = rowAt(-w / 2, persp) - cardW * 0.4
+  return { persp, cardH, cardW, gap, from, to, stageH: Math.round(cardH * 1.7 + 40) }
 }
 
 export default function GalleryWall() {
@@ -84,172 +92,83 @@ export default function GalleryWall() {
     return () => observer.disconnect()
   }, [])
 
-  // Asked for as soon as the page is up and the browser has a free moment, so the line is ready before it is scrolled to.
+  // Asked for as soon as the page is up and the browser has a free moment, so the belt is ready before it is scrolled to.
   useEffect(() => {
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200))
     idle(() => startGallery())
   }, [])
 
-  const tall = Math.round(clamp(width * 0.16, 170, 250))
+  const g = useMemo(() => geometry(width), [width])
+  const step = g.cardW + g.gap
 
-  /** One lap of the line: the pieces, repeated until a lap is wider than the window so the loop has no hole. */
-  const lap = useMemo<Pinned[]>(() => {
-    const pin = (piece: GalleryPiece | null, index: number, i: number): Pinned => {
-      const a = clamp(piece?.aspect ?? SHEET_ASPECT, 0.4, 2.5)
-      const w = Math.round(Math.min(tall * a, tall * 1.45))
-      const h = Math.round(w / a)
-      // A narrow sheet hangs from one peg now and then; the others from two, never quite at the same places.
-      const one = w < tall * 0.8 && i % 3 === 2
-      const pegs = one ? [w * (0.5 + jitter(i, 1) * 0.06)] : [w * (0.16 + jitter(i, 2) * 0.04), w * (0.84 + jitter(i, 3) * 0.04)]
-      return {
-        piece, index, w, h, pegs,
-        slot: Math.round(w + tall * (0.3 + Math.abs(jitter(i, 4)) * 0.12)),
-        sag: Math.round(4 + Math.abs(jitter(i, 5)) * 3 + (w / tall) * 2),
-        tilt: one ? jitter(i, 6) * 2.4 : jitter(i, 7) * 0.9,
-      }
-    }
-    if (!pieces) return Array.from({ length: 8 }, (_, i) => pin(null, i, i))
-    const out: Pinned[] = []
-    let total = 0
-    for (let i = 0; out.length < pieces.length || total < Math.max(width, 900) + tall * 2; i++) {
-      const item = pin(pieces[i % pieces.length], i % pieces.length, i)
-      out.push(item)
-      total += item.slot
-      if (i > 60) break
-    }
-    return out
-  }, [pieces, width, tall])
-
-  const lapWidth = lap.reduce((sum, f) => sum + f.slot, 0)
-  const stageH = Math.round(lap.reduce((m, f) => Math.max(m, LINE_Y + f.sag + 6 + f.h), 0) + 70)
+  /** The cards on the belt: the pieces, repeated until they cover the whole row so the loop has no hole. */
+  const cards = useMemo<{ piece: GalleryPiece | null; index: number }[]>(() => {
+    const need = Math.ceil((g.to - g.from) / step) + 2
+    if (!pieces) return Array.from({ length: need }, (_, i) => ({ piece: null, index: i }))
+    const count = Math.max(need, pieces.length)
+    return Array.from({ length: count }, (_, i) => ({ piece: pieces[i % pieces.length], index: i % pieces.length }))
+  }, [pieces, g, step])
 
   const stageRef = useRef<HTMLDivElement>(null)
-  const trackRef = useRef<HTMLDivElement>(null)
-  const ropeRef = useRef<SVGSVGElement>(null)
-  const hotRef = useRef<number | null>(null)
-  hotRef.current = hot
+  const beltRef = useRef<HTMLDivElement>(null)
   const openRef = useRef(false)
   openRef.current = !!open
-  /** The line's motion, outside React: where it is, how fast it goes and who holds it. */
-  const motion = useRef({ x: 0, v: 0, hover: false, focus: false, drag: false, dragged: false, lastMove: 0, kick: 0 })
-  const press = useRef<{ id: number; x: number; y: number; x0: number; t: number } | null>(null)
-
-  /** Where each sheet starts on one lap of the line. */
-  const starts = useMemo(() => {
-    let x = 0
-    return lap.map((f) => { const at = x; x += f.slot; return at })
-  }, [lap])
+  /** The belt's motion, outside React: how far it has run, how fast it goes and who holds it. */
+  const motion = useRef({ x: 0, v: 0, hover: false, focus: false, drag: false, dragged: false, lastMove: 0 })
+  const press = useRef<{ id: number; x: number; y: number; x0: number } | null>(null)
 
   useEffect(() => {
     const stage = stageRef.current
-    const track = trackRef.current
-    const rope = ropeRef.current
-    if (!stage || !track || !rope) return
+    const belt = beltRef.current
+    if (!stage || !belt) return
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const ready = !!pieces
     const m = motion.current
-    const n = lap.length
-    const swings = [...track.querySelectorAll<HTMLElement>('.gw-swing')]
-    const paths = [...rope.querySelectorAll('path')]
-    const angle = lap.map((f) => f.tilt)
-    const spin = new Array(n).fill(0)
-    const drop = new Array(n).fill(0)
-    const fall = new Array(n).fill(0)
+    const slots = [...belt.querySelectorAll<HTMLElement>('.gw-slot')]
+    const lap = slots.length * step
     let last = performance.now()
-    let before = m.v
-    let pull = 0
     let raf = 0
 
+    const place = () => {
+      for (let i = 0; i < slots.length; i++) {
+        // Each card runs along the row and, past the left end, comes back in beyond the right edge.
+        const x = g.from + ((((i * step + m.x) % lap) + lap) % lap)
+        const p = (x - g.from) / (g.to - g.from)
+        const el = slots[i]
+        el.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`
+        el.style.opacity = smooth(0, 0.3, p).toFixed(3)
+        el.style.setProperty('--dim', (0.35 + 0.65 * smooth(0.02, 0.62, p)).toFixed(3))
+        el.style.visibility = p > 1 || p < 0 ? 'hidden' : ''
+      }
+    }
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
-      const lapW = lapWidth
       if (!m.drag) {
         const target = !ready || still || m.hover || m.focus || openRef.current ? 0 : -SPEED
         m.v += (target - m.v) * (1 - Math.exp(-dt * 1.5))
         m.x += m.v * dt
       } else if (now - m.lastMove > 70) {
-        m.v *= Math.exp(-dt * 12) // held still: the line stops under the finger
+        m.v *= Math.exp(-dt * 12) // held still: the belt stops under the finger
       }
-      m.x = ready && lapW > 0 ? (((m.x % lapW) - lapW) % lapW) : 0
-      track.style.transform = `translate3d(${m.x.toFixed(2)}px,0,0)`
-
-      // How hard the line is pulled, smoothed: what swings the sheets.
-      const a = dt > 0 ? (m.v - before) / dt : 0
-      before = m.v
-      pull += (a - pull) * Math.min(1, dt * 10)
-      const kick = m.kick
-      m.kick = 0
-      const t = now / 1000
-      for (let i = 0; i < n; i++) {
-        const f = lap[i]
-        const one = f.pegs.length === 1
-        const lit = hotRef.current === f.index && !!f.piece?.image
-        const breeze = still || lit ? 0 : (one ? 1.3 : 0.35) * Math.sin(t * ((2 * Math.PI) / (4.6 + (i % 5) * 0.8)) + i * 1.7)
-        const rest = (lit ? 0 : f.tilt) + breeze
-        if (still) { angle[i] = rest; spin[i] = 0 } else {
-          const stiff = one ? 26 : 70
-          spin[i] += (-stiff * (angle[i] - rest) - (one ? 1.8 : 4.5) * spin[i] + pull * (one ? 0.02 : 0.006)) * dt
-          angle[i] = clamp(angle[i] + spin[i] * dt, -18, 18)
-        }
-        // The pegs sit on a springy cord: a sheet that is picked tugs it down, a grab or a throw makes them all bounce.
-        fall[i] += (-110 * (drop[i] - (lit ? 5 : 0)) - 7 * fall[i]) * dt + kick * (0.6 + 0.4 * Math.sin(i * 2.3))
-        drop[i] += fall[i] * dt
-        if (still) { drop[i] = lit ? 5 : 0; fall[i] = 0 }
-      }
-      for (let j = 0; j < swings.length; j++) {
-        const i = j % n
-        swings[j].style.transform = `translate3d(0,${drop[i].toFixed(2)}px,0) rotate(${angle[i].toFixed(3)}deg)`
-      }
-
-      // The twine, drawn again each frame through the pegs where they are now.
-      const W = stage.clientWidth
-      const pts: { x: number; y: number; s: number }[] = []
-      for (let k = 0; k < (ready ? 2 : 1); k++) {
-        const base = m.x + k * lapW
-        for (let i = 0; i < n; i++) {
-          const f = lap[i]
-          const sx = base + starts[i] + Math.round((f.slot - f.w) / 2)
-          if (sx + f.w < -80 || sx > W + 80) continue
-          const cos = Math.cos((angle[i] * Math.PI) / 180)
-          const sin = Math.sin((angle[i] * Math.PI) / 180)
-          for (const px of f.pegs) {
-            const dx = px - f.w / 2
-            pts.push({ x: sx + f.w / 2 + dx * cos, y: LINE_Y + f.sag + drop[i] + dx * sin, s: k * n + i })
-          }
-        }
-      }
-      const swell = 1.1 + Math.min(4.5, Math.abs(m.v) / 110)
-      const wave = (x: number) => LINE_Y + 2.5 + swell * Math.sin(x * 0.011 - t * 1.7)
-      let d = `M-60 ${wave(-60).toFixed(1)}`
-      let prev = { x: -60, y: wave(-60), s: -1 }
-      for (const p of [...pts, { x: W + 60, y: wave(W + 60), s: -2 }]) {
-        if (p.s === prev.s) {
-          d += ` Q${((prev.x + p.x) / 2).toFixed(1)} ${(Math.max(prev.y, p.y) + 2).toFixed(1)} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-        } else {
-          const mx = (prev.x + p.x) / 2
-          const my = wave(mx)
-          d += ` C${(prev.x + (mx - prev.x) * 0.5).toFixed(1)} ${prev.y.toFixed(1)} ${(mx - (mx - prev.x) * 0.45).toFixed(1)} ${my.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`
-          d += ` C${(mx + (p.x - mx) * 0.45).toFixed(1)} ${my.toFixed(1)} ${(p.x - (p.x - mx) * 0.5).toFixed(1)} ${p.y.toFixed(1)} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-        }
-        prev = p
-      }
-      for (const path of paths) path.setAttribute('d', d)
+      if (lap > 0) m.x = ((m.x % lap) + lap) % lap
+      place()
       raf = requestAnimationFrame(tick)
     }
-    // Only while the line is on screen: no work, and no battery, for a part of the page nobody looks at.
+    place()
+    // Only while the belt is on screen: no work, and no battery, for a part of the page nobody looks at.
     const seen = new IntersectionObserver(([entry]) => {
       cancelAnimationFrame(raf)
       if (entry.isIntersecting) { last = performance.now(); raf = requestAnimationFrame(tick) }
     })
     seen.observe(stage)
 
-    // Sideways scrolling (a trackpad, or Shift with a mouse wheel) throws the line; plain scrolling still scrolls the page.
+    // Sideways scrolling (a trackpad, or Shift with a mouse wheel) throws the belt; plain scrolling still scrolls the page.
     const wheel = (e: WheelEvent) => {
       const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0
       if (!d || !ready) return
       e.preventDefault()
-      m.v = clamp(m.v - d * 7, -2600, 2600)
+      m.v = clamp(m.v - d * 8, -3000, 3000)
     }
     stage.addEventListener('wheel', wheel, { passive: false })
     return () => {
@@ -257,11 +176,13 @@ export default function GalleryWall() {
       seen.disconnect()
       stage.removeEventListener('wheel', wheel)
     }
-  }, [lap, starts, lapWidth, pieces])
+  }, [cards, g, step, pieces])
 
+  /** One px of the pointer moves the row about this far (the row is turned away and seen in perspective). */
+  const gearing = 1 / COS
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (!pieces || (e.pointerType === 'mouse' && e.button !== 0)) return
-    press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: motion.current.x, t: performance.now() }
+    press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: motion.current.x }
   }
   const drag = (e: PointerEvent<HTMLDivElement>) => {
     const p = press.current
@@ -271,13 +192,12 @@ export default function GalleryWall() {
     if (!m.drag) {
       if (Math.abs(dx) < DRAG_START || Math.abs(dx) < Math.abs(e.clientY - p.y)) return
       m.drag = true
-      m.kick = 40
       setHot(null)
       stageRef.current?.setPointerCapture(e.pointerId)
       stageRef.current?.setAttribute('data-drag', '')
     }
     const now = performance.now()
-    const x = p.x0 + dx
+    const x = p.x0 + dx * gearing
     const dtm = Math.max(8, now - m.lastMove) / 1000
     m.v = m.v * 0.5 + ((x - m.x) / dtm) * 0.5
     m.x = x
@@ -290,19 +210,18 @@ export default function GalleryWall() {
     if (!m.drag) return
     m.drag = false
     m.dragged = true
-    m.v = clamp(m.v, -3000, 3000)
-    m.kick = 30
+    m.v = clamp(m.v, -3200, 3200)
     stageRef.current?.removeAttribute('data-drag')
     window.setTimeout(() => { m.dragged = false }, 0)
   }
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!pieces || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
     e.preventDefault()
-    motion.current.v += e.key === 'ArrowLeft' ? 520 : -520
+    motion.current.v += e.key === 'ArrowLeft' ? 600 : -600
   }
 
   const show = (index: number, from: HTMLElement, byKeyboard: boolean) => {
-    // A sheet opened with the mouse must not keep the focus afterwards: a focused sheet holds the line still.
+    // A card opened with the mouse must not keep the focus afterwards: a focused card holds the belt still.
     opener.current = byKeyboard ? from : null
     if (!byKeyboard) from.blur()
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -317,56 +236,17 @@ export default function GalleryWall() {
 
   if (failed) return null
   const nameOf = (p: GalleryPiece) => (p.source === 'sample' ? tn(p.title) : p.title)
-  const current = hot !== null && pieces ? pieces[hot] : null
-
-  const set = (hidden: boolean) => (
-    <ul className="gw-set" aria-hidden={hidden || undefined}>
-      {lap.map((f, i) => {
-        const p = f.piece
-        const left = Math.round((f.slot - f.w) / 2)
-        const pinY = LINE_Y + f.sag
-        const lit = !hidden && hot === f.index && !!p?.image
-        return (
-          <li key={i} className="gw-hang" style={{ width: f.slot, height: stageH }}>
-            <span
-              className="gw-swing"
-              data-lit={lit || undefined}
-              style={{
-                left, top: pinY, width: f.w,
-                transformOrigin: `${f.w / 2}px 0px`,
-              }}
-            >
-              <button
-                type="button"
-                className="gw-sheet"
-                data-lit={lit || undefined}
-                disabled={!p?.image}
-                tabIndex={hidden ? -1 : 0}
-                aria-label={p ? t('lp.gw.frameAria', { name: nameOf(p) }) : undefined}
-                style={{ top: 6, width: f.w, height: f.h, background: p?.tone || undefined }}
-                onPointerEnter={() => p && setHot(f.index)}
-                onPointerLeave={() => setHot((v) => (v === f.index ? null : v))}
-                onFocus={() => p && setHot(f.index)}
-                onBlur={() => setHot((v) => (v === f.index ? null : v))}
-                onClick={(e) => p?.image && show(f.index, e.currentTarget, e.detail === 0)}
-              >
-                {p?.image ? <img src={p.image} alt="" draggable={false} decoding="async" className="gw-img" /> : <span className="gw-wait" aria-hidden="true" />}
-                <span className="gw-paper" aria-hidden="true" />
-              </button>
-              {f.pegs.map((x, k) => <Peg key={k} x={x} y={0} tilt={jitter(i, 10 + k) * 5} />)}
-            </span>
-          </li>
-        )
-      })}
-    </ul>
-  )
+  const lines = t('lp.gw.title').split('\n')
 
   return (
-    <div className="gw" ref={root} data-ready={pieces ? '' : undefined} data-open={open ? '' : undefined} role="group" aria-label={t('lp.marquee')}>
+    <div className="gw" ref={root} data-ready={pieces ? '' : undefined} data-open={open ? '' : undefined}>
+      <h2 className="gw-title">{lines.map((line, i) => <span key={i}>{line}</span>)}</h2>
       <div
         ref={stageRef}
         className="gw-stage"
-        style={{ height: stageH }}
+        role="group"
+        aria-label={t('lp.marquee')}
+        style={{ height: g.stageH, perspective: `${g.persp}px`, ['--card-w' as string]: `${g.cardW}px`, ['--card-h' as string]: `${g.cardH}px` } as CSSProperties}
         onPointerEnter={(e) => { if (e.pointerType === 'mouse') motion.current.hover = true }}
         onPointerLeave={() => { motion.current.hover = false }}
         onPointerDown={down}
@@ -378,29 +258,48 @@ export default function GalleryWall() {
         onBlur={() => { motion.current.focus = false }}
         onKeyDown={key}
       >
-        <svg ref={ropeRef} className="gw-twine" aria-hidden="true" width="100%" height={LINE_Y + 40}>
-          <path className="gw-twine-shadow" />
-          <path className="gw-twine-body" />
-          <path className="gw-twine-twist" />
-        </svg>
-        <div ref={trackRef} className="gw-track">
-          {set(false)}
-          {pieces && set(true)}
+        <div ref={beltRef} className="gw-belt">
+          {cards.map((c, i) => {
+            const p = c.piece
+            // The first lap of real pieces is what a keyboard and a screen reader reach; the repeats are only seen.
+            const repeat = !pieces || i >= pieces.length
+            const lit = hot === i && !!p?.image
+            return (
+              <div key={i} className="gw-slot">
+                <button
+                  type="button"
+                  className="gw-card"
+                  data-lit={lit || undefined}
+                  disabled={!p?.image}
+                  tabIndex={repeat ? -1 : 0}
+                  aria-hidden={repeat || undefined}
+                  aria-label={p ? t('lp.gw.frameAria', { name: nameOf(p) }) : undefined}
+                  style={{ background: p?.tone || undefined }}
+                  onPointerEnter={() => p && setHot(i)}
+                  onPointerLeave={() => setHot((v) => (v === i ? null : v))}
+                  onFocus={() => p && setHot(i)}
+                  onBlur={() => setHot((v) => (v === i ? null : v))}
+                  onClick={(e) => p?.image && show(c.index, e.currentTarget, e.detail === 0)}
+                >
+                  {p?.image ? <img src={p.image} alt="" draggable={false} decoding="async" className="gw-img" /> : <span className="gw-wait" aria-hidden="true" />}
+                  {p && (
+                    <span className="gw-card-cap" aria-hidden="true">
+                      <span className="gw-card-name">{nameOf(p)}</span>
+                      {(p.paper || p.ink) && (
+                        <span className="gw-card-meta">
+                          {p.inkHex && <i className="gw-ink" style={{ background: p.inkHex }} />}
+                          {[p.paper, p.ink].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )
+          })}
         </div>
       </div>
-      <div className="gw-caption" aria-live="polite">
-        {current ? (
-          <>
-            <p className="gw-caption-title">{nameOf(current)}</p>
-            <p className="gw-caption-sub">
-              {current.inkHex && <i className="gw-ink" style={{ background: current.inkHex }} aria-hidden="true" />}
-              {[current.paper, current.ink].filter(Boolean).join(' · ')}{current.paper || current.ink ? ' · ' : ''}<span>{t('lp.gw.open')}</span>
-            </p>
-          </>
-        ) : (
-          <p className="gw-caption-sub">{t(pieces ? 'lp.gw.caption' : 'lp.gw.loading')}</p>
-        )}
-      </div>
+      <p className="gw-hint">{t(pieces ? 'lp.gw.caption' : 'lp.gw.loading')}</p>
 
       {open && pieces && createPortal(
         open.stage === 'flight' ? (
