@@ -341,6 +341,30 @@ Chạy trên **Supabase thật**, chỉ tạo/xoá dữ liệu tiền tố `pyte
 
 ## 9. Changelog (mới nhất trước)
 
+- **2026-12-03 – Robot không còn bị kẹt khi backend chậm (S1–S6; không đổi DB; mã lỗi mới `503 DB_UNAVAILABLE`; `docs/FE_API_GUIDE.md` mục Chung + open run)** (chủ dự án: "Làm cả S1–S6", sau sự cố job #5251 robot 46: Supabase/Render treo ~17:24 → app dừng agent giữa run REAL → run để mở, agent mới có instance_id mới → `ROBOT_IN_USE` mãi, `runs/agent.lock` bị bỏ lại → `CONTROLLER_BUSY`).
+  - S1 agent: một `instance_id` cố định cho mỗi máy trạm (`runs/instance_id`); máy khác vẫn bị từ chối.
+  - S2 DesktopApp: chỉ đăng xuất khi `/auth/refresh` trả 400/401/403/404/422 (timeout hay 5xx thì giữ phiên); agent chỉ dừng khi đăng xuất thật hoặc kỹ thuật viên khác đăng nhập.
+  - S3 agent: khi tắt, `bridge.SHUTTING_DOWN` làm mọi lời gọi backend thất bại ngay; `close_run` ghi kết quả thật vào `pending_closes.json` TRƯỚC khi gửi.
+  - S4 agent: `agent.lock` ghi pid + thời điểm tạo tiến trình; chỉ gỡ khi chắc chắn tiến trình đó đã chết (ghi log `stale_lock_cleared`).
+  - S5 BE: `open_run` một run viết trên job PAUSED chuyển job + đơn sang WRITING với sự kiện RESUME (`by: run_open`); RESUME gửi sau đó bị 409 `JOB_STATE_CONFLICT` (đã sửa `test_api_robot_link.py::test_after_recalibrating_a_paused_job_nothing_writes_until_a_new_simulation_passes` theo luồng mới).
+  - S6 BE: `statement_timeout` 60 s, `connect_timeout` 10 s, `tcp_user_timeout` 20 s, keepalive, `pool_timeout` 15 s, `pool_recycle` 1800 s; DB chậm hoặc mất kết nối → `503 DB_UNAVAILABLE` + `Retry-After: 5` thay vì treo 88 s rồi 500.
+  - Test: BE `test_db_timeouts.py` (3) + `test_api_robot_ops.py::test_a_writing_run_on_a_paused_job_resumes_it`; agent 296 passed; DesktopApp 180 passed (`session_keep_test.dart`).
+  - **Toàn suite Supabase THẬT (sharded, tag S1S6): 1266 passed, 3 skipped, 100 failed.** Nguyên nhân:
+    - 91 lỗi `SIMULATION_FAILED` / `MOTION_BLOCK_MISSING`: runtime switch `runtime.motion_validation_required = true` trong `system_settings` (admin id 1 bật 2026-11-29). Test dùng `CAL` không có khối motion nên bị từ chối. **Không phải do S1–S6; chưa tắt switch trên DB thật, chờ chủ dự án quyết định.** Test nên tự dùng `MemoryStore` thay vì đọc switch của DB dùng chung.
+    - 2 lỗi `503 DB_UNAVAILABLE`: pooler Supabase báo `EMAXCONNSESSION max clients ... pool_size: 15` khi 4 shard + phiên khác chạy cùng lúc (trước S6 cũng sẽ là 500).
+    - `test_audit_accounts.py::test_the_reset_mail_is_sent_after_the_commit_and_off_the_request` (0,5 s > 0,3 s): đã hỏng từ các lần chạy 2026-11-29.
+    - Lỗi do S5 (`test_api_robot_link`) đã sửa như trên.
+  - Chạy lại 16 file có test hỏng với switch giữ trong bộ nhớ (plugin chỉ trong tiến trình test, DB không đổi): 231 passed, 2 failed (2 test trên); sau khi sửa test robot_link: test đó + test S5 + `test_db_timeouts.py` 5 passed.
+  - Sửa test (chủ dự án đồng ý): `tests/conftest.py::_switches_in_memory` (session, autouse) cho cả suite đọc runtime switch từ `MemoryStore` rỗng, nên mọi test thấy giá trị mặc định của môi trường; switch trên DB thật giữ nguyên.
+  - **Toàn suite Supabase THẬT sau khi sửa conftest (2026-12-04): 1380 passed, 3 skipped, 1 failed** (`test_audit_accounts.py::test_the_reset_mail_is_sent_after_the_commit_and_off_the_request`, 0,44 s > 0,3 s, đã hỏng từ 2026-11-29). Cách có con số:
+    - tag `S1S6d` (sharded): s3 + serial sạch. 52 file ở s1/s2 lỗi hàng loạt vì pooler `EMAXCONNSESSION` (giới hạn 15 client session mode, chia với backend Render). 813 passed + 3 skipped ở các file còn lại;
+    - chạy lại 52 file đó trong một phiên thường (tối đa 5 kết nối): 567 passed, 1 failed (2 h 15 m).
+  - Bài học khi chạy test (2026-12-04):
+    - Dừng runner giữa chừng để lại dữ liệu `pytest_` (469 tài khoản). Lần chạy sharded sau đó deadlock ở bước dọn `notifications` (tag `S1S6c`, gần như mọi test ERROR).
+    - Supavisor giữ lại phiên phía server khi client bị cắt: một backend vẫn giữ advisory lock của suite, một backend "idle in transaction" giữ 55 khoá dòng. Đã `pg_terminate_backend` cả hai (chỉ kết nối test của mình), rồi dọn bằng một phiên pytest thường trước khi chạy lại.
+    - Lệnh `pg_advisory_unlock` cuối của runner lỗi "server closed the connection" ở cả `S1S6c` và `S1S6d`. Chưa rõ do pooler cắt kết nối rảnh lâu hay do keepalive / `tcp_user_timeout` của S6; cần theo dõi.
+  - Code S1–S6 đã commit trong a7041fd (2026-12-03); bản sửa conftest + test robot_link + mục này commit 2026-12-05.
+
 - **2026-12-03 – AI kiểm tra ảnh khách tải lên và ảnh thành phẩm của kỹ thuật viên (không đổi DB; thêm route, trường `ai_consent` khi xác nhận tải ảnh, 2 cài đặt `photo_ai_check_enabled`, `qc_ai_enabled` mặc định tắt; `docs/FE_API_GUIDE.md` 7z-22)** (chủ dự án: "Cho AI check chất lượng ảnh...", "đọc ảnh mẫu bằng htr.py, đối chiếu với nội dung khách muốn viết, rồi báo những chữ cái hoặc dấu chưa có trong mẫu", "QC của tech staff thì phát triển thêm như đề xuất", "AI tự check rồi trả kết quả luôn, đừng tách riêng ra 1 nút", "nếu AI và hệ thống check là 1 trong 5 tiêu chí đó fail thì yêu cầu khách up ảnh khác"; chọn: chặn khi CẢ HAI cùng thấy, ô đồng ý trên vùng tải ảnh).
   - `ai/photo_check.py`: một lần gọi AI mỗi ảnh qua các reader của `ai/htr.py` (thêm tham số `prompt`, prompt đo ở E1 giữ nguyên làm mặc định). Câu lệnh mới **chưa đo** trên ảnh thật; kết quả luôn kèm câu "chỉ để tham khảo".
   - Khách: AI chạy khi xác nhận tải ảnh nếu khách tích ô đồng ý; `photo_gate.agreed` chặn ảnh khi hệ thống và AI cùng thấy một trong 5 tiêu chí (đo trước khi chọn: riêng 5 tiêu chí của hệ thống chặn nhầm 1/22 ảnh tốt gốc và 11-13/22 ảnh phóng to 3-4 lần). Lượt gọi lưu ở `htr_readings` với khoá riêng (không lẫn gợi ý chữ OT-1).
