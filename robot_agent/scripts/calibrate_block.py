@@ -25,6 +25,7 @@ import ipaddress
 import json
 import math
 import sys
+import time
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -43,8 +44,27 @@ READS = ("GetActualToolFlangePose", "GetActualTCPPose", "GetActualJointPosDegree
 
 
 # ------------------------------------------------------------------ record (read only)
+def _state_ready(rpc: Any) -> bool:
+    """The pinned SDK holds the state STRUCTURE TYPE until the first realtime packet (port 20004) is decoded; the pose
+    getters then fail with "'_ctypes.CField' object is not subscriptable" (seen on the real FR3, 2026-12-04)."""
+    pkg = getattr(rpc, "robot_state_pkg", None)
+    return pkg is not None and not isinstance(pkg, type)
+
+
+def _wait_state(rpc: Any, timeout: float) -> None:
+    """Waits (reads nothing, sends nothing) for the first decoded realtime packet after connecting."""
+    end = time.monotonic() + timeout
+    while not _state_ready(rpc):
+        if time.monotonic() > end:
+            raise RuntimeError(f"Chưa nhận gói trạng thái robot sau {timeout:g} s (cổng 20004). Kiểm tra dây mạng / tường lửa, "
+                               "đóng các chương trình khác đang nối robot (agent, DesktopApp) rồi chạy lại.")
+        time.sleep(0.05)
+
+
 def _read(rpc: Any, timeout: float) -> dict[str, Any]:
     from inspect_robot import bounded_call
+    if not _state_ready(rpc):
+        _wait_state(rpc, timeout)
     out: dict[str, Any] = {"t": datetime.now().isoformat(timespec="seconds")}
     tool = bounded_call(rpc.GetActualTCPNum, timeout)
     out["tool_num"] = tool[1] if isinstance(tool, (list, tuple)) and len(tool) > 1 else tool
@@ -71,6 +91,27 @@ def _ask(prompt: str) -> str:
         return input(prompt).strip().lower()
     except EOFError:
         return "q"
+
+
+def _tilt_deg(reading: dict[str, Any]) -> float:
+    r = datum.euler_to_matrix(*reading["flange"][3:])
+    return math.degrees(math.acos(max(-1.0, min(1.0, -float(r[2, 2])))))
+
+
+def _pivot_feedback(readings: list[dict[str, Any]]) -> datum.PivotResult | None:
+    """From the 4th pose on: the pivot fit so far (Euler order zyx, confirmed on the real FR3 2026-12-01), and the pose that
+    fits worst, so a pose where the ball left the socket is seen and undone ('u') at once, not after the whole session."""
+    if len(readings) < 4:
+        return None
+    fit = datum.solve_pivot([r["flange"] for r in readings])
+    lim = datum.DatumLimits().pivot_rms_mm
+    worst = int(np.argmax(fit.residuals_mm))
+    state = "ổn" if fit.rms_mm <= lim else "CHƯA KHỚP"
+    print(f"  pivot đến giờ: RMS {fit.rms_mm:.3f} mm ({state}, cần <= {lim}), TCP dài {fit.tcp_length_mm:.2f} mm;"
+          f" tư thế lệch nhất #{worst + 1}: {fit.residuals_mm[worst]:.2f} mm")
+    if fit.rms_mm > lim:
+        print("  -> kiểm bi còn nằm sát lòng côn không, chốt có lắc trong ngón kẹp không. Tư thế vừa ghi sai thì gõ u.")
+    return fit
 
 
 def record(args: argparse.Namespace) -> int:
@@ -104,9 +145,15 @@ def record(args: argparse.Namespace) -> int:
             if k == "n":
                 if len(data["pivot"]) < 4:
                     print("  cần ít nhất 4 tư thế"); continue
+                fit = _pivot_feedback(data["pivot"])
+                if fit is not None and fit.rms_mm > datum.DatumLimits().pivot_rms_mm and _ask(
+                        "  pivot CHƯA khớp. Vẫn sang bước sau? (gõ y để đồng ý, Enter để ở lại) > ") != "y":
+                    continue
                 break
             data["pivot"].append(_read(rpc, args.timeout)); _save(path, data)
-            print(f"  ghi flange {np.round(data['pivot'][-1]['flange'], 3).tolist()}")
+            r = data["pivot"][-1]
+            print(f"  ghi #{len(data['pivot'])}: flange {np.round(r['flange'][:3], 2).tolist()}, nghiêng {_tilt_deg(r):.1f}°")
+            _pivot_feedback(data["pivot"])
 
         print(f"\n[2/3] HỐC: đặt bi vào S0, S1, S2 theo đúng thứ tự, bút gần thẳng đứng. Mỗi hốc ghi {args.repeats} lần"
               " (nhấc bi lên rồi đặt lại giữa các lần). Enter = ghi, 'u' = xoá lần cuối.")

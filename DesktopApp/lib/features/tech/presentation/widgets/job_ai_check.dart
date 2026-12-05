@@ -25,6 +25,16 @@ class JobAiCheckCard extends ConsumerStatefulWidget {
 class _JobAiCheckCardState extends ConsumerState<JobAiCheckCard> {
   int? _busy;
   final Map<int, int> _pages = {};
+
+  /// Sheets in the approved sketch, from the job reference; 10 while it is unknown (not loaded yet, or storage could
+  /// not answer), the backend still refusing a page past the end with PAGE_OUT_OF_RANGE.
+  int _pageCount({bool watch = true}) {
+    final p = jobReferenceProvider(widget.jobId);
+    final r = (watch ? ref.watch(p) : ref.read(p)).valueOrNull;
+    return r != null && !r.pagesAssumed && r.pages > 0 ? r.pages : 10;
+  }
+
+  int _page(int photo, int count) => (_pages[photo] ?? 1).clamp(1, count);
   ({int photo, String text})? _error;
 
   Future<void> _run(int photo) async {
@@ -35,7 +45,7 @@ class _JobAiCheckCardState extends ConsumerState<JobAiCheckCard> {
       _error = null;
     });
     try {
-      await ref.read(techApiProvider).aiCheck(widget.jobId, photo, page: _pages[photo] ?? 1);
+      await ref.read(techApiProvider).aiCheck(widget.jobId, photo, page: _page(photo, _pageCount(watch: false)));
     } catch (e) {
       if (mounted) setState(() => _error = (photo: photo, text: techErrorText(t, e)));
     }
@@ -47,6 +57,7 @@ class _JobAiCheckCardState extends ConsumerState<JobAiCheckCard> {
   @override
   Widget build(BuildContext context) {
     final t = ref.watch(tProvider);
+    final pageCount = _pageCount();
     final status = ref.watch(aiCheckStatusProvider).valueOrNull;
     if (status == null || !status.available) return const SizedBox.shrink();
     final q = ref.watch(jobAiChecksProvider(widget.jobId));
@@ -62,7 +73,8 @@ class _JobAiCheckCardState extends ConsumerState<JobAiCheckCard> {
             _AiPhotoRow(
               label: t('td.flow.photo.${p.kind.code}'),
               latest: results.where((r) => r.row.photoId == p.id).firstOrNull,
-              page: _pages[p.id] ?? 1,
+              page: _page(p.id, pageCount),
+              pageCount: pageCount,
               busy: _busy == p.id,
               locked: widget.disabled || _busy != null,
               error: _error?.photo == p.id ? _error!.text : null,
@@ -85,7 +97,7 @@ class _JobAiCheckCardState extends ConsumerState<JobAiCheckCard> {
 class _AiPhotoRow extends ConsumerWidget {
   final String label;
   final AiCheck? latest;
-  final int page;
+  final int page, pageCount;
   final bool busy, locked;
   final String? error;
   final ValueChanged<int> onPage;
@@ -94,6 +106,7 @@ class _AiPhotoRow extends ConsumerWidget {
     required this.label,
     required this.latest,
     required this.page,
+    required this.pageCount,
     required this.busy,
     required this.locked,
     required this.error,
@@ -142,7 +155,7 @@ class _AiPhotoRow extends ConsumerWidget {
                 child: FlowSelect<int>(
                   label: t('tq.page'),
                   value: page,
-                  options: {for (var i = 1; i <= 10; i++) i: '$i'},
+                  options: {for (var i = 1; i <= pageCount; i++) i: '$i'},
                   onChanged: locked ? null : onPage,
                 ),
               ),
