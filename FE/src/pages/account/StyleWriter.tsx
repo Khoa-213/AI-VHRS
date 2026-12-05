@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import CustomerFrame from '../../components/layout/CustomerFrame'
 import { useT } from '../../i18n'
-import { Link } from '../../router/router'
+import { Link, navigate } from '../../router/router'
 import { errText, orderErrorKey } from '../../services/orders'
 import {
-  getDrawnPage, getSheetLayout, getStyle, putDrawnPage, sheetPdfUrl, submitStyle, uploadSheetPage,
-  type CellStatus, type SheetCell, type SheetLayout, type Stroke, type Style,
+  getDrawnPage, getSheetLayout, getStyle, getStyleCells, putDrawnPage, reviseStyle, sheetPdfUrl, submitStyle, toBoxMm, uploadSheetPage,
+  previewStyle, type CellStatus, type SheetCell, type SheetLayout, type Stroke, type Style,
 } from '../../services/styles'
+import StylePreview from '../../components/handwriting/StylePreview'
+import StyleGuide from './StyleGuide'
 import './styles.css'
 
 type Strokes = Record<string, Stroke[]>            // cell id -> strokes (mm from the box's top-left)
@@ -141,33 +143,53 @@ export default function StyleWriter({ id }: { id: number }) {
   const [page, setPage] = useState(1)
   const [drawn, setDrawn] = useState<Record<number, Strokes>>({})
   const [status, setStatus] = useState<Record<string, CellStatus>>({})
+  /** What the server read in every box (a photo or the screen), in mm of the box: shown where the page has nothing drawn here. */
+  const [read, setRead] = useState<Strokes>({})
+  const [rejected, setRejected] = useState<Set<string>>(new Set())
   const [dirty, setDirty] = useState<Record<number, boolean>>({})
+  /** Boxes of a page carried over unchanged from its photo (sent with `traced`), per page: written again, a box leaves it. */
+  const [traced, setTraced] = useState<Record<number, Set<string>>>({})
   const [pad, setPad] = useState<string | null>(null)
   const [busy, setBusy] = useState<'save' | 'submit' | 'upload' | 'pdf' | null>(null)
   const [err, setErr] = useState('')
   const [loadErr, setLoadErr] = useState('')
 
+  /** The server's reading of every box done so far: its state, its strokes and whether the Manager dropped it. */
+  const loadRead = useCallback(async (l: SheetLayout, s?: Style) => {
+    let cellsRead
+    try {
+      cellsRead = await getStyleCells(id)
+    } catch {
+      // A backend from before GET /styles/{id}/cells: the box states as before (flagged boxes from `issues`, every other
+      // box of a done page read fine), without the strokes of photographed pages.
+      const cur = s ?? (await getStyle(id))
+      const st: Record<string, CellStatus> = {}
+      for (const i of cur.issues) st[i.cell] = i.status
+      for (const pg of cur.pages) for (const c of l.cells) if (c.page === pg.pageNo && !(c.id in st)) st[c.id] = 'OK'
+      setStatus(st)
+      return
+    }
+    setStatus(Object.fromEntries(cellsRead.map((c) => [c.cell, c.status])))
+    setRead(Object.fromEntries(cellsRead.map((c) => [c.cell, toBoxMm(c.strokes, l)])))
+    setRejected(new Set(cellsRead.filter((c) => c.rejected).map((c) => c.cell)))
+  }, [id])
+
   const load = useCallback(async () => {
     const [s, l] = await Promise.all([getStyle(id), getSheetLayout()])
     setStyle(s)
     setLay(l)
-    const st: Record<string, CellStatus> = {}
-    for (const i of s.issues) st[i.cell] = i.status
     const pages = await Promise.all(Array.from({ length: l.pages }, (_, k) => getDrawnPage(id, k + 1).catch(() => null)))
     const all: Record<number, Strokes> = {}
+    const tr: Record<number, Set<string>> = {}
     pages.forEach((p, k) => {
       if (!p) return
       all[k + 1] = Object.fromEntries(p.cells.map((c) => [c.cell, c.strokes]))
-      for (const c of p.cells) if (!(c.cell in st) && c.strokes.length) st[c.cell] = 'OK'
+      tr[k + 1] = new Set(p.cells.filter((c) => c.traced).map((c) => c.cell))
     })
-    // a photographed page: every box the backend did not flag read fine
-    for (const pg of s.pages) {
-      if (all[pg.pageNo]) continue
-      for (const c of l.cells) if (c.page === pg.pageNo && !(c.id in st)) st[c.id] = 'OK'
-    }
     setDrawn(all)
-    setStatus(st)
-  }, [id])
+    setTraced(tr)
+    await loadRead(l, s)
+  }, [id, loadRead])
   useEffect(() => {
     load().catch((e) => setLoadErr(errText(t, orderErrorKey(e))))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -175,10 +197,22 @@ export default function StyleWriter({ id }: { id: number }) {
 
   const cells = useMemo(() => (lay ? lay.cells.filter((c) => c.page === page) : []), [lay, page])
   const editable = style?.status === 'DRAFT'
-  const strokesOf = (cid: string) => drawn[page]?.[cid] ?? []
+  // a page written on the screen shows what was drawn here; a photographed page shows what the server traced in the photo
+  const strokesOf = (cid: string) => (drawn[page] ? drawn[page][cid] ?? [] : read[cid] ?? [])
 
   const setStrokes = (cid: string, s: Stroke[]) => {
-    setDrawn((d) => ({ ...d, [page]: { ...(d[page] ?? {}), [cid]: s } }))
+    const fromPhoto = !drawn[page]
+    setDrawn((d) => {
+      // writing a box again on a photographed page: the other boxes keep what was read in the photo, so saving the page
+      // sends them too (marked traced, the photo stays with the page) and nothing already read is lost
+      const base = d[page] ?? Object.fromEntries(cells.map((c) => [c.id, read[c.id] ?? []]))
+      return { ...d, [page]: { ...base, [cid]: s } }
+    })
+    setTraced((tr) => {
+      const set = new Set(fromPhoto ? cells.filter((c) => read[c.id]?.length).map((c) => c.id) : tr[page] ?? [])
+      set.delete(cid)
+      return { ...tr, [page]: set }
+    })
     setDirty((x) => ({ ...x, [page]: true }))
   }
 
@@ -187,11 +221,13 @@ export default function StyleWriter({ id }: { id: number }) {
     setErr('')
     setBusy('save')
     try {
-      const body = Object.entries(drawn[pg] ?? {}).filter(([, s]) => s.length).map(([cell, strokes]) => ({ cell, strokes }))
+      const body = Object.entries(drawn[pg] ?? {}).filter(([, s]) => s.length)
+        .map(([cell, strokes]) => (traced[pg]?.has(cell) ? { cell, strokes, traced: true } : { cell, strokes }))
       const res = await putDrawnPage(style.id, pg, body, PEN_MM)
       setStatus((st) => ({ ...st, ...Object.fromEntries(res.cells.map((c) => [c.cell, c.status])) }))
       setDirty((x) => ({ ...x, [pg]: false }))
       setStyle(await getStyle(style.id))
+      if (lay) await loadRead(lay)
     } catch (e) {
       setErr(errText(t, orderErrorKey(e)))
     } finally {
@@ -219,9 +255,30 @@ export default function StyleWriter({ id }: { id: number }) {
     try {
       const res = await uploadSheetPage(style.id, page, file)
       setStatus((st) => ({ ...st, ...Object.fromEntries(res.cells.map((c) => [c.cell, c.status])) }))
-      setDrawn((d) => ({ ...d, [page]: {} }))
+      setDrawn((d) => {
+        const next = { ...d }
+        delete next[page]                 // the page is the photo now: its boxes show what was read in it
+        return next
+      })
       setDirty((x) => ({ ...x, [page]: false }))
       setStyle(await getStyle(style.id))
+      if (lay) await loadRead(lay)
+    } catch (e) {
+      setErr(errText(t, orderErrorKey(e)))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** A turned-down style reopens here; an approved one gives a draft copy, opened in its place. */
+  const revise = async () => {
+    if (!style || busy) return
+    setErr('')
+    setBusy('submit')
+    try {
+      const s = await reviseStyle(style.id)
+      if (s.id === style.id) setStyle(s)
+      else navigate(`/account/styles/${s.id}`)
     } catch (e) {
       setErr(errText(t, orderErrorKey(e)))
     } finally {
@@ -251,9 +308,13 @@ export default function StyleWriter({ id }: { id: number }) {
   const allDone = !!style && !!lay && Array.from({ length: lay.pages }, (_, k) => k + 1).every(pageDone)
   const anyDirty = Object.values(dirty).some(Boolean)
   const written = cells.filter((c) => strokesOf(c.id).length || (status[c.id] && status[c.id] !== 'EMPTY')).length
-  const photographed = pageDone(page) && !Object.values(drawn[page] ?? {}).some((s) => s.length)   // an upload leaves {}
+  const photographed = pageDone(page) && !drawn[page]
   const missingWords = style?.missing.map((m) => (/^[a-z_]+$/.test(m) && m.length > 1 ? t(`hs.mark.${m}`) : m)) ?? []
   // a photographed page: the boxes the backend's reading of the photo did not accept (empty included), to write again
+  // boxes that look written for the letter next to them (a slip along the sheet): said before the style is sent
+  const slips = style?.suspects ?? []
+  const slipOf = Object.fromEntries(slips.map((x) => [x.cell, x.like]))
+  const pageSlips = slips.filter((x) => x.pageNo === page)
   const pageMissing = editable && photographed
     ? [...new Set(cells.filter((c) => status[c.id] && status[c.id] !== 'OK').map((c) => c.char))] : []
 
@@ -273,10 +334,22 @@ export default function StyleWriter({ id }: { id: number }) {
         </div>
         {loadErr && <p className="lg-error" role="alert">{loadErr}</p>}
         {style?.status === 'PENDING_REVIEW' && <p className="hw-note">{t('hs.w.pending')}</p>}
-        {style?.status === 'APPROVED' && <p className="hw-note">{t('hs.w.approved')}</p>}
-        {style?.status === 'REJECTED' && <p className="hw-note hw-note--warn">{t('hs.w.rejected', { note: style.reviewNote ?? '' })}</p>}
+        {style?.status === 'APPROVED' && (
+          <div className="hw-note hw-note--row">
+            <span>{t('hs.w.approved')} {t('hs.w.reviseApproved')}</span>
+            <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!!busy} onClick={() => void revise()}>{t('hs.w.revise')}</button>
+          </div>
+        )}
+        {style?.status === 'REJECTED' && (
+          <div className="hw-note hw-note--warn hw-note--row">
+            <span>{t('hs.w.rejected', { note: style.reviewNote ?? '' })}</span>
+            <button type="button" className="co-btn co-btn--solid co-btn--sm" disabled={!!busy} onClick={() => void revise()}>{t('hs.w.revise')}</button>
+          </div>
+        )}
+        {editable && !!style?.reviewNote && <p className="hw-note hw-note--warn">{t('hs.w.reopened', { note: style.reviewNote, n: style.rejectedSamples.length })}</p>}
         {editable && !!missingWords.length && allDone && <p className="hw-note hw-note--warn">{t('hs.w.missing', { list: missingWords.join(', ') })}</p>}
         {editable && <p className="hs-intro">{t('hs.w.how')}</p>}
+        <StyleGuide />
 
         {lay && style && (
           <>
@@ -301,18 +374,26 @@ export default function StyleWriter({ id }: { id: number }) {
             </div>
             {photographed && <p className="hw-note">{t('hs.w.photographed')}</p>}
             {!!pageMissing.length && <p className="hw-note hw-note--warn">{t('hs.w.pageMissing', { n: page, list: pageMissing.join(' ') })}</p>}
+            {!!pageSlips.length && (
+              <p className="hw-note hw-note--warn" role="status">
+                {t(editable ? 'hs.w.slip' : 'hs.w.slipLocked', { list: pageSlips.map((x) => t('hs.w.slipItem', { char: x.char, like: x.like })).join(', ') })}
+              </p>
+            )}
             <div className="hw-grid">
               {cells.map((c) => {
                 const s = strokesOf(c.id)
                 const st = status[c.id]
                 const bad = st && st !== 'OK' && st !== 'EMPTY'
-                const cls = bad ? 'hw-box--bad' : st === 'OK' ? 'hw-box--ok' : s.length ? '' : 'hw-box--empty'
+                const out = rejected.has(c.id)
+                const like = !out && st === 'OK' ? slipOf[c.id] : undefined
+                const cls = out ? 'hw-box--out' : bad || like ? 'hw-box--bad' : st === 'OK' ? 'hw-box--ok' : s.length ? '' : 'hw-box--empty'
+                const note = out ? t('hs.cell.rejected') : like ? t('hs.cell.like', { like }) : st ? t(`hs.cell.${st}`) : undefined
                 return (
                   <button key={c.id} type="button" className={`hw-box ${cls}`} disabled={!editable} onClick={() => setPad(c.id)}
-                    aria-label={`${c.char}${st ? `, ${t(`hs.cell.${st}`)}` : ''}`} title={st ? t(`hs.cell.${st}`) : undefined}>
+                    aria-label={`${c.char}${note ? `, ${note}` : ''}`} title={note}>
                     <span className="hw-box-char">{c.char}</span>
                     <BoxSvg lay={lay} strokes={s} />
-                    {(bad || st === 'OK') && <i className="hw-box-mark" aria-hidden />}
+                    {(bad || out || st === 'OK') && <i className="hw-box-mark" aria-hidden />}
                   </button>
                 )
               })}
@@ -328,6 +409,13 @@ export default function StyleWriter({ id }: { id: number }) {
                   </label>
                 </div>
               </div>
+            )}
+            {!!style.pages.length && (
+              <section className="hw-try">
+                <h2>{t('hs.pv.title')}</h2>
+                <p>{t('hs.pv.lede')}</p>
+                <StylePreview load={(text) => previewStyle(style.id, text)} />
+              </section>
             )}
             {err && <p className="lg-error" role="alert">{err}</p>}
             {editable && (
