@@ -11,6 +11,8 @@ A box of character c is flagged as "like n", n the character printed just before
   3. it is closer to that n box than to the other boxes of c, leaving out c boxes that themselves meet 1 and 2 (both "C"
      boxes of style 580 held a "B": each looked like the other);
   4. the product of 1 and 2 is small (`SCORE`).
+A flag then runs on along the slip (`_spread`): to the other boxes of the letter, and to the next letter when every box of
+one letter is flagged (style 618: "A" in both "B" boxes, "B" in both "C" boxes).
 Shapes are compared size-free (each box scaled to its own bounding square) by the symmetric chamfer distance on a raster.
 Measured on the four real sheets of 2026-12-05 (docs/benchmarks/O2_real_sheets_2026-12-05.md section 6): the three boxes
 of style 580 scored 0.32-0.48, the closest box of a letter written in its own box 0.54 (a stray dot by an "h" of style
@@ -111,4 +113,36 @@ def misplaced(cells: list[dict], order: list[str]) -> dict[str, str]:
                 best = (score, n)
         if best:
             out[cid] = best[1]
+    return _spread(out, shapes, by, char_of, order, pos, usual, nearest, font_ratio)
+
+
+def _spread(out, shapes, by, char_of, order, pos, usual, nearest, font_ratio) -> dict[str, str]:
+    """A slip runs on (style 618: both "B" boxes held an "A", so both "C" boxes held a "B" and no box held a writer's own "B"
+    to compare with). From a box already flagged: (a) another box of its letter that the reference puts with the same
+    neighbour and that sits near what the writer wrote for that neighbour is flagged too; (b) when every box of a letter
+    is flagged towards one side, the next letter on the other side, whose boxes the reference puts with that letter, is
+    flagged as well. Only from a flag already made, so a clean sheet stays clean."""
+    changed = True
+    while changed:
+        changed = False
+        for ch, ids in by.items():
+            for n in {out[i] for i in ids if i in out}:
+                held = [j for j in by.get(n, []) if j not in out] + [j for j, v in out.items() if v == n]
+                for j in ids:
+                    if j not in out and font_ratio(shapes[j], ch, n) < FONT_RATIO and nearest(shapes[j], held) < NEAR_OWN_N * usual:
+                        out[j] = n
+                        changed = True
+        for n, ids in by.items():
+            sides = {out.get(i) for i in ids}
+            if len(sides) != 1 or None in sides:
+                continue
+            m = sides.pop()
+            k = 2 * pos[n] - pos[m]                      # the letter on n's other side: m, n, c in a row
+            if not 0 <= k < len(order) or order[k] not in by:
+                continue
+            c = order[k]
+            for j in by[c]:
+                if j not in out and font_ratio(shapes[j], c, n) < FONT_RATIO:
+                    out[j] = n
+                    changed = True
     return out
