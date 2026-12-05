@@ -29,8 +29,15 @@ SKIP, OVER = "p1c05", "p1c10"
 HU = ss.XH_MM / 14.0                    # Hershey futural: x-height 14 units, baseline at y = 9
 
 
+# "k" / "K" as a hand writes them: the stem, then the arm and the leg in one stroke. The Hershey shape (the leg starting from
+# the middle of the arm) loses the arm in the tracer: see test_a_letter_the_tracer_reads_in_part_is_not_ok.
+HAND_K = {"k": [[(4, -12), (4, 9)], [(14, -5), (5, 3), (15, 9)]], "K": [[(4, -12), (4, 9)], [(18, -12), (5, 0), (18, 9)]]}
+
+
 def _drawn(ch: str) -> list[list[tuple[float, float]]]:
     """The Hershey glyph of a box in Hershey units; marks lifted clear of the letter (a writer's gap)."""
+    if ch in HAND_K:
+        return HAND_K[ch]
     g = HersheySource("futural").char(ch)
     lift = lambda s: [(x, y - (2.5 if min(v for _, v in s) < 0 else -1.0)) for x, y in s]   # noqa: E731
     return g.base + [lift(m) for m in g.marks + g.tones]
@@ -261,6 +268,10 @@ def test_a_customer_builds_a_style_from_the_sheet_and_the_manager_approves_it(cl
     assert _upload(client, cust, sid, 3, photo(3), store).status_code == 200
     d = client.get(f"{API}/styles/{sid}", headers=cust).json()
     assert d["coverage_pct"] == 100.0 and d["issues"] == [] and [p["page_no"] for p in d["pages"]] == [1, 2, 3]
+    cells = client.get(f"{API}/styles/{sid}/cells", headers=cust).json()                     # the customer sees the boxes read
+    assert len(cells) == 194 and all(c["strokes"] for c in cells if c["status"] == "OK")
+    assert {c["page_no"] for c in cells} == {1, 2, 3} and not any(c["rejected"] for c in cells)
+    assert client.get(f"{API}/styles/{sid}/cells", headers=other).status_code == 404
 
     r = client.post(f"{API}/styles/{sid}/submit", headers=cust)
     assert r.status_code == 200 and r.json()["status"] == "PENDING_REVIEW"
@@ -269,6 +280,7 @@ def test_a_customer_builds_a_style_from_the_sheet_and_the_manager_approves_it(cl
 
     m = client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()
     assert len(m["cells"]) == 194 and all(c["strokes"] for c in m["cells"] if c["status"] == "OK")
+    assert m["box"] == {"box_mm": ss.BOX, "baseline_mm": ss.BASELINE, "x_height_mm": ss.XH_MM}
     png = client.get(f"{API}/manager/styles/{sid}/cells/p1c00.png", headers=mgr)
     assert png.status_code == 200 and png.content.startswith(b"\x89PNG")
     b_cells = [c["cell"] for c in m["cells"] if c["char"] == "b"]
@@ -421,3 +433,221 @@ def test_a_style_drawn_on_the_screen_goes_through_review_and_writes(client, stor
     assert gs["coverage_pct"] == 100.0 and len(gs["glyphs"]["a"]) == 3
     pages = tts.compose_text("Chào bạn, 2026!", paper_size="A5", font_size_mm=8, source=StyleSource(gs))
     assert len(pages) == 1 and len(pages[0].strokes) > 10
+
+
+# ---- 2026-12-05: notices, writing a style again, a sentence written with it, boxes the tracer read only in part ----------
+def _me(client, h) -> int:
+    return client.get(f"{API}/me", headers=h).json()["id"]
+
+
+def _notices(account_id: int, code: str) -> int:
+    return _sql("select count(*) from notifications where account_id=:a and msg_code=:c and channel='IN_APP'", a=account_id, c=code)
+
+
+def _full_style(client, cust, store, name="Bộ đủ") -> int:
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": name, "right_to_use_confirmed": True}).json()["id"]
+    for page in (1, 2, 3):
+        assert client.put(f"{API}/styles/{sid}/pages/{page}/drawn", headers=cust,
+                          json={"cells": _drawn_page(page)}).status_code == 200
+    return sid
+
+
+def test_review_tells_the_customer_and_a_style_is_written_again_without_starting_over(client, store):
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    me, mgr_id = _me(client, cust), _me(client, mgr)
+    sid = _full_style(client, cust, store)
+    # a sentence with the style while it is still written; letters it lacks are listed, the rest written
+    r = client.post(f"{API}/styles/{sid}/preview", headers=cust, json={"text": "ban ơi ~"})
+    assert r.status_code == 200, r.text
+    pv = r.json()
+    assert pv["strokes"] and pv["width_mm"] > 10 and pv["missing"] == ["~"]
+    assert client.post(f"{API}/manager/styles/{sid}/preview", headers=mgr, json={}).status_code == 404   # still a draft
+
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).status_code == 200
+    assert _notices(mgr_id, "STYLE_SUB") >= 1                                                     # the Manager is told
+    pv = client.post(f"{API}/manager/styles/{sid}/preview", headers=mgr, json={}).json()
+    assert pv["text"] and pv["strokes"]                                                           # the default sentence
+    bad = next(c["cell"] for c in client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()["cells"] if c["char"] == "b")
+    assert client.put(f"{API}/manager/styles/{sid}/samples/{bad}", headers=mgr, json={"rejected": True}).status_code == 200
+    r = client.post(f"{API}/manager/styles/{sid}/reject", headers=mgr, json={"reason": "Chữ b viết chưa rõ"})
+    assert r.status_code == 200 and _notices(me, "STYLE_NO") == 1
+
+    # turned down: back to a draft as it is, the reason and the dropped box kept
+    r = client.post(f"{API}/styles/{sid}/revise", headers=cust)
+    assert r.status_code == 201, r.text
+    d = r.json()
+    assert d["id"] == sid and d["status"] == "DRAFT" and d["review_note"] == "Chữ b viết chưa rõ" and d["rejected_samples"] == [bad]
+    # the box written again is a new sample: its drop goes; the other boxes sent back unchanged keep theirs
+    page = int(bad[1])
+    cells = _drawn_page(page)
+    for c in cells:
+        if c["cell"] == bad:
+            c["strokes"] = [[[x + 0.4, y] for x, y in s] for s in c["strokes"]]
+    assert client.put(f"{API}/styles/{sid}/pages/{page}/drawn", headers=cust, json={"cells": cells}).status_code == 200
+    assert client.get(f"{API}/styles/{sid}", headers=cust).json()["rejected_samples"] == []
+
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).status_code == 200
+    assert client.post(f"{API}/manager/styles/{sid}/approve", headers=mgr).status_code == 200
+    assert _notices(me, "STYLE_OK") == 1
+    # approved: it stays approved, a draft copy is made with its pages (files copied, not shared)
+    r = client.post(f"{API}/styles/{sid}/revise", headers=cust)
+    assert r.status_code == 201, r.text
+    cp = r.json()
+    assert cp["id"] != sid and cp["status"] == "DRAFT" and cp["name"].endswith("(bản sửa)") and cp["coverage_pct"] == 100.0
+    assert client.get(f"{API}/styles/{sid}", headers=cust).json()["status"] == "APPROVED"
+    files = lambda i: {k for k in store.objects if k.startswith(f"styles/{i}/p")}          # noqa: E731
+    assert len(files(cp["id"])) == 3 and not files(cp["id"]) & files(sid)
+    assert client.post(f"{API}/styles/{cp['id']}/revise", headers=cust).status_code == 409         # a draft is written as is
+    assert client.delete(f"{API}/styles/{cp['id']}", headers=cust).status_code == 204
+    assert len(files(sid)) == 3                                                                     # the original untouched
+
+
+def test_writing_one_box_of_a_photographed_page_again_keeps_the_photo(client, store):
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": "Ảnh rồi sửa", "right_to_use_confirmed": True}).json()["id"]
+    assert _upload(client, cust, sid, 1, photo(1), store).status_code == 200
+    shot = next(k for k in store.objects if k.startswith(f"styles/{sid}/p1-") and k.endswith(".jpg"))
+    read = {c["cell"]: c for c in client.get(f"{API}/styles/{sid}/cells", headers=cust).json()}
+    # the FE sends the boxes read in the photo (in mm, marked traced) and the one written again on the screen
+    mm = lambda strokes: [[[x * ss.XH_MM, y * ss.XH_MM + ss.BASELINE] for x, y in s] for s in strokes]   # noqa: E731
+    cells = [{"cell": k, "strokes": mm(c["strokes"]), "traced": True} for k, c in read.items() if c["strokes"]]
+    cells.append({"cell": SKIP, "strokes": _drawn_mm(next(c for c in ss.layout() if c.id == SKIP))})
+    r = client.put(f"{API}/styles/{sid}/pages/1/drawn", headers=cust, json={"cells": cells})
+    assert r.status_code == 200, r.text
+    assert {c["cell"]: c["status"] for c in r.json()["cells"]}[SKIP] == "OK"
+    assert shot in store.objects                                                         # the photo is not thrown away
+    back = client.get(f"{API}/styles/{sid}/pages/1/drawn", headers=cust).json()
+    assert sum(1 for c in back["cells"] if c.get("traced")) == len(cells) - 1
+    page = _sql("select read_result from handwriting_style_pages where style_id=:s", s=sid)
+    by = {c["cell"]: c for c in page["cells"]}
+    assert page["photo"]["path"] == shot and by[SKIP]["ordered"] is True and by["p1c00"]["ordered"] is False
+    for p in (2, 3):
+        assert client.put(f"{API}/styles/{sid}/pages/{p}/drawn", headers=cust, json={"cells": _drawn_page(p)}).status_code == 200
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).status_code == 200
+    png = client.get(f"{API}/manager/styles/{sid}/cells/p1c00.png", headers=mgr)                  # a carried-over box: its photo
+    assert png.status_code == 200 and png.content == ss.cell_png(store.objects[shot], 1, "p1c00")
+    assert client.delete(f"{API}/styles/{sid}", headers=cust).status_code == 204
+    assert shot not in store.objects
+
+
+def test_a_piece_of_ink_no_traced_stroke_covers_is_measured():
+    ink = np.zeros((200, 200), np.uint8)
+    cv2.line(ink, (20, 100), (180, 100), 255, 5)                        # a 16 mm stroke at 10 px / mm
+    whole = [np.array([[20.0, 100.0], [180.0, 100.0]])]
+    half = [np.array([[20.0, 100.0], [100.0, 100.0]])]
+    assert ss._missed_mm(ink, whole, 5, ss.PX_PER_MM) == 0.0
+    assert 7.0 < ss._missed_mm(ink, half, 5, ss.PX_PER_MM) < 8.5 > ss.MISSED_MAX_MM
+
+
+def test_a_letter_the_tracer_reads_in_part_is_not_ok():
+    """The Hershey "K" (the leg starts from the middle of the arm) loses its arm in the shared tracer: the box is INCOMPLETE,
+    not a usable sample that writes orders without it."""
+    g = HersheySource("futural").char("K")
+    real = HAND_K.pop("K")
+    HAND_K["K"] = g.base
+    try:
+        r = ss.read_page(_photo(_draw_page(2)), 2)
+    finally:
+        HAND_K["K"] = real
+    ks = [c for c in r["cells"] if c["char"] == "K"]
+    assert ks and all(c["status"] == "INCOMPLETE" and c["missed_mm"] > ss.MISSED_MAX_MM for c in ks)
+    assert all(c["status"] == "OK" for c in r["cells"] if c["char"] != "K")
+
+
+# ---- 2026-12-05: a box written for the character next to it (the writer slipped a box) -----------------------------------
+def _hand_page(page: int, slip: dict[str, str] | None = None, seed: int = 7) -> list[dict]:
+    """A page as a hand writes it: every box its letter a little different (size, slant, wobble); `slip` {box: the
+    character actually written in it}."""
+    rng = np.random.default_rng(seed + page)
+    out = []
+    for c in (c for c in ss.layout() if c.page == page):
+        polys = _drawn((slip or {}).get(c.id, c.char))
+        sx, sy, shear = rng.uniform(0.94, 1.06), rng.uniform(0.94, 1.06), rng.uniform(-0.06, 0.06)
+        ox = _x_offset(c, polys) - c.x
+        strokes = []
+        for s in polys:
+            pts = []
+            for x, y in s:
+                y2 = (y - 9) * sy
+                pts.append([round(ox + (x * sx - y2 * shear) * HU + rng.normal(0, 0.06), 3),
+                            round(ss.BASELINE + y2 * HU + rng.normal(0, 0.06), 3)])
+            strokes.append(pts)
+        out.append({"cell": c.id, "strokes": strokes})
+    return out
+
+
+def _box_of(ch: str, k: int = 0) -> str:
+    return [c.id for c in ss.layout() if c.char == ch][k]
+
+
+SLIP = {_box_of("B"): "A", _box_of("C", 0): "B", _box_of("C", 1): "B"}     # "A" three times, "B" three times (style 580)
+
+
+def test_boxes_written_for_the_next_character_are_flagged_and_nothing_else():
+    clean = [ss.read_drawn(_hand_page(p), p) for p in (1, 2, 3)]
+    assert ss.misplaced(clean) == {}
+    slipped = [ss.read_drawn(_hand_page(p, SLIP), p) for p in (1, 2, 3)]
+    assert ss.misplaced(slipped) == {_box_of("B"): "A", _box_of("C", 0): "B", _box_of("C", 1): "B"}
+    # a box the Manager dropped is not judged; one hand all alike (no spread to measure) is not judged either
+    assert _box_of("B") not in ss.misplaced(slipped, {_box_of("B")})
+    assert ss.misplaced([ss.read_drawn(_drawn_page(p), p) for p in (1, 2, 3)]) == {}
+
+
+def test_a_slip_that_runs_on_is_flagged_all_along():
+    # style 618: "A" in both "B" boxes, so "B" in both "C" boxes and no box holds a "B" of the writer's to compare with
+    chain = {_box_of("B", 0): "A", _box_of("B", 1): "A", _box_of("C", 0): "B", _box_of("C", 1): "B"}
+    assert ss.misplaced([ss.read_drawn(_hand_page(p, chain), p) for p in (1, 2, 3)]) == chain
+
+
+def test_the_customer_is_warned_of_a_slipped_box_and_may_still_submit(client, store):
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": "Lệch ô", "right_to_use_confirmed": True}).json()["id"]
+    for page in (1, 2, 3):
+        assert client.put(f"{API}/styles/{sid}/pages/{page}/drawn", headers=cust,
+                          json={"cells": _hand_page(page, SLIP)}).status_code == 200
+    st = client.get(f"{API}/styles/{sid}", headers=cust).json()
+    assert {(s["cell"], s["char"], s["like"]) for s in st["suspects"]} == {
+        (_box_of("B"), "B", "A"), (_box_of("C", 0), "C", "B"), (_box_of("C", 1), "C", "B")}
+    cells = {c["cell"]: c for c in client.get(f"{API}/styles/{sid}/cells", headers=cust).json()}
+    assert cells[_box_of("C", 0)]["like"] == "B" and cells[_box_of("C", 0)]["status"] == "OK"
+    assert cells[_box_of("D", 0)]["like"] is None
+    # written again where it belongs: the warning goes
+    fixed = [b for b in _hand_page(2) if b["cell"] in SLIP]
+    rest = [b for b in _hand_page(2, SLIP) if b["cell"] not in SLIP]
+    assert client.put(f"{API}/styles/{sid}/pages/2/drawn", headers=cust, json={"cells": rest + fixed}).status_code == 200
+    assert client.get(f"{API}/styles/{sid}", headers=cust).json()["suspects"] == []
+    # a warning never blocks: slipped again, it is still sent, and the Manager sees the same boxes
+    assert client.put(f"{API}/styles/{sid}/pages/2/drawn", headers=cust,
+                      json={"cells": _hand_page(2, SLIP)}).status_code == 200
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).json()["status"] == "PENDING_REVIEW"
+    det = client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()
+    assert len(det["suspects"]) == 3 and next(c for c in det["cells"] if c["cell"] == _box_of("B"))["like"] == "A"
+
+
+def test_the_customer_may_say_a_flagged_box_is_written_right_and_the_manager_sees_it(client, store):
+    cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
+    sid = client.post(f"{API}/styles", headers=cust, json={"name": "Xác nhận", "right_to_use_confirmed": True}).json()["id"]
+    for page in (1, 2, 3):
+        assert client.put(f"{API}/styles/{sid}/pages/{page}/drawn", headers=cust,
+                          json={"cells": _hand_page(page, SLIP)}).status_code == 200
+    box = _box_of("C", 0)
+    r = client.post(f"{API}/styles/{sid}/cells/{_box_of('D', 0)}/confirm", headers=cust)
+    assert r.status_code == 422 and _err(r) == "CELL_NOT_FLAGGED"
+    r = client.post(f"{API}/styles/{sid}/cells/{box}/confirm", headers=cust)
+    assert r.status_code == 200, r.text
+    marks = {s["cell"]: s["confirmed"] for s in r.json()["suspects"]}
+    assert marks[box] is True and marks[_box_of("C", 1)] is False
+    # the page sent again unchanged keeps the confirmation; the box written again loses it
+    assert client.put(f"{API}/styles/{sid}/pages/2/drawn", headers=cust, json={"cells": _hand_page(2, SLIP)}).status_code == 200
+    assert {s["cell"]: s["confirmed"] for s in client.get(f"{API}/styles/{sid}", headers=cust).json()["suspects"]}[box] is True
+    again = [dict(b, strokes=[[[x + 0.3, y] for x, y in st] for st in b["strokes"]]) if b["cell"] == box else b
+             for b in _hand_page(2, SLIP)]
+    assert client.put(f"{API}/styles/{sid}/pages/2/drawn", headers=cust, json={"cells": again}).status_code == 200
+    st = client.get(f"{API}/styles/{sid}", headers=cust).json()
+    assert not any(s["confirmed"] for s in st["suspects"] if s["cell"] == box)
+    assert client.post(f"{API}/styles/{sid}/cells/{box}/confirm", headers=cust).status_code == 200
+    # the Manager sees the flag and the customer's word on it; a style under review takes no confirmation
+    assert client.post(f"{API}/styles/{sid}/submit", headers=cust).json()["status"] == "PENDING_REVIEW"
+    det = client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()
+    assert next(c for c in det["cells"] if c["cell"] == box)["writer_confirmed"] is True
+    assert client.post(f"{API}/styles/{sid}/cells/{box}/confirm", headers=cust).status_code == 409

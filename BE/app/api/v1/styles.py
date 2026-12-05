@@ -56,6 +56,11 @@ class StyleDetailOut(BaseModel):
     missing: list[str]
     issues: list[dict[str, Any]]
     review_note: str | None
+    rejected_samples: list[str] = []            # boxes ("p1c07") or marks ("p3c32:acute") the Manager dropped
+    suspects: list[dict[str, Any]] = Field(default_factory=list, description=(
+        "2026-12-05: boxes that look written for the character printed next to them (the writer slipped a box): "
+        "{cell, page_no, char, like, confirmed}. `confirmed`: the customer said the box is written right "
+        "(POST .../cells/{cell}/confirm). A warning; the server does not block submit (the web asks to write the box again)."))
     submitted_at: datetime | None
     approved_at: datetime | None
     created_at: datetime
@@ -90,6 +95,9 @@ class DrawnCellIn(BaseModel):
     strokes: list[list[list[float]]] = Field(default_factory=list, description=(
         "Each stroke its points [x, y] in mm from the box's top-left (a third value, e.g. pressure, is ignored); the box "
         "is `box_mm` square, the baseline `baseline_mm` under its top (GET /styles/sheet-layout)."))
+    traced: bool = Field(default=False, description=(
+        "2026-12-05: the box was read from a photo of this page and not written again on the screen (the FE sends the read "
+        "boxes along when one box of a photographed page is written again): its strokes are not in the writer's order."))
 
 
 class DrawnPageIn(BaseModel):
@@ -133,6 +141,28 @@ def get_style(style_id: int, svc: Svc) -> StyleDetailOut:
     return _detail(svc, svc.get(style_id))
 
 
+@router.get("/{style_id}/cells", summary="Nét đã đọc của từng ô (ảnh chụp hoặc vẽ trên màn hình), để khách xem bộ chữ của mình")
+def style_cells(style_id: int, svc: Svc) -> list[dict[str, Any]]:
+    """2026-12-05: every box of the pages done so far, as the server read it: {cell, page_no, char, status, strokes,
+    rejected}. `strokes` are in x-height units from the box's printed baseline (y down), as the glyph set keeps them: in mm
+    of the box, x * x_height_mm and y * x_height_mm + baseline_mm (GET /styles/sheet-layout). A photographed page has no
+    strokes of its own to send back otherwise, so without this the customer's boxes stayed empty."""
+    d = svc_mod.describe(svc.s, svc.get(style_id), with_strokes=True)
+    return [{"cell": c["cell"], "page_no": c["page_no"], "char": c["char"], "status": c["status"], "strokes": c["strokes"],
+             "rejected": c["rejected"], "like": c["like"]} for c in d["cells"]]
+
+
+class PreviewIn(BaseModel):
+    text: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/{style_id}/preview", summary="Viết thử một câu bằng bộ nét (các ô đã đọc, trừ mẫu bị loại)")
+def style_preview(style_id: int, body: PreviewIn, svc: Svc) -> dict[str, Any]:
+    """2026-12-05: {text, missing, width_mm, height_mm, strokes: [[[x, y], ...], ...]} in mm of the written block. Characters
+    the style cannot write yet are left out and listed in `missing`."""
+    return svc_mod.preview(svc.s, svc.get(style_id), body.text)
+
+
 @router.post("/{style_id}/pages/{page_no}/upload-url", response_model=PageUploadOut, status_code=status.HTTP_201_CREATED,
              summary="Xin URL tải ảnh một trang phiếu", description="PUT ảnh thẳng lên `upload_url`, rồi gọi `confirm`.")
 def page_upload_url(style_id: int, page_no: int, body: PageUploadIn, svc: Svc) -> PageUploadOut:
@@ -164,9 +194,22 @@ def page_drawn_get(style_id: int, page_no: int, svc: Svc) -> DrawnPageOut | None
     return DrawnPageOut(page_no=page_no, pen_width_mm=d.get("pen_width_mm") or 0.5, cells=d.get("cells") or []) if d else None
 
 
+@router.post("/{style_id}/cells/{cell_id}/confirm", response_model=StyleDetailOut,
+             summary="Khách xác nhận ô bị cảnh báo viết nhầm chữ là viết đúng (Manager vẫn thấy cảnh báo, kèm xác nhận)",
+             responses={422: {"description": "CELL_NOT_FLAGGED"}, 409: {"description": "STYLE_NOT_DRAFT"}})
+def confirm_slip(style_id: int, cell_id: str, svc: Svc) -> StyleDetailOut:
+    return _detail(svc, svc.confirm_slip(style_id, cell_id))
+
+
 @router.post("/{style_id}/submit", response_model=StyleDetailOut, summary="Gửi bộ nét cho xưởng duyệt")
 def submit_style(style_id: int, svc: Svc) -> StyleDetailOut:
     return _detail(svc, svc.submit(style_id))
+
+
+@router.post("/{style_id}/revise", response_model=StyleDetailOut, status_code=status.HTTP_201_CREATED,
+             summary="Sửa lại bộ nét: bị từ chối thì mở lại; đã duyệt thì tạo bản sửa chép các trang")
+def revise_style(style_id: int, svc: Svc) -> StyleDetailOut:
+    return _detail(svc, svc.revise(style_id))
 
 
 @router.delete("/{style_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Xoá bộ nét và ảnh phiếu")

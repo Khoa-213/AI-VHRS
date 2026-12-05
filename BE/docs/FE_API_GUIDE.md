@@ -1336,6 +1336,11 @@ Khách (`CUSTOMER`), tiền tố `/api/v1/styles`:
 | `POST /styles/{id}/pages/{page_no}/upload-url` `{mime_type: image/jpeg\|image/png, size_bytes}` | Trả `{upload_id, upload_url, method, expires_in}`; PUT ảnh lên `upload_url` |
 | `POST /styles/{id}/pages/{page_no}/confirm` `{upload_id, mime_type}` | Server đọc trang (1–2 giây), trả `{page_no, cells: [{cell, char, status}]}`. Tải lại cùng trang thì thay trang cũ |
 | `GET /styles`, `GET /styles/{id}` | `{id, name, status, coverage_pct, missing, issues, review_note, pages_total, pages: [{page_no, uploaded_at, cells: {OK, EMPTY, OVERFLOW, NOISY, MARKS_UNCLEAR}}], ...}` |
+| `GET /styles/{id}/cells` (2026-12-05) | Nét server đã đọc ở mọi ô của các trang đã làm (chụp hay vẽ đều có): `[{cell, page_no, char, status, strokes, rejected, like}]` (`like`: xem dòng "Ô viết nhầm chữ"). `strokes` theo đơn vị x-height tính từ vạch chân chữ (y hướng xuống), đổi ra mm của ô: `x * x_height_mm`, `y * x_height_mm + baseline_mm`. Trang chụp ảnh không có nét nào khác để FE vẽ, nên khách xem bộ chữ của mình (cả sau khi duyệt) bằng route này; `rejected` là mẫu Manager đã loại |
+| Ô viết nhầm chữ (2026-12-05) | `GET /styles/{id}` (và `GET /manager/styles/{id}`) thêm `suspects: [{cell, page_no, char, like, confirmed}]`; `/cells` và chi tiết Manager thêm `like` mỗi ô (null nếu không nghi). Ô `char` có nét giống chữ in **ngay trước/sau** nó trên phiếu (`like`) — người viết lỡ viết lệch một ô, ví dụ "A" ba lần nên cả hai ô "C" chứa "B" và đơn viết "C" thành "B". Chỉ là **cảnh báo**: ô vẫn `OK`, vẫn tính độ phủ, **không chặn** gửi duyệt. FE nên báo ngay sau khi chụp/vẽ trang ("Ô C có vẻ viết thành B — viết lại ô này?") để khách sửa trước khi gửi, Manager thấy cùng danh sách. Viết lại ô đúng chữ thì cảnh báo mất. So hình (không nhận dạng chữ): cặp chữ vốn giống nhau, hoặc chữ viết quá ẩu, có thể không được báo |
+| `POST /styles/{id}/cells/{cell}/confirm` (2026-12-05) | Khách xác nhận một ô bị cảnh báo viết nhầm chữ là viết đúng (chủ dự án: web bắt viết lại, sau 2 lần viết lại vẫn bị báo thì cho xác nhận). Trả `StyleDetailOut`; ô vẫn nằm trong `suspects` với `confirmed: true`, chi tiết Manager có `writer_confirmed: true` trên ô đó để Manager xem. Gửi lại trang mà ô không đổi nét thì giữ xác nhận; viết lại ô thì mất. `422 CELL_NOT_FLAGGED` (ô không bị cảnh báo), `409 STYLE_NOT_DRAFT`. Server không chặn gửi duyệt khi còn ô bị cảnh báo; web chặn khi còn ô chưa xác nhận |
+| `POST /styles/{id}/preview` `{text?}` (2026-12-05) | Viết thử một câu (≤ 200 ký tự; bỏ trống = câu mẫu của server) bằng bộ nét như hiện có (các ô đã đọc, trừ mẫu bị loại), cùng bộ dựng chữ với đơn OT-2: `{text, missing, width_mm, height_mm, strokes: [[[x, y], ...], ...]}` (mm của khối chữ, góc trên trái 0,0). Ký tự chưa có mẫu bị bỏ khỏi câu và liệt kê ở `missing`. Chưa có trang nào → `422 STYLE_EMPTY` |
+| `POST /styles/{id}/revise` (2026-12-05) | Sửa lại bộ nét không phải làm lại: `REJECTED` → về `DRAFT` ngay bộ đó (giữ `review_note` và `rejected_samples` để khách biết ô nào cần viết lại); `APPROVED` → giữ nguyên bộ đã duyệt (đơn vẫn viết được) và tạo một `DRAFT` mới tên "… (bản sửa)" chép các trang (file chép riêng) và `rejected_samples`. Trả `201 StyleDetailOut` của bộ để viết tiếp. Trạng thái khác → `409 STYLE_NOT_REVISABLE`; đủ 5 bộ đang làm dở → `422 TOO_MANY_DRAFT_STYLES` |
 | `POST /styles/{id}/submit` | Cần đủ 3 trang (`422 SHEET_PAGES_MISSING`, `details.missing_pages`); → `PENDING_REVIEW` |
 | `DELETE /styles/{id}` | Xoá bộ nét và ảnh phiếu (204) |
 
@@ -1346,23 +1351,30 @@ Khách (`CUSTOMER`), tiền tố `/api/v1/styles`:
 |---|---|
 | `GET /styles/sheet-layout` | `{sheet_version, pages, box_mm (20), baseline_mm (14), x_height_mm (6), cols (8), cells: [{id, page, index, char, row, col}]}`. FE vẽ mỗi ô là một khung vuông `box_mm`, vạch chân chữ ở `baseline_mm` dưới mép trên, vạch chiều cao chữ ở `baseline_mm - x_height_mm`, chữ mẫu in trên ô |
 | `PUT /styles/{id}/pages/{page_no}/drawn` `{cells: [{cell, strokes: [[[x, y], ...], ...]}], pen_width_mm?}` | Toạ độ **mm tính từ góc trên trái của ô** (giá trị thứ ba như lực nhấn bị bỏ qua). Ô không gửi hoặc không có nét → `EMPTY`; nét ra ngoài ô → `OVERFLOW`; ô chữ có dấu tách dấu như trang chụp. Trả `{page_no, cells: [{cell, char, status}]}`. Gửi lại thì **thay cả trang**: FE giữ toàn bộ nét của trang và gửi hết mỗi lần lưu. Tối đa 60 nét / 3000 điểm mỗi ô (`422 INVALID_STROKES`), ô không thuộc trang → `422 CELL_NOT_FOUND` |
+| Ô chép lại từ ảnh (2026-12-05) | Viết lại một ô trên **trang chụp ảnh**: FE gửi cả trang, các ô giữ nguyên từ ảnh mang `traced: true` (toạ độ mm đổi từ `GET /styles/{id}/cells`). Ảnh chụp **được giữ** cùng trang (`read_result.photo`), Manager xem ảnh của các ô đó như trước; ô `traced` không coi là nét theo thứ tự tay. Một ô viết lại (nét khác) thì bỏ trạng thái "bị loại" của nó |
 | `GET /styles/{id}/pages/{page_no}/drawn` | `{page_no, pen_width_mm, cells: [{cell, strokes}]}` để vẽ tiếp; `null` nếu trang chụp ảnh hoặc chưa làm |
 
 Manager xem ô vẽ bằng cùng route `GET /manager/styles/{id}/cells/{cell}.png` (server vẽ nét ra ảnh). Vì nét vẽ giữ đúng thứ
 tự và hướng viết, không qua dò ảnh, nên không có lỗi viền ô, mất chấm hay nét bị tách vụn như trang chụp.
 
 Trạng thái ô: `OK`; `EMPTY` (ô trống); `OVERFLOW` (nét chạm / tràn viền ô); `NOISY`; `MARKS_UNCLEAR` (ô chữ có dấu nhưng
-không tách được dấu khỏi chữ, thường do dấu dính vào chữ). FE nên hiện danh sách `issues` và `missing` (ký tự chưa có mẫu dùng
+không tách được dấu khỏi chữ, thường do dấu dính vào chữ); `INCOMPLETE` (2026-12-05, chỉ trang chụp: một mảng mực dài hơn 1,8 mm, hoặc 2,4 lần độ dày nét, không có nét dò nào đi qua, tức bộ dò làm mất một phần chữ; kèm `missed_mm`). FE nên hiện danh sách `issues` và `missing` (ký tự chưa có mẫu dùng
 được, kể cả tên dấu: `acute`, `grave`, `hook`, `tilde`, `dot_below`, `breve`, `circumflex`), gợi ý chụp / viết lại trang.
 
 Lỗi khi đọc ảnh: `SHEET_CORNERS_NOT_FOUND` (không thấy 4 ô vuông đen ở góc: chụp lại thẳng, đủ góc),
 `SHEET_PAGE_UNREADABLE`, `SHEET_PAGE_MISMATCH` (ảnh là trang khác), `SHEET_PAGE_INVALID`, `INVALID_FILE`,
 `STYLE_NOT_DRAFT` (409, đã gửi duyệt). Ảnh bị từ chối không được giữ lại.
 
+Thông báo (2026-12-05, không gắn đơn, `order_id` null): Manager nhận `msg_code=STYLE_SUB` khi khách gửi duyệt (trong app);
+khách nhận `STYLE_OK` khi được duyệt, `STYLE_NO` (kèm lý do) khi bị từ chối (trong app + email). FE mở "Nét chữ của tôi" /
+Danh mục > Bộ nét theo `msg_code`.
+
 Manager, tiền tố `/api/v1/manager`:
+- `POST /styles/{id}/preview` `{text?}` (2026-12-05): như route của khách, cho bộ nét đang chờ duyệt / đã duyệt / bị từ chối
+  (bản nháp → 404), để viết thử trước khi duyệt.
 - `GET /styles?status=PENDING_REVIEW` (đã có).
 - `GET /styles/{id}`: như trên, kèm `cells` (mọi ô: `cell`, `char`, `status`, `strokes` theo đơn vị x-height,
-  `pen_width_mm`, `marks`, `rejected`, `page_no`).
+  `pen_width_mm`, `marks`, `rejected`, `page_no`), và (2026-12-05) `box: {box_mm, baseline_mm, x_height_mm}` để vẽ nét đúng tỉ lệ ô.
 - `GET /styles/{id}/cells/{cell}.png`: ảnh chụp ô. Trả `410 PHOTO_PURGED` nếu ảnh đã bị xoá theo NFR-12.
 - `PUT /styles/{id}/samples/{sample_id}` `{rejected}`: loại hoặc lấy lại một mẫu. `sample_id` là `p1c07`, hoặc
   `p3c32:acute` cho dấu.

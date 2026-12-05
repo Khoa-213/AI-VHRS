@@ -374,6 +374,29 @@ def _round(a: np.ndarray) -> list[list[float]]:
     return [[round(float(x), 4), round(float(y), 4)] for x, y in a]
 
 
+# A piece of ink no traced stroke passes over, longer than this, is a part of the letter the tracer lost (a tail, a loop):
+# the box is INCOMPLETE rather than OK. Measured on the two real sets of sheets (387 read boxes, 2026-12-05,
+# docs/benchmarks/O2_real_sheets_2026-12-05.md section 5): the ends the tracer shortens leave pieces up to 1.7 mm; the two boxes
+# that lost part of their letter (the tail of an "s", a piece of an "Ơ") left 1.9 and 2.8 mm. Found with it: the tracer loses the
+# upper arm of a "K" / "k" drawn as two straight strokes meeting the stem (the test's synthetic sheet).
+MISSED_MAX_MM = 1.8
+# A thick pen leaves longer cut ends (a sharp turn of an "M" or a "w" written 0.8-1 mm wide): the limit grows with the pen,
+# 2.4 pen widths (the real sheets' pens are 0.5-0.7 mm, so 1.8 mm holds there; the test's 0.8-0.9 mm pen cut its "M" / "w"
+# ends at 1.85 mm while the tracer's lost arm of a "K" / "k" left 2.3-5.8 mm).
+MISSED_MAX_WIDTHS = 2.4
+
+
+def _missed_mm(ink: np.ndarray, paths: list[np.ndarray], width_px: float, px_per_mm: float) -> float:
+    """The longest piece of the box's ink (its bounding box diagonal, mm) that no traced stroke covers."""
+    covered = np.zeros(ink.shape, np.uint8)
+    w = max(1, int(round(width_px))) + 4
+    for p in paths:
+        cv2.polylines(covered, [np.round(p).astype(np.int32).reshape(-1, 1, 2)], False, 255, w)
+    miss = ((ink > 0) & (covered == 0)).astype(np.uint8)
+    k, _, stats, _ = cv2.connectedComponentsWithStats(miss, connectivity=8)
+    return max((float(np.hypot(stats[i, 2], stats[i, 3])) / px_per_mm for i in range(1, k)), default=0.0)
+
+
 def read_page(data: bytes, page_no: int) -> dict:
     """Read one photographed page. Returns {"page", "sheet_version", "cells": [...]}; raises AppError when the page
     cannot be located or is another page of the sheet."""
@@ -423,6 +446,10 @@ def read_page(data: bytes, page_no: int) -> dict:
         out["pen_width_mm"] = round(width_px / PX_PER_MM, 3)
         if int((edge > 0).sum()) > 2:
             out["status"] = "OVERFLOW"
+        elif (missed := _missed_mm(ink, paths, width_px, float(np.mean(scale)))) > max(
+                MISSED_MAX_MM, MISSED_MAX_WIDTHS * width_px / float(np.mean(scale))):
+            out["status"] = "INCOMPLETE"                  # the tracer lost a piece of the letter (2026-12-05)
+            out["missed_mm"] = round(missed, 2)
         need = marks_of(cell.char)
         if cell.char in CARRIERS and out["status"] == "OK":
             marks = _carrier_marks(strokes, need)
@@ -432,6 +459,13 @@ def read_page(data: bytes, page_no: int) -> dict:
                 out["marks"] = marks
         cells.append(out)
     return {"page": page_no, "sheet_version": SHEET_VERSION, "cells": cells}
+
+
+def misplaced(page_results: list[dict], rejected: set[str] | frozenset[str] = frozenset()) -> dict[str, str]:
+    """2026-12-05: {box: the neighbouring character it looks written for} (`sheet_check`): a warning, the box stays OK."""
+    from app.services.stroke_ai import sheet_check
+    cells = [c for p in page_results for c in p["cells"] if c["status"] == "OK" and c["cell"] not in rejected]
+    return sheet_check.misplaced(cells, sheet_check.checked_order(_content(), set(CARRIERS)))
 
 
 def summary(page_results: list[dict], rejected: set[str] | frozenset[str] = frozenset()) -> dict:
@@ -546,10 +580,13 @@ def read_drawn(cells_in: list[dict], page_no: int, pen_width_mm: float = 0.5) ->
     if not isinstance(cells_in, list):
         raise AppError(422, "INVALID_STROKES", "Nét vẽ không hợp lệ.")
     by_id = {}
+    traced: set[str] = set()       # boxes carried over from a photographed page, not written on the screen (2026-12-05)
     for item in cells_in:
         if not isinstance(item, dict) or not isinstance(item.get("cell"), str):
             raise AppError(422, "INVALID_STROKES", "Nét vẽ không hợp lệ.")
         by_id[item["cell"]] = item.get("strokes") or []
+        if item.get("traced"):
+            traced.add(item["cell"])
     known = {c.id for c in layout() if c.page == page_no}
     unknown = sorted(set(by_id) - known)
     if unknown:
@@ -566,7 +603,8 @@ def read_drawn(cells_in: list[dict], page_no: int, pen_width_mm: float = 0.5) ->
         strokes = [(s - np.array([0.0, BASELINE])) / XH_MM for s in strokes_mm]
         out["strokes"] = [_round(s) for s in strokes]
         out["pen_width_mm"] = width
-        out["ordered"] = True                                   # drawn: the strokes are in the writer's own order
+        # drawn: the strokes are in the writer's own order; a box carried over from a photo keeps the tracer's order
+        out["ordered"] = cell.id not in traced
         if any((s < -1e-6).any() or (s > BOX + 1e-6).any() for s in strokes_mm):
             out["status"] = "OVERFLOW"
         elif cell.char in CARRIERS:

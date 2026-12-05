@@ -318,6 +318,15 @@ def style_cell_image(style_id: int, cell_id: str, svc: Svc,
     return Response(svc.style_cell_image(style_id, cell_id, storage), media_type="image/png")
 
 
+class StylePreviewIn(BaseModel):
+    text: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/styles/{style_id}/preview", summary="Viết thử một câu bằng bộ nét trước khi duyệt")
+def style_preview(style_id: int, body: StylePreviewIn, svc: Svc) -> dict[str, Any]:
+    return svc.style_preview(style_id, body.text)
+
+
 class SampleIn(BaseModel):
     rejected: bool
 
