@@ -107,3 +107,8 @@ nhau (< 1,3 × trung vị của người viết, sàn 0,025), (3) gần ô đó 
   Rung mạnh hơn (±10 %, 0,1 mm): bắt 56/60 ô lệch, 2 báo nhầm trên 20 phiếu; rất ẩu (±15 %, 0,12 mm): 39/60, 0 báo nhầm.
 - Không bắt: cặp chữ vốn giống nhau theo hình (c/C, o/O, l/I khi viết giống), cả mọi ô của một chữ viết thành chữ không nằm cạnh nó.
 - Thời gian: ~20 ms mỗi bộ (lần đầu nạp font Hershey ~0,5 s).
+- **Lệch dây chuyền** (bộ #618, bản sửa của #580, thêm cùng ngày): cả hai ô "B" chứa "A", cả hai ô "C" chứa "B", nên không còn
+  ô "B" thật nào để so và bản đầu chỉ bắt ô "B" đầu. Thêm bước lan (`_spread`): từ một ô đã gắn cờ, xét các ô cùng chữ (gần chữ
+  chuẩn bên cạnh, gần những gì người viết viết cho chữ đó), và khi mọi ô của một chữ đều lệch về một phía thì xét chữ kế tiếp
+  ở phía kia. #618: bắt đủ 4 ô; #573, #574, #606 vẫn không gắn cờ; phiếu tổng hợp lệch dây chuyền 20/20; rung ±10 %: 58/60, 2 báo
+  nhầm (như trước); rất ẩu: 41/60, 0 báo nhầm. Chỉ chạy từ cờ đã có nên phiếu sạch vẫn sạch.

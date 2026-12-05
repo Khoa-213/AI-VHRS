@@ -593,6 +593,12 @@ def test_boxes_written_for_the_next_character_are_flagged_and_nothing_else():
     assert ss.misplaced([ss.read_drawn(_drawn_page(p), p) for p in (1, 2, 3)]) == {}
 
 
+def test_a_slip_that_runs_on_is_flagged_all_along():
+    # style 618: "A" in both "B" boxes, so "B" in both "C" boxes and no box holds a "B" of the writer's to compare with
+    chain = {_box_of("B", 0): "A", _box_of("B", 1): "A", _box_of("C", 0): "B", _box_of("C", 1): "B"}
+    assert ss.misplaced([ss.read_drawn(_hand_page(p, chain), p) for p in (1, 2, 3)]) == chain
+
+
 def test_the_customer_is_warned_of_a_slipped_box_and_may_still_submit(client, store):
     cust, mgr = auth(client, "CUSTOMER"), auth(client, "MANAGER")
     sid = client.post(f"{API}/styles", headers=cust, json={"name": "Lệch ô", "right_to_use_confirmed": True}).json()["id"]
