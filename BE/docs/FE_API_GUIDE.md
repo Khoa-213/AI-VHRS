@@ -637,11 +637,12 @@ Agent vẫn có thể phục vụ trang điều khiển riêng trong LAN (`cli s
 ### 7.1 Vật tư, mẫu chữ, robot
 | Việc | Endpoint |
 |---|---|
-| Giấy | `GET/POST /manager/papers`, `PATCH /manager/papers/{id}`, `POST /manager/papers/{id}/stock {mode:"ADD"\|"SET", quantity, reason}` |
-| Bút (hồ sơ lực) | `GET/POST /manager/pens`, `PATCH .../{id}`, `POST .../{id}/stock` |
-| Mực | `GET /manager/inks?pen_id=`, `POST /manager/pens/{id}/inks`, `PATCH /manager/inks/{id}`, `POST .../stock` |
+| Giấy | `GET/POST /manager/papers`, `PATCH /manager/papers/{id}`, `POST /manager/papers/{id}/stock {mode:"ADD"\|"SET", quantity, reason}`, `DELETE /manager/papers/{id}` |
+| Bút (hồ sơ lực) | `GET/POST /manager/pens`, `PATCH .../{id}`, `POST .../{id}/stock`, `DELETE .../{id}` (xoá cả màu mực của bút) |
+| Mực | `GET /manager/inks?pen_id=`, `POST /manager/pens/{id}/inks`, `PATCH /manager/inks/{id}`, `POST .../stock`, `DELETE /manager/inks/{id}` |
+| Xoá mục thêm nhầm (2026-12-05) | `DELETE /manager/papers|pens|inks|templates/{id}` → 204. Chỉ khi **chưa có gì trỏ tới**: đơn (nên cả báo giá), phiếu nhập / xuất kho (`stock_movements` trừ dòng kiểm kê ADJUST của chính nó), hồ sơ đo vật tư, hiệu chuẩn, vị trí giấy đã đo, bản nháp studio đang mở; bút xoá cùng các màu mực của nó (mực nào đã dùng thì chặn, `uses.ink_*`). Ngược lại `409 IN_USE {uses: {orders, stock, profiles, drafts, calibrations, paper_positions, other}}` → FE nhắc tắt `is_active`. Ảnh của mục bị xoá khỏi kho sau commit; audit `CATALOG_PAPER_DELETE | CATALOG_PEN_DELETE | CATALOG_INK_DELETE | TEMPLATE_DELETE`. FE: nút Xoá ở chi tiết giấy / bút, dòng mực, dòng mẫu chữ (hỏi xác nhận). |
 | Tương thích giấy–bút | `GET /manager/compatibility`, `PUT /manager/compatibility/{paper_id}/{pen_id} {is_compatible, note?}` (thiếu dòng = **không** tương thích) |
-| Mẫu chữ | `GET/POST /manager/templates`, `PATCH .../{id}` (bật/tắt qua `is_active`). `font_uri` dạng `hershey:<tên>` (font một nét) hoặc `outline:fonts/<tên>/<file>.ttf` (font có sẵn trong Storage, thêm bằng `scripts/add_outline_font.py`, không qua API) |
+| Mẫu chữ | `GET/POST /manager/templates`, `PATCH .../{id}` (bật/tắt qua `is_active`), `DELETE .../{id}`. `font_uri` dạng `hershey:<tên>` (font một nét) hoặc `outline:fonts/<tên>/<file>.ttf` (font có sẵn trong Storage, thêm bằng `scripts/add_outline_font.py`, không qua API) |
 | Bộ nét chờ duyệt | `GET /manager/styles?status=`, `POST .../{id}/approve`, `POST .../{id}/reject {reason}` |
 | Robot | `GET/POST /manager/robots`, `PATCH .../{id}`; đặt `MAINTENANCE`/`BROKEN` trả `affected_job_ids` (job cần xếp lại). Không đặt tay `BUSY` |
 

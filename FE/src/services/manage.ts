@@ -95,6 +95,8 @@ export const createPaper = async (b: SheetBody & { name: string; gsm: number; su
 export const patchPaper = async (id: number, b: Partial<SheetBody & { name: string; gsm: number; surface: string; unit_price: number; is_active: boolean; clear_measured_size: boolean }>) =>
   toPaper(await api<RawPaper>(`/manager/papers/${id}`, { method: 'PATCH', body: b }))
 export const stockPaper = async (id: number, b: StockChange) => toPaper(await api<RawPaper>(`/manager/papers/${id}/stock`, { method: 'POST', body: b }))
+/** 2026-12-05: only while nothing points at it (orders, receipts, profiles...); otherwise `409 IN_USE`. */
+export const deletePaper = (id: number) => api<void>(`/manager/papers/${id}`, { method: 'DELETE' })
 
 // ---------- pens ----------
 
@@ -139,6 +141,7 @@ export const createPen = async (b: {
 export const patchPen = async (id: number, b: Partial<{ name: string; category: PenCategory; stroke_width_mm: number; surcharge: number; is_active: boolean }>) =>
   toPen(await api<RawPen>(`/manager/pens/${id}`, { method: 'PATCH', body: b }))
 export const stockPen = async (id: number, b: StockChange) => toPen(await api<RawPen>(`/manager/pens/${id}/stock`, { method: 'POST', body: b }))
+export const deletePen = (id: number) => api<void>(`/manager/pens/${id}`, { method: 'DELETE' })
 
 // ---------- inks ----------
 
@@ -161,6 +164,7 @@ export const createInk = async (penId: number, b: { name: string; hex_code: stri
 export const patchInk = async (id: number, b: Partial<{ name: string; hex_code: string | null; unit_price: number; is_active: boolean }>) =>
   toInk(await api<RawInk>(`/manager/inks/${id}`, { method: 'PATCH', body: b }))
 export const stockInk = async (id: number, b: StockChange) => toInk(await api<RawInk>(`/manager/inks/${id}/stock`, { method: 'POST', body: b }))
+export const deleteInk = (id: number) => api<void>(`/manager/inks/${id}`, { method: 'DELETE' })
 
 // ---------- compatibility ----------
 
@@ -202,6 +206,7 @@ export const createTemplate = async (b: { name: string; kind: string; font_uri: 
   toTemplate(await api<RawTemplate>('/manager/templates', { method: 'POST', body: b }))
 export const patchTemplate = async (id: number, b: Partial<{ name: string; kind: string; font_uri: string; is_active: boolean }>) =>
   toTemplate(await api<RawTemplate>(`/manager/templates/${id}`, { method: 'PATCH', body: b }))
+export const deleteTemplate = (id: number) => api<void>(`/manager/templates/${id}`, { method: 'DELETE' })
 
 export interface StyleRow {
   id: number
