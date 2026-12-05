@@ -67,3 +67,19 @@ hai của bộ B vẫn dùng được.
 | đuôi ngắn hơn (0,1 xh) | 6 | 2 (sai) |
 
 Nét dò từ ảnh không có hướng viết, nét chữ liền còn bị tách vụn (xem mục 3), nên không có luật nào vừa bắt được chữ liền của A vừa không nối nhầm B. **Quyết định:** chỉ nối chữ **viết trên màn hình** (`ordered`: nét có thứ tự và hướng thật); chữ từ ảnh chụp không bao giờ nối. Kiểm chứng bằng bộ nét tổng hợp có đuôi nét (`tests/test_ot2_compose.py`), chưa có bộ nét thật vẽ trên màn hình để đo. `engine.letters` ghi `joined` kèm `joined_pairs` khi có cặp được nối.
+
+
+## 5. Ô đọc thiếu nét (`INCOMPLETE`, đo thêm 2026-12-05)
+
+Một ô được chấm `OK` chỉ cần có mực và không chạm viền; nếu bộ dò làm mất một phần chữ (đuôi, vòng), mẫu thiếu nét vẫn đi vào
+bộ glyph và viết vào đơn. Đo trên 387 ô `OK` của 2 bộ phiếu trên: vẽ lại các nét dò được với độ dày bút + 4 px, lấy các mảng
+mực không nét nào phủ, đo đường chéo khung của mảng dài nhất.
+
+- Đầu nét bị bộ dò cắt ngắn: tối đa 1,7 mm (109 ô > 0,5 mm, 33 ô > 1,0 mm, 4 ô > 1,5 mm).
+- Ô thật sự mất một phần chữ: đuôi chữ "s" (bộ B, trang 1) 1,91 mm, một mảng chữ "Ơ" (bộ A, trang 2) 2,76 mm.
+- Ngưỡng: max(1,8 mm, 2,4 × độ dày nét). Kết quả: đúng 2 ô trên thành `INCOMPLETE`, không ô nào khác; độ phủ hai bộ vẫn 100 %
+  (mỗi chữ còn mẫu khác).
+- Tỉ lệ mực được phủ (cách đo đầu tiên) không tách được hai trường hợp: ô thấp nhất (0,76) là "z" chỉ bị cắt hai đầu nét.
+- Ảnh tổng hợp của test (bút 0,8–0,9 mm): "M", "w" bị cắt đỉnh 1,85 mm (dưới 2,4 × độ dày, không gắn cờ); chữ "K"/"k" vẽ theo
+  font Hershey (nhánh dưới mọc từ giữa nhánh trên) **mất cả nhánh trên** (2,3–5,8 mm) ngay ở bước làm mảnh nét của bộ dò dùng
+  chung với OT-1. Chưa sửa bộ dò (cần đo lại OT-1); ô đó giờ là `INCOMPLETE` thay vì `OK`.
