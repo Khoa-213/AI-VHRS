@@ -251,8 +251,11 @@ export default function StyleWriter({ id }: { id: number }) {
   const allDone = !!style && !!lay && Array.from({ length: lay.pages }, (_, k) => k + 1).every(pageDone)
   const anyDirty = Object.values(dirty).some(Boolean)
   const written = cells.filter((c) => strokesOf(c.id).length || (status[c.id] && status[c.id] !== 'EMPTY')).length
-  const photographed = pageDone(page) && !drawn[page]
+  const photographed = pageDone(page) && !Object.values(drawn[page] ?? {}).some((s) => s.length)   // an upload leaves {}
   const missingWords = style?.missing.map((m) => (/^[a-z_]+$/.test(m) && m.length > 1 ? t(`hs.mark.${m}`) : m)) ?? []
+  // a photographed page: the boxes the backend's reading of the photo did not accept (empty included), to write again
+  const pageMissing = editable && photographed
+    ? [...new Set(cells.filter((c) => status[c.id] && status[c.id] !== 'OK').map((c) => c.char))] : []
 
   return (
     <CustomerFrame label="Handwriting" className="ac-frame">
@@ -297,6 +300,7 @@ export default function StyleWriter({ id }: { id: number }) {
               )}
             </div>
             {photographed && <p className="hw-note">{t('hs.w.photographed')}</p>}
+            {!!pageMissing.length && <p className="hw-note hw-note--warn">{t('hs.w.pageMissing', { n: page, list: pageMissing.join(' ') })}</p>}
             <div className="hw-grid">
               {cells.map((c) => {
                 const s = strokesOf(c.id)

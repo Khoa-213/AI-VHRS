@@ -4179,6 +4179,7 @@ export const ja: Record<Key, string> = {
   "hs.w.approved": "承認済みです。注文作成時に「書き手」で選べます。",
   "hs.w.rejected": "工房は承認しませんでした：{note}",
   "hs.w.missing": "使えるサンプルがまだない文字：{list}",
+  "hs.w.pageMissing": "{n}ページで使えるサンプルがまだない文字：{list}。マスをタップして書き直してください。",
   "hs.w.issues": "書き直しが必要な枠：{n}",
   "hs.w.photographed": "このページは印刷シートの写真から読み取りました。画面で書くと置き換わります。",
   "hs.w.paper": "または、シートを印刷して手書きし、各ページを撮影します。",

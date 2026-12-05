@@ -4180,6 +4180,7 @@ export const vi: Record<Key, string> = {
   "hs.w.approved": "Đã duyệt. Chọn nó ở mục \"Viết bằng\" khi tạo đơn.",
   "hs.w.rejected": "Xưởng chưa nhận bộ nét này: {note}",
   "hs.w.missing": "Chưa có mẫu dùng được: {list}",
+  "hs.w.pageMissing": "Trang {n} còn thiếu mẫu dùng được: {list}. Bấm vào ô để viết lại.",
   "hs.w.issues": "{n} ô cần viết lại",
   "hs.w.photographed": "Trang này nhận từ ảnh chụp phiếu in. Viết trên màn hình sẽ thay trang này.",
   "hs.w.paper": "Hoặc in phiếu, viết tay rồi chụp từng trang.",
