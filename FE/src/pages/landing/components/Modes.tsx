@@ -158,6 +158,58 @@ function Title({ text, you }: { text: string; you: string }) {
 
 const MODES = ['learn', 'text', 'upload', 'draw'] as const
 
+/*
+ * The bento's "interlock" look (owner 2026-12-05, FE/bento_grid.md): the tiles are painted as one SVG behind the cards,
+ * every inner edge a soft curve, the gaps drawn as a stroke in the page colour. Coordinates are grid cells; the edge maths
+ * is the Cojeev Bento Grid's (MIT). Two layouts: four columns on a wide screen, two below 1100px; a phone shows plain tiles.
+ */
+type Tile = { mode: (typeof MODES)[number]; x: number; y: number; w: number; h: number }
+type Grid = { cols: number; rows: number; tiles: Tile[] }
+const WIDE: Grid = { cols: 4, rows: 2, tiles: [
+  { mode: 'learn', x: 0, y: 0, w: 2, h: 2 }, { mode: 'text', x: 2, y: 0, w: 2, h: 1 },
+  { mode: 'upload', x: 2, y: 1, w: 1, h: 1 }, { mode: 'draw', x: 3, y: 1, w: 1, h: 1 },
+] }
+const NARROW: Grid = { cols: 2, rows: 3, tiles: [
+  { mode: 'learn', x: 0, y: 0, w: 2, h: 1 }, { mode: 'text', x: 0, y: 1, w: 2, h: 1 },
+  { mode: 'upload', x: 0, y: 2, w: 1, h: 1 }, { mode: 'draw', x: 1, y: 2, w: 1, h: 1 },
+] }
+const SEED = 11
+function rand(seed: number) {
+  const v = (Math.imul(seed >>> 0, 1664525) + 1013904223) >>> 0
+  return v / 4294967296
+}
+type Pt = [number, number]
+function edge(x1: number, y1: number, x2: number, y2: number, outer: boolean): [Pt, Pt, Pt] {
+  if (x1 > x2 || y1 > y2) {
+    const [a, b] = edge(x2, y2, x1, y1, outer)
+    return [b, a, [x2, y2]]
+  }
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const amp = outer ? 0 : (rand(SEED + x1 * 73856093 + y1 * 19349663 + (dx ? 83492791 : 0)) - 0.5) * 0.26
+  return [[x1 + dx / 3 + dy * amp, y1 + dy / 3 + dx * amp], [x1 + (dx * 2) / 3 + dy * amp, y1 + (dy * 2) / 3 + dx * amp], [x2, y2]]
+}
+function tilePath({ x, y, w, h }: Tile, g: Grid): string {
+  let d = `M ${x} ${y}`
+  const add = (a: number, b: number, c: number, e: number) => {
+    const outer = (a === c && (a === 0 || a === g.cols)) || (b === e && (b === 0 || b === g.rows))
+    const [p1, p2] = edge(a, b, c, e, outer)
+    d += ` C ${p1.join(' ')} ${p2.join(' ')} ${c} ${e}`
+  }
+  for (let i = 0; i < w; i++) add(x + i, y, x + i + 1, y)
+  for (let i = 0; i < h; i++) add(x + w, y + i, x + w, y + i + 1)
+  for (let i = w; i > 0; i--) add(x + i, y + h, x + i - 1, y + h)
+  for (let i = h; i > 0; i--) add(x, y + i, x, y + i - 1)
+  return d + ' Z'
+}
+function Paint({ g, name }: { g: Grid; name: string }) {
+  return (
+    <svg className={`lp-mode-paint lp-mode-paint--${name}`} viewBox={`0 0 ${g.cols} ${g.rows}`} preserveAspectRatio="none" aria-hidden="true">
+      {g.tiles.map((t) => <path key={t.mode} className={`lp-paint-${t.mode}`} d={tilePath(t, g)} vectorEffect="non-scaling-stroke" />)}
+    </svg>
+  )
+}
+
 function ModeCard({ mode, lead, delay, on }: { mode: (typeof MODES)[number]; lead: boolean; delay: number; on: boolean }) {
   const t = useT()
   const ref = useRef<HTMLAnchorElement>(null)
@@ -232,6 +284,8 @@ export default function Modes() {
         </Reveal>
 
         <div className="lp-mode-grid">
+          <Paint g={WIDE} name="wide" />
+          <Paint g={NARROW} name="narrow" />
           {MODES.map((m, i) => <ModeCard key={m} mode={m} lead={i === 0} delay={i * 0.1} on={seen} />)}
         </div>
       </div>
