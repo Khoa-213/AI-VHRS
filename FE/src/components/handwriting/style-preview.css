@@ -1,0 +1,10 @@
+/* "Write a sentence with this handwriting" (StylePreview.tsx), in the account and in the workshop */
+.spv{display:flex;flex-direction:column;gap:10px}
+.spv-row{display:flex;gap:8px;flex-wrap:wrap}
+.spv-row input{flex:1 1 240px;min-width:0;padding:9px 12px;border:1px solid var(--line-strong,#d9d9d9);border-radius:10px;background:transparent;color:inherit;font:inherit;font-size:14px}
+.spv-row button{padding:9px 16px;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.spv-row button:disabled{opacity:.5;cursor:default}
+.spv-paper{display:block;width:100%;max-height:260px;background:#fbf8f1;border-radius:10px}
+.spv-paper polyline{fill:none;stroke:#1b2440;stroke-width:1.6px;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.spv-note{margin:0;font-size:13px;opacity:.75}
+.spv-err{margin:0;font-size:13px;color:var(--err,#c0392b)}

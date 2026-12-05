@@ -473,3 +473,35 @@ body:has(.ws){background:#ebe9e4}
 }
 @media (prefers-reduced-motion:reduce){.ws .wk-dock{transition:none}}
 .ws .wk-rbtn.on:hover,.ws .wk-dbtn.on:hover{background:var(--btn-inv-hover,var(--btn-inv-bg,var(--ink)));color:var(--btn-inv-fg,#fff)}
+
+/* Manager > Catalog > Handwriting styles: the sample sheet of a style, box by box (StyleReview.tsx) */
+.ws .sv-filter,.ws .sv-pages{display:inline-flex;flex-wrap:wrap;gap:4px;align-self:flex-start}
+.ws .sv-filter button,.ws .sv-pages button{padding:7px 14px;border:1px solid var(--line,#e3e3e3);border-radius:18px;background:transparent;color:var(--ink2);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.ws .sv-filter button.on,.ws .sv-pages button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.ws .sv{display:flex;flex-direction:column;gap:10px;padding-top:6px}
+.ws .sv-sum{margin:0;font-size:13px;color:var(--ink2)}
+.ws .sv-sum--warn{color:var(--err,#b3432f)}
+.ws .sv-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.ws .sv-only{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2);cursor:pointer}
+.ws .sv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
+.ws .sv-box{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 3px 5px;border:1px solid transparent;border-radius:10px;background:#fff;font:inherit;cursor:pointer;transition:transform .15s,border-color .15s}
+.ws .sv-box:hover{transform:translateY(-2px);border-color:var(--ink3)}
+.ws .sv-box.is-open{border-color:var(--ink)}
+.ws .sv-box.is-bad{border-color:color-mix(in srgb,var(--err,#b3432f) 55%,transparent)}
+.ws .sv-box.is-out svg{opacity:.3}
+.ws .sv-box small{font-size:10px;line-height:1.2;color:var(--ink3);text-align:center}
+.ws .sv-char{font-size:12px;font-weight:600;color:var(--ink3)}
+.ws .sv-box svg,.ws .sv-big svg{width:100%;height:auto;aspect-ratio:1;background:#fbf8f1;border-radius:6px}
+.ws .sv svg polyline{fill:none;stroke:#1b2440;stroke-width:1.6px;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.ws .sv svg .sv-guide{stroke:#c9c2b4;stroke-width:1px;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.ws .sv-detail{display:grid;grid-template-columns:minmax(0,220px) minmax(0,220px) 1fr;gap:14px;align-items:start;padding:12px;border-radius:14px;background:#fff}
+.ws .sv-big svg polyline{stroke-width:2.4px}
+.ws .sv-photo{display:flex;align-items:center;justify-content:center;min-height:120px}
+.ws .sv-photo img{width:100%;height:auto;border-radius:6px;image-rendering:auto}
+.ws .sv-act{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.ws .sv-act b{font-size:28px;line-height:1}
+@media (max-width:760px){.ws .sv-detail{grid-template-columns:repeat(2,minmax(0,200px));justify-content:center}.ws .sv-act{grid-column:1 / -1;flex-direction:row;flex-wrap:wrap;align-items:center}}
+.sv-dialog{padding:0;border:0;border-radius:18px;background:transparent;max-width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;width:100%}
+.sv-dialog::backdrop{background:rgba(0,0,0,.5)}
+.ws .sv-try{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:#fff}
+.ws .sv-try b{font-size:13px}

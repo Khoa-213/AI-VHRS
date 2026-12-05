@@ -16,7 +16,8 @@ import type { InputMode } from '../../types'
 import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
 import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
-import { getMyStyles } from '../../services/styles'
+import { getMyStyles, previewStyle as writeWithStyle } from '../../services/styles'
+import { StyleStrokes, type StylePreviewData } from '../../components/handwriting/StylePreview'
 import { draftPathFor, drawPathFor } from './draft'
 import { ArrowLeft, Camera, PencilSimpleLine, Sparkle, Storefront, TextAa, User, type Icon } from '@phosphor-icons/react'
 import OrderAssistant from './ai/OrderAssistant'
@@ -535,7 +536,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   }
 
   /** OT-2: draws the words in the customer's own handwriting (the workshop's engine) and shows the sketch under the form. */
-  const previewStyle = async () => {
+  const previewStyle = async (auto = false) => {
     const id = orderRef.current?.id
     if (!id || !styleId || restoring) return
     setErr('')
@@ -547,12 +548,43 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     } catch (e) {
       if (e instanceof ApiError && e.code === 'UNSUPPORTED_CHARS' && Array.isArray(e.details)) {
         setUnsupported([...new Set((e.details as { char?: string }[]).map((d) => d.char ?? '').filter(Boolean))])
+        if (auto) return                               // the letters it lacks are listed; no error line on top
       }
       fail(e)
     } finally {
       setRestoring(false)
     }
   }
+
+  // OT-2: the words in the customer's own strokes at once (`POST /styles/{id}/preview`, no paper), while the robot's sketch
+  // on the chosen paper is drawn. A web font is never shown for a handwriting of their own.
+  const [quick, setQuick] = useState<StylePreviewData | null>(null)
+  useEffect(() => {
+    if (mode !== 'text' || !styleId || !dText.trim()) {
+      setQuick(null)
+      return
+    }
+    let live = true
+    writeWithStyle(styleId, dText.slice(0, 200)).then((d) => live && setQuick(d)).catch(() => live && setQuick(null))
+    return () => {
+      live = false
+    }
+  }, [mode, styleId, dText])
+
+  // The first sketch in the customer's own hand is drawn by itself once the words are saved with the style; after that the
+  // sketch follows the form (`drawnFrom` below). Each text is tried once, so letters the style lacks do not loop.
+  const autoDrawn = useRef('')
+  const storedTx = order?.inputs.find((i) => i.kind === 'TEXT_CONTENT')
+  useEffect(() => {
+    if (mode !== 'text' || !styleId || !order || sketch || restoring || aiBusy || pending > 0) return
+    if (order.type !== 'OT2_LEARNED_STYLE' || storedTx?.styleId !== styleId || storedTx.text !== dText || !dText.trim()) return
+    const key = `${order.id}|${styleId}|${dText}`
+    if (autoDrawn.current === key) return
+    autoDrawn.current = key
+    void previewStyle(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, styleId, order, sketch, restoring, aiBusy, pending, dText])
+  const lacking = unsupported.length ? unsupported : quick?.missing ?? []
 
   /**
    * The first choice of step 1. The assistant works from typed words or from photos of handwriting, so it stays in either of
@@ -776,7 +808,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const sketchLook = order ? `${order.paperId ?? ''}.${order.penId ?? ''}.${order.inkId ?? ''}` : ''
   const drawnFrom = order
     ? JSON.stringify([order.type, order.paperId, order.inputs.map((i) => [
-        i.id, i.kind, i.text, i.templateId, i.fontSizeMm, i.alignment, i.layout, i.canvas, i.rotation, i.cropBox, i.quality !== null,
+        i.id, i.kind, i.text, i.templateId, i.styleId, i.fontSizeMm, i.alignment, i.layout, i.canvas, i.rotation, i.cropBox, i.quality !== null,
       ])])
     : ''
   const [redrawing, setRedrawing] = useState(false)
@@ -1155,8 +1187,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                                 {t(restoring ? 'co.restore.working' : sketch ? 'co.src.previewAgain' : 'co.src.preview')}
                               </button>
                             </div>
-                            {unsupported.length > 0 && (
-                              <p className="co-quality co-quality--block" role="alert">{t('co.src.unsupported', { chars: unsupported.join(' ') })}</p>
+                            {lacking.length > 0 && (
+                              <p className="co-quality co-quality--block" role="alert">{t('co.src.unsupported', { chars: lacking.join(' ') })}</p>
                             )}
                             {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
                             {order && sketch && (
@@ -1209,6 +1241,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                         <div className="co-live" aria-live="polite">
                           {previewSrc ? (
                             <img className="co-live-img" src={previewSrc} alt={t('co.previewAlt')} />
+                          ) : styleId && order && sketch ? (
+                            <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} notices={false} />
+                          ) : styleId && quick?.strokes.length ? (
+                            <StyleStrokes data={quick} className="co-own-quick" />
                           ) : (
                             <span className="co-hint">{t('co.previewWait')}</span>
                           )}
@@ -1491,6 +1527,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                       <img className="oa-view-img" src={previewSrc} alt={t('co.previewAlt')} />
                       <PaperPhoto paper={paper} />
                     </div>
+                  ) : mode === 'text' && styleId && quick?.strokes.length ? (
+                    <StyleStrokes data={quick} className="co-own-quick" />
                   ) : (
                     <span className="co-hint">{t(mode === 'upload' ? 'oa.sketchEmptyPhoto' : 'oa.sketchEmpty')}</span>
                   )}
@@ -1552,6 +1590,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                       notices={false} />
                   ) : mode === 'text' && previewSrc ? (
                     <img className="co-preview-img" src={previewSrc} alt={t('co.previewAlt')} />
+                  ) : mode === 'text' && styleId ? (
+                    quick?.strokes.length ? <StyleStrokes data={quick} className="co-own-quick" /> : <span className="co-hint">{t('co.src.railEmpty')}</span>
                   ) : order && order.inputs.length ? (
                     <OrderPreview order={order} inkColor={ink?.hex} />
                   ) : (
@@ -1564,6 +1604,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 ) : sketch.inputsChanged || (mode === 'upload' && restoreStale) ? (
                   <span className="oa-stale oa-stale--flow co-rail-note" role="status">{t(mode === 'upload' ? 'co.restore.stale' : 'oa.outdated')}</span>
                 ) : null)}
+                {mode === 'text' && styleId && !(order && sketch) && quick?.strokes.length ? (
+                  <span className="co-hint co-rail-note" role="status" aria-busy={restoring}>{t(restoring ? 'co.src.drawing' : 'co.src.quickNote')}</span>
+                ) : null}
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
                 {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (

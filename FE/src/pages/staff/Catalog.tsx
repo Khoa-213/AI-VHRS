@@ -3,8 +3,8 @@ import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
 import {
-  PEN_CATEGORIES, TEMPLATE_KINDS, adminRobots, adminStyles, adminTemplates, approveStyle, createRobot, createTemplate, patchRobot,
-  patchTemplate, priceVersions, rejectStyle, savePrice, templateFonts,
+  PEN_CATEGORIES, TEMPLATE_KINDS, adminRobots, adminTemplates, createRobot, createTemplate, patchRobot,
+  patchTemplate, priceVersions, savePrice, templateFonts,
   type AdminRobot, type FontOption, type PenCategory, type PriceList,
 } from '../../services/manage'
 import { orderErrorKey } from '../../services/orders'
@@ -12,6 +12,7 @@ import { fmt } from '../../utils/format'
 import { ErrorLine, decOnly, intOnly, useRun } from './catalogKit'
 import Materials from './Materials'
 import Stock from './Stock'
+import StyleReview from './StyleReview'
 
 const TABS = ['materials', 'stock', 'templates', 'styles', 'robots'] as const
 type Tab = (typeof TABS)[number]
@@ -19,7 +20,11 @@ type Tab = (typeof TABS)[number]
 /** Manager only: the catalog the customer chooses from, its stock, the writing templates, the robots and the price list. */
 export default function Catalog() {
   const t = useT()
-  const [tab, setTab] = useState<Tab>('materials')
+  // `?tab=styles` (a "new handwriting style to review" notification) opens that tab
+  const [tab, setTab] = useState<Tab>(() => {
+    const q = new URLSearchParams(window.location.search).get('tab')
+    return (TABS as readonly string[]).includes(q ?? '') ? (q as Tab) : 'materials'
+  })
   return (
     <Shell area="manager" active="catalog" title={t('mg.title')} lede={t('mg.lede')}>
       <div className="wk-page mg">
@@ -31,7 +36,7 @@ export default function Catalog() {
         {tab === 'materials' && <Materials />}
         {tab === 'stock' && <Stock />}
         {tab === 'templates' && <Templates />}
-        {tab === 'styles' && <Styles />}
+        {tab === 'styles' && <StyleReview />}
         {tab === 'robots' && <Robots />}
       </div>
     </Shell>
@@ -88,35 +93,6 @@ function Templates() {
             <div className="mg-row">
               <span className="mg-name"><b>{x.name}</b><small>{x.code} · {t(`tpl.${x.kind}`)} · {x.fontUri}</small></span>
               <label className="wk-check"><input type="checkbox" checked={x.active} disabled={busy} onChange={(e) => void run(() => patchTemplate(x.id, { is_active: e.target.checked }))} /> {t('mg.active')}</label>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-// ---------- handwriting styles waiting for review ----------
-
-function Styles() {
-  const t = useT()
-  const locale = useLocale()
-  const list = useAsync(() => adminStyles('PENDING_REVIEW'), [])
-  const { busy, err, run } = useRun(() => void list.reload())
-  const [reason, setReason] = useState<Record<number, string>>({})
-  return (
-    <section className="wk-block">
-      <ErrorLine err={err} />
-      <p className="sd-sub">{t('mg.stylesLede')}</p>
-      {list.data && !list.data.length && <p className="sd-sub">{t('mg.stylesNone')}</p>}
-      <ul className="mg-rows">
-        {(list.data ?? []).map((s) => (
-          <li key={s.id}>
-            <div className="mg-row">
-              <span className="mg-name"><b>{s.name}</b><small>#{s.ownerId} · {new Date(s.createdAt).toLocaleDateString(locale)} · {s.coverage !== null ? `${s.coverage}%` : '–'} · {t(s.rightToUse ? 'mg.rightYes' : 'mg.rightNo')}</small></span>
-              <input className="vh-input mg-reason" value={reason[s.id] ?? ''} placeholder={t('wk.rejectAdjustReason')} aria-label={t('wk.rejectAdjustReason')} onChange={(e) => setReason({ ...reason, [s.id]: e.target.value })} />
-              <button className="vh-btn vh-btn--primary vh-btn--sm" disabled={busy || !s.rightToUse} onClick={() => void run(() => approveStyle(s.id))}>{t('wk.approveAdjust')}</button>
-              <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy || !(reason[s.id] ?? '').trim()} onClick={() => void run(() => rejectStyle(s.id, (reason[s.id] ?? '').trim()))}>{t('wk.rejectAdjust')}</button>
             </div>
           </li>
         ))}
