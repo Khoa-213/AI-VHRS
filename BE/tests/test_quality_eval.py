@@ -146,6 +146,12 @@ def test_a_blank_sheet_and_the_wrong_text_are_not_a_match():
     assert r.code != "PASS"
 
 
+def test_a_sliver_quad_with_two_zero_length_sides_is_not_a_sheet():
+    # 2026-12-05: a real green-sheet photo gave such a quad and the aspect check divided by zero (500 to the client)
+    q = np.array([[10.0, 10.0], [10.0, 10.0], [200.0, 10.0], [200.0, 10.0]])
+    assert qe._aspect_ok(q, 297 / 210) is False
+
+
 def test_the_result_states_its_limits():
     d = qe.evaluate(photo(PAGE), PAGE, stroke_width_mm=0.6).as_dict()
     assert d["thresholds"]["source"] == "DEFAULT_UNCALIBRATED" and d["scale_check"].startswith("NOT_CALIBRATED") and d["method"] == "service-g/1"
