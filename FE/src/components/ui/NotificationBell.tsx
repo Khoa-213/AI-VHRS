@@ -35,6 +35,10 @@ const ICONS: Record<string, ReactNode> = {
 function target(n: AppNotification, role?: string): { to?: string; chat?: number } | null {
   // Account reminders (add or verify the phone number) are for every role and open the profile.
   if (n.msgCode === 'PHONE_ADD' || n.msgCode === 'PHONE_VER') return { to: '/account/profile' }
+  // Handwriting styles (no order): the customer's approved / turned-down style opens My handwriting; a new one to review opens
+  // the Manager's Catalog on its styles tab
+  if (n.msgCode === 'STYLE_OK' || n.msgCode === 'STYLE_NO') return { to: '/account/styles' }
+  if (n.msgCode === 'STYLE_SUB') return { to: '/staff/catalog?tab=styles' }
   if (role === 'technician') return { to: '/tech' }
   if (role === 'admin' || n.orderId == null) return null
   if (n.type === 'NEW_MESSAGE') return { chat: n.orderId }
