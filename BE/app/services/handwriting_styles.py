@@ -64,6 +64,8 @@ def describe(session: Session, row: HandwritingStyle, *, with_strokes: bool = Fa
     if with_strokes:
         out["cells"] = [{**{k: v for k, v in c.items()}, "page_no": p.page_no, "rejected": c["cell"] in rejected}
                         for p in pages for c in p.read_result["cells"]]
+        # the box the strokes sit in (x-height units from the baseline): what a reviewer needs to draw them to scale
+        out["box"] = {"box_mm": sheet.BOX, "baseline_mm": sheet.BASELINE, "x_height_mm": sheet.XH_MM}
     return out
 
 

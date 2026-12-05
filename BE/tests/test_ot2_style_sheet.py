@@ -261,6 +261,10 @@ def test_a_customer_builds_a_style_from_the_sheet_and_the_manager_approves_it(cl
     assert _upload(client, cust, sid, 3, photo(3), store).status_code == 200
     d = client.get(f"{API}/styles/{sid}", headers=cust).json()
     assert d["coverage_pct"] == 100.0 and d["issues"] == [] and [p["page_no"] for p in d["pages"]] == [1, 2, 3]
+    cells = client.get(f"{API}/styles/{sid}/cells", headers=cust).json()                     # the customer sees the boxes read
+    assert len(cells) == 194 and all(c["strokes"] for c in cells if c["status"] == "OK")
+    assert {c["page_no"] for c in cells} == {1, 2, 3} and not any(c["rejected"] for c in cells)
+    assert client.get(f"{API}/styles/{sid}/cells", headers=other).status_code == 404
 
     r = client.post(f"{API}/styles/{sid}/submit", headers=cust)
     assert r.status_code == 200 and r.json()["status"] == "PENDING_REVIEW"
@@ -269,6 +273,7 @@ def test_a_customer_builds_a_style_from_the_sheet_and_the_manager_approves_it(cl
 
     m = client.get(f"{API}/manager/styles/{sid}", headers=mgr).json()
     assert len(m["cells"]) == 194 and all(c["strokes"] for c in m["cells"] if c["status"] == "OK")
+    assert m["box"] == {"box_mm": ss.BOX, "baseline_mm": ss.BASELINE, "x_height_mm": ss.XH_MM}
     png = client.get(f"{API}/manager/styles/{sid}/cells/p1c00.png", headers=mgr)
     assert png.status_code == 200 and png.content.startswith(b"\x89PNG")
     b_cells = [c["cell"] for c in m["cells"] if c["char"] == "b"]

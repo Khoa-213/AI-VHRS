@@ -133,6 +133,17 @@ def get_style(style_id: int, svc: Svc) -> StyleDetailOut:
     return _detail(svc, svc.get(style_id))
 
 
+@router.get("/{style_id}/cells", summary="Nét đã đọc của từng ô (ảnh chụp hoặc vẽ trên màn hình), để khách xem bộ chữ của mình")
+def style_cells(style_id: int, svc: Svc) -> list[dict[str, Any]]:
+    """2026-12-05: every box of the pages done so far, as the server read it: {cell, page_no, char, status, strokes,
+    rejected}. `strokes` are in x-height units from the box's printed baseline (y down), as the glyph set keeps them: in mm
+    of the box, x * x_height_mm and y * x_height_mm + baseline_mm (GET /styles/sheet-layout). A photographed page has no
+    strokes of its own to send back otherwise, so without this the customer's boxes stayed empty."""
+    d = svc_mod.describe(svc.s, svc.get(style_id), with_strokes=True)
+    return [{"cell": c["cell"], "page_no": c["page_no"], "char": c["char"], "status": c["status"], "strokes": c["strokes"],
+             "rejected": c["rejected"]} for c in d["cells"]]
+
+
 @router.post("/{style_id}/pages/{page_no}/upload-url", response_model=PageUploadOut, status_code=status.HTTP_201_CREATED,
              summary="Xin URL tải ảnh một trang phiếu", description="PUT ảnh thẳng lên `upload_url`, rồi gọi `confirm`.")
 def page_upload_url(style_id: int, page_no: int, body: PageUploadIn, svc: Svc) -> PageUploadOut:
