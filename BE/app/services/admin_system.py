@@ -61,7 +61,7 @@ def _choice(*options: str) -> Callable[[Any], str]:
 
 
 def _order_types(v: Any) -> list[str]:
-    allowed = {OrderType.OT1_COPY_RESTORE.value, OrderType.OT3_TEMPLATE.value}       # OT-2 stays locked (no AI for it)
+    allowed = {t.value for t in OrderType}      # OT-2 unlocked 2026-12-05 (owner; docs/OT2_LEARNED_STYLE_PLAN.md O4)
     if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
         raise SettingError("phải là danh sách mã loại đơn")
     bad = [x for x in v if x not in allowed]

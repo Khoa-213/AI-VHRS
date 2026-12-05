@@ -983,7 +983,7 @@ Admin: `POST /admin/jobs/run {confirm: true, only?: ["quotation_expiry"|"deposit
 | Bật/tắt tích hợp | `PUT /admin/integrations/{name} {enabled, reason?}`: hiện chỉ `GHN`; còn lại `422 INTEGRATION_NOT_TOGGLEABLE` (khoá và chế độ đặt trên server) |
 | Dashboard hệ thống | `GET /admin/dashboard` → `{database_ms, accounts{by_role{ROLE{STATUS: n}}, new_last_7_days, active_sessions}, robots{total, online, by_status}, integrations[], background_jobs{enabled, interval_seconds, last_run}, notifications{emails_failed_last_24h}}` |
 
-Khoá sửa được và khoảng hợp lệ: `quotation_valid_days` 1–60, `deposit_deadline_days` 1–30, `accept_reminder_days` 1–30 (nhỏ hơn `auto_accept_days`), `auto_accept_days` 2–60, `eta_cancel_threshold_days` 1–60, `max_upload_mb` 1–20, `max_pages_per_order` 1–50, `order_types_enabled` (chỉ `OT1_COPY_RESTORE`, `OT3_TEMPLATE`; OT-2 vẫn khoá), `fallback_shipping_fees` (đủ 3 khoá `FLAT_BOX_A5`, `FLAT_BOX_A4`, `TUBE`, 0–1.000.000đ), `image_retention_days` 30–3650, `photo_purge_enabled` (true = **xoá thật** ảnh khách quá hạn; UI nên hỏi xác nhận).
+Khoá sửa được và khoảng hợp lệ: `quotation_valid_days` 1–60, `deposit_deadline_days` 1–30, `accept_reminder_days` 1–30 (nhỏ hơn `auto_accept_days`), `auto_accept_days` 2–60, `eta_cancel_threshold_days` 1–60, `max_upload_mb` 1–20, `max_pages_per_order` 1–50, `order_types_enabled` (`OT1_COPY_RESTORE`, `OT2_LEARNED_STYLE`, `OT3_TEMPLATE`; OT-2 mở khoá 2026-12-05), `fallback_shipping_fees` (đủ 3 khoá `FLAT_BOX_A5`, `FLAT_BOX_A4`, `TUBE`, 0–1.000.000đ), `image_retention_days` 30–3650, `photo_purge_enabled` (true = **xoá thật** ảnh khách quá hạn; UI nên hỏi xác nhận).
 
 **OT-1 v2 (R4, 2026-11-22):** khoá `ot1_recovery_engine` = `"v2"` (mặc định từ 2026-11-22) | `"v1"` (bộ cũ, để quay lui), giá trị khác → `422 INVALID_SETTING`. Chọn bộ phục dựng ảnh cho phác thảo OT-1 (Staff sinh phác thảo, phác thảo làm việc của khách, xem trước trong studio). Đổi tham số này **không** vẽ lại phác thảo đã có; chỉ các lần sinh sau mới dùng bộ mới. FE Admin hiện như một lựa chọn 2 giá trị.
 
@@ -1373,8 +1373,8 @@ Bộ nét đã duyệt hiện ở `GET /catalog/my-styles` (đã có).
 Ảnh phiếu của bộ nét không chọn lưu (`keep_consent = false`) bị xoá sau `image_retention_days` (90) kể từ lần cập nhật cuối,
 trừ khi đang chờ duyệt (job `photo_purge`); nét đã dò vẫn giữ.
 
-**O3: đơn OT-2 viết bằng bộ nét (2026-11-21, không đổi DB).** Loại đơn OT-2 **vẫn tắt** (`order_types_enabled`) tới khi chủ
-dự án bật; FE có thể làm trước theo đây.
+**O3: đơn OT-2 viết bằng bộ nét (2026-11-21, không đổi DB).** Loại đơn OT-2 **đã bật** trên Supabase ngày 2026-12-05 (`order_types_enabled`, Admin bật / tắt được trong
+Cài đặt hệ thống).
 - Khách chọn bộ nét `APPROVED` của mình (`GET /catalog/my-styles`) và gửi `handwriting_style_id` trong
   `PUT /orders/{id}/inputs/text` (cùng `text_content`, `font_size_mm`, `alignment`, `layout` như OT-3). Đổi bộ nét làm phác
   thảo làm việc cũ thành "cần vẽ lại" như mọi thay đổi đầu vào.
