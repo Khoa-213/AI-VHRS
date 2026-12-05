@@ -39,10 +39,10 @@ function BoxSvg({ lay, strokes }: { lay: SheetLayout; strokes: Stroke[] }) {
 /** A box just written that looks like the letter next to it on the sheet (the backend's `suspects`). */
 interface Slip { cell: string; char: string; like: string }
 
-function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRewrite, onKeep, checking }: {
+function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRewrite, checking }: {
   lay: SheetLayout; cell: SheetCell; strokes: Stroke[]; onChange: (s: Stroke[]) => void
   onPrev: (() => void) | null; onNext: (() => void) | null; onClose: () => void
-  slip: Slip | null; onRewrite: (cell: string) => void; onKeep: (cell: string) => void; checking: boolean
+  slip: Slip | null; onRewrite: (cell: string) => void; checking: boolean
 }) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
@@ -136,7 +136,6 @@ function Pad({ lay, cell, strokes, onChange, onPrev, onNext, onClose, slip, onRe
               {shown.cell !== cell.id && (
                 <button type="button" className="co-btn co-btn--solid co-btn--sm" onClick={() => onRewrite(shown.cell)}>{t('hs.w.pad.rewrite', { char: shown.char })}</button>
               )}
-              <button type="button" className="co-btn co-btn--line co-btn--sm" onClick={() => onKeep(shown.cell)}>{t('hs.w.pad.keep')}</button>
             </div>
           </div>
         )}
@@ -294,7 +293,6 @@ export default function StyleWriter({ id }: { id: number }) {
   // Leaving a box in the pad saves the page behind the customer's back, so a box written for the letter next to it is
   // said at once, in the pad, while they are still writing (not only after the pad is closed).
   const [slip, setSlip] = useState<Slip | null>(null)
-  const kept = useRef<Record<string, string>>({})                 // box -> its strokes when the customer chose to keep it
   const touched = useRef<Set<string>>(new Set())                  // boxes written since their page was last checked
   const leaveBox = async (from: string) => {
     if (!touched.current.has(from)) return
@@ -306,10 +304,12 @@ export default function StyleWriter({ id }: { id: number }) {
       const fresh = await putPage(pg)
       if (!fresh) return
       for (const c of mineNow) touched.current.delete(c)
-      const own = (x: { cell: string }) => kept.current[x.cell] !== JSON.stringify(latest.current.drawn[pg]?.[x.cell] ?? null)
-      const flagged = fresh.suspects.filter((x) => x.pageNo === pg && own(x))
+      // no "keep it": a box written for another letter has to be written again (owner 2026-12-05)
+      const flagged = fresh.suspects.filter((x) => x.pageNo === pg)
       const hit = flagged.find((x) => x.cell === from) ?? flagged.find((x) => mineNow.has(x.cell)) ?? flagged.find((x) => !before.has(x.cell))
-      if (hit) setSlip({ cell: hit.cell, char: hit.char, like: hit.like })
+      // the red block stays until its box is written right (no "keep it"), and goes once it is
+      setSlip((cur) => (hit ? { cell: hit.cell, char: hit.char, like: hit.like }
+        : cur && fresh.suspects.some((x) => x.cell === cur.cell) ? cur : null))
       if (lay) void loadRead(lay)
     } catch (e) {
       setErr(errText(t, orderErrorKey(e)))
@@ -516,8 +516,8 @@ export default function StyleWriter({ id }: { id: number }) {
             {err && <p className="lg-error" role="alert">{err}</p>}
             {editable && (
               <div className="hw-bar">
-                <span className="hw-bar-note">{allDone ? '' : t('hs.w.submitHint')}</span>
-                <button type="button" className="co-btn co-btn--solid" disabled={!allDone || anyDirty || !!busy} onClick={() => void submit()}>
+                <span className="hw-bar-note">{!allDone ? t('hs.w.submitHint') : slips.length ? t('hs.w.slipBlock', { n: slips.length }) : ''}</span>
+                <button type="button" className="co-btn co-btn--solid" disabled={!allDone || anyDirty || !!busy || !!slips.length} onClick={() => void submit()}>
                   {t('hs.w.submit')}
                 </button>
               </div>
@@ -537,7 +537,6 @@ export default function StyleWriter({ id }: { id: number }) {
             onClose={() => { if (pad === padCell.id) goTo(padCell.id, null) }}
             slip={slip && slip.cell !== padCell.id ? slip : null}
             onRewrite={(c) => { setSlip(null); setPad(c) }}
-            onKeep={(c) => { kept.current[c] = JSON.stringify(strokesOf(c)); setSlip(null) }}
             checking={checking > 0}
           />
         )}
