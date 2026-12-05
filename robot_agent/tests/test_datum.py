@@ -115,8 +115,21 @@ class _ReadOnlyRPC:
     """Fake SDK: answers the read calls; any other attribute (motion, enable, I/O, config) fails the test."""
     ALLOWED = {"GetActualTCPNum", "GetActualToolFlangePose", "GetActualTCPPose", "GetActualJointPosDegree", "CloseRPC"}
 
-    def __init__(self):
+    def __init__(self, packets_late: int = 0):
         self.n = 0
+        # the real SDK holds the structure TYPE until the first realtime packet arrives
+        self.late = packets_late
+        self.__dict__["robot_state_pkg"] = type("Uninitialised", (), {}) if packets_late else object()
+
+    def __getattribute__(self, name):
+        if name == "robot_state_pkg":
+            d = object.__getattribute__(self, "__dict__")
+            if d["late"] > 0:
+                d["late"] -= 1
+                if d["late"] == 0:
+                    d["robot_state_pkg"] = object()
+            return d["robot_state_pkg"]
+        return object.__getattribute__(self, name)
 
     def __getattr__(self, name):
         if name not in self.ALLOWED:
@@ -199,3 +212,20 @@ def test_sphere_mounted_anywhere_uses_flange_and_pivot_tcp(tmp_path):
     rep2 = json.loads((tmp_path / "b2.solved.json").read_text(encoding="utf-8"))
     assert rep2["sockets_from"] == "flange"
     assert np.allclose(rep2["block_frame"]["translation_mm"], (380.0, -150.0, 95.4), atol=1e-6)
+
+
+def test_record_waits_for_the_first_state_packet(tmp_path, monkeypatch):
+    """Real FR3 2026-12-04: reading right after connecting failed with '_ctypes.CField' object is not subscriptable."""
+    import vhrs_agent.fairino_robot as fr
+    rpc = _ReadOnlyRPC(packets_late=3)
+    monkeypatch.setattr(fr, "load_sdk", lambda: type("SDK", (), {"RPC": staticmethod(lambda ip: rpc)}))
+    answers = iter([""] * 4 + ["n"] + [""] * 3 + ["n"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    out = tmp_path / "rec.json"
+    assert cb.main(["record", "--repeats", "1", "--out", str(out)]) == 0
+
+
+def test_no_state_packet_gives_a_clear_error():
+    rpc = _ReadOnlyRPC(packets_late=10 ** 9)
+    with pytest.raises(RuntimeError, match="gói trạng thái"):
+        cb._read(rpc, 0.2)

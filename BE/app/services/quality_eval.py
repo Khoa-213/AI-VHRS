@@ -111,6 +111,8 @@ def _sides(q: np.ndarray) -> list[float]:
 def _aspect_ok(q: np.ndarray, sheet_ratio: float) -> bool:
     s = _sides(q)
     r = (s[0] + s[2]) / max(s[1] + s[3], 1e-6)
+    if r <= 1e-6:                                                   # two opposite sides of length 0: a sliver, not a sheet
+        return False
     return abs(np.log(max(r, 1 / r) / sheet_ratio)) <= ASPECT_TOL
 
 
