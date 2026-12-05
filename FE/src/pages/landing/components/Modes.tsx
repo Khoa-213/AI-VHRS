@@ -4,21 +4,72 @@ import Reveal from '../../../components/ui/Reveal'
 import { useReveal } from '../../../hooks/useReveal'
 import { useT } from '../../../i18n'
 import '../modes.css'
+import { LEARNED_PHRASES, SAMPLE_GLYPHS, TEMPLATE_SAMPLE, type Strokes } from './learnedStrokes'
 
 /*
  * The slogan "You hand over your handwriting, the AI learns its strokes and writes what you feel" (owner 2026-12-04:
- * livelier, centred, the two ideas stressed in the hero ring's pink, violet and blue). The heading is two people editing
- * one line: the visitor's cursor sweeps the gradient over their part (`[[...]]` in `lp.modes.title`); the AI's cursor
- * runs a highlighter over its part (`{{...}}`), so the two ideas never look alike. Accents above and below the letters
- * (the tilde of "ữ", the dot of "ọ") stay whole: every painted layer reaches past the line box. The cards have the hero's round corners, tilt toward
- * the pointer and get the site's running border on hover; instead of an icon each one acts out its mode: the sample sheet
- * writes itself, a photo of handwriting is scanned and its strokes traced in ink, a pencil draws a line on a tablet.
+ * livelier, centred, the two ideas stressed in the hero ring's colours). The heading is two people editing one line: the
+ * visitor's cursor sweeps the colour over their part (`[[...]]` in `lp.modes.title`); the AI's cursor runs a highlighter over
+ * its part (`{{...}}`), so the two ideas never look alike. Accents above and below the letters stay whole: every painted
+ * layer reaches past the line box.
+ * Four cards (owner 2026-12-05): the first and widest tells the slogan itself, the learned handwriting (order type OT-2):
+ * the first time the visitor fills in a sample sheet and the AI learns each stroke; every time after, a new message is
+ * written by itself in that hand. Then the three ways to give the words: typed text with a template, a photo of
+ * handwriting, drawing on a tablet. Each card has one soft colour of its own, no gradient (owner 2026-12-05: softer, not
+ * violet). Every letter on the cards is the robot's own strokes (`learnedStrokes.ts`), never a web font.
  */
 
 /** The flag on the typing cursor: "the AI learns its strokes" is the AI's part (owner 2026-12-04). */
 const ROBOT = 'AI'
-/** Sample customer content (AGENTS.md exceptions: stays Vietnamese). */
-const SAMPLE = 'An khang thịnh vượng'
+/** Robot strokes as a drawing: a thin line of the current colour, as the pen writes it. */
+function Ink({ s, className }: { s: Strokes; className?: string }) {
+  return (
+    <svg className={`lp-ink${className ? ` ${className}` : ''}`} viewBox={`-1 -1 ${s.w + 2} ${s.h + 2}`} width={s.w * 4} height={(s.h + 2) * 4}>
+      <path d={s.d} />
+    </svg>
+  )
+}
+
+/** First the sample sheet fills in and the AI learns it; then, again and again, a new message writes itself in that hand. */
+function LearnArt({ on }: { on: boolean }) {
+  const t = useT()
+  const [turn, setTurn] = useState(0)
+  useEffect(() => {
+    if (!on) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setTurn(1); return }
+    let every = 0
+    const first = window.setTimeout(() => {
+      setTurn(1)
+      every = window.setInterval(() => setTurn((n) => n + 1), 3600)
+    }, 3300)
+    return () => { window.clearTimeout(first); window.clearInterval(every) }
+  }, [on])
+  const shown = Math.max(turn, 1)
+  return (
+    <span className="lp-art lp-art--learn" aria-hidden="true">
+      <span className="lp-learn-sheet">
+        <span className="lp-learn-head"><b className="lp-flag lp-flag--you">{t('lp.mode.learn.first')}</b><em>{t('lp.mode.learn.firstNote')}</em></span>
+        <span className="lp-learn-grid">
+          {SAMPLE_GLYPHS.map((g, i) => (
+            <span key={i} className="lp-learn-box" style={{ ['--i' as string]: i }}><Ink s={g} /></span>
+          ))}
+        </span>
+        <span className="lp-learn-bar"><i /></span>
+      </span>
+      <svg className="lp-learn-thread" viewBox="0 0 80 44" width="80" height="44">
+        <path d="M4 34 C22 4 50 2 70 24" pathLength={1} />
+        <path d="M61 23 L71 25 L69 15" pathLength={1} />
+      </svg>
+      <span className="lp-learn-note" data-turn={turn}>
+        <span className="lp-learn-head"><b className="lp-flag lp-flag--ai">{t('lp.mode.learn.next', { n: shown + 1 })}</b><em>{t('lp.mode.learn.nextNote')}</em></span>
+        <span key={turn} className="lp-learn-line">
+          <Ink s={LEARNED_PHRASES[(shown - 1) % LEARNED_PHRASES.length]} />
+          <i className="lp-learn-nib" />
+        </span>
+      </span>
+    </span>
+  )
+}
 
 /** Cursive-looking scribble along a line, made of loops: not letters, only the look of a handwritten line. */
 function scribble(x0: number, x1: number, y: number, seed: number): string {
@@ -41,6 +92,7 @@ const PHOTO_LINES = [scribble(22, 128, 62, 7), scribble(22, 118, 90, 31), scribb
 const SIGNATURE = 'M18 104 C30 70 46 44 56 60 C64 74 44 116 36 100 C28 84 72 52 88 66 C98 76 86 98 98 94 C110 90 114 64 128 72 C138 78 128 98 142 94 C156 90 160 70 176 76 C186 80 186 94 214 84'
 
 function UploadArt() {
+  // The scan is the AI reading the photo: its cursor rides the scan line, its ink is the card's colour.
   return (
     <span className="lp-art lp-art--photo" aria-hidden="true">
       <svg viewBox="0 0 150 170" width="150" height="170">
@@ -48,7 +100,7 @@ function UploadArt() {
           <linearGradient id="lp-scan" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#fff" stopOpacity="0" />
             <stop offset=".85" stopColor="#fff" stopOpacity=".7" />
-            <stop offset="1" stopColor="#ff5b3a" stopOpacity=".9" />
+            <stop offset="1" style={{ stopColor: 'var(--tone)' }} />
           </linearGradient>
         </defs>
         <rect x="4" y="4" width="142" height="162" rx="3" className="lp-photo-frame" />
@@ -57,11 +109,13 @@ function UploadArt() {
         {PHOTO_LINES.map((d, i) => <path key={i} d={d} pathLength={1} className="lp-photo-trace" style={{ animationDelay: `${0.5 + i * 0.35}s` }} />)}
         <rect x="12" y="12" width="126" height="16" className="lp-photo-scan" />
       </svg>
+      <span className="lp-photo-flag"><b className="lp-flag lp-flag--ai">{ROBOT}</b></span>
     </span>
   )
 }
 
-function DrawArt() {
+function DrawArt({ you }: { you: string }) {
+  // On the tablet it is the visitor who draws: the nib carries their flag, the stroke the card's colour.
   return (
     <span className="lp-art lp-art--tablet" aria-hidden="true">
       <svg viewBox="0 0 232 150" width="232" height="150">
@@ -69,7 +123,7 @@ function DrawArt() {
         <rect x="10" y="10" width="212" height="130" rx="9" className="lp-tab-screen" />
         <path d={SIGNATURE} pathLength={1} className="lp-tab-ink" />
       </svg>
-      <span className="lp-tab-nib" style={{ offsetPath: `path('${SIGNATURE}')` } as CSSProperties} />
+      <span className="lp-tab-nib" style={{ offsetPath: `path('${SIGNATURE}')` } as CSSProperties}><b className="lp-flag lp-flag--you">{you}</b></span>
     </span>
   )
 }
@@ -102,9 +156,9 @@ function Title({ text, you }: { text: string; you: string }) {
   )
 }
 
-const MODES = ['text', 'upload', 'draw'] as const
+const MODES = ['learn', 'text', 'upload', 'draw'] as const
 
-function ModeCard({ mode, lead, delay }: { mode: (typeof MODES)[number]; lead: boolean; delay: number }) {
+function ModeCard({ mode, lead, delay, on }: { mode: (typeof MODES)[number]; lead: boolean; delay: number; on: boolean }) {
   const t = useT()
   const ref = useRef<HTMLAnchorElement>(null)
   const raf = useRef(0)
@@ -130,9 +184,12 @@ function ModeCard({ mode, lead, delay }: { mode: (typeof MODES)[number]; lead: b
   }
   return (
     <Reveal className={`lp-mode-cell lp-mode-cell--${mode}${lead ? ' lp-mode-cell--lead' : ''}`} delay={delay} dur=".8s">
-      <a ref={ref} href={`${ORDER_HREF}#mode=${mode}`} className={`lp-mode-card lp-mode-card--${mode}`} onPointerMove={tilt} onPointerLeave={rest}>
+      <a ref={ref} href={mode === 'learn' ? ORDER_HREF : `${ORDER_HREF}#mode=${mode}`} className={`lp-mode-card lp-mode-card--${mode}`} onPointerMove={tilt} onPointerLeave={rest}>
         <span className="lp-mode-glow" aria-hidden="true" />
-        <span className="lp-mode-num vh-mono" aria-hidden="true">{String(MODES.indexOf(mode) + 1).padStart(2, '0')}</span>
+        <span className="lp-mode-top">
+          <span className="lp-mode-num" aria-hidden="true">{String(MODES.indexOf(mode) + 1).padStart(2, '0')}</span>
+          <span className="lp-mode-tag"><b className="lp-flag lp-flag--you">{t(`lp.mode.${mode}.tag`)}</b></span>
+        </span>
         <div className="lp-mode-body">
           <h3>{t(`lp.mode.${mode}.title`)}</h3>
           <p>{t(`lp.mode.${mode}.copy`)}</p>
@@ -140,14 +197,15 @@ function ModeCard({ mode, lead, delay }: { mode: (typeof MODES)[number]; lead: b
         {mode === 'text' && (
           <div className="lp-sample" aria-hidden="true">
             <span className="lp-sample-line">
-              <span className="lp-sample-ink">{SAMPLE}</span>
-              <i className="lp-sample-nib" />
+              <Ink s={TEMPLATE_SAMPLE} className="lp-sample-ink" />
+              <i className="lp-sample-nib"><b className="lp-flag lp-flag--ai">{ROBOT}</b></i>
             </span>
           </div>
         )}
+        {mode === 'learn' && <LearnArt on={on} />}
         {mode === 'upload' && <UploadArt />}
-        {mode === 'draw' && <DrawArt />}
-        <span className="lp-mode-link">{t(`lp.mode.${mode}.link`)}</span>
+        {mode === 'draw' && <DrawArt you={t('lp.modes.you')} />}
+        <span className="lp-mode-link"><span>{t(`lp.mode.${mode}.link`)}</span></span>
       </a>
     </Reveal>
   )
@@ -174,7 +232,7 @@ export default function Modes() {
         </Reveal>
 
         <div className="lp-mode-grid">
-          {MODES.map((m, i) => <ModeCard key={m} mode={m} lead={i === 0} delay={i * 0.12} />)}
+          {MODES.map((m, i) => <ModeCard key={m} mode={m} lead={i === 0} delay={i * 0.1} on={seen} />)}
         </div>
       </div>
     </section>

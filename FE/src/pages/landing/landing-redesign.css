@@ -87,15 +87,16 @@
 /* ---------- hero ---------- */
 .lp-hero{--hp:0;position:relative;overflow:hidden;isolation:isolate;min-height:calc(100dvh - clamp(16px,2.2vw,32px));padding:0;display:block}
 .lp-halo{position:absolute;z-index:0;left:50%;top:48%;width:min(40vw,540px);aspect-ratio:1;translate:-50% -50%;border-radius:50%;pointer-events:none;
-  background:conic-gradient(from 0deg,rgba(242,145,174,0),rgba(242,145,174,.5),rgba(173,131,245,.45),rgba(114,157,255,.4),rgba(242,145,174,0));
+  background:conic-gradient(from 0deg,rgba(214,176,188,0),rgba(214,176,188,.5),rgba(176,166,204,.45),rgba(156,172,202,.4),rgba(214,176,188,0));
   -webkit-mask:radial-gradient(farthest-side,transparent 93%,#000 94.5%,#000 97%,transparent 100%);mask:radial-gradient(farthest-side,transparent 93%,#000 94.5%,#000 97%,transparent 100%);
   filter:blur(2px);opacity:0;animation:lp-halo-in 1.6s ease .5s forwards,lp-spin 24s linear infinite;
   transform:scale(calc(1 + var(--hp) * .5))}
-/* A light runs round the ring, faster than the ring turns (owner 2026-12-04: the purple ring back, with a light going round). */
+/* A light runs round the ring, faster than the ring turns (owner 2026-12-04: the ring back, with a light going round). Its
+   pink, violet and blue have grey mixed in (owner 2026-12-05: no deep violet). */
 .lp-halo::after{content:"";position:absolute;inset:0;border-radius:50%;
-  background:conic-gradient(from 0deg,transparent 0deg 250deg,rgba(173,131,245,.35) 290deg,rgba(242,145,174,.85) 330deg,#fff 352deg,transparent 358deg);
+  background:conic-gradient(from 0deg,transparent 0deg 250deg,rgba(176,166,204,.35) 290deg,rgba(214,176,188,.8) 330deg,#fff 352deg,transparent 358deg);
   animation:lp-spin 3.2s linear infinite}
-:root[data-theme="light"] .lp-halo::after{background:conic-gradient(from 0deg,transparent 0deg 250deg,rgba(114,157,255,.35) 290deg,rgba(173,131,245,.8) 330deg,#7a4fe0 352deg,transparent 358deg)}
+:root[data-theme="light"] .lp-halo::after{background:conic-gradient(from 0deg,transparent 0deg 250deg,rgba(120,138,170,.3) 290deg,rgba(130,120,160,.7) 330deg,#6f6a80 352deg,transparent 358deg)}
 @keyframes lp-halo-in{to{opacity:.6}}
 @keyframes lp-spin{to{rotate:360deg}}
 
