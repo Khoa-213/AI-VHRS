@@ -58,17 +58,22 @@ def describe(session: Session, row: HandwritingStyle, *, with_strokes: bool = Fa
     pages = page_results(session, row.id)
     rejected = set(row.rejected_samples or [])
     s = sheet.summary([p.read_result for p in pages], rejected)
+    like = sheet.misplaced([p.read_result for p in pages], rejected)
+    page_of = {c["cell"]: (p.page_no, c["char"]) for p in pages for c in p.read_result["cells"]}
     out = {"id": row.id, "owner_id": row.owner_id, "name": row.name, "status": row.status, "sheet_version": row.sheet_version,
            "right_to_use_confirmed": row.right_to_use_confirmed, "keep_consent": row.keep_consent,
            "coverage_pct": float(row.coverage_pct) if row.coverage_pct is not None else s["coverage_pct"],
            "missing": s["missing"], "issues": s["issues"], "review_note": row.review_note,
-           "rejected_samples": sorted(rejected), "submitted_at": row.submitted_at, "approved_at": row.approved_at,
+           "rejected_samples": sorted(rejected),
+           # boxes that look written for the character next to them (a slip along the sheet): a warning, not blocking
+           "suspects": [{"cell": k, "page_no": page_of[k][0], "char": page_of[k][1], "like": v} for k, v in sorted(like.items())], "submitted_at": row.submitted_at, "approved_at": row.approved_at,
            "created_at": row.created_at, "pages_total": sheet.pages(),
            "pages": [{"page_no": p.page_no, "uploaded_at": p.uploaded_at,
                       "cells": {k: sum(1 for c in p.read_result["cells"] if c["status"] == k)
                                 for k in ("OK", "EMPTY", "OVERFLOW", "NOISY", "MARKS_UNCLEAR", "INCOMPLETE")}} for p in pages]}
     if with_strokes:
-        out["cells"] = [{**{k: v for k, v in c.items()}, "page_no": p.page_no, "rejected": c["cell"] in rejected}
+        out["cells"] = [{**{k: v for k, v in c.items()}, "page_no": p.page_no, "rejected": c["cell"] in rejected,
+                         "like": like.get(c["cell"])}
                         for p in pages for c in p.read_result["cells"]]
         # the box the strokes sit in (x-height units from the baseline): what a reviewer needs to draw them to scale
         out["box"] = {"box_mm": sheet.BOX, "baseline_mm": sheet.BASELINE, "x_height_mm": sheet.XH_MM}

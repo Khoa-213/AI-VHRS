@@ -57,6 +57,9 @@ class StyleDetailOut(BaseModel):
     issues: list[dict[str, Any]]
     review_note: str | None
     rejected_samples: list[str] = []            # boxes ("p1c07") or marks ("p3c32:acute") the Manager dropped
+    suspects: list[dict[str, Any]] = Field(default_factory=list, description=(
+        "2026-12-05: boxes that look written for the character printed next to them (the writer slipped a box): "
+        "{cell, page_no, char, like}. A warning while the style can still be written again; it does not block submit."))
     submitted_at: datetime | None
     approved_at: datetime | None
     created_at: datetime
@@ -145,7 +148,7 @@ def style_cells(style_id: int, svc: Svc) -> list[dict[str, Any]]:
     strokes of its own to send back otherwise, so without this the customer's boxes stayed empty."""
     d = svc_mod.describe(svc.s, svc.get(style_id), with_strokes=True)
     return [{"cell": c["cell"], "page_no": c["page_no"], "char": c["char"], "status": c["status"], "strokes": c["strokes"],
-             "rejected": c["rejected"]} for c in d["cells"]]
+             "rejected": c["rejected"], "like": c["like"]} for c in d["cells"]]
 
 
 class PreviewIn(BaseModel):
