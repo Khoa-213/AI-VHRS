@@ -13,6 +13,10 @@ import '../modes.css'
  * (the tilde of "ữ", the dot of "ọ") stay whole: every painted layer reaches past the line box. The cards have the hero's round corners, tilt toward
  * the pointer and get the site's running border on hover; instead of an icon each one acts out its mode: the sample sheet
  * writes itself, a photo of handwriting is scanned and its strokes traced in ink, a pencil draws a line on a tablet.
+ * The cards speak the slogan's language (owner 2026-12-04: they were plain and did not match it): each has one of its
+ * colours (pink, violet, blue) as a drifting aura, a big gradient number and a link pill; a "you" flag like the heading's
+ * cursor says what the visitor does, and the moving pens carry the same flags: AI writes the sample and reads the photo,
+ * the visitor draws on the tablet.
  */
 
 /** The flag on the typing cursor: "the AI learns its strokes" is the AI's part (owner 2026-12-04). */
@@ -41,6 +45,7 @@ const PHOTO_LINES = [scribble(22, 128, 62, 7), scribble(22, 118, 90, 31), scribb
 const SIGNATURE = 'M18 104 C30 70 46 44 56 60 C64 74 44 116 36 100 C28 84 72 52 88 66 C98 76 86 98 98 94 C110 90 114 64 128 72 C138 78 128 98 142 94 C156 90 160 70 176 76 C186 80 186 94 214 84'
 
 function UploadArt() {
+  // The scan is the AI reading the photo: its cursor rides the scan line, its ink is the highlighter's violet and blue.
   return (
     <span className="lp-art lp-art--photo" aria-hidden="true">
       <svg viewBox="0 0 150 170" width="150" height="170">
@@ -48,7 +53,11 @@ function UploadArt() {
           <linearGradient id="lp-scan" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#fff" stopOpacity="0" />
             <stop offset=".85" stopColor="#fff" stopOpacity=".7" />
-            <stop offset="1" stopColor="#ff5b3a" stopOpacity=".9" />
+            <stop offset="1" style={{ stopColor: 'var(--g2)' }} />
+          </linearGradient>
+          <linearGradient id="lp-trace-g" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" style={{ stopColor: 'var(--g2)' }} />
+            <stop offset="1" style={{ stopColor: 'var(--g3)' }} />
           </linearGradient>
         </defs>
         <rect x="4" y="4" width="142" height="162" rx="3" className="lp-photo-frame" />
@@ -57,19 +66,27 @@ function UploadArt() {
         {PHOTO_LINES.map((d, i) => <path key={i} d={d} pathLength={1} className="lp-photo-trace" style={{ animationDelay: `${0.5 + i * 0.35}s` }} />)}
         <rect x="12" y="12" width="126" height="16" className="lp-photo-scan" />
       </svg>
+      <span className="lp-photo-flag"><b className="lp-flag lp-flag--ai">{ROBOT}</b></span>
     </span>
   )
 }
 
-function DrawArt() {
+function DrawArt({ you }: { you: string }) {
+  // On the tablet it is the visitor who draws: the nib carries their flag, the stroke the slogan's pink and violet.
   return (
     <span className="lp-art lp-art--tablet" aria-hidden="true">
       <svg viewBox="0 0 232 150" width="232" height="150">
+        <defs>
+          <linearGradient id="lp-tab-g" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" style={{ stopColor: 'var(--g1)' }} />
+            <stop offset="1" style={{ stopColor: 'var(--g2)' }} />
+          </linearGradient>
+        </defs>
         <rect x="2" y="2" width="228" height="146" rx="16" className="lp-tab-body" />
         <rect x="10" y="10" width="212" height="130" rx="9" className="lp-tab-screen" />
         <path d={SIGNATURE} pathLength={1} className="lp-tab-ink" />
       </svg>
-      <span className="lp-tab-nib" style={{ offsetPath: `path('${SIGNATURE}')` } as CSSProperties} />
+      <span className="lp-tab-nib" style={{ offsetPath: `path('${SIGNATURE}')` } as CSSProperties}><b className="lp-flag lp-flag--you">{you}</b></span>
     </span>
   )
 }
@@ -131,8 +148,12 @@ function ModeCard({ mode, lead, delay }: { mode: (typeof MODES)[number]; lead: b
   return (
     <Reveal className={`lp-mode-cell lp-mode-cell--${mode}${lead ? ' lp-mode-cell--lead' : ''}`} delay={delay} dur=".8s">
       <a ref={ref} href={`${ORDER_HREF}#mode=${mode}`} className={`lp-mode-card lp-mode-card--${mode}`} onPointerMove={tilt} onPointerLeave={rest}>
+        <span className="lp-mode-aura" aria-hidden="true" />
         <span className="lp-mode-glow" aria-hidden="true" />
-        <span className="lp-mode-num vh-mono" aria-hidden="true">{String(MODES.indexOf(mode) + 1).padStart(2, '0')}</span>
+        <span className="lp-mode-top">
+          <span className="lp-mode-num" aria-hidden="true">{String(MODES.indexOf(mode) + 1).padStart(2, '0')}</span>
+          <span className="lp-mode-tag"><b className="lp-flag lp-flag--you">{t(`lp.mode.${mode}.tag`)}</b></span>
+        </span>
         <div className="lp-mode-body">
           <h3>{t(`lp.mode.${mode}.title`)}</h3>
           <p>{t(`lp.mode.${mode}.copy`)}</p>
@@ -141,13 +162,13 @@ function ModeCard({ mode, lead, delay }: { mode: (typeof MODES)[number]; lead: b
           <div className="lp-sample" aria-hidden="true">
             <span className="lp-sample-line">
               <span className="lp-sample-ink">{SAMPLE}</span>
-              <i className="lp-sample-nib" />
+              <i className="lp-sample-nib"><b className="lp-flag lp-flag--ai">{ROBOT}</b></i>
             </span>
           </div>
         )}
         {mode === 'upload' && <UploadArt />}
-        {mode === 'draw' && <DrawArt />}
-        <span className="lp-mode-link">{t(`lp.mode.${mode}.link`)}</span>
+        {mode === 'draw' && <DrawArt you={t('lp.modes.you')} />}
+        <span className="lp-mode-link"><span>{t(`lp.mode.${mode}.link`)}</span></span>
       </a>
     </Reveal>
   )
