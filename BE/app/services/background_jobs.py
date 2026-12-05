@@ -209,6 +209,8 @@ def _purge_style_pages(session: Session, ids: list[int], storage: ObjectStorage)
             continue
         try:
             storage.delete(row.file_url)
+            if (row.read_result.get("photo") or {}).get("path"):    # the photo kept by a page written again (2026-12-05)
+                storage.delete(row.read_result["photo"]["path"])
         except Exception:                                   # noqa: BLE001 - try again next run
             log.exception("purge: could not delete style page %s", pid)
             session.rollback()

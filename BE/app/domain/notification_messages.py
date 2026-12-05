@@ -142,9 +142,18 @@ CATALOG: dict[str, _T] = {
                        lambda p: f"{p.get('by')} đã đổi \"{p.get('label')}\" thành {p.get('value')}. Lý do: {p.get('reason') or 'không ghi'}."),
     "MESSAGE": ("NEW_MESSAGE", None, False, True, lambda p: f"Tin nhắn mới về đơn {p['code']}",
                 lambda p: f"Bạn có tin nhắn mới về đơn {p['code']}."),
+    # ---- OT-2 handwriting styles (2026-12-05): no order; msg_code tells the FE to open My handwriting / the review
+    "STYLE_APPROVED": ("SYSTEM", "STYLE_OK", True, False, lambda p: f"Bộ nét \"{p.get('name')}\" đã được duyệt",
+                       lambda p: f"Xưởng đã duyệt bộ nét \"{p.get('name')}\" ({p.get('coverage')}% chữ). Khi tạo đơn, chọn nó ở mục "
+                                 f"\"Viết bằng\" để robot viết bằng chính nét chữ của bạn."),
+    "STYLE_REJECTED": ("SYSTEM", "STYLE_NO", True, False, lambda p: f"Bộ nét \"{p.get('name')}\" cần viết lại",
+                       lambda p: f"Xưởng chưa nhận bộ nét \"{p.get('name')}\": {p.get('reason')}. Mở bộ nét để sửa các ô "
+                                 f"được nêu rồi gửi lại."),
     # ---- workshop staff (in-app only)
     "MESSAGE_UNCLAIMED": ("NEW_MESSAGE", None, False, True, lambda p: f"Tin nhắn ở đơn chưa có Staff: {p['code']}",
                           lambda p: f"Khách của đơn {p['code']} nhắn tin nhưng đơn chưa có Staff phụ trách."),
+    "STYLE_SUBMITTED": ("SYSTEM", "STYLE_SUB", False, False, lambda p: f"Bộ nét mới chờ duyệt: {p.get('name')}",
+                        lambda p: f"Khách vừa gửi bộ nét \"{p.get('name')}\" ({p.get('coverage')}% chữ). Xem ở Danh mục > Bộ nét."),
     # msg_code REFUND_DUE: the one workshop notification that opens the refunds desk; every other one opens the order
     "ORPHAN_TO_REFUND": ("PAYMENT", "REFUND_DUE", False, False, lambda p: f"Cần hoàn tiền đơn {p['code']}",
                          lambda p: f"Đơn {p['code']} nhận {money(p.get('amount'))} qua một giao dịch không còn hiệu lực. Khoản này "

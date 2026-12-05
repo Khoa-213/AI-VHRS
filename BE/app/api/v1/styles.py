@@ -56,6 +56,7 @@ class StyleDetailOut(BaseModel):
     missing: list[str]
     issues: list[dict[str, Any]]
     review_note: str | None
+    rejected_samples: list[str] = []            # boxes ("p1c07") or marks ("p3c32:acute") the Manager dropped
     submitted_at: datetime | None
     approved_at: datetime | None
     created_at: datetime
@@ -90,6 +91,9 @@ class DrawnCellIn(BaseModel):
     strokes: list[list[list[float]]] = Field(default_factory=list, description=(
         "Each stroke its points [x, y] in mm from the box's top-left (a third value, e.g. pressure, is ignored); the box "
         "is `box_mm` square, the baseline `baseline_mm` under its top (GET /styles/sheet-layout)."))
+    traced: bool = Field(default=False, description=(
+        "2026-12-05: the box was read from a photo of this page and not written again on the screen (the FE sends the read "
+        "boxes along when one box of a photographed page is written again): its strokes are not in the writer's order."))
 
 
 class DrawnPageIn(BaseModel):
@@ -144,6 +148,17 @@ def style_cells(style_id: int, svc: Svc) -> list[dict[str, Any]]:
              "rejected": c["rejected"]} for c in d["cells"]]
 
 
+class PreviewIn(BaseModel):
+    text: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/{style_id}/preview", summary="Viết thử một câu bằng bộ nét (các ô đã đọc, trừ mẫu bị loại)")
+def style_preview(style_id: int, body: PreviewIn, svc: Svc) -> dict[str, Any]:
+    """2026-12-05: {text, missing, width_mm, height_mm, strokes: [[[x, y], ...], ...]} in mm of the written block. Characters
+    the style cannot write yet are left out and listed in `missing`."""
+    return svc_mod.preview(svc.s, svc.get(style_id), body.text)
+
+
 @router.post("/{style_id}/pages/{page_no}/upload-url", response_model=PageUploadOut, status_code=status.HTTP_201_CREATED,
              summary="Xin URL tải ảnh một trang phiếu", description="PUT ảnh thẳng lên `upload_url`, rồi gọi `confirm`.")
 def page_upload_url(style_id: int, page_no: int, body: PageUploadIn, svc: Svc) -> PageUploadOut:
@@ -178,6 +193,12 @@ def page_drawn_get(style_id: int, page_no: int, svc: Svc) -> DrawnPageOut | None
 @router.post("/{style_id}/submit", response_model=StyleDetailOut, summary="Gửi bộ nét cho xưởng duyệt")
 def submit_style(style_id: int, svc: Svc) -> StyleDetailOut:
     return _detail(svc, svc.submit(style_id))
+
+
+@router.post("/{style_id}/revise", response_model=StyleDetailOut, status_code=status.HTTP_201_CREATED,
+             summary="Sửa lại bộ nét: bị từ chối thì mở lại; đã duyệt thì tạo bản sửa chép các trang")
+def revise_style(style_id: int, svc: Svc) -> StyleDetailOut:
+    return _detail(svc, svc.revise(style_id))
 
 
 @router.delete("/{style_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Xoá bộ nét và ảnh phiếu")
