@@ -33,7 +33,7 @@ def test_admin_reads_and_writes_system_parameters(client):
             "order_types_enabled", "fallback_shipping_fees"} <= set(s)
     before = _sql("select value::text from system_settings where key='max_pages_per_order'")
     bad = [("max_pages_per_order", 0), ("max_pages_per_order", "5"), ("max_pages_per_order", True),
-           ("max_upload_mb", 50), ("photo_purge_enabled", "yes"), ("order_types_enabled", ["OT2_LEARNED_STYLE"]),
+           ("max_upload_mb", 50), ("photo_purge_enabled", "yes"), ("order_types_enabled", ["OT9_UNKNOWN"]),
            ("fallback_shipping_fees", {"FLAT_BOX_A4": 1}), ("accept_reminder_days", s["auto_accept_days"]["value"])]
     for key, value in bad:
         r = client.put(f"{A}/settings/{key}", headers=admin, json={"value": value})
