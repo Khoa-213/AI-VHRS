@@ -2,11 +2,7 @@ import { useState } from 'react'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
-import {
-  PEN_CATEGORIES, TEMPLATE_KINDS, adminRobots, adminTemplates, createRobot, createTemplate, patchRobot,
-  patchTemplate, priceVersions, savePrice, templateFonts,
-  type AdminRobot, type FontOption, type PenCategory, type PriceList,
-} from '../../services/manage'
+import { adminRobots, adminTemplates, createRobot, createTemplate, deleteTemplate, patchRobot, patchTemplate, PEN_CATEGORIES, priceVersions, savePrice, TEMPLATE_KINDS, templateFonts, type AdminRobot, type FontOption, type PenCategory, type PriceList } from '../../services/manage'
 import { orderErrorKey } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import { ErrorLine, decOnly, intOnly, useRun } from './catalogKit'
@@ -93,6 +89,7 @@ function Templates() {
             <div className="mg-row">
               <span className="mg-name"><b>{x.name}</b><small>{x.code} · {t(`tpl.${x.kind}`)} · {x.fontUri}</small></span>
               <label className="wk-check"><input type="checkbox" checked={x.active} disabled={busy} onChange={(e) => void run(() => patchTemplate(x.id, { is_active: e.target.checked }))} /> {t('mg.active')}</label>
+              <button className="vh-link mt-del" disabled={busy} onClick={() => { if (window.confirm(t('mg.delAsk', { name: x.name }))) void run(() => deleteTemplate(x.id)) }}>{t('mg.del')}</button>
             </div>
           </li>
         ))}

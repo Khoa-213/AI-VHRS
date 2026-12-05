@@ -283,6 +283,9 @@ body:has(.ws){background:#ebe9e4}
 .ws .mt-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .ws .mt-head h3{margin:0;font-size:20px;font-weight:600}
 .ws .mt-head .sd-sub{margin:4px 0 0}
+.ws .mt-head-acts{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ws .mt-del{color:var(--t5)}
+.ws .mt-del:hover:not(:disabled){color:var(--err,#c0392b)}
 .ws .mt-facts{display:flex;flex-wrap:wrap;gap:12px}
 .ws .mt-fact{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:16px;background:var(--field);font-size:12px;color:var(--ink3);flex:1 1 200px}
 .ws .mt-fact-row{display:flex;align-items:center;gap:10px}

@@ -2,11 +2,7 @@ import { MagnifyingGlass, Plus, Warning } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import { useT } from '../../i18n'
-import {
-  PEN_CATEGORIES, PEN_NO_PRESET, SURFACES, adminCompat, adminInks, adminPapers, adminPens, createInk, createPaper, createPen, patchInk,
-  patchPaper, patchPen, setCompat, stockInk, stockPaper, stockPen,
-  type AdminInk, type AdminPaper, type AdminPen, type PenCategory,
-} from '../../services/manage'
+import { adminCompat, adminInks, adminPapers, adminPens, createInk, createPaper, createPen, deleteInk, deletePaper, deletePen, patchInk, patchPaper, patchPen, PEN_CATEGORIES, PEN_NO_PRESET, setCompat, stockInk, stockPaper, stockPen, SURFACES, type AdminInk, type AdminPaper, type AdminPen, type PenCategory } from '../../services/manage'
 import { orderErrorKey } from '../../services/orders'
 import { ErrorLine, StockForm, decOnly, intOnly, useRun } from './catalogKit'
 import SheetFields from './SheetFields'
@@ -149,8 +145,8 @@ export default function Materials() {
       <section className="wk-block mt-detail">
         {sel === 'new' && kind === 'paper' && <NewPaper c={c} onDone={(id) => setSel(id)} onCancel={() => setSel(null)} />}
         {sel === 'new' && kind === 'pen' && <NewPen c={c} onDone={(id) => setSel(id)} onCancel={() => setSel(null)} />}
-        {paper && <PaperDetail key={paper.id} c={c} paper={paper} />}
-        {pen && <PenDetail key={pen.id} c={c} pen={pen} />}
+        {paper && <PaperDetail key={paper.id} c={c} paper={paper} onDeleted={() => setSel(null)} />}
+        {pen && <PenDetail key={pen.id} c={c} pen={pen} onDeleted={() => setSel(null)} />}
         {sel === null && <p className="mt-empty">{t('mg.m.pick')}</p>}
       </section>
     </div>
@@ -167,9 +163,11 @@ function InkDots({ inks }: { inks: AdminInk[] }) {
 }
 
 /** Name, price or surcharge, stock and the active switch of one paper or pen. */
-function Head({ name, sub, active, onActive, price, onPrice, priceLabel, stock, onStock, busy }: {
+function Head({ name, sub, active, onActive, price, onPrice, priceLabel, stock, onStock, busy, onDelete }: {
   name: string; sub: string; active: boolean; onActive: (v: boolean) => void; price: number; onPrice: (v: number) => void; priceLabel: string
   stock: number; onStock: (c: Parameters<typeof stockPaper>[1]) => void; busy: boolean
+  /** Removes the row for good; the backend refuses (IN_USE) once an order, receipt or profile points at it. */
+  onDelete: () => void
 }) {
   const t = useT()
   const [value, setValue] = useState(String(price))
@@ -181,7 +179,10 @@ function Head({ name, sub, active, onActive, price, onPrice, priceLabel, stock, 
           <h3>{name}</h3>
           <p className="sd-sub">{sub}</p>
         </div>
-        <label className="wk-check"><input type="checkbox" checked={active} disabled={busy} onChange={(e) => onActive(e.target.checked)} /> {t('mg.active')}</label>
+        <span className="mt-head-acts">
+          <label className="wk-check"><input type="checkbox" checked={active} disabled={busy} onChange={(e) => onActive(e.target.checked)} /> {t('mg.active')}</label>
+          <button className="vh-link mt-del" disabled={busy} onClick={() => { if (window.confirm(t('mg.delAsk', { name }))) onDelete() }}>{t('mg.del')}</button>
+        </span>
       </header>
       <div className="mt-facts">
         <label className="mt-fact">
@@ -206,7 +207,7 @@ function Head({ name, sub, active, onActive, price, onPrice, priceLabel, stock, 
 
 // ---------- paper ----------
 
-function PaperDetail({ c, paper }: { c: Ctx; paper: AdminPaper }) {
+function PaperDetail({ c, paper, onDeleted }: { c: Ctx; paper: AdminPaper; onDeleted: () => void }) {
   const t = useT()
   const { busy, err, run } = useRun(() => void c.reload())
   const on = c.pensOf(paper.id)
@@ -218,6 +219,7 @@ function PaperDetail({ c, paper }: { c: Ctx; paper: AdminPaper }) {
         active={paper.active} onActive={(v) => void run(() => patchPaper(paper.id, { is_active: v }))}
         price={paper.unitPrice} priceLabel={t('mg.price')} onPrice={(v) => void run(() => patchPaper(paper.id, { unit_price: v }))}
         stock={paper.stock} onStock={(s) => void run(() => stockPaper(paper.id, s))}
+        onDelete={() => void run(() => deletePaper(paper.id)).then((ok) => ok && onDeleted())}
       />
       {c.paperIssue(paper) && <p className="wk-warn" role="status">{t('mg.m.warnPaper')}</p>}
       <PaperSheet paper={paper} busy={busy} onSave={(b) => run(() => patchPaper(paper.id, b))} />
@@ -355,7 +357,7 @@ function NewPaper({ c, onDone, onCancel }: { c: Ctx; onDone: (id: number) => voi
 
 // ---------- pen ----------
 
-function PenDetail({ c, pen }: { c: Ctx; pen: AdminPen }) {
+function PenDetail({ c, pen, onDeleted }: { c: Ctx; pen: AdminPen; onDeleted: () => void }) {
   const t = useT()
   const { busy, err, run } = useRun(() => void c.reload())
   const on = c.papersOf(pen.id)
@@ -370,6 +372,7 @@ function PenDetail({ c, pen }: { c: Ctx; pen: AdminPen }) {
         active={pen.active} onActive={(v) => void run(() => patchPen(pen.id, { is_active: v }))}
         price={pen.surcharge} priceLabel={t('mg.surcharge')} onPrice={(v) => void run(() => patchPen(pen.id, { surcharge: v }))}
         stock={pen.stock} onStock={(s) => void run(() => stockPen(pen.id, s))}
+        onDelete={() => void run(() => deletePen(pen.id)).then((ok) => ok && onDeleted())}
       />
       {c.penIssue(pen) && <p className="wk-warn" role="status">{t(noPaper ? 'mg.m.warnPenPaper' : 'mg.m.warnPenInk')}</p>}
       {pen.presetForce && (
@@ -432,6 +435,7 @@ function InkRow({ ink, busy, run }: { ink: AdminInk; busy: boolean; run: ReturnT
         <span className="vh-mono mg-stock">{t('mg.inStock', { n: ink.stock })}</span>
         <button className="vh-link" onClick={() => setStockOpen(!stockOpen)}>{t('mg.m.adjust')}</button>
         <label className="wk-check"><input type="checkbox" checked={ink.active} disabled={busy} onChange={(e) => void run(() => patchInk(ink.id, { is_active: e.target.checked }))} /> {t('mg.active')}</label>
+        <button className="vh-link mt-del" disabled={busy} onClick={() => { if (window.confirm(t('mg.delAsk', { name: ink.name }))) void run(() => deleteInk(ink.id)) }}>{t('mg.del')}</button>
       </div>
       {stockOpen && <StockForm busy={busy} onCancel={() => setStockOpen(false)} onSend={(s) => void run(() => stockInk(ink.id, s)).then((ok) => ok && setStockOpen(false))} />}
     </li>
