@@ -1,0 +1,60 @@
+name: Yêu cầu thay đổi (change request)
+description: Thêm, bớt hoặc đổi một hành vi đã chốt.
+title: "[CR] "
+labels: ["change-request", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Yêu cầu chỉ được làm khi có nhãn `cr: approved`. Người phụ trách phần bị ảnh hưởng xem và duyệt.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Phần bị ảnh hưởng
+      description: Nếu đổi nhiều phần, chọn phần chính và ghi các phần còn lại ở mục Phạm vi.
+      options:
+        - Backend / API (BE)
+        - Web (FE)
+        - Robot agent
+        - App desktop
+        - CI / triển khai (Render, Supabase, GitHub Actions)
+    validations:
+      required: true
+  - type: input
+    id: requester
+    attributes:
+      label: Người yêu cầu
+      placeholder: "VD: chủ xưởng, giảng viên, nhóm FE"
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Hiện tại
+      description: Hệ thống đang làm gì.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed
+    attributes:
+      label: Thay đổi đề xuất
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: Lý do
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Phạm vi và ảnh hưởng
+      description: API, bảng dữ liệu / migration, màn hình, robot, tài liệu bị đổi theo.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Tiêu chí chấp nhận
+      placeholder: |
+        - [ ] ...
+        - [ ] ...

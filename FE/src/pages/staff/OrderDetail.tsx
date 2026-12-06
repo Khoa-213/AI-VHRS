@@ -114,10 +114,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   return (
     <div className="wk-order">
       <header className="wk-order-head">
-        <div>
-          <h2>{order.code}</h2>
-          <p className="sd-sub">{order.customerName}</p>
-        </div>
+        <h2>{order.code}{order.customerName && <span className="sd-sub"> - {order.customerName}</span>}</h2>
         <span className="vh-chip" style={{ color: STATUS_COLOR[order.status] }}>{t(`os.${order.status}`)}</span>
       </header>
 

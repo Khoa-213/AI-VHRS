@@ -1,0 +1,76 @@
+name: Báo lỗi (defect)
+description: Phần mềm chạy sai so với yêu cầu đã chốt.
+title: "[Defect] "
+labels: ["defect", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Mỗi issue một lỗi. Người phụ trách được giao tự động theo **Phần bị ảnh hưởng**.
+        Không dán mật khẩu, token, khoá API hay thông tin cá nhân của khách vào đây.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Phần bị ảnh hưởng
+      options:
+        - Backend / API (BE)
+        - Web (FE)
+        - Robot agent
+        - App desktop
+        - CI / triển khai (Render, Supabase, GitHub Actions)
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Mức độ
+      description: "critical: chặn nghiệp vụ chính, mất tiền / dữ liệu, robot chạy sai. major: sai chức năng, có cách làm tạm. minor: lỗi nhỏ, giao diện, chữ."
+      options:
+        - critical
+        - major
+        - minor
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Môi trường
+      options:
+        - Production
+        - Demo / staging
+        - Máy local
+    validations:
+      required: true
+  - type: input
+    id: role
+    attributes:
+      label: Vai trò và trang
+      placeholder: "VD: Staff - trang chi tiết đơn /staff/orders/123"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Các bước tái hiện
+      placeholder: |
+        1. Đăng nhập Staff
+        2. Mở đơn ...
+        3. Bấm ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Kết quả mong đợi
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Kết quả thực tế
+      description: Kèm ảnh chụp màn hình, thông báo lỗi, mã request hoặc link Sentry nếu có.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit / bản deploy
+      placeholder: "VD: a1167e4"
