@@ -84,11 +84,13 @@ export default function StaffQueue({ id }: { id?: number }) {
   const scroll = useRef<HTMLDivElement>(null)
   const position = useRef({ top: 0, window: 0 })
   const returnTo = `/staff/review${search}`
-  const change = (values: Record<string, string | null>) => {
+  // `close`: the Pool / Mine switch shows that side's list and shuts the open order (owner 2026-12-06: switching to the
+  // pool must show the unclaimed orders, not keep an order open).
+  const change = (values: Record<string, string | null>, close = false) => {
     const next = new URLSearchParams(search)
     next.delete('page')
     for (const [name, value] of Object.entries(values)) value === null ? next.delete(name) : next.set(name, value)
-    navigate(`/staff/review${id ? `/${id}` : ''}?${next}`, { replace: !!values.q || values.q === '' })
+    navigate(`/staff/review${id && !close ? `/${id}` : ''}?${next}`, { replace: !!values.q || values.q === '' })
     position.current = { top: 0, window: 0 }
   }
   const scopeThumb = useThumb<HTMLDivElement>('scope', [scope, batch, counts.data, locale])
@@ -131,7 +133,7 @@ export default function StaffQueue({ id }: { id?: number }) {
 
   return <Shell area="staff" active="review" loading={!list.data && !list.error} title={t('wk.title')} tools={<div ref={scopeThumb} className="ol-scope sq-scope sq-pills" role="group" aria-label={t('wk.ol.scope')}>
           <span className="sq-thumb" aria-hidden />
-          {(['pool', 'mine'] as const).map((s) => <button key={s} aria-pressed={scope === s && !batch} className={scope === s && !batch ? 'on' : ''} onClick={() => change({ scope: s, stage: null, q: null, ids: null })}>
+          {(['pool', 'mine'] as const).map((s) => <button key={s} aria-pressed={scope === s && !batch} className={scope === s && !batch ? 'on' : ''} onClick={() => change({ scope: s, stage: null, q: null, ids: null }, true)}>
             {t(`wk.ol.${s}`)} {counts.data && <span className="ol-scope-count">{s === 'pool' ? counts.data.pool : mineOpen}</span>}
           </button>)}
         </div>}>
