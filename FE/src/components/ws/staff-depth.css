@@ -8,11 +8,12 @@
  background:radial-gradient(ellipse at 95% 8%,var(--depth-sky),transparent 55%),radial-gradient(ellipse at 20% 90%,var(--depth-aura),transparent 55%),var(--depth-ground);
 }
 :root[data-theme='dark'] .ws.ws-staff{
- --depth-sky:#263957;--depth-ground:#0b0d15;--depth-aura:#526b9e30;
- --depth-panel-top:#242838ed;--depth-panel-bottom:#191c29f5;--depth-edge:#b4c9ff24;
- --depth-shadow:0 12px 32px #00000026,0 2px 5px #00000018,inset 0 1px 0 #cadbff12;
- --depth-chrome-top:#242838ed;--depth-chrome-bottom:#141824f5;
+ --depth-sky:transparent;--depth-ground:#0a0a0a;--depth-aura:transparent;
+ --depth-panel-top:#141414;--depth-panel-bottom:#141414;--depth-edge:#ffffff0a;
+ --depth-shadow:none;
+ --depth-chrome-top:#0a0a0a;--depth-chrome-bottom:#0a0a0a;
 }
+:root[data-theme='dark'] .ws.ws-staff .staff-kpis .k:first-child{background:var(--field);border-color:var(--line-strong);box-shadow:none}
 .ws.ws-staff .staff-header,.ws.ws-staff .staff-sidebar{background:linear-gradient(150deg,var(--depth-chrome-top),var(--depth-chrome-bottom));box-shadow:inset 0 1px 0 var(--depth-edge)}
 .ws.ws-staff .staff-header{backdrop-filter:blur(20px);box-shadow:0 3px 18px #0b152b0a,inset 0 1px 0 var(--depth-edge)}
 .ws.ws-staff>.app2{position:relative;background:transparent}
