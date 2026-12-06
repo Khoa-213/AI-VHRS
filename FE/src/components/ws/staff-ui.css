@@ -67,7 +67,7 @@
 .ws.ws-staff .wk-order{gap:16px}.ws.ws-staff .wk-top,.ws.ws-staff .wk-side{display:flex;flex-direction:column;gap:16px;min-width:0}
 .ws.ws-staff .wk-side>.wk-link{align-self:stretch;justify-content:center}.ws.ws-staff .wk-intake .wk-actions .vh-btn{flex:1 1 auto}
 .ws.ws-staff .wk-specs .wk-rows{gap:7px}.ws.ws-staff .wk-specs .wk-rows>div{font-size:13px;gap:10px;padding-bottom:6px}
-@container(min-width:640px){.ws.ws-staff .wk-top{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(280px,1fr);align-items:start}}
+@container(min-width:640px){.ws.ws-staff .wk-top{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(280px,1fr);align-items:stretch}/* The content card is as tall as the side column (owner 2026-12-06) and its picture grows into it. */.ws.ws-staff .wk-top>.wk-content .opv{flex:1 1 auto;min-height:260px;justify-content:center}.ws.ws-staff .wk-top>.wk-content .opv-img,.ws.ws-staff .wk-top>.wk-content .opv-svg{max-height:420px}.ws.ws-staff .wk-top>.wk-side>.wk-specs{flex:1 1 auto}}
 /* Status as a soft pill with a round dot, not a square mark (owner 2026-12-06). */
 .ws.ws-staff .vh-chip{padding:6px 12px;border-radius:999px;background:color-mix(in srgb,currentColor 11%,transparent);font-weight:650}.ws.ws-staff .vh-chip::before{width:7px;height:7px;border-radius:50%}
 /* The search box: no square ring on the input (owner 2026-12-06); the rounded box itself darkens under the pointer and the caret. */
