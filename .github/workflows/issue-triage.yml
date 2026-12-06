@@ -1,0 +1,55 @@
+# Gắn nhãn severity / area và giao người phụ trách cho issue tạo từ mẫu defect / change request.
+# Người phụ trách chính theo lịch sử commit; đổi bảng OWNERS khi phân công thay đổi.
+name: Issue triage
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  issues: write
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const OWNERS = {
+              'area: be': ['Khoa-213'],
+              'area: fe': ['hbaoan07'],
+              'area: robot': ['Khoa-213'],
+              'area: desktop': ['DuyNguyen459'],
+              'area: infra': ['Khoa-213'],
+            };
+            const AREA = {
+              'Backend / API (BE)': 'area: be',
+              'Web (FE)': 'area: fe',
+              'Robot agent': 'area: robot',
+              'App desktop': 'area: desktop',
+              'CI / triển khai (Render, Supabase, GitHub Actions)': 'area: infra',
+            };
+            const issue = context.payload.issue;
+            const body = issue.body || '';
+            const field = (label) => {
+              const m = body.match(new RegExp('### ' + label + '\\s*\\n+([^\\n]+)'));
+              return m ? m[1].trim() : null;
+            };
+            const have = issue.labels.map(l => l.name);
+            const add = [];
+            if (context.payload.action === 'opened') {
+              const area = AREA[field('Phần bị ảnh hưởng')];
+              if (area) add.push(area);
+              const sev = field('Mức độ');
+              if (['critical', 'major', 'minor'].includes(sev)) add.push('severity: ' + sev);
+            }
+            const toAdd = add.filter(l => !have.includes(l));
+            if (toAdd.length) {
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels: toAdd });
+            }
+            if (issue.assignees.length) return;
+            const areas = [...have, ...toAdd].filter(l => OWNERS[l]);
+            if (!areas.length) return;
+            const assignees = [...new Set(areas.flatMap(l => OWNERS[l]))];
+            await github.rest.issues.addAssignees({ ...context.repo, issue_number: issue.number, assignees });
