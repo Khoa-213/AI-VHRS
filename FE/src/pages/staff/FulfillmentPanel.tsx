@@ -67,7 +67,6 @@ export default function FulfillmentPanel({ order, onChanged }: { order: WorkOrde
       <span className="sp-fold-toggle"><span className="sp-fold-closed">{t('sp.expand')}</span><span className="sp-fold-open">{t('sp.collapse')}</span><CaretDown size={18} aria-hidden /></span>
     </summary>
     <div className="sp-fold-body">
-    <div className="sp-heading"><button type="button" className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={() => void refresh()}>{t('sp.refresh')}</button></div>
     <p className={paid ? 'sp-notice' : 'wk-warn'}>{t(paid ? order.status === 'COMPLETED' ? 'sp.completed' : 'sp.paid' : 'sp.awaitingPayment')}</p>
     {!canWrite && <p className="sd-sub">{t('sp.readOnly')}</p>}
     <dl className="wk-rows">

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ClipboardText, MagnifyingGlass, X } from '@phosphor-icons/react'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
+import { useThumb } from '../../hooks/useThumb'
 import { useT } from '../../i18n'
 import { Link } from '../../router/router'
 import { errText, orderErrorKey, type OrderStatus } from '../../services/orders'
@@ -62,6 +63,8 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
   const [q, setQ] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [filter, setFilter] = useState('ready')
+  // The chosen tab's pill slides to the pressed one (owner 2026-12-06), as on the Staff queue.
+  const tabThumb = useThumb<HTMLDivElement>('fulfillment', [filter, fulfillment])
   const list = useAsync(() => allWork(), [], 30000, { cache: 'work-all' })
   const all = list.data ?? []
   const now = Date.now()
@@ -172,7 +175,8 @@ function WorkshopWorkbench({ id, fulfillment = false }: { id?: number; fulfillme
       title={t(fulfillment ? 'sp.title' : 'wk.title')}
       lede={t(fulfillment ? 'sp.lede' : 'wk.lede')}
       tools={fulfillment &&
-        <div className="wk-tabs" role="tablist" aria-label={t('wk.queue')}>
+        <div ref={tabThumb} className="wk-tabs sq-pills" role="tablist" aria-label={t('wk.queue')}>
+          <span className="sq-thumb" aria-hidden />
           {FULFILLMENT_FILTERS.map((x) => (
             <button key={x.id} role="tab" aria-selected={filter === x.id} className={filter === x.id ? 'on' : ''} onClick={() => { setFilter(x.id); setLimit(PAGE); setQ('') }}>{t(`sp.filter.${x.id}`)}</button>
           ))}

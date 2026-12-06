@@ -46,6 +46,7 @@
 /* Selected tabs use dark text on their light surface in dark mode. */
 :root[data-theme='dark'] .ws.ws-staff .wk-tabs button{color:var(--ink2)}
 :root[data-theme='dark'] .ws.ws-staff .wk-tabs button.on{background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+:root[data-theme='dark'] .ws.ws-staff .wk-tabs.sq-pills button.on{background:transparent}
 
 /* Plain headings, without an outer column panel or animated border. */
 .ws.ws-staff .staff-board .ol-sec .ol-sec-head[aria-expanded]{border:1px solid var(--line-strong);background:var(--card);color:var(--ink);box-shadow:none;animation:none;transition:background-color .15s ease}
@@ -79,6 +80,7 @@
 :root[data-theme='dark'] .ws.ws-staff :is(.wc-verdict.risk,.wc-ev.risk){background:rgba(245,158,11,.16);color:#fcd34d}
 :root[data-theme='dark'] .ws.ws-staff :is(.wc-verdict.bad,.wc-ev.bad){background:rgba(248,113,113,.15);color:#fca5a5}
 :root[data-theme='dark'] .ws.ws-manager .mgr-banner.bad .mgr-banner-go{color:#1c1c28}
+:root[data-theme='dark'] .ws.ws-staff .staff-attention-action{color:#1c1c28}
 /* the handwriting sheet of a style (StyleReview.tsx) in the dark theme */
 :root[data-theme='dark'] .ws.ws-staff .sv-filter button.on,:root[data-theme='dark'] .ws.ws-staff .sv-pages button.on{background:var(--btn-inv-bg);border-color:var(--btn-inv-bg);color:var(--btn-inv-fg)}
 :root[data-theme='dark'] .ws.ws-staff .sv-box,:root[data-theme='dark'] .ws.ws-staff .sv-detail{background:var(--field)}
