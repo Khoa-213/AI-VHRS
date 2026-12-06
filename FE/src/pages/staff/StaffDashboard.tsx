@@ -86,7 +86,7 @@ export default function StaffDashboard() {
   const icon = (I: typeof SquaresFour) => <I size={20} aria-hidden />
 
   return (
-    <Shell area="staff" active="dashboard" loading={!list.data && !list.error} title={t('rail.dashboard')} tools={<Link to="/staff/review" className="staff-primary-link">{t('rail.review')}<ArrowRight size={17} aria-hidden /></Link>}>
+    <Shell area="staff" active="dashboard" loading={!list.data && !list.error} title={t('rail.dashboard')}>
       {!!list.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(list.error))}</p>}
       {!!intake.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(intake.error))}</p>}
       {list.loading && !list.data && <p className="sub" role="status">{t('co.loading')}</p>}
