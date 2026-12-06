@@ -25,7 +25,6 @@ import './staff-theme.css'
 import './staff-depth.css'
 import './staff-queue.css'
 import './manager-ui.css'
-import './staff-glass.css'
 
 export type Area = 'staff' | 'manager' | 'admin'
 export type RailKey = 'dashboard' | 'fulfillment' | 'review' | 'approvals' | 'schedule' | 'catalog' | 'pricing' | 'accounts' | 'audit' | 'refunds' | 'reports' | 'robots' | 'reviews'
@@ -177,7 +176,7 @@ export default function Shell({
   if (area === 'staff' || area === 'manager') return (
     <>
     {loading && <PageLoader />}
-    <div inert={loading || undefined} aria-busy={loading || undefined} className={`ws ws-staff${area === 'staff' && user?.apiRole === 'STAFF' ? ' ws-staff-glass' : ''}${area === 'manager' ? ' ws-manager' : ''}${sidebarOpen ? ' staff-sidebar-open' : ''}${active === 'fulfillment' ? ' ws-fulfillment' : ''}`}>
+    <div inert={loading || undefined} aria-busy={loading || undefined} className={`ws ws-staff${area === 'manager' ? ' ws-manager' : ''}${sidebarOpen ? ' staff-sidebar-open' : ''}${active === 'fulfillment' ? ' ws-fulfillment' : ''}`}>
       <SkipLink />
       <WorkspaceHeader menu={<button ref={menuButton} type="button" className="staff-sidebar-menu" aria-label={t('adm.menuOpen')} aria-expanded={sidebarOpen} aria-controls="staff-sidebar" onClick={() => setSidebarOpen(true)}><List size={22} aria-hidden /></button>} />
       <aside ref={sidebar} className="staff-sidebar" id="staff-sidebar" aria-label={navLabel}>

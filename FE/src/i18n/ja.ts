@@ -3791,7 +3791,6 @@ export const ja: Record<Key, string> = {
   "vf.privacy": "お客様名や書かれた内容は表示されません。",
   "vf.err.CERTIFICATE_NOT_FOUND": "このコードに一致する製品はありません。用紙と照合してください。",
   "vf.err.RATE_LIMITED": "試行回数が多すぎます。しばらくしてから再試行してください。",
-  'staff.queue.intakeTotal': '受付待ち{n}件',
   'staff.queue.intakeSplit': '未担当{pool}件 · 自分に割当済み{mine}件',
   'staff.queue.waitMinutes': '{n}分待ち',
   'staff.queue.waitHours': '{n}時間待ち',

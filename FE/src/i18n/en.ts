@@ -3807,7 +3807,6 @@ export const en = {
   "vf.privacy": "No customer name or written content is shown here.",
   "vf.err.CERTIFICATE_NOT_FOUND": "No product matches this code. Check it against the sheet.",
   "vf.err.RATE_LIMITED": "Too many tries. Wait a moment and try again.",
-  'staff.queue.intakeTotal': '{n} orders to receive',
   'staff.queue.intakeSplit': '{pool} unclaimed · {mine} assigned to you',
   'staff.queue.waitMinutes': 'Waiting {n} min',
   'staff.queue.waitHours': 'Waiting {n} hours',

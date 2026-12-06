@@ -62,7 +62,6 @@ export default function StaffDashboard() {
   useOnNotification(() => { void list.reload(); void intake.reload() })
   const orders = list.data ?? []
   const mineId = user?.id
-  const glass = user?.apiRole === 'STAFF'
   const unresolved = OPEN.reduce((sum, status) => sum + (intake.data?.mine[status] ?? 0), 0)
   const count = (...s: OrderStatus[]) => orders.filter((o) => s.includes(o.status)).length
   const days = Array.from({ length: period }, (_, i) => {
@@ -75,7 +74,7 @@ export default function StaffDashboard() {
   const received = counts.reduce((sum, n) => sum + n, 0)
   const ceiling = Math.max(2, Math.ceil(Math.max(0, ...counts) / 2) * 2)
   const ticks = days.map((date, i) => ({ date, i })).filter(({ i }) => i % Math.ceil(period / 7) === 0 || i === period - 1)
-  const chart = glass ? { width: 400, left: 32, right: 376 } : { width: 720, left: 40, right: 680 }
+  const chart = { width: 720, left: 40, right: 680 }
   const chartX = (i: number) => chart.left + i * (chart.right - chart.left) / (period - 1)
   const points = counts.map((value, i) => `${chartX(i)},${194 - value / ceiling * 148}`)
   const line = `M${points.join(' L')}`
@@ -99,7 +98,7 @@ export default function StaffDashboard() {
       <div className="staff-dashboard-top">
       <div className="staff-kpi-widget">
       <div className="row4 staff-kpis">
-        <Kpi wholeLink actionIcon={<ArrowRight size={16} aria-hidden />} icon={icon(ClipboardText)} tone="a" title={t('wk.kpi.intake')} value={intake.data ? glass ? intake.data.pool + (intake.data.mine.SUBMITTED ?? 0) : t('staff.queue.intakeTotal', { n: intake.data.pool + (intake.data.mine.SUBMITTED ?? 0) }) : '…'} note={intake.data ? t('staff.queue.intakeSplit', { pool: intake.data.pool, mine: intake.data.mine.SUBMITTED ?? 0 }) : undefined} to="/staff/review?scope=pool" />
+        <Kpi wholeLink actionIcon={<ArrowRight size={16} aria-hidden />} icon={icon(ClipboardText)} tone="a" title={t('wk.kpi.intake')} value={intake.data ? intake.data.pool + (intake.data.mine.SUBMITTED ?? 0) : '…'} note={intake.data ? t('staff.queue.intakeSplit', { pool: intake.data.pool, mine: intake.data.mine.SUBMITTED ?? 0 }) : undefined} to="/staff/review?scope=pool" />
         <Kpi actionIcon={<ArrowRight size={16} aria-hidden />} icon={icon(PencilSimple)} tone="p" title={t('wk.kpi.sketch')} value={count('ACCEPTED')} to="/staff/review" />
         <Kpi actionIcon={<ArrowRight size={16} aria-hidden />} icon={icon(CalendarCheck)} tone="b" title={t('wk.kpi.production')} value={count('CONFIRMED')} to="/staff/review" />
         <Kpi actionIcon={<ArrowRight size={16} aria-hidden />} icon={icon(Truck)} tone="t" title={t('sp.filter.ready')} value={count('READY_TO_DELIVER')} to="/staff/fulfillment" />
@@ -118,7 +117,7 @@ export default function StaffDashboard() {
             <path d={`${line} L${chart.right},194 L${chart.left},194 Z`} fill="var(--acc-soft)" />
             <path d={line} fill="none" stroke="var(--ink)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
             {ticks.map(({ date, i }) => <text key={i} x={chartX(i)} y="226" textAnchor="middle" fontSize="11" fill="var(--ink3)">{date.toLocaleDateString(locale, { day: 'numeric', month: 'numeric' })}</text>)}
-            {counts.map((value, i) => <circle key={i} cx={chartX(i)} cy={194 - value / ceiling * 148} r={glass ? 3 : 4} fill="var(--ink)"><title>{days[i].toLocaleDateString(locale)}: {value}</title></circle>)}
+            {counts.map((value, i) => <circle key={i} cx={chartX(i)} cy={194 - value / ceiling * 148} r={4} fill="var(--ink)"><title>{days[i].toLocaleDateString(locale)}: {value}</title></circle>)}
           </svg>
           <details className="staff-chart-data">
             <summary>{t('adm.viz.table')}</summary>

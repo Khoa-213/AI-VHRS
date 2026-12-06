@@ -237,3 +237,5 @@
 /* Dark mode: the notification list followed a fixed white with the theme's (light) ink, so its text vanished. Theme tokens. */
 .ws.ws-staff .nbell-pop{background:var(--card);color:var(--ink);border-color:var(--line)}
 .ws.ws-staff .nbell-pop li button:hover,.ws.ws-staff .nbell-pop li button:focus-visible,.ws.ws-staff .nbell-pop li.unread button,.ws.ws-staff .nbell-ico,.ws.ws-staff .nbell-more{background:var(--field)}
+/* Staff dashboard wrappers add no box of their own: the KPI row, charts and lists sit in .main2's column with its gap. */
+.ws .staff-dashboard-top,.ws .staff-kpi-widget{display:contents}

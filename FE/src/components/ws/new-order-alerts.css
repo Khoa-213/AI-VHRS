@@ -1,5 +1,5 @@
 /* New unclaimed order cards (NewOrderAlerts.tsx): top right under the Staff header, above the page, below dialogs.
-   Solid surfaces on purpose: the Staff glass theme makes --card translucent, and an alert must not blend into the page. */
+   Solid surfaces on purpose: an alert must not blend into the page behind it. */
 .nwo{
   --nwo-bg:#fff;--nwo-ink:#1c1c28;--nwo-ink2:#4a4d5c;--nwo-line:rgba(28,28,40,.12);--nwo-acc:#d4401b;--nwo-acc-soft:#fbe7e2;
   --nwo-warn:#a15c07;--nwo-btn:#1c1c28;--nwo-btn-ink:#fff;--nwo-shadow:0 18px 40px rgba(15,17,26,.22),0 2px 6px rgba(15,17,26,.10);

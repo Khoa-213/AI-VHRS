@@ -107,7 +107,7 @@ export default function NewOrderAlerts() {
   const shown = cards.slice(0, MAX_CARDS)
   const more = cards.length - shown.length
 
-  // Portalled to <body>: inside `.ws` the Staff glass theme restyles every card (translucent), which an alert must not be.
+  // Portalled to <body>: inside `.ws` the workshop styles restyle every card, which an alert must not pick up.
   return createPortal(
     <section className="nwo" aria-label={t('wk.new.region')} aria-live="polite">
       {showBacklog && (
