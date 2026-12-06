@@ -106,18 +106,14 @@ export default function StaffQueue({ id }: { id?: number }) {
           <label className="ol-search"><MagnifyingGlass size={16} aria-hidden /><input type="search" maxLength={100} value={query} placeholder={t('wk.search')} aria-label={t('wk.search')} onChange={(e) => change({ q: e.target.value })} />
             {query && <button type="button" className="ol-clear" aria-label={t('wk.ol.clearSearch')} onClick={() => change({ q: null })}><X size={15} aria-hidden /></button>}
           </label>
-          {board && <div className="ol-board" role="group" aria-label={t('wk.ol.stages')}>
-            {OPEN_STAGES.map((g) => {
+          {board && <div className="sq-stages" role="group" aria-label={t('wk.ol.stages')}>
+            {[...OPEN_STAGES, 'closed'].map((g) => {
               const n = countOf(g)
               const on = !q.trim() && stage === g
-              return <button key={g} type="button" aria-pressed={on} className={`ol-st st-${g}${on ? ' on' : ''}${n ? '' : ' zero'}`} onClick={() => change({ stage: g, q: null })}>
-                <b className="ol-st-n">{counts.data ? n : '–'}</b>
-                <span className="ol-st-name">{t(`wk.ol.g.${g}`)}</span>
+              return <button key={g} type="button" aria-pressed={on} className={`sq-stage${on ? ' on' : ''}${n ? '' : ' zero'}${g === 'closed' ? ' closed' : ''}`} onClick={() => change({ stage: g, q: null })}>
+                {t(`wk.ol.g.${g}`)}{counts.data && <span className="n">{n}</span>}
               </button>
             })}
-            <button type="button" aria-pressed={!q.trim() && stage === 'closed'} className={`ol-closed${!q.trim() && stage === 'closed' ? ' on' : ''}`} onClick={() => change({ stage: 'closed', q: null })}>
-              {t('wk.ol.g.closed')} {counts.data && <span>{countOf('closed')}</span>}
-            </button>
           </div>}
         </div>
         {batch && <p className="sub">{t('staff.queue.batch', { n: ids.length })} <button className="link" onClick={() => change({ ids: null })}>{t('staff.queue.allQueue')}</button></p>}
