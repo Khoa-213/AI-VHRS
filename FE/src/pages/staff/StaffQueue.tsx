@@ -95,29 +95,31 @@ export default function StaffQueue({ id }: { id?: number }) {
   const board = scope === 'mine' && !batch
 
   return <Shell area="staff" active="review" loading={!list.data && !list.error} title={t('wk.title')}>
+    <div className="sq-bar">
+      <div className="sq-bar-row">
+        <div className="ol-scope" role="group" aria-label={t('wk.ol.scope')}>
+          {(['pool', 'mine'] as const).map((s) => <button key={s} aria-pressed={scope === s && !batch} className={scope === s && !batch ? 'on' : ''} onClick={() => change({ scope: s, stage: null, q: null, ids: null })}>
+            {t(`wk.ol.${s}`)} {counts.data && <span className="ol-scope-count">{s === 'pool' ? counts.data.pool : mineOpen}</span>}
+          </button>)}
+        </div>
+        <label className="ol-search"><MagnifyingGlass size={16} aria-hidden /><input type="search" maxLength={100} value={query} placeholder={t('wk.search')} aria-label={t('wk.search')} onChange={(e) => change({ q: e.target.value })} />
+          {query && <button type="button" className="ol-clear" aria-label={t('wk.ol.clearSearch')} onClick={() => change({ q: null })}><X size={15} aria-hidden /></button>}
+        </label>
+      </div>
+      {board && <div className="sq-stages" role="group" aria-label={t('wk.ol.stages')}>
+        {[...OPEN_STAGES, 'closed'].map((g) => {
+          const n = countOf(g)
+          const on = !q.trim() && stage === g
+          return <button key={g} type="button" aria-pressed={on} className={`sq-stage${on ? ' on' : ''}${n ? '' : ' zero'}${g === 'closed' ? ' closed' : ''}`} onClick={() => change({ stage: g, q: null })}>
+            {t(`wk.ol.g.${g}`)}{counts.data && <span className="n">{n}</span>}
+          </button>
+        })}
+      </div>}
+    </div>
+    {batch && <p className="sub">{t('staff.queue.batch', { n: ids.length })} <button className="link" onClick={() => change({ ids: null })}>{t('staff.queue.allQueue')}</button></p>}
+    {!!(list.error || counts.error) && <p className="lg-error" role="alert">{errText(t, orderErrorKey(list.error || counts.error))}</p>}
     <div className={`wk-layout sq${!id ? ' staff-board staff-board-single staff-intake-list' : ''}`}>
       <aside className="ol" aria-label={t('wk.queue')}>
-        <div className="ol-top">
-          <div className="ol-scope" role="group" aria-label={t('wk.ol.scope')}>
-            {(['pool', 'mine'] as const).map((s) => <button key={s} aria-pressed={scope === s && !batch} className={scope === s && !batch ? 'on' : ''} onClick={() => change({ scope: s, stage: null, q: null, ids: null })}>
-              {t(`wk.ol.${s}`)} {counts.data && <span className="ol-scope-count">{s === 'pool' ? counts.data.pool : mineOpen}</span>}
-            </button>)}
-          </div>
-          <label className="ol-search"><MagnifyingGlass size={16} aria-hidden /><input type="search" maxLength={100} value={query} placeholder={t('wk.search')} aria-label={t('wk.search')} onChange={(e) => change({ q: e.target.value })} />
-            {query && <button type="button" className="ol-clear" aria-label={t('wk.ol.clearSearch')} onClick={() => change({ q: null })}><X size={15} aria-hidden /></button>}
-          </label>
-          {board && <div className="sq-stages" role="group" aria-label={t('wk.ol.stages')}>
-            {[...OPEN_STAGES, 'closed'].map((g) => {
-              const n = countOf(g)
-              const on = !q.trim() && stage === g
-              return <button key={g} type="button" aria-pressed={on} className={`sq-stage${on ? ' on' : ''}${n ? '' : ' zero'}${g === 'closed' ? ' closed' : ''}`} onClick={() => change({ stage: g, q: null })}>
-                {t(`wk.ol.g.${g}`)}{counts.data && <span className="n">{n}</span>}
-              </button>
-            })}
-          </div>}
-        </div>
-        {batch && <p className="sub">{t('staff.queue.batch', { n: ids.length })} <button className="link" onClick={() => change({ ids: null })}>{t('staff.queue.allQueue')}</button></p>}
-        {!!(list.error || counts.error) && <p className="lg-error" role="alert">{errText(t, orderErrorKey(list.error || counts.error))}</p>}
         <div className="ol-scroll" ref={scroll} aria-busy={!current}>
           {!current && !list.error && <p className="sub" role="status">{t('co.loading')}</p>}
           {current && <section className="ol-sec">
