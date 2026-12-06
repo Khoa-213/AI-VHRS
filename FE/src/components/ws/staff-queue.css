@@ -40,5 +40,13 @@
 .ws.ws-staff .sq-row .ol-row-meta{grid-column:1 / -1;grid-row:2}
 .ws.ws-staff .staff-intake-list .sq-row :is(.ol-age,.ol-row-meta){grid-column:auto;grid-row:auto}
 .ws.ws-staff .staff-intake-list .sq-row .ol-age{justify-self:end}
+/* Beside an open order the column is narrow: chips would wrap unevenly, so the stages stand as an aligned list,
+   name on the left, count on the right, "Closed" under a thin line. */
+.ws.ws-staff .sq:not(.staff-board) .sq-stages{flex-direction:column;flex-wrap:nowrap;gap:2px}
+.ws.ws-staff .sq:not(.staff-board) .sq-stage{justify-content:space-between;width:100%;min-height:34px;padding:6px 10px;border:0;border-radius:8px;font-size:13px}
+.ws.ws-staff .sq:not(.staff-board) .sq-stage:hover{background:var(--field)}
+.ws.ws-staff .sq:not(.staff-board) .sq-stage.on{background:var(--field);color:var(--ink);font-weight:650;box-shadow:inset 3px 0 0 var(--ink)}
+.ws.ws-staff .sq:not(.staff-board) .sq-stage.on .n{color:var(--ink);opacity:1}
+.ws.ws-staff .sq:not(.staff-board) .sq-stage.closed{margin-top:4px;border-top:1px solid var(--line);border-radius:0 0 8px 8px;padding-top:9px}
 @media(max-width:760px){.ws.ws-staff .staff-board.sq .sq-stage.closed{margin-left:0}.ws.ws-staff .staff-intake-list .sq-row .ol-row-meta{grid-column:1 / -1;grid-row:2}.ws.ws-staff .staff-intake-list .sq-row .ol-age{grid-column:2;grid-row:1}}
 @media(prefers-reduced-motion:reduce){.ws.ws-staff .sq-stage{transition:none}}
