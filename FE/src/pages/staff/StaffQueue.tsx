@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { CaretLeft, CaretRight, MagnifyingGlass, X } from '@phosphor-icons/react'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
 import { useDebounced } from '../../hooks/useDebounced'
+import { useThumb } from '../../hooks/useThumb'
 import { useLocale, useT } from '../../i18n'
 import { Link, navigate, useSearch } from '../../router/router'
 import { errText, orderErrorKey, type OrderStatus } from '../../services/orders'
@@ -19,38 +20,6 @@ const GROUPS: { id: string; statuses: OrderStatus[] }[] = [
 ]
 const PAGE = 20
 
-/** Where each group's pill last stood: the queue is drawn again when the address changes, and the pill slides from there. */
-const lastThumb = new Map<string, [number, number]>()
-
-/** A pill that slides under the pressed button of a group (owner 2026-12-06). The group gets `--tx` / `--tw` from the
-    pressed button; `data-ready` turns the slide on once the pill stands somewhere, so it never slides in from the edge. */
-function useThumb<T extends HTMLElement>(name: string, deps: unknown[]) {
-  const ref = useRef<T>(null)
-  useLayoutEffect(() => {
-    const box = ref.current
-    if (!box) return
-    const set = (x: number, w: number) => { box.style.setProperty('--tx', `${x}px`); box.style.setProperty('--tw', `${w}px`) }
-    const place = () => {
-      const on = box.querySelector<HTMLElement>('[aria-pressed="true"]')
-      if (!on) return
-      const was = lastThumb.get(name)
-      if (!('ready' in box.dataset) && was) {
-        set(...was)
-        void box.offsetWidth
-        box.dataset.ready = ''
-      }
-      set(on.offsetLeft, on.offsetWidth)
-      lastThumb.set(name, [on.offsetLeft, on.offsetWidth])
-    }
-    place()
-    const frame = requestAnimationFrame(() => { box.dataset.ready = '' })
-    const watch = new ResizeObserver(place)
-    watch.observe(box)
-    box.querySelectorAll('button').forEach((b) => watch.observe(b))
-    return () => { cancelAnimationFrame(frame); watch.disconnect() }
-  }, deps)
-  return ref
-}
 /** The four stages an open order goes through: one shows at a time, each paged on its own (owner 2026-12-06: the
     groups of one shared page showed "on another page" and grew long together). */
 const OPEN_STAGES = ['intake', 'sketch', 'customer', 'production']

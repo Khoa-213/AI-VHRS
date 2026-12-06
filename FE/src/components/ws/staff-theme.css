@@ -46,6 +46,7 @@
 /* Selected tabs use dark text on their light surface in dark mode. */
 :root[data-theme='dark'] .ws.ws-staff .wk-tabs button{color:var(--ink2)}
 :root[data-theme='dark'] .ws.ws-staff .wk-tabs button.on{background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+:root[data-theme='dark'] .ws.ws-staff .wk-tabs.sq-pills button.on{background:transparent}
 
 /* Plain headings, without an outer column panel or animated border. */
 .ws.ws-staff .staff-board .ol-sec .ol-sec-head[aria-expanded]{border:1px solid var(--line-strong);background:var(--card);color:var(--ink);box-shadow:none;animation:none;transition:background-color .15s ease}

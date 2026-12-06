@@ -22,10 +22,10 @@
 /* Staff queue (StaffQueue.tsx, owner 2026-12-06): the Pool / Mine switch sits on the title row (where other pages
    keep their main action); one bar under it holds the stages as text tabs with their counts and the search, in one
    row. The left column is only orders, so the page looks the same with or without an open order. */
-/* Both groups are pills: a thumb (`.sq-thumb`, placed by useThumb in StaffQueue.tsx) slides under the pressed one. */
+/* Both groups are pills: a thumb (`.sq-thumb`, placed by useThumb in hooks/useThumb.ts) slides under the pressed one. */
 .ws.ws-staff .sq-pills{position:relative;isolation:isolate}
 .ws.ws-staff .sq-thumb{position:absolute;z-index:-1;left:0;width:var(--tw,0);transform:translateX(var(--tx,0));border-radius:999px;pointer-events:none}
-.ws.ws-staff .sq-pills[data-ready] .sq-thumb{transition:transform .38s cubic-bezier(.3,1.25,.5,1),width .38s cubic-bezier(.3,1.25,.5,1)}
+.ws.ws-staff .sq-pills[data-ready] .sq-thumb{transition:transform .38s cubic-bezier(.3,1.25,.5,1),width .38s cubic-bezier(.3,1.25,.5,1),top .38s cubic-bezier(.3,1.25,.5,1)}
 .ws.ws-staff .sq-pills button{position:relative;border-radius:999px;transition:color .25s}
 /* The switch on the title row: a grey track, an ink pill (owner 2026-12-06: black, not white). */
 .ws.ws-staff .sq-scope{flex:none;gap:2px;padding:4px;border:0;border-radius:999px;background:var(--field)}
