@@ -22,21 +22,28 @@
 /* Staff queue (StaffQueue.tsx, owner 2026-12-06): the Pool / Mine switch sits on the title row (where other pages
    keep their main action); one bar under it holds the stages as text tabs with their counts and the search, in one
    row. The left column is only orders, so the page looks the same with or without an open order. */
-.ws.ws-staff .sq-scope{flex:none;gap:2px;padding:3px;border:0;border-radius:10px;background:var(--field)}
-.ws.ws-staff .sq-scope button{flex:none;min-height:34px;padding:6px 14px;border:0;border-radius:8px;color:var(--ink3)}
-.ws.ws-staff .sq-scope button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.12)}
-.ws.ws-staff .sq-bar{display:flex;align-items:center;gap:16px;min-width:0;padding:0 10px 0 6px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+/* Both groups are pills: a thumb (`.sq-thumb`, placed by useThumb in StaffQueue.tsx) slides under the pressed one. */
+.ws.ws-staff .sq-pills{position:relative;isolation:isolate}
+.ws.ws-staff .sq-thumb{position:absolute;z-index:-1;left:0;width:var(--tw,0);transform:translateX(var(--tx,0));border-radius:999px;pointer-events:none}
+.ws.ws-staff .sq-pills[data-ready] .sq-thumb{transition:transform .38s cubic-bezier(.3,1.25,.5,1),width .38s cubic-bezier(.3,1.25,.5,1)}
+.ws.ws-staff .sq-pills button{position:relative;border-radius:999px;transition:color .25s}
+/* The switch on the title row: a grey track, a white pill. */
+.ws.ws-staff .sq-scope{flex:none;gap:2px;padding:4px;border:0;border-radius:999px;background:var(--field)}
+.ws.ws-staff .sq-scope .sq-thumb{top:4px;bottom:4px;background:var(--card);box-shadow:0 1px 3px rgba(16,24,40,.14)}
+.ws.ws-staff .sq-scope button{flex:none;min-height:34px;padding:6px 16px;border:0;background:transparent;color:var(--ink3)}
+.ws.ws-staff .sq-scope button.on{background:transparent;box-shadow:none;color:var(--ink)}
+.ws.ws-staff .sq-bar{display:flex;align-items:center;gap:16px;min-width:0;padding:0 10px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
 .ws.ws-staff .sq-bar .ol-search{flex:0 1 300px;min-width:200px;margin:9px 0 9px auto}
 .ws.ws-staff .sq-bar .ol-search:only-child{flex:1 1 auto;margin-left:0}
-.ws.ws-staff .sq-stages{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;gap:2px;overflow-x:auto;scrollbar-width:none}
+/* The stages: text pills, a soft pill slides under the chosen one. */
+.ws.ws-staff .sq-stages{display:flex;align-items:center;flex:1 1 auto;min-width:0;gap:2px;padding:9px 0;overflow-x:auto;scrollbar-width:none}
 .ws.ws-staff .sq-stages::-webkit-scrollbar{display:none}
-.ws.ws-staff .sq-stage{position:relative;display:inline-flex;align-items:center;gap:7px;flex:none;padding:16px 10px;border:0;background:none;color:var(--ink3);font:inherit;font-size:13px;font-weight:550;white-space:nowrap;cursor:pointer;transition:color .15s}
-.ws.ws-staff .sq-stage::after{content:'';position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--ink);transform:scaleX(0);transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.ws.ws-staff .sq-stages .sq-thumb{top:9px;bottom:9px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line)}
+.ws.ws-staff .sq-stage{display:inline-flex;align-items:center;gap:7px;flex:none;min-height:36px;padding:6px 13px;border:0;background:none;color:var(--ink3);font:inherit;font-size:13px;font-weight:550;white-space:nowrap;cursor:pointer}
 .ws.ws-staff .sq-stage:hover{color:var(--ink)}
-.ws.ws-staff .sq-stage:focus-visible{outline:2px solid var(--staff-focus);outline-offset:-6px;border-radius:10px}
+.ws.ws-staff .sq-pills button:focus-visible{outline:2px solid var(--staff-focus);outline-offset:1px}
 .ws.ws-staff .sq-stage.on{color:var(--ink);font-weight:650}
-.ws.ws-staff .sq-stage.on::after{transform:scaleX(1)}
-.ws.ws-staff .sq-stage .n{min-width:22px;padding:1px 6px;border-radius:6px;background:var(--field);color:var(--ink3);font-size:11.5px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+.ws.ws-staff .sq-stage .n{min-width:22px;padding:1px 6px;border-radius:999px;background:var(--field);color:var(--ink3);font-size:11.5px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;transition:background .25s,color .25s}
 .ws.ws-staff .sq-stage.on .n{background:var(--ink);color:var(--card)}
 /* "Closed" right after the open stages, set apart by a short line. */
 .ws.ws-staff .sq-stage.closed{margin-left:13px}
@@ -49,4 +56,4 @@
 .ws.ws-staff .staff-intake-list .sq-row :is(.ol-age,.ol-row-meta){grid-column:auto;grid-row:auto}
 .ws.ws-staff .staff-intake-list .sq-row .ol-age{justify-self:end}
 @media(max-width:760px){.ws.ws-staff .sq-bar{flex-wrap:wrap;gap:0;padding:0 6px}.ws.ws-staff .sq-bar .ol-search{order:-1;flex:1 1 100%;margin:9px 4px 0}.ws.ws-staff .sq-stages{flex-basis:100%}.ws.ws-staff .staff-intake-list .sq-row .ol-row-meta{grid-column:1 / -1;grid-row:2}.ws.ws-staff .staff-intake-list .sq-row .ol-age{grid-column:2;grid-row:1}}
-@media(prefers-reduced-motion:reduce){.ws.ws-staff :is(.sq-stage,.sq-stage::after){transition:none}}
+@media(prefers-reduced-motion:reduce){.ws.ws-staff .sq-pills[data-ready] .sq-thumb,.ws.ws-staff .sq-pills button{transition:none}}

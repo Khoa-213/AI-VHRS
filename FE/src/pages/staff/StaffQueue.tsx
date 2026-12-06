@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { CaretLeft, CaretRight, MagnifyingGlass, X } from '@phosphor-icons/react'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
@@ -18,6 +18,39 @@ const GROUPS: { id: string; statuses: OrderStatus[] }[] = [
   { id: 'closed', statuses: ['COMPLETED', 'CANCELLED', 'REJECTED'] },
 ]
 const PAGE = 20
+
+/** Where each group's pill last stood: the queue is drawn again when the address changes, and the pill slides from there. */
+const lastThumb = new Map<string, [number, number]>()
+
+/** A pill that slides under the pressed button of a group (owner 2026-12-06). The group gets `--tx` / `--tw` from the
+    pressed button; `data-ready` turns the slide on once the pill stands somewhere, so it never slides in from the edge. */
+function useThumb<T extends HTMLElement>(name: string, deps: unknown[]) {
+  const ref = useRef<T>(null)
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const set = (x: number, w: number) => { box.style.setProperty('--tx', `${x}px`); box.style.setProperty('--tw', `${w}px`) }
+    const place = () => {
+      const on = box.querySelector<HTMLElement>('[aria-pressed="true"]')
+      if (!on) return
+      const was = lastThumb.get(name)
+      if (!('ready' in box.dataset) && was) {
+        set(...was)
+        void box.offsetWidth
+        box.dataset.ready = ''
+      }
+      set(on.offsetLeft, on.offsetWidth)
+      lastThumb.set(name, [on.offsetLeft, on.offsetWidth])
+    }
+    place()
+    const frame = requestAnimationFrame(() => { box.dataset.ready = '' })
+    const watch = new ResizeObserver(place)
+    watch.observe(box)
+    box.querySelectorAll('button').forEach((b) => watch.observe(b))
+    return () => { cancelAnimationFrame(frame); watch.disconnect() }
+  }, deps)
+  return ref
+}
 /** The four stages an open order goes through: one shows at a time, each paged on its own (owner 2026-12-06: the
     groups of one shared page showed "on another page" and grew long together). */
 const OPEN_STAGES = ['intake', 'sketch', 'customer', 'production']
@@ -58,6 +91,8 @@ export default function StaffQueue({ id }: { id?: number }) {
     navigate(`/staff/review${id ? `/${id}` : ''}?${next}`, { replace: !!values.q || values.q === '' })
     position.current = { top: 0, window: 0 }
   }
+  const scopeThumb = useThumb<HTMLDivElement>('scope', [scope, batch, counts.data, locale])
+  const stageThumb = useThumb<HTMLDivElement>('stage', [stage, q, counts.data, locale, scope])
   const reload = () => { void list.reload(); void counts.reload(); window.dispatchEvent(new Event('staff-queue-changed')) }
   useOnNotification(reload)
   useEffect(() => {
@@ -94,13 +129,15 @@ export default function StaffQueue({ id }: { id?: number }) {
   const title = batch ? t('staff.queue.batchTitle') : q.trim() ? t('wk.ol.searchTitle') : null
   const board = scope === 'mine' && !batch
 
-  return <Shell area="staff" active="review" loading={!list.data && !list.error} title={t('wk.title')} tools={<div className="ol-scope sq-scope" role="group" aria-label={t('wk.ol.scope')}>
+  return <Shell area="staff" active="review" loading={!list.data && !list.error} title={t('wk.title')} tools={<div ref={scopeThumb} className="ol-scope sq-scope sq-pills" role="group" aria-label={t('wk.ol.scope')}>
+          <span className="sq-thumb" aria-hidden />
           {(['pool', 'mine'] as const).map((s) => <button key={s} aria-pressed={scope === s && !batch} className={scope === s && !batch ? 'on' : ''} onClick={() => change({ scope: s, stage: null, q: null, ids: null })}>
             {t(`wk.ol.${s}`)} {counts.data && <span className="ol-scope-count">{s === 'pool' ? counts.data.pool : mineOpen}</span>}
           </button>)}
         </div>}>
     <div className="sq-bar">
-      {board && <div className="sq-stages" role="group" aria-label={t('wk.ol.stages')}>
+      {board && <div ref={stageThumb} className="sq-stages sq-pills" role="group" aria-label={t('wk.ol.stages')}>
+        <span className="sq-thumb" aria-hidden />
         {[...OPEN_STAGES, 'closed'].map((g) => {
           const n = countOf(g)
           const on = !q.trim() && stage === g
