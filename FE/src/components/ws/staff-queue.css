@@ -28,8 +28,8 @@
 .ws.ws-staff .sq-pills[data-ready] .sq-thumb{transition:transform .38s cubic-bezier(.3,1.25,.5,1),width .38s cubic-bezier(.3,1.25,.5,1),top .38s cubic-bezier(.3,1.25,.5,1)}
 .ws.ws-staff .sq-pills button{position:relative;border-radius:999px;transition:color .25s}
 /* The switch on the title row: a grey track, an ink pill (owner 2026-12-06: black, not white). */
-.ws.ws-staff .sq-scope{flex:none;gap:2px;padding:4px;border:0;border-radius:999px;background:var(--field)}
-.ws.ws-staff .sq-scope .sq-thumb{top:4px;bottom:4px;background:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.18)}
+.ws.ws-staff .sq-scope{flex:none;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+.ws.ws-staff .sq-scope .sq-thumb{top:3px;bottom:3px;background:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.18)}
 .ws.ws-staff .sq-scope button{flex:none;min-height:34px;padding:6px 16px;border:0;background:transparent;color:var(--ink3)}
 .ws.ws-staff .sq-scope button.on{background:transparent;box-shadow:none;color:var(--card)}
 .ws.ws-staff .sq-bar{display:flex;align-items:center;gap:16px;min-width:0;padding:0 10px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
