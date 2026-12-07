@@ -135,6 +135,10 @@ export default function RobotSpecs() {
                 </span>
               ))}
             </div>
+            {/* On a phone the labels would leave the panel: the dots stay on the arm, the labels sit under it. */}
+            <ul className="fr3-call-list">
+              {CALLOUTS.map((c) => <li key={c.key}><b>{t(c.key)}</b> {c.value}</li>)}
+            </ul>
           </div>
           <div className="fr3-dark-copy">
             <p className="fr3-eyebrow">{NAME}</p>

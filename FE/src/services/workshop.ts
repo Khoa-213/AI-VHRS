@@ -74,6 +74,23 @@ export interface WorkQuery {
   pageSize?: number
 }
 
+/**
+ * One page of the queue, newest submission first (owner 2026-12-07). The backend only pages oldest first, so page `p` here
+ * is the p-th window counted from the end: the first answer gives the total, then the server pages that hold the window
+ * are read and turned round.
+ */
+export async function listWorkNewest(opts: WorkQuery = {}): Promise<Page<WorkOrder>> {
+  const page = opts.page ?? 1, pageSize = opts.pageSize ?? 50
+  const first = await listWork({ ...opts, page: 1, pageSize })
+  const end = Math.max(0, first.total - (page - 1) * pageSize)
+  const start = Math.max(0, end - pageSize)
+  const from = Math.floor(start / pageSize) + 1
+  const pages = end > start ? Array.from({ length: Math.ceil(end / pageSize) - from + 1 }, (_, i) => from + i) : []
+  const loaded = await Promise.all(pages.map(async (n) => (n === 1 ? first : await listWork({ ...opts, page: n, pageSize })).items))
+  const offset = (from - 1) * pageSize
+  return { items: loaded.flat().slice(start - offset, end - offset).reverse(), total: first.total, page, pageSize }
+}
+
 export async function listWork(opts: WorkQuery = {}): Promise<Page<WorkOrder>> {
   if ((opts.mine || opts.q || opts.orderIds) && !(await supportsQueueApi())) {
     const { orders, actorId } = await legacyQueue()
