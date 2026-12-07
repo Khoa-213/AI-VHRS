@@ -7,6 +7,13 @@ import { join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 
+// Answering a request the page dropped while it navigated ("Invalid InterceptionId"), or one still pending when the browser
+// closed at the end ("CDP timeout: Fetch.*"), is not a failure of the screen, so it must not stop the check (CI 2026-12-07).
+const harmless = (e) => /Invalid InterceptionId|CDP timeout: Fetch\./.test(String(e?.message))
+process.on('unhandledRejection', (e) => { if (!harmless(e)) throw e })
+// An async WebSocket listener that rejects reaches Node as an uncaught exception, not as an unhandled rejection.
+process.on('uncaughtException', (e) => { if (harmless(e)) return; console.error(e); process.exit(1) })
+
 const root = fileURLToPath(new URL('../', import.meta.url))
 const scratch = await mkdtemp(join(tmpdir(), 'vhrs-intake-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -41,7 +48,7 @@ const errors = []
 try {
   browser = spawn(process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
   let debugPort
-  for (let n = 0; n < 100; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
+  for (let n = 0; n < 600; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort)
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl)
@@ -98,7 +105,7 @@ try {
   await command('Page.enable'); await command('Runtime.enable'); await command('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('aivhrs-auth',JSON.stringify({access:'fixture',refresh:'fixture'}));if(!localStorage.getItem('aivhrs-user'))localStorage.setItem('aivhrs-user',JSON.stringify({id:17,name:'Staff A',role:'staff',apiRole:'STAFF'}));if(!localStorage.getItem('aivhrs-lang'))localStorage.setItem('aivhrs-lang','vi');` })
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${await evaluate('document.body.innerText')}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${await evaluate('document.body.innerText')}`) }
   const goto = async (path) => { await command('Page.navigate', { url: `http://127.0.0.1:${port}${path}` }); await sleep(200); await wait(`!!document.querySelector('.ws-staff')`, 'Staff frame') }
   const setSearch = async (value) => evaluate(`(()=>{const el=document.querySelector('.ol-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}))})()`)
   const click = async (selector) => { await wait(`!!document.querySelector(${JSON.stringify(selector)})`, selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`) }

@@ -12,6 +12,13 @@ import { dirname, join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 
+// Answering a request the page dropped while it navigated ("Invalid InterceptionId"), or one still pending when the browser
+// closed at the end ("CDP timeout: Fetch.*"), is not a failure of the screen, so it must not stop the check (CI 2026-12-07).
+const harmless = (e) => /Invalid InterceptionId|CDP timeout: Fetch\./.test(String(e?.message))
+process.on('unhandledRejection', (e) => { if (!harmless(e)) throw e })
+// An async WebSocket listener that rejects reaches Node as an uncaught exception, not as an unhandled rejection.
+process.on('uncaughtException', (e) => { if (harmless(e)) return; console.error(e); process.exit(1) })
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const edge = process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 assert.ok(existsSync(edge), 'Set TECH_BROWSER_PATH to an installed Chromium/Edge executable')
@@ -79,7 +86,7 @@ function answer(method, path, body) {
 try {
   browser = spawn(edge, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
   let debugPort
-  for (let n = 0; n < 100; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
+  for (let n = 0; n < 600; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort, 'Browser did not expose a debugging port')
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   ws = new WebSocket(targets.find((v) => v.type === 'page').webSocketDebuggerUrl)
@@ -106,7 +113,7 @@ try {
   await cdp('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
   const signIn = (r, apiRole) => cdp('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('aivhrs-auth',JSON.stringify({access:'test-only',refresh:'test-only'}));localStorage.setItem('aivhrs-user',JSON.stringify({id:3,name:'Browser Test',role:'${r}',apiRole:'${apiRole}'}));localStorage.setItem('aivhrs-lang','en');` })
   const evaluate = async (expression) => { const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${errors.join('\n')}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${errors.join('\n')}`) }
   const text = (s) => `document.body.innerText.includes(${JSON.stringify(s)})`
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false })
 

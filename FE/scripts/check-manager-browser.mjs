@@ -9,6 +9,13 @@ import { dirname, join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 
+// Answering a request the page dropped while it navigated ("Invalid InterceptionId"), or one still pending when the browser
+// closed at the end ("CDP timeout: Fetch.*"), is not a failure of the screen, so it must not stop the check (CI 2026-12-07).
+const harmless = (e) => /Invalid InterceptionId|CDP timeout: Fetch\./.test(String(e?.message))
+process.on('unhandledRejection', (e) => { if (!harmless(e)) throw e })
+// An async WebSocket listener that rejects reaches Node as an uncaught exception, not as an unhandled rejection.
+process.on('uncaughtException', (e) => { if (harmless(e)) return; console.error(e); process.exit(1) })
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const edge = [
   process.env.TECH_BROWSER_PATH,
@@ -132,7 +139,7 @@ const calls = []
 try {
   browser = spawn(edge, ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
   let debugPort
-  for (let n = 0; n < 100; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
+  for (let n = 0; n < 600; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort, 'Browser did not expose a debugging port')
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   ws = new WebSocket(targets.find((v) => v.type === 'page').webSocketDebuggerUrl)
@@ -177,7 +184,7 @@ try {
   const asRole = (role) => command('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('aivhrs-auth',JSON.stringify({access:'test-only',refresh:'test-only'}));localStorage.setItem('aivhrs-user',JSON.stringify({id:4,name:'Manager Thử',role:'staff',apiRole:'${role}'}));if(!localStorage.getItem('aivhrs-lang'))localStorage.setItem('aivhrs-lang','en');` })
   let script = (await asRole('MANAGER')).identifier
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${(await evaluate('document.body.innerText')).slice(0, 500)}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${(await evaluate('document.body.innerText')).slice(0, 500)}`) }
   const go = async (route, ready = '.ws-manager .hd h1') => { await command('Page.navigate', { url: `http://127.0.0.1:${port}${route}` }); await wait(`!!document.querySelector(${JSON.stringify(ready)})`, `${route} ready`) }
   const shot = async (name) => {
     if (!shots) return
