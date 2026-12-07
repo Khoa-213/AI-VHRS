@@ -7,7 +7,11 @@ import './store/theme'
 import App from './App.tsx'
 import { startSession } from './store/store'
 import { currentLang, loadLang } from './i18n'
+import { startMonitoring } from './services/monitoring'
 import './styles/responsive.css'
+
+// Error reports to Sentry, only when VITE_SENTRY_DSN is set (services/monitoring.ts).
+startMonitoring()
 
 // Check the saved sign-in against the backend before the first render settles.
 startSession()
