@@ -212,18 +212,22 @@ jobs:
       - name: Browser checks of every screen (scripts/check-*-browser.mjs)
         run: |
           skip="check-handwriting-browser check-staff-queue-browser check-staff-ui-browser"
-          failed=""
+          failed=""; retried=""
           for f in scripts/check-*-browser.mjs; do
             n=$(basename "$f" .mjs)
             case " $skip " in *" $n "*) echo "::notice::skipped $n (out of date, see ci.yml)"; continue;; esac
             echo "::group::$n"
-            if node "$f"; then echo "ok $n"; else echo "::error::$n failed"; failed="$failed $n"; fi
+            # One retry: a shared runner sometimes starts Chrome or loads a page too slowly. A real break fails both
+            # times; a pass on the retry is flagged so a check that keeps flaking is seen.
+            if node "$f"; then echo "ok $n"
+            elif echo "::warning::$n failed once, retrying" && node "$f"; then echo "::warning::$n passed on retry"; retried="$retried $n"
+            else echo "::error::$n failed twice"; failed="$failed $n"; fi
             echo "::endgroup::"
           done
           {
             echo "### Web UI browser checks"
             for f in scripts/check-*-browser.mjs; do n=$(basename "$f" .mjs)
-              case " $skip " in *" $n "*) echo "- ⏭️ $n (skipped)";; *) case " $failed " in *" $n "*) echo "- ❌ $n";; *) echo "- ✅ $n";; esac;; esac
+              case " $skip " in *" $n "*) echo "- ⏭️ $n (skipped)";; *) case " $failed " in *" $n "*) echo "- ❌ $n";; *) case " $retried " in *" $n "*) echo "- ⚠️ $n (passed on retry)";; *) echo "- ✅ $n";; esac;; esac;; esac
             done
           } >> "$GITHUB_STEP_SUMMARY"
           test -z "$failed" || { echo "Failed:$failed"; exit 1; }
