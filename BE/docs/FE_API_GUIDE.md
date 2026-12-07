@@ -1929,6 +1929,15 @@ Chung:
   - Lỗi: `409 AI_CHECK_DISABLED`, `422 PAGE_OUT_OF_RANGE`, `429 AI_DAILY_CAP`, `503 AI_CHECK_UNAVAILABLE`, job người khác `404`.
 - `GET /technician/jobs/{id}/ai-checks`, `GET /manager/jobs/{id}/ai-checks`: các lần AI kiểm tra (mới → cũ). `GET .../quality` **chỉ còn trả Service G** như trước (không lẫn kết quả AI).
 
+### 7z-23. Khoá tờ giấy khi có đơn đang mở; job từ chối hiệu chuẩn khi phác thảo khác tờ (2026-12-06, không đổi DB)
+
+Chủ dự án: giấy A5 148 × 210 đổi số đo thành 130 × 170 thì đơn cũ (phác thảo đã dàn 148 × 210) tới bước hiệu chuẩn bị bắt đo tờ 130 × 170, viết thì agent dừng `SHEET_SIZE_MISMATCH`. Hai lớp chặn, không thêm cột:
+
+- **Lớp Manager / kỹ thuật viên nhập giấy**: `PATCH /manager/papers/{id}` (đổi `size`, `orientation`, `sheet_width_mm` / `sheet_height_mm`, `clear_measured_size`) và `PUT /technician/papers/{id}/writing-area` (đổi `sheet_width_mm` / `sheet_height_mm`) trả `409 PAPER_SHEET_IN_USE {orders: [mã đơn], sheet, new_sheet}` khi **tờ** (`sheet`) đổi mà còn đơn chưa xong đã có phác thảo trên giấy đó (trạng thái từ `ACCEPTED` tới `DELIVERING`; nháp / mới gửi không tính vì Staff sinh lại phác thảo khi nhận đơn). Đổi tên, giá, tồn kho, `min_qty`, lề, dòng kẻ, và đổi **khổ** khi số đo thật giữ nguyên vẫn được (robot viết theo tờ, khổ chỉ để xếp loại). Cách làm đúng: tắt giấy cũ, thêm loại giấy mới với số đo mới. Web: câu báo + liệt kê mã đơn từ `details.orders`.
+- **Lớp kỹ thuật viên**: `GET /technician/jobs/{id}` thêm `sheet_mismatch` (`null` bình thường; `{sketch: [tên tờ trong trajectory], paper: tờ của giấy hiện tại, paper_mm: [rộng, cao]}` khi khác). `POST .../calibration` và `POST .../calibration/saved` trả `409 PAPER_SIZE_MISMATCH` (cùng `details`) trước mọi kiểm tra khác khi khác tờ: báo Staff sinh lại phác thảo. Đây là lớp phòng xa cho thay đổi lọt qua (trước luật, hoặc sửa thẳng DB). App máy trạm hiện dòng đỏ ở bước Hiệu chuẩn và dịch mã lỗi.
+
+**Form giấy trên web (gợi ý, đã làm)**: nhập số đo rộng × cao trước, tờ nào cũng được (tối thiểu 30 mm mỗi cạnh, nằm trong A4); khổ và chiều tự chọn theo số đo (khổ nhỏ nhất chứa được tờ, mỗi cạnh dư tối đa 10 mm) và vẫn sửa được. BE không đổi: vẫn nhận `size` + `orientation` + số đo như 7z-16.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
@@ -2015,6 +2024,8 @@ Chung:
 | `FACE_WRONG_SHAPE` | 422 | Ảnh mặt giấy không phải cả tờ đặt đứng đúng tỉ lệ khổ giấy (7z-15) | bảo Manager cắt ảnh sát bốn mép tờ giấy |
 | `SHEET_SIZE_NOT_IN_CLASS`, `RULING_OFF_SHEET`, `PEN_PRESET_MISSING` | 422 | Số đo giấy không khớp khổ / chiều, dòng kẻ ngoài tờ, bút chưa có mẫu lực (7z-16) | gắn lỗi vào form |
 | `SAVED_POSITION_MISFIT` | 409 | Toạ độ đã lưu không khớp tờ thật của giấy trong job (7z-16) | mở bước đo 4 góc cho job (`save_position: true`) |
+| `PAPER_SHEET_IN_USE` | 409 | Đổi khổ / chiều / số đo của giấy đang có đơn chưa xong đã dàn phác thảo (7z-23); `details.orders` là mã đơn | báo tắt giấy này và thêm giấy mới; liệt kê mã đơn |
+| `PAPER_SIZE_MISMATCH` (hiệu chuẩn) | 409 | Trajectory của job dàn cho tờ khác tờ của giấy hiện tại (7z-23) | báo Staff sinh lại phác thảo; app hiện `sheet_mismatch` |
 | `NO_SAVED_REFUND_ACCOUNT` | 422 | Khách chọn "dùng tài khoản lần trước" nhưng chưa có lần hoàn tiền nào (7z-16c) | cho khách nhập tài khoản |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | Mật khẩu do Admin cấp, chưa đổi (7z-16) | chuyển tới màn đổi mật khẩu |
 | `SAME_PASSWORD`, `TOO_MANY_EMAIL_RECIPIENTS` | 422 | Mật khẩu mới trùng cũ; thông báo email quá nhiều người nhận (7z-16) | hiện `message` |

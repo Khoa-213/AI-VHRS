@@ -10,7 +10,7 @@ import {
   type AdminInk, type AdminPaper, type AdminPen, type PenCategory,
 } from '../../services/manage'
 import { orderErrorKey } from '../../services/orders'
-import { ErrorLine, decOnly, intOnly } from './catalogKit'
+import { ErrorLine, decOnly, intOnly, refusedOrders } from './catalogKit'
 import { faceOffShape, pictureErrorKey, usePicture } from './paperPictures'
 import PictureDrop from './PictureDrop'
 import SheetFields from './SheetFields'
@@ -506,6 +506,7 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
   const [d, setD] = useState(base)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [errNote, setErrNote] = useState('')                   // order codes of a refused sheet change (PAPER_SHEET_IN_USE)
   const set = (patch: Partial<typeof d>) => setD({ ...d, ...patch })
 
   const photo = usePicture(paper?.imageUrl ?? null)
@@ -535,6 +536,7 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
   const save = async () => {
     setBusy(true)
     setErr('')
+    setErrNote('')
     let id = paper?.id ?? null
     try {
       if (!paper) {
@@ -566,6 +568,7 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
       onSaved(paper.id, t('mg.e.saved', { n: changes }))
     } catch (e) {
       setErr(pictureErrorKey(e))
+      setErrNote(refusedOrders(e))
       await c.reload()
       // A new paper that exists already but whose links failed: open it, the rest is finished there.
       if (!paper && id !== null) onSaved(id, t('mg.m.partial', { name: d.name.trim() }))
@@ -577,7 +580,7 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
   return (
     <>
       <header className="mt-head"><h3>{isNew ? t('mg.m.newPaper') : t('mg.e.editing', { name: paper.name })}</h3></header>
-      <ErrorLine err={err} />
+      <ErrorLine err={err} note={errNote} />
       {isNew && <Todo items={todo} />}
       <div className="mt-top">
         <div className="mt-photo">

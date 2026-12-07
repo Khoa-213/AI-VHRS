@@ -1038,6 +1038,10 @@ class TechJobDetail(JobOut):
     ruled_lines: list[dict[str, Any]] = Field(default_factory=list, description=(
         "0041: on a ruled paper with a valid calibration, each printed line in robot coordinates "
         "[{no, y_mm, x_from_mm, x_to_mm, start: {x,y,z}, end: {x,y,z}}] (where the pen tip meets the line's two ends)."))
+    sheet_mismatch: dict[str, Any] | None = Field(default=None, description=(
+        "Owner 2026-12-06: {sketch: [sheet names the trajectory is laid out for], paper: the paper's sheet now, paper_mm} when "
+        "they differ (the paper was measured again after the sketch); the job will not calibrate (409 PAPER_SIZE_MISMATCH) "
+        "until the sketch is made again. null when they agree."))
     saved_position: SavedPositionInfo | None = Field(default=None, description="0036: the position saved for this job's paper on "
                                                      "this job's robot; `POST .../calibration/saved` takes it as the calibration.")
     pen_name: str | None = None

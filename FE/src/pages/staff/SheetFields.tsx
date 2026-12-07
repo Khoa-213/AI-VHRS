@@ -1,12 +1,13 @@
 import { useT } from '../../i18n'
-import { PAPER_SIZES, PAPER_SIZE_MM, SHEET_SLACK_MM } from '../../services/manage'
+import { PAPER_SIZES, PAPER_SIZE_MM, SHEET_MIN_MM, SHEET_SLACK_MM } from '../../services/manage'
 import { decOnly } from './catalogKit'
-import { n, nominal, sheetProblem, type SheetDraft } from './sheetDraft'
+import { n, nominal, sheetProblem, withMeasure, type SheetDraft } from './sheetDraft'
 import PictureDrop from './PictureDrop'
 import { faceOffShape, type PictureDraft } from './paperPictures'
 import './sheet-fields.css'
 
-/** The class, the way the sheet lies, its measured size, then the printed margins and ruling (`sheetDraft.ts`). */
+/** The measured size first (owner 2026-12-06: any sheet, the class and orientation follow it), then the class and the way
+    the sheet lies (still changeable), then the printed margins and ruling (`sheetDraft.ts`). */
 export default function SheetFields({ value: d, onChange, measureRequired, face }: {
   value: SheetDraft
   onChange: (d: SheetDraft) => void
@@ -18,14 +19,22 @@ export default function SheetFields({ value: d, onChange, measureRequired, face 
   const t = useT()
   const set = (patch: Partial<SheetDraft>) => onChange({ ...d, ...patch })
   const num = (k: keyof SheetDraft) => (e: { target: { value: string } }) => set({ [k]: decOnly(e.target.value) } as Partial<SheetDraft>)
+  const measure = (k: 'w' | 'h') => (e: { target: { value: string } }) => onChange(withMeasure(d, { [k]: decOnly(e.target.value) }))
   const [nw, nh] = nominal(d.size, d.orientation)
   const problem = sheetProblem(d, measureRequired)
+  const measured = n(d.w) !== null && n(d.h) !== null
   const offShape = faceOffShape(face, n(d.w) || nw, n(d.h) || nh)
 
   return (
     <div className="sh">
       <div className="sh-main">
         <div className="sh-fields">
+          <div className="wk-form">
+            <label className="vh-label">{t('mg.sh.w')}<input className="vh-input" inputMode="decimal" placeholder={String(nw)} value={d.w} onChange={measure('w')} /></label>
+            <span className="sh-x" aria-hidden>×</span>
+            <label className="vh-label">{t('mg.sh.h')}<input className="vh-input" inputMode="decimal" placeholder={String(nh)} value={d.h} onChange={measure('h')} /></label>
+          </div>
+          <p className="sd-sub">{t(measureRequired ? 'mg.sh.hintNew' : 'mg.sh.hintEdit', { w: nw, h: nh, slack: SHEET_SLACK_MM })}</p>
           <div className="wk-form">
             <label className="vh-label">{t('mg.size')}
               <select className="vh-select" value={d.size} onChange={(e) => set({ size: e.target.value })}>
@@ -43,12 +52,7 @@ export default function SheetFields({ value: d, onChange, measureRequired, face 
               </span>
             </div>
           </div>
-          <div className="wk-form">
-            <label className="vh-label">{t('mg.sh.w')}<input className="vh-input" inputMode="decimal" placeholder={String(nw)} value={d.w} onChange={num('w')} /></label>
-            <span className="sh-x" aria-hidden>×</span>
-            <label className="vh-label">{t('mg.sh.h')}<input className="vh-input" inputMode="decimal" placeholder={String(nh)} value={d.h} onChange={num('h')} /></label>
-          </div>
-          <p className="sd-sub">{t(measureRequired ? 'mg.sh.hintNew' : 'mg.sh.hintEdit', { w: nw, h: nh, slack: SHEET_SLACK_MM })}</p>
+          {measured && !problem && <p className="sd-sub">{t('mg.sh.classAuto', { size: d.size, w: nw, h: nh })}</p>}
         </div>
         <div className="sh-face">
           <PictureDrop draft={face} label={t('mg.pic.face')} className="sh-drop">
@@ -78,7 +82,7 @@ export default function SheetFields({ value: d, onChange, measureRequired, face 
         )}
       </details>
 
-      {problem && <p className="wk-warn" role="status">{t(problem, { size: d.size })}</p>}
+      {problem && <p className="wk-warn" role="status">{t(problem, { size: d.size, min: SHEET_MIN_MM })}</p>}
     </div>
   )
 }
