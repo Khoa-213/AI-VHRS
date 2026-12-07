@@ -4,11 +4,13 @@ import { useT } from '../../../i18n'
 import { useScrollProgress } from '../../../hooks/useScrollProgress'
 import { ease, seg } from '../../../utils/math'
 
+/** The FAIRINO FR3 arm's own figures (vendor data; reach as in BE/docs/ROBOT_INTEGRATION.md). Owner 2026-12-07: this grid
+ *  shows only the arm's specs and features, not ink or payment. */
 const SPECS = [
   { value: '±0.02 mm', key: 'lp.spec.repeat' },
   { value: '6-DoF', key: 'lp.spec.dof' },
-  { value: '100% Ink', key: 'lp.spec.ink' },
-  { value: 'VNPay / MoMo', key: 'lp.spec.checkout' },
+  { value: '3 kg', key: 'lp.spec.payload' },
+  { value: '622 mm', key: 'lp.spec.reach' },
 ]
 
 export default function Showcase() {

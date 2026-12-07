@@ -4,7 +4,7 @@ Flutter desktop app (Windows; macOS for development) for the workshop's technica
 The customer app was removed from this project; customers use the web.
 
 ```bash
-flutter run -d macos        # or -d windows
+flutter run -d macos
 ```
 
 ---

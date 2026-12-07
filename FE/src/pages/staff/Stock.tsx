@@ -1,18 +1,23 @@
 import { Plus, Trash, Warning } from '@phosphor-icons/react'
-import { useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
 import {
-  createReceipt, setMinQty, stockMoves, stockOverview,
-  type ItemKind, type MoveKind, type Receipt, type StockItem,
+  createReceipt, setMinQty, stockInk, stockMoves, stockOverview, stockPaper, stockPen,
+  type ItemKind, type MoveKind, type Receipt, type StockChange, type StockItem,
 } from '../../services/manage'
 import { orderErrorKey } from '../../services/orders'
+import './materials.css'
 import { ErrorLine, intOnly, useRun } from './catalogKit'
 
 /*
  * Stock in and out (migration 0033). The Manager receives goods on one receipt with several lines and sets a minimum
  * level per item; the technician takes a job's paper in the desktop app (Prepare step) and the unused sheets come back
  * at Writing done. Every change is one row of the ledger, so the "Sổ kho" view adds up to the levels shown here.
+ * Counts ("Count", owner 2026-12-05 after comparing Odoo, Zoho, Sapo, MISA: type what is on the shelf, or the
+ * difference, the other fills in; a reason picked from a short list) are made here too, sent as SET; since 2026-12-05
+ * the only place to correct stock:
+ * the Materials tab shows stock read only and links here with `?tab=stock&item=<KIND>:<id>` (or `item=attention`).
  */
 
 type View = 'levels' | 'ledger'
@@ -23,7 +28,7 @@ const MOVES: MoveKind[] = ['RECEIPT', 'ISSUE', 'RETURN', 'ADJUST']
 const newRef = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `r${Date.now()}${Math.random().toString(36).slice(2)}`)
 const key = (i: { kind: ItemKind; id: number }) => `${i.kind}:${i.id}`
 
-export default function Stock() {
+export default function Stock({ focus = null }: { focus?: string | null }) {
   const t = useT()
   const items = useAsync(stockOverview, [])
   const [view, setView] = useState<View>('levels')
@@ -74,7 +79,7 @@ export default function Stock() {
       )}
 
       {view === 'levels'
-        ? <Levels items={items.data ?? undefined} error={items.error} reload={() => void items.reload()} onReceive={(k) => open([k])} />
+        ? <Levels items={items.data ?? undefined} error={items.error} reload={() => void items.reload()} onReceive={(k) => open([k])} focus={focus} />
         : <Ledger key={ledgerTick} />}
     </section>
   )
@@ -82,9 +87,20 @@ export default function Stock() {
 
 // ---------- levels ----------
 
-function Levels({ items, error, reload, onReceive }: { items: StockItem[] | undefined; error: unknown; reload: () => void; onReceive: (key: string) => void }) {
+const adjustItem = (i: StockItem, c: StockChange) => (i.kind === 'PAPER' ? stockPaper(i.id, c) : i.kind === 'PEN' ? stockPen(i.id, c) : stockInk(i.id, c))
+
+function Levels({ items, error, reload, onReceive, focus }: {
+  items: StockItem[] | undefined; error: unknown; reload: () => void; onReceive: (key: string) => void; focus: string | null
+}) {
   const t = useT()
-  const [filter, setFilter] = useState<LevelFilter>('all')
+  const [filter, setFilter] = useState<LevelFilter>(focus === 'attention' ? 'attention' : 'all')
+  const [adjusting, setAdjusting] = useState<string | null>(null)
+  // Opened from another screen for one item: bring its row into view once the levels are in.
+  const target = focus && focus !== 'attention' ? focus : null
+  const loaded = !!items
+  useEffect(() => {
+    if (target && loaded) document.getElementById(`sk-${target}`)?.scrollIntoView({ block: 'center' })
+  }, [target, loaded])
   const [mins, setMins] = useState<Record<string, string>>({})
   const { busy, err, run } = useRun(reload)
   const all = items ?? []
@@ -128,7 +144,8 @@ function Levels({ items, error, reload, onReceive }: { items: StockItem[] | unde
           </thead>
           <tbody>
             {rows.map((i) => (
-              <tr key={key(i)} style={i.active ? undefined : { opacity: 0.55 }}>
+              <Fragment key={key(i)}>
+              <tr id={`sk-${key(i)}`} className={`${i.active ? '' : 'sk-off'}${target === key(i) ? ' sk-focus' : ''}`}>
                 <th scope="row">
                   <span className="mg-name">
                     <b>
@@ -159,16 +176,83 @@ function Levels({ items, error, reload, onReceive }: { items: StockItem[] | unde
                     ? <span className="mt-tag">{t('mg.sk.s.OK')}</span>
                     : <span className="mt-flag"><Warning size={12} weight="bold" aria-hidden />{t(`mg.sk.s.${i.status}`)}</span>}
                 </td>
-                <td className="num">
+                <td className="num sk-acts">
                   <button className="vh-btn vh-btn--ghost vh-btn--sm" onClick={() => onReceive(key(i))} aria-label={t('mg.sk.receiveOf', { name: i.name })}>{t('mg.sk.receive')}</button>
+                  <button className="vh-btn vh-btn--ghost vh-btn--sm" aria-expanded={adjusting === key(i)} onClick={() => setAdjusting(adjusting === key(i) ? null : key(i))} aria-label={t('mg.sk.countOf', { name: i.name })}>{t('mg.sk.count')}</button>
                 </td>
               </tr>
+              {adjusting === key(i) && (
+                <tr className="sk-adjust">
+                  <td colSpan={7}>
+                    <CountForm item={i} busy={busy} onCancel={() => setAdjusting(null)} onSend={(c) => void run(() => adjustItem(i, c)).then((ok) => ok && setAdjusting(null))} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
             {items && !rows.length && <tr><td colSpan={7} className="sd-sub">{t('mg.m.empty')}</td></tr>}
           </tbody>
         </table>
       </div>
     </>
+  )
+}
+
+// ---------- a count ----------
+
+const REASONS = ['cycle', 'recount', 'damaged', 'lost', 'found', 'other'] as const
+type Reason = (typeof REASONS)[number]
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n))
+
+/**
+ * Two linked boxes, as in Zoho Inventory: what was counted on the shelf, or the difference; typing one fills the other.
+ * The result is shown before saving (with a warning under the minimum), the reason is one click, "Other" asks for words.
+ */
+function CountForm({ item, busy, onCancel, onSend }: { item: StockItem; busy: boolean; onCancel: () => void; onSend: (c: StockChange) => void }) {
+  const t = useT()
+  const [val, setVal] = useState('')
+  const [field, setField] = useState<'to' | 'diff'>('to')
+  const [reason, setReason] = useState<Reason>('cycle')
+  const [other, setOther] = useState('')
+  const unit = t(`mg.sk.u.${item.kind}`)
+  const n = val === '' || val === '-' || val === '+' ? null : Number(val)
+  const to = n === null ? null : field === 'to' ? n : item.stock + n
+  const diff = to === null ? null : to - item.stock
+  const words = reason === 'other' ? other.trim() : t(`mg.sk.r.${reason}`)
+  const ok = to !== null && to >= 0 && diff !== 0 && words.length >= (reason === 'other' ? 3 : 1) && !busy
+  return (
+    <div className="sk-count">
+      <div className="wk-form">
+        <label className="vh-label">
+          {t('mg.sk.counted')}
+          <input className="vh-input sk-num" inputMode="numeric" placeholder={String(item.stock)} value={field === 'to' ? val : to ?? ''} onChange={(e) => { setField('to'); setVal(intOnly(e.target.value)) }} autoFocus />
+        </label>
+        <label className="vh-label">
+          {t('mg.sk.diff')}
+          <input className="vh-input sk-num" inputMode="numeric" placeholder="0" value={field === 'diff' ? val : diff === null ? '' : signed(diff)} onChange={(e) => { setField('diff'); setVal(e.target.value.replace(/[^\d+-]/g, '').replace(/(?!^)[+-]/g, '').slice(0, 9)) }} />
+        </label>
+        <div className="sk-result" aria-live="polite">
+          <span className="sk-big">{item.stock}</span>
+          <span aria-hidden>→</span>
+          <span className="sk-big">{to ?? '?'}</span>
+          {diff !== null && diff !== 0 && <span className={`sk-delta ${diff > 0 ? 'up' : 'down'}`}>{signed(diff)} {unit}</span>}
+          {to !== null && to < 0 && <span className="sk-delta down">{t('mg.sk.negative')}</span>}
+          {to !== null && to >= 0 && to < item.min && <span className="sk-delta down">{t('mg.sk.belowMin')}</span>}
+        </div>
+      </div>
+      <div className="vh-label" role="group" aria-label={t('mg.sk.reason')}>
+        {t('mg.sk.reason')}
+        <div className="sk-chips">
+          {REASONS.map((r) => <button key={r} type="button" className={`sk-chip${reason === r ? ' on' : ''}`} aria-pressed={reason === r} onClick={() => setReason(r)}>{t(`mg.sk.r.${r}`)}</button>)}
+        </div>
+        {reason === 'other' && <input className="vh-input" value={other} maxLength={1000} placeholder={t('mg.sk.otherPh')} aria-label={t('mg.sk.otherPh')} onChange={(e) => setOther(e.target.value)} />}
+      </div>
+      <div className="mg-row">
+        <span className="sd-sub wk-grow">{t('mg.sk.countNote')}</span>
+        <button className="vh-btn vh-btn--ghost vh-btn--sm" onClick={onCancel} disabled={busy}>{t('mg.sk.cancel')}</button>
+        <button className="vh-btn vh-btn--primary vh-btn--sm" disabled={!ok} onClick={() => to !== null && onSend({ mode: 'SET', quantity: to, reason: words })}>{t(busy ? 'mg.sk.saving' : 'mg.sk.saveCount')}</button>
+      </div>
+    </div>
   )
 }
 

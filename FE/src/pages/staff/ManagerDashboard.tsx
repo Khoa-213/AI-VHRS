@@ -50,7 +50,7 @@ export default function ManagerDashboard() {
     if (d.pending.ordersToSchedule) todo.push({ tone: 'warn', title: t('mgr.at.schedule', { n: d.pending.ordersToSchedule }), to: '/staff/schedule' })
     if (d.pending.unclaimedOrders) todo.push({ tone: 'warn', title: t('mgr.at.unclaimed', { n: d.pending.unclaimedOrders }), to: '/staff/review?scope=pool' })
     if (d.pending.refundsToConfirm) todo.push({ tone: 'warn', title: t('mgr.at.refunds', { n: d.pending.refundsToConfirm }), to: '/staff/refunds' })
-    if (d.lowStock.length) todo.push({ tone: 'warn', title: t('mgr.at.stock', { n: d.lowStock.length }), to: '/staff/catalog' })
+    if (d.lowStock.length) todo.push({ tone: 'warn', title: t('mgr.at.stock', { n: d.lowStock.length }), to: '/staff/catalog?tab=stock&item=attention' })
   }
   if (offline.length) todo.push({ tone: 'warn', title: t('mgr.at.offline', { n: offline.length }), body: offline.map((r) => r.robotCode).join(', '), to: '/staff/robots' })
   const level = todo.some((a) => a.tone === 'bad') ? 'bad' : todo.length ? 'warn' : 'good'
@@ -219,7 +219,7 @@ export default function ManagerDashboard() {
           {d && d.lateOrders.length > 8 && <p className="sub">{t('mgr.late.more', { n: d.lateOrders.length - 8 })}</p>}
         </Panel>
 
-        <Panel title={t('wk.stockWatch')} aside={<Link to="/staff/catalog" className="link">{t('wk.seeCatalog')}</Link>}>
+        <Panel title={t('wk.stockWatch')} aside={<Link to="/staff/catalog?tab=stock&item=attention" className="link">{t('wk.seeCatalog')}</Link>}>
           {d && !d.lowStock.length && <p className="sub">{t('wk.stockOk')}</p>}
           <div className="list">
             {(d?.lowStock ?? []).map((s) => (

@@ -175,6 +175,15 @@ export const adminCompat = async (): Promise<Compat[]> =>
   (await api<{ paper_type_id: number; pen_type_id: number; is_compatible: boolean; note: string | null }[]>('/manager/compatibility')).map((c) => ({
     paperId: c.paper_type_id, penId: c.pen_type_id, compatible: c.is_compatible, note: c.note,
   }))
+// ---------- delete (owner 2026-12-05: the screen is ready, the backend routes come later) ----------
+// Each route sits on the same path as the item's PATCH, so until the backend adds DELETE it answers 405; the screen
+// reads that as "not available yet" (`deleteNotReady`). A 409 means the item is used by orders and can only be
+// switched off.
+
+export const deletePaper = (id: number) => api<void>(`/manager/papers/${id}`, { method: 'DELETE' })
+export const deletePen = (id: number) => api<void>(`/manager/pens/${id}`, { method: 'DELETE' })
+export const deleteInk = (id: number) => api<void>(`/manager/inks/${id}`, { method: 'DELETE' })
+
 export const setCompat = (paperId: number, penId: number, compatible: boolean, note?: string) =>
   api(`/manager/compatibility/${paperId}/${penId}`, { method: 'PUT', body: { is_compatible: compatible, ...(note ? { note } : {}) } })
 

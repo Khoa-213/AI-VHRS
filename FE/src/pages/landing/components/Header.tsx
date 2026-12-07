@@ -7,8 +7,9 @@ import NotificationBell from '../../../components/ui/NotificationBell'
 import { useUser } from '../../../store/store'
 import AccountButton from '../../../components/layout/AccountButton'
 
-/** Floating pill navbar: logo, a lead pill plus a pill group of links, then tools and the call to action. */
-export default function Header() {
+/** Floating pill navbar: logo, a lead pill plus a pill group of links, then tools and the call to action. "Features" goes to
+ *  the FR3 on the home page, "Robot specs" opens the spec page `/robot` (owner 2026-12-07). */
+export default function Header({ current }: { current?: 'specs' } = {}) {
   const t = useT()
   const user = useUser()
   return (
@@ -18,12 +19,12 @@ export default function Header() {
           <BrandLogo />
         </a>
         <nav className="lp-nav" aria-label={t('nav.features')}>
-          <a href="/#showcase" className="lp-nav-lead">
+          <a href="/#showcase" className={`lp-nav-lead${current ? ' lp-nav-lead--off' : ''}`}>
             <span className="lp-nav-dot" aria-hidden="true" />
             {t('nav.features')}
           </a>
           <div className="lp-nav-group">
-            <a href="/#showcase">{t('nav.robotSpecs')}</a>
+            <a href="/robot" aria-current={current === 'specs' ? 'page' : undefined}>{t('nav.robotSpecs')}</a>
             <a href="/#modes">{t('nav.penmanship')}</a>
             <a href="/#queue">{t('nav.orderQueue')}</a>
           </div>
