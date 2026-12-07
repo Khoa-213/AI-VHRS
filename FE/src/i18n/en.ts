@@ -2630,6 +2630,7 @@ export const en = {
   "auth.err.googleUnverified": "This Google account has no verified email.",
   "auth.err.googleNotAllowed": "Workshop and technician accounts sign in with email and password.",
   "auth.err.googleDown": "Google sign-in is not available right now.",
+  "auth.err.googleNoReply": "Google did not answer. Press the Google button again, and allow pop-ups for this site if your browser blocked one.",
   "td.flow.manualSimulation": "Enter a result by hand",
   "td.flow.manualSimulationHelp": "Only when the workstation cannot report. A path preview is not a simulation pass.",
   "td.flow.simServerRejected": "The server checked the plan again and marked the simulation as failed. See the job history for its errors.",
