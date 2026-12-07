@@ -479,6 +479,10 @@ POST /workshop/orders/{id}/quotations {complexity?, char_count?, options?:[{pape
 PUT  /workshop/quotations/{qid}/adjustment {adjusted_total, reason}     Staff điều chỉnh trong ngưỡng; vượt ngưỡng → chờ Manager
 DELETE /workshop/quotations/{qid}/adjustment
 POST /workshop/quotations/{qid}/send   (tạo PDF, hiệu lực 7 ngày)      POST .../cancel      GET .../pdf
+GET  /workshop/quotations/{qid}   chi tiết: các trường của danh sách + khối giống bản của khách (2026-12-07):
+     pdf_url, sketch {id, version, preview_urls, image_urls, approach_note, estimated_writing_sec, similarity_score,
+     restoration_mode, region_counts, regions, preview_tier, preview_note, watermark_text}, revision {reason,
+     previous_version, previous_total}, note, ai_notice. Danh sách và các lệnh ghi trả các trường này là null.
 GET  /manager/quotations/pending-approval      POST /manager/quotations/{qid}/approve-adjustment | reject-adjustment {reason}
 ```
 - **PDF báo giá (2026-11-24)** dùng cùng bố cục với PDF báo cáo Manager (logo, dải thông tin, ô KPI tổng / cọc tối thiểu, bảng từng phương án có dòng tổng, mục Lưu ý, khung báo giá lại, "Trang x/y"). API, tên file và cách tải không đổi; FE không cần sửa.

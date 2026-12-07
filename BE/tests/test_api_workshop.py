@@ -744,6 +744,16 @@ def test_request_changes_then_requote_skips_the_second_privacy_prompt(client, cu
     assert view["version"] == 2
     assert view["revision"] == {"reason": "Chữ to hơn nên thêm trang, giá giữ nguyên", "previous_version": 1,
                                 "previous_total": q1["final_total"]}
+    # the Staff detail carries the same blocks as the customer's quote (2026-12-07); lists and writes leave them null
+    d = client.get(f"{W}/quotations/{q2['id']}", headers=sh).json()
+    assert d["revision"] == view["revision"] and d["note"] == view["note"] and d["ai_notice"] == view["ai_notice"]
+    assert d["pdf_url"] and d["sketch"]["version"] == view["sketch"]["version"] == v2
+    assert d["sketch"]["preview_urls"] and d["sketch"]["preview_tier"] == view["sketch"]["preview_tier"]
+    first = client.get(f"{W}/quotations/{q1['id']}", headers=sh).json()
+    assert first["revision"] is None and first["sketch"]["version"] != v2
+    listed = client.get(f"{W}/orders/{oid}/quotations", headers=sh).json()
+    assert all(x["sketch"] is None and x["pdf_url"] is None for x in listed)
+    assert client.get(f"{W}/quotations/{q2['id']}", headers=cust).status_code == 403
 
 
 def test_quotation_expires_after_its_validity(client, cust, staff, wcat):
