@@ -15,6 +15,7 @@ Mỗi dòng trỏ tới mục có chi tiết. Đánh dấu khi xong.
 - [ ] **payOS:** hiện hạn của mã (`pay_url_expires_at`) và cho tạo mã mới khi hết hạn; thông báo "đã chuyển sai số tiền" khi `needs_refund`. Khi test, trang `pay.payos.vn/web/<id>` từng không mở được trên trình duyệt của chủ dự án (nghi sao chép sai đường dẫn): hãy thử luồng redirect thật và báo lại BE nếu vẫn lỗi. Tuỳ chọn: tự vẽ QR từ `qr_code`.
 - [ ] **Xác minh số điện thoại + quên mật khẩu bằng SMS (2026-11-11, Phase 5e, mục 3.2):** ở hồ sơ, khi `phone_verified=false` hiện nút "Xác minh" (`POST /me/phone/otp` → ô nhập 6 số → `POST /me/phone/verify`), đếm ngược `resend_after` cho nút "Gửi lại"; màn đăng nhập thêm "Quên mật khẩu bằng số điện thoại" (`/auth/phone-reset/request` → `/auth/password-reset/confirm {phone, code, new_password}`; không còn `/auth/phone-reset/verify` và token, 2026-11-26). SMS mặc định MOCK; đã có adapter eSMS (`mode` = `ESMS_SANDBOX` / `ESMS` / `SPEEDSMS` khi server bật).
 - [ ] **Chat tức thời + PDF báo cáo (2026-11-10, Phase 5d, mục 5.4, 7j, 7m):** màn chat mở bằng `latest=true`, cuộn lên tải `before_id`; nghe `event: message` trên stream thông báo để nối tin mới (bỏ poll tin nhắn); màn báo cáo Manager thêm nút "Xuất PDF" (`format=pdf`).
+- [ ] **Ảnh đơn thật lên trang chủ (2026-12-07, mục 7o-2):** khách: ô đồng ý ở màn nghiệm thu (`PUT /orders/{id}/showcase-consent`); web xưởng: tab "Ảnh đơn thật" trong quản lý showcase (`GET /workshop/showcase/candidates`, `POST /workshop/showcase/from-photo`). Trang chủ không phải sửa.
 - [ ] **Đánh giá + showcase (2026-11-07, mục 7n, 7o):** khách: nút "Đánh giá" ở đơn `COMPLETED` (sao, nhận xét, tối đa 5 ảnh, sửa trong 30 ngày); trang chủ: khối "Sản phẩm mẫu" (`GET /catalog/showcase`) và "Khách nói gì" (`GET /catalog/reviews`, điểm trung bình + số lượt theo sao); web xưởng: màn quản lý showcase (Staff, Manager), màn đánh giá có nút ẩn / hiện lại (Manager).
 - [ ] **Thông báo (2026-11-04, mục 7j):** chuông + badge (`GET /me/notifications/unread-count`), danh sách có "xem thêm" (`before_id`), đánh dấu đã đọc / đọc hết, mở `GET /me/notifications/stream` bằng fetch-stream (có header Bearer) để cập nhật tức thời và tải lại màn đơn đang xem; áp dụng cho cả web khách, web xưởng và DesktopApp kỹ thuật viên.
 - [ ] **Màn thanh toán cuối** (`POST /orders/{id}/payments/final`, mục 7d).
@@ -478,6 +479,10 @@ POST /workshop/orders/{id}/quotations {complexity?, char_count?, options?:[{pape
 PUT  /workshop/quotations/{qid}/adjustment {adjusted_total, reason}     Staff điều chỉnh trong ngưỡng; vượt ngưỡng → chờ Manager
 DELETE /workshop/quotations/{qid}/adjustment
 POST /workshop/quotations/{qid}/send   (tạo PDF, hiệu lực 7 ngày)      POST .../cancel      GET .../pdf
+GET  /workshop/quotations/{qid}   chi tiết: các trường của danh sách + khối giống bản của khách (2026-12-07):
+     pdf_url, sketch {id, version, preview_urls, image_urls, approach_note, estimated_writing_sec, similarity_score,
+     restoration_mode, region_counts, regions, preview_tier, preview_note, watermark_text}, revision {reason,
+     previous_version, previous_total}, note, ai_notice. Danh sách và các lệnh ghi trả các trường này là null.
 GET  /manager/quotations/pending-approval      POST /manager/quotations/{qid}/approve-adjustment | reject-adjustment {reason}
 ```
 - **PDF báo giá (2026-11-24)** dùng cùng bố cục với PDF báo cáo Manager (logo, dải thông tin, ô KPI tổng / cọc tối thiểu, bảng từng phương án có dòng tổng, mục Lưu ý, khung báo giá lại, "Trang x/y"). API, tên file và cách tải không đổi; FE không cần sửa.
@@ -806,6 +811,7 @@ Tối đa 10 ảnh/job. Lỗi: `409 PHOTO_REQUIREMENTS_NOT_MET` (`details`: `pho
 |---|---|
 | Xem ảnh thật | `GET /orders/{id}/product-photos` → `{order_status, photos[{id, kind, url, url_expires_in}] (chỉ ảnh QC đạt của lần viết gần nhất), sketch_preview_url (đối chiếu phác thảo), acceptance_due_at, can_accept, can_request_rewrite, free_rewrite_used}`. Dùng từ `AWAITING_ACCEPTANCE`; trước đó `409 PHOTOS_NOT_AVAILABLE` |
 | Nghiệm thu | `POST /orders/{id}/accept` → đơn `AWAITING_FINAL_PAYMENT` (`production_status = FINISHED`, `accepted_product_at`) |
+| Cho / không cho đưa ảnh lên trang chủ (2026-12-07, migration 0044) | `PUT /orders/{id}/showcase-consent {allow: true\|false}` → `{order_id, showcase_consent, showcase_consent_at, hidden_post_ids}`. Từ `AWAITING_ACCEPTANCE` trở đi; đổi được bất cứ lúc nào; `allow=false` luôn được nhận (kể cả khi đơn đã quay lại sản xuất) và ẩn ngay mọi bài trang chủ của đơn. `GET …/product-photos` có thêm `showcase_consent` (null = chưa trả lời) để vẽ ô chọn. Xem mục 7o-2 |
 | Viết lại | `POST /orders/{id}/rewrite {reason_code: WORKSHOP_ERROR\|DIFFERS_FROM_SKETCH, note (≥5 ký tự)}` → đơn `CONFIRMED`, `production_status = REWRITE_REQUIRED`, `free_rewrite_used = true`. **Chỉ 1 lần miễn phí**; lần 2 trả `409 REWRITE_LIMIT_REACHED` ("liên hệ xưởng"). UI nên ẩn nút khi `can_request_rewrite = false` |
 
 **Tự nghiệm thu:** nếu khách không trả lời trong `auto_accept_days` (mặc định 7 ngày) kể từ `awaiting_acceptance_at` thì đơn được nghiệm thu tự động (hiển thị hạn ở `acceptance_due_at`). BE kiểm tra khi khách đọc hoặc thao tác trên đơn (`GET /orders/{id}/product-photos`, `accept`, `rewrite`); thao tác muộn trả `409 ACCEPTANCE_CLOSED` và đơn đã được nghiệm thu. Chưa có tiến trình chạy nền chủ động và chưa có nhắc nghiệm thu sau 3 ngày (Phase 5 / 4e).
@@ -1021,9 +1027,20 @@ Lỗi: `409 ORDER_NOT_COMPLETED`, `409 REVIEW_EXISTS` (đã có: dùng PUT), `42
 3. `GET /workshop/showcase` → mọi bài kể cả đang ẩn: `[{id, image_url, image_path, title, description, order_type, is_visible, sort_order, posted_by, created_at, updated_at}]`.
 4. `PATCH /workshop/showcase/{id}` chỉ các trường gửi lên (ẩn/hiện, thứ tự, tiêu đề, ảnh mới: ảnh cũ bị xoá khỏi kho); `DELETE /workshop/showcase/{id}` → `204` (xoá luôn ảnh).
 
-Ảnh phải do **chính người đăng** tải lên (`image_path` nằm trong thư mục của họ); BE không cho lấy ảnh sản phẩm của đơn khách vì chưa có sự đồng ý của khách. Mọi thao tác ghi nhật ký `SHOWCASE_CREATE/UPDATE/DELETE`. Lỗi: `404 SHOWCASE_NOT_FOUND`, `422 INVALID_PHOTO`, `422 PHOTO_NOT_UPLOADED`, `422 UNSUPPORTED_FILE`, `422 FILE_TOO_LARGE`.
+Ảnh tải lên phải do **chính người đăng** tải (`image_path` nằm trong thư mục của họ). Ảnh sản phẩm của đơn khách: dùng luồng mục 7o-2 (cần khách đồng ý). Mọi thao tác ghi nhật ký `SHOWCASE_CREATE/UPDATE/DELETE`. Lỗi: `404 SHOWCASE_NOT_FOUND`, `422 INVALID_PHOTO`, `422 PHOTO_NOT_UPLOADED`, `422 UNSUPPORTED_FILE`, `422 FILE_TOO_LARGE`.
 
 **Công khai:** `GET /catalog/showcase?order_type=&limit=20` → `[{id, image_url (hạn 1 giờ), title, description, order_type, sort_order, created_at}]`, chỉ bài đang hiện, theo `sort_order` rồi mới nhất; không lộ người đăng.
+
+### 7o-2. Ảnh đơn thật robot đã viết lên trang chủ (2026-12-07, migration 0044)
+
+Ảnh sản phẩm thật (ảnh QC đạt kỹ thuật viên chụp) của đơn **khách đã nghiệm thu** có thể lên khối "Sản phẩm mẫu" của trang chủ, **chỉ khi khách đồng ý**, và Staff/Manager chọn từng ảnh (không tự đăng).
+
+1. **Khách** (màn nghiệm thu `GET /orders/{id}/product-photos`, hoặc chi tiết đơn sau đó): ô chọn "Cho xưởng dùng ảnh sản phẩm này trên trang chủ" → `PUT /orders/{id}/showcase-consent {allow}`. Mặc định chưa chọn (`showcase_consent: null`) = không đăng. Khách bỏ chọn → `allow=false`: mọi bài của đơn bị ẩn ngay (`hidden_post_ids`).
+2. **Staff/Manager**, màn quản lý showcase, tab "Ảnh đơn thật": `GET /workshop/showcase/candidates?limit=30&before_id=` → `{items[{photo_id, order_id, order_code, order_type, kind, url, taken_at, consent_at, post_ids}], next_before_id}`; chỉ ảnh QC đạt, đơn đã nghiệm thu (`AWAITING_FINAL_PAYMENT` … `COMPLETED`), khách đang đồng ý. `post_ids` khác rỗng = ảnh đã được đăng.
+3. Đăng: `POST /workshop/showcase/from-photo {photo_id, title, description?, order_type? (mặc định loại của đơn), is_visible?, sort_order?}` → 201, cùng dạng `GET /workshop/showcase` và có thêm `order_id`, `source_photo_id`. BE **chép** ảnh sang kho showcase (WebP, cạnh dài ≤ 1600 px, bỏ EXIF), nên bài không mất ảnh khi ảnh khách tự xoá sau 90 ngày.
+4. Sửa / ẩn / xoá: như mục 7o (`PATCH`, `DELETE`). Bật hiện lại bài của đơn mà khách đã rút đồng ý → `409 SHOWCASE_CONSENT_REQUIRED`.
+
+`GET /catalog/showcase` không đổi dạng (không lộ đơn, khách, mã đơn); BE không bao giờ trả bài của đơn khách chưa đồng ý. Lỗi: `404 PHOTO_NOT_FOUND`, `409 SHOWCASE_CONSENT_REQUIRED`, `409 PHOTO_NOT_SHOWABLE` (ảnh chưa QC đạt hoặc đơn chưa nghiệm thu), `409 PHOTO_FILE_GONE`, `409 SHOWCASE_CONSENT_NOT_AVAILABLE` (khách: đơn chưa có ảnh).
 
 ## 7p. Xác thực sản phẩm bằng mã / QR (U8, không cần đăng nhập)
 
@@ -1992,6 +2009,7 @@ Chủ dự án: giấy A5 148 × 210 đổi số đo thành 130 × 170 thì đơ
 | `INVALID_SETTING`, `SETTING_NOT_EDITABLE`, `INTEGRATION_NOT_TOGGLEABLE` | 422/404 | Admin sửa tham số / tích hợp sai (mục 7l) | hiện `message` |
 | `ORDER_NOT_COMPLETED`, `REVIEW_EXISTS`, `REVIEW_EDIT_CLOSED`, `REVIEW_HIDDEN` | 409 | Đánh giá: đơn chưa xong / đã đánh giá / quá 30 ngày / bị ẩn (mục 7n) | hiện `message`, ẩn nút sửa |
 | `INVALID_PHOTO`, `PHOTO_NOT_UPLOADED`, `TOO_MANY_PHOTOS` | 422 | Ảnh đánh giá / showcase sai hoặc chưa tải lên (mục 7n, 7o) | tải lại ảnh |
+| `SHOWCASE_CONSENT_REQUIRED`, `PHOTO_NOT_SHOWABLE`, `PHOTO_FILE_GONE`, `SHOWCASE_CONSENT_NOT_AVAILABLE` | 409 | Ảnh đơn thật lên trang chủ: khách chưa / đã rút đồng ý, ảnh hoặc đơn chưa đủ điều kiện, file ảnh không còn, đơn chưa có ảnh (mục 7o-2) | báo người dùng, tải lại danh sách |
 | `INVALID_PERIOD`, `PERIOD_TOO_LONG` | 422 | Kỳ báo cáo sai (mục 7m) | sửa bộ lọc ngày |
 | `NOTIFICATION_NOT_FOUND` | 404 | Thông báo không tồn tại hoặc của người khác (mục 7j) | tải lại danh sách |
 | `REFUND_ACCOUNT_REQUIRED` | 422 | Cọc qua payOS: phải nhập tài khoản nhận hoàn tiền | hiện form `refund_account` |

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import SessionDep, client_ip, require_roles
 from app.api.order_schemas import OrderOut
-from app.api.photo_schemas import CustomerPhotoOut, ProductPhotosOut, RewriteIn
+from app.api.photo_schemas import CustomerPhotoOut, ProductPhotosOut, RewriteIn, ShowcaseConsentIn, ShowcaseConsentOut
 from app.api.schemas import ErrorOut
 from app.api.v1.orders import optional_storage
 from app.integrations.storage import ObjectStorage
@@ -50,3 +50,12 @@ def accept(order_id: int, svc: Svc) -> OrderOut:
              responses={**ACCEPT_ERRORS, 422: {"model": ErrorOut, "description": "INVALID_REWRITE_REASON / REWRITE_NOTE_REQUIRED"}})
 def request_rewrite(order_id: int, body: RewriteIn, svc: Svc) -> OrderOut:
     return OrderOut.model_validate(svc.request_rewrite(order_id, body.reason_code, body.note))
+
+
+@router.put("/orders/{order_id}/showcase-consent", response_model=ShowcaseConsentOut,
+            summary="Khách đồng ý / không đồng ý cho xưởng đưa ảnh sản phẩm của đơn lên trang chủ (đổi được bất cứ lúc nào)",
+            description=("Có thể trả lời từ khi đơn có ảnh sản phẩm (AWAITING_ACCEPTANCE trở đi), trước đó 409 "
+                         "`SHOWCASE_CONSENT_NOT_AVAILABLE`. `allow=false` ẩn ngay mọi bài trang chủ lấy từ đơn này."),
+            responses={409: {"model": ErrorOut, "description": "SHOWCASE_CONSENT_NOT_AVAILABLE"}})
+def showcase_consent(order_id: int, body: ShowcaseConsentIn, svc: Svc) -> ShowcaseConsentOut:
+    return ShowcaseConsentOut(**svc.set_showcase_consent(order_id, body.allow))

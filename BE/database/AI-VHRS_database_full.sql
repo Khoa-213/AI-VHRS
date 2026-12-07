@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0043 (alembic head), generated 2026-11-30 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0044 (alembic head), generated 2026-12-07 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0043);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0043;
+--      baseline schema and every migration up to 0044);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0044;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -23,8 +23,8 @@
 -- PostgreSQL database dump
 --
 
--- Dumped from database version 18.7 (Homebrew)
--- Dumped by pg_dump version 18.7 (Homebrew)
+-- Dumped from database version 18.1
+-- Dumped by pg_dump version 18.1
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -841,7 +841,7 @@ CREATE TABLE public.ai_proposals (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     decided_at timestamp with time zone,
     CONSTRAINT chk_ai_proposals_decided CHECK ((((status)::text = 'PENDING'::text) = (decided_at IS NULL))),
-    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('APPLIED'::character varying)::text, ('REJECTED'::character varying)::text])))
+    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPLIED'::character varying, 'REJECTED'::character varying])::text[])))
 );
 
 --
@@ -885,7 +885,7 @@ CREATE TABLE public.ai_sessions (
     title character varying(120),
     deleted_at timestamp with time zone,
     deleted_reason character varying(12),
-    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY (ARRAY[('CUSTOMER'::character varying)::text, ('RETENTION'::character varying)::text]))))),
+    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY ((ARRAY['CUSTOMER'::character varying, 'RETENTION'::character varying])::text[]))))),
     CONSTRAINT chk_ai_sessions_target CHECK ((num_nonnulls(draft_id, order_id) = 1))
 );
 
@@ -1507,6 +1507,8 @@ CREATE TABLE public.orders (
     restoration_mode character varying(10),
     physical_watermark boolean DEFAULT false NOT NULL,
     current_sketch_revision_id bigint,
+    showcase_consent boolean,
+    showcase_consent_at timestamp with time zone,
     CONSTRAINT chk_orders_estimate CHECK (((estimated_price_min IS NULL) OR (estimated_price_max IS NULL) OR (estimated_price_min <= estimated_price_max))),
     CONSTRAINT chk_orders_materials_after_submit CHECK (((order_status = ANY (ARRAY['DRAFT'::public.order_status, 'CANCELLED'::public.order_status])) OR workshop_suggest_materials OR ((paper_type_id IS NOT NULL) AND (pen_type_id IS NOT NULL) AND (ink_color_id IS NOT NULL)))),
     CONSTRAINT chk_orders_pickup_slot CHECK (((pickup_slot_end IS NULL) OR (pickup_slot_end > pickup_slot_start))),
@@ -1524,6 +1526,12 @@ CREATE TABLE public.orders (
     CONSTRAINT orders_quantity_check CHECK ((quantity >= 1)),
     CONSTRAINT orders_total_amount_check CHECK ((total_amount >= (0)::numeric))
 );
+
+--
+-- Name: COLUMN orders.showcase_consent; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.orders.showcase_consent IS 'Customer allows photos of the written product on the home page: null = not asked, true = yes, false = no';
 
 --
 -- Name: orders_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -1666,7 +1674,7 @@ CREATE TABLE public.paper_types (
     sheet_height_mm numeric(5,1),
     orientation public.paper_orientation DEFAULT 'PORTRAIT'::public.paper_orientation NOT NULL,
     CONSTRAINT chk_paper_min_qty CHECK ((min_qty >= 0)),
-    CONSTRAINT ck_paper_types_sheet CHECK ((((sheet_width_mm IS NULL) AND (sheet_height_mm IS NULL)) OR ((sheet_width_mm >= (30)::numeric) AND (sheet_width_mm <= (297)::numeric) AND ((sheet_height_mm >= (30)::numeric) AND (sheet_height_mm <= (297)::numeric))))),
+    CONSTRAINT ck_paper_types_sheet CHECK ((((sheet_width_mm IS NULL) AND (sheet_height_mm IS NULL)) OR (((sheet_width_mm >= (30)::numeric) AND (sheet_width_mm <= (297)::numeric)) AND ((sheet_height_mm >= (30)::numeric) AND (sheet_height_mm <= (297)::numeric))))),
     CONSTRAINT paper_types_gsm_check CHECK ((gsm > 0)),
     CONSTRAINT paper_types_stock_qty_check CHECK ((stock_qty >= 0)),
     CONSTRAINT paper_types_unit_price_check CHECK ((unit_price >= (0)::numeric))
@@ -2485,8 +2493,22 @@ CREATE TABLE public.showcase_posts (
     is_visible boolean DEFAULT true NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    order_id bigint,
+    source_photo_id bigint
 );
+
+--
+-- Name: COLUMN showcase_posts.order_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.showcase_posts.order_id IS 'Order the picture comes from (null = image uploaded by the Staff); shown only while orders.showcase_consent is true';
+
+--
+-- Name: COLUMN showcase_posts.source_photo_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.showcase_posts.source_photo_id IS 'Product photo the picture was copied from';
 
 --
 -- Name: showcase_posts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -2744,10 +2766,10 @@ CREATE TABLE public.stock_movements (
     actor_id bigint,
     reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY (ARRAY[('ISSUE'::character varying)::text, ('RETURN'::character varying)::text])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('RETURN'::character varying)::text])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY (ARRAY[('PAPER'::character varying)::text, ('PEN'::character varying)::text, ('INK'::character varying)::text]))),
-    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('ISSUE'::character varying)::text, ('RETURN'::character varying)::text, ('ADJUST'::character varying)::text]))),
+    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY ((ARRAY['ISSUE'::character varying, 'RETURN'::character varying])::text[])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'RETURN'::character varying])::text[])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY ((ARRAY['PAPER'::character varying, 'PEN'::character varying, 'INK'::character varying])::text[]))),
+    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'ISSUE'::character varying, 'RETURN'::character varying, 'ADJUST'::character varying])::text[]))),
     CONSTRAINT stock_movements_quantity_check CHECK ((quantity <> 0)),
     CONSTRAINT stock_movements_shortfall_check CHECK ((shortfall >= 0)),
     CONSTRAINT stock_movements_stock_after_check CHECK ((stock_after >= 0))
@@ -4023,6 +4045,12 @@ CREATE INDEX ix_robot_runs_robot ON public.robot_runs USING btree (robot_id, sta
 CREATE INDEX ix_shipments_order ON public.shipments USING btree (order_id);
 
 --
+-- Name: ix_showcase_posts_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_showcase_posts_order ON public.showcase_posts USING btree (order_id) WHERE (order_id IS NOT NULL);
+
+--
 -- Name: ix_showcase_visible; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5176,11 +5204,25 @@ ALTER TABLE ONLY public.shipments
     ADD CONSTRAINT shipments_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
 
 --
+-- Name: showcase_posts showcase_posts_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_posts
+    ADD CONSTRAINT showcase_posts_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE CASCADE;
+
+--
 -- Name: showcase_posts showcase_posts_posted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.showcase_posts
     ADD CONSTRAINT showcase_posts_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.accounts(id);
+
+--
+-- Name: showcase_posts showcase_posts_source_photo_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.showcase_posts
+    ADD CONSTRAINT showcase_posts_source_photo_id_fkey FOREIGN KEY (source_photo_id) REFERENCES public.product_photos(id) ON DELETE SET NULL;
 
 --
 -- Name: sketch_approvals sketch_approvals_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5652,7 +5694,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0043');
+INSERT INTO alembic_version (version_num) VALUES ('0044');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

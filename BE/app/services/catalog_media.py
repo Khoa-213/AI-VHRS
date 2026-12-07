@@ -92,12 +92,13 @@ def _eight_bit(img: np.ndarray) -> np.ndarray:
     return cv2.normalize(img, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
 
 
-def normalise(data: bytes, *, max_side: int = MAX_SIDE) -> tuple[bytes, int, int]:
-    """The stored form of an uploaded image: (WebP bytes, width, height). Refusals are AppError 422 with a Vietnamese message."""
+def normalise(data: bytes, *, max_side: int = MAX_SIDE, max_bytes: int = MAX_BYTES) -> tuple[bytes, int, int]:
+    """The stored form of an uploaded image: (WebP bytes, width, height). Refusals are AppError 422 with a Vietnamese message.
+    `max_bytes`: a larger limit for a picture the system already holds (a product photo copied to the showcase)."""
     if not data:
         raise AppError(422, "INVALID_IMAGE", "Chưa có file ảnh.")
-    if len(data) > MAX_BYTES:
-        raise AppError(422, "FILE_TOO_LARGE", f"Ảnh tối đa {MAX_BYTES // (1024 * 1024)} MB.")
+    if len(data) > max_bytes:
+        raise AppError(422, "FILE_TOO_LARGE", f"Ảnh tối đa {max_bytes // (1024 * 1024)} MB.")
     kind = sniff(data)
     if kind is None:
         raise AppError(422, "UNSUPPORTED_FILE", "Chỉ nhận ảnh jpg, png hoặc webp.")

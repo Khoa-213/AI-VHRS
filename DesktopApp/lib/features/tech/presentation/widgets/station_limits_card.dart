@@ -13,6 +13,22 @@ import '../screens/robot_screen.dart' show readMode, workstationMotion;
 import 'job_flow.dart';
 import 'tech_ui.dart';
 
+/// How the floor sits against the lowest point a plan can reach (lowest paper corner minus the press).
+enum FloorFit { ok, tight, high }
+
+/// Display only, never stored or sent to the agent (2026-12-07): below this gap between the floor and "lowest corner - press", a
+/// sheet whose corners are measured again a few tenths lower is refused (BELOW_Z_FLOOR), so the card says the floor is tight.
+const floorTightGapMm = 0.5;
+
+/// The lowest point a plan can reach: a plan goes down to the paper MINUS the spring press (up to max_press_mm).
+double lowestPlanZ(double lowestCornerZ, double? maxPressMm) =>
+    lowestCornerZ - (maxPressMm != null && maxPressMm > 0 ? maxPressMm : 0);
+
+FloorFit floorFit(double floor, double lowestPlan) {
+  if (floor > lowestPlan) return FloorFit.high;
+  return lowestPlan - floor < floorTightGapMm ? FloorFit.tight : FloorFit.ok;
+}
+
 /// `station_limits` of this workstation's `agent.json` (owner 2026-11-29): the two hard limits the agent needs before any REAL
 /// move down to the paper. Shown on the Robot page for the robot of THIS computer only; the numbers never leave it.
 class StationLimitsCard extends ConsumerStatefulWidget {
@@ -96,7 +112,7 @@ class _StationLimitsCardState extends ConsumerState<StationLimitsCard> {
     final motion = workstationMotion(info)?['motion'];
     final travel = motion is Map ? (motion['max_spring_travel_mm'] as num?)?.toDouble() : null;
 
-    // The lowest paper corner measured on this robot: the floor must sit under it (BELOW_Z_FLOOR otherwise).
+    // The lowest paper corner measured on this robot: the floor must sit under it minus the press (BELOW_Z_FLOOR otherwise).
     ({double z, String size})? lowest;
     for (final s in papers?.sizes ?? const <PaperKind>[]) {
       final pos = papers!.activeFor(s.size);
@@ -108,7 +124,9 @@ class _StationLimitsCardState extends ConsumerState<StationLimitsCard> {
     final floor = _parse(_floor.text), press = _parse(_press.text);
     final floorBad = _floor.text.trim().isNotEmpty && floor == null;
     final pressBad = _press.text.trim().isNotEmpty && (press == null || press <= 0);
-    final floorHigh = floor != null && lowest != null && floor >= lowest.z;
+    final lowestPlan = lowest == null ? null : lowestPlanZ(lowest.z, press);
+    final fit = floor == null || lowestPlan == null ? null : floorFit(floor, lowestPlan);
+    final floorHigh = fit == FloorFit.high, floorTight = fit == FloorFit.tight;
     final pressHigh = press != null && travel != null && press >= travel;
     final changed = floor != _now.zFloorMm || press != _now.maxPressMm;
     final canSave = floor != null && press != null && press > 0 && changed && !_saving && !_reading;
@@ -141,6 +159,8 @@ class _StationLimitsCardState extends ConsumerState<StationLimitsCard> {
           if (lowest != null) ...[
             const SizedBox(height: 4),
             Text(t('dk.sl.lowestPaper', {'z': mm(lowest.z), 'size': lowest.size}), style: hint),
+            if (lowestPlan != null && lowestPlan != lowest.z)
+              Text(t('dk.sl.lowestPlan', {'z': mm(lowestPlan), 'press': mm(lowest.z - lowestPlan)}), style: hint),
           ],
           const SizedBox(height: 8),
           Wrap(
@@ -171,7 +191,11 @@ class _StationLimitsCardState extends ConsumerState<StationLimitsCard> {
           if (!canRead) ...[const SizedBox(height: 4), Text(t('dk.sl.noAgent'), style: hint)],
           if (floorHigh) ...[
             const SizedBox(height: 4),
-            Text(t('dk.sl.floorHigh', {'z': mm(lowest.z), 'size': lowest.size}), style: warn),
+            Text(t('dk.sl.floorHigh', {'z': mm(lowestPlan!), 'size': lowest!.size}), style: warn),
+          ],
+          if (floorTight) ...[
+            const SizedBox(height: 4),
+            Text(t('dk.sl.floorTight', {'gap': mm(lowestPlan! - floor!), 'z': mm(lowestPlan)}), style: warn),
           ],
           const SizedBox(height: 16),
 

@@ -19,6 +19,7 @@ from vhrs_agent.cli import DEMO_CFG, DEMO_LIMITS, DEMO_PROBES, DEMO_START, DEMO_
 from vhrs_agent.port import Mode, RobotInfo
 from vhrs_agent.server import AgentService, ServerConfig, create_server_app
 from vhrs_agent.sim import SimRobot
+from vhrs_agent.runner import StationLimits
 
 USERS = {"tech-token": {"id": 5, "role": "TECHNICAL_STAFF", "full_name": "Ky Thuat", "email": "Tech@X.vn"},
          "other-token": {"id": 6, "role": "TECHNICAL_STAFF", "full_name": "Ky Thuat 2", "email": "tech2@x.vn"},
@@ -629,3 +630,66 @@ def test_the_console_answers_only_to_localhost_an_ip_address_or_a_listed_name(tm
     assert client.get("/api/agent").status_code == 200
     bad = client.get("/api/agent", headers={"host": "evil.example.com:8765"})
     assert bad.status_code == 421 and bad.json()["error"]["code"] == "HOST_NOT_ALLOWED"
+
+
+# ---------------------------------------------------------------- TCP and pen direction card (2026-12-07)
+class _InspectRobot(SimRobot):
+    def __init__(self, tool=2, length=180.12, rpy=(0.37, -2.108, -36.69)):
+        super().__init__(DEMO_START, speed_factor=None)
+        self.tool, self.length, self.rpy = tool, length, rpy
+
+    def read_tool_setup(self):
+        return {"active_tool_id": self.tool, "flange_to_tcp_mm": self.length, "tcp_pose": [1.0, 2.0, 3.0, *self.rpy],
+                "flange_pose": [1.0, 2.0, 3.0 + self.length, *self.rpy], "tcp_offset_mm_deg": None}
+
+
+def test_the_tool_setup_card_reads_the_controller_tcp_and_compares_it_with_agent_json(tmp_path):
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"), robot_factory=lambda mode: _InspectRobot())
+    svc.cfg.fairino = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [0.37, -2.108, -36.69], "servo_cmd_period_s": 0.008,
+                       "tcp_offset_mm": 175.73}
+    assert c.post("/api/robot/tool-setup").status_code == 401
+    assert c.post("/api/robot/tool-setup", headers=auth("mgr-token")).status_code == 403
+    r = c.post("/api/robot/tool-setup", headers=auth())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["robot"]["active_tool_id"] == 2 and body["configured"]["tcp_offset_mm"] == 175.73
+    assert body["checks"] == {"tool_matches": True, "length_diff_mm": 4.39, "length_matches": False, "orientation_diff_deg": 0.0}
+    assert body["tolerance_mm"] == 1.0 and not svc._busy
+
+    svc.robot_factory = lambda mode: _InspectRobot(tool=3, length=175.9, rpy=(0.37, -2.108, -26.69))
+    chk = c.post("/api/robot/tool-setup", headers=auth()).json()["checks"]
+    assert chk["tool_matches"] is False and chk["length_matches"] is True and abs(chk["orientation_diff_deg"] - 10.0) < 0.01
+
+    svc.robot_factory = lambda mode: SimRobot(DEMO_START, speed_factor=None)          # not a FAIRINO: nothing to read
+    assert c.post("/api/robot/tool-setup", headers=auth()).json()["error"]["code"] == "TOOL_SETUP_UNSUPPORTED"
+    lan = TestClient(create_server_app(svc), client=("192.168.1.20", 50000), base_url="http://127.0.0.1:8765")
+    assert lan.post("/api/robot/tool-setup", headers=auth()).json()["error"]["code"] == "REAL_ONLY_AT_WORKSTATION"
+
+
+def test_the_tool_setup_card_needs_a_real_workstation(tmp_path):
+    svc, c, _ = make(tmp_path)
+    r = c.post("/api/robot/tool-setup", headers=auth())
+    assert r.status_code == 403 and r.json()["error"]["code"] == "MODE_DISABLED"
+
+
+def test_station_limits_are_read_again_from_agent_json_without_a_restart(tmp_path):
+    # 2026-12-07: a floor fixed in the desktop app applies at the next check; a broken file refuses, never the values read at start.
+    f = tmp_path / "agent.json"
+    f.write_text(json.dumps({"backend_url": "https://be.test", "station_limits": {"z_floor_mm": 5.1, "max_press_mm": 0.32}}), encoding="utf-8")
+    svc, _, _ = make(tmp_path, modes=("mock", "sim", "real"))
+    svc.cfg.config_path = f
+    assert svc.station() == StationLimits(z_floor_mm=5.1, max_press_mm=0.32)
+    f.write_text(json.dumps({"station_limits": {"z_floor_mm": 3.5, "max_press_mm": 0.32}}), encoding="utf-8")
+    assert svc.station() == StationLimits(z_floor_mm=3.5, max_press_mm=0.32)
+    for broken in ("{not json", json.dumps({}), json.dumps({"station_limits": {"z_floor_mm": "x", "max_press_mm": 0.32}}),
+                   json.dumps({"station_limits": {"z_floor_mm": 3.5}}), json.dumps({"station_limits": {"z_floor_mm": True, "max_press_mm": 1}})):
+        f.write_text(broken, encoding="utf-8")
+        assert svc.station() is None
+    f.unlink()
+    assert svc.station() is None
+
+
+def test_from_file_remembers_where_agent_json_is(tmp_path):
+    f = tmp_path / "agent.json"
+    f.write_text(json.dumps({"backend_url": "https://be.test"}), encoding="utf-8")
+    assert ServerConfig.from_file(f).config_path == f

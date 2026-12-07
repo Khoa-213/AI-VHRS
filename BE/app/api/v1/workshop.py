@@ -19,7 +19,7 @@ from app.api.order_schemas import OrderOut
 from app.api.ops_schemas import JobOut, PaymentOut
 from app.api.photo_schemas import WorkshopPhotoOut
 from app.api.schemas import ErrorOut, Page
-from app.api.staff_schemas import (AcceptIn, AdjustIn, CustomerSketchOut, FileLinkOut, OptionSummary, QuotationCreateIn, QuotationOut, RejectIn,
+from app.api.staff_schemas import (QuotationCustomerOut, QuoteRevisionOut, SketchForCustomer, AcceptIn, AdjustIn, CustomerSketchOut, FileLinkOut, OptionSummary, QuotationCreateIn, QuotationOut, RejectIn,
                                    RequestInfoIn, SketchDetailOut, SketchGenerateIn, SketchManualIn, SketchOut,
                                    SketchPatchIn, StaffStrokeEditIn, StaffStrokeEditOut, WorkshopInputOut,
                                    WorkshopOrderDetail, WorkshopOrderRow,
@@ -39,7 +39,7 @@ from app.services.certificates import CertificateService
 from app.services.delivery import PickupService
 from app.services.payments import PaymentService
 from app.services.workshop_access import WorkshopAccess
-from app.services.quotations import QuotationService, option_summaries
+from app.services.quotations import CustomerQuoteService, QuotationService, option_summaries, revision_info
 from app.services.sketches import SketchService
 from app.services.sketch_work import SketchWorkService, inputs_hash
 from app.core.ratelimit import rate_limit
@@ -345,9 +345,30 @@ def material_suggestions(order_id: int, svc: Quotes,
                                    size=size, surface=surface)
 
 
-@router.get("/quotations/{quotation_id}", response_model=QuotationOut, summary="Chi tiết báo giá")
+@router.get("/quotations/{quotation_id}", response_model=QuotationOut, summary="Chi tiết báo giá",
+            description=("Ngoài các trường của danh sách, có thêm các khối giống bản của khách (`GET /orders/{id}/quotation`): "
+                         "`pdf_url`, `sketch` (ảnh, ghi chú, vùng phục dựng OT-1, mức xem trước), `revision`, `note`, "
+                         "`ai_notice`. Các route khác trả các trường này là null."))
 def get_quotation(quotation_id: int, svc: Quotes) -> QuotationOut:
-    return quotation_out(svc.get(quotation_id))
+    data = svc.detail(quotation_id)
+    q, sketch = data["quotation"], data["sketch"]
+    view = CustomerQuoteService(svc.session, svc.actor, svc.storage)      # only its read helpers: storage + session
+    pdf, previews = view.asset_urls(q, sketch)
+    out = quotation_out(q)
+    out.pdf_url = pdf
+    if rev := revision_info(q):
+        out.revision = QuoteRevisionOut(reason=rev["revision_reason"], previous_version=rev["previous_version"],
+                                        previous_total=rev["previous_total"])
+    if sketch is not None:
+        images = view.sketch_image_urls(sketch)
+        out.sketch = SketchForCustomer(id=sketch.id, version=sketch.version, preview_urls=images or previews,
+                                       image_urls=images, approach_note=sketch.approach_note,
+                                       estimated_writing_sec=sketch.estimated_writing_sec,
+                                       similarity_score=sketch.similarity_score, **view.region_view(sketch, data["order"]),
+                                       **view.tier_view(sketch), watermark_text=(sketch.watermark or {}).get("text"))
+    out.note = QuotationCustomerOut.model_fields["note"].default
+    out.ai_notice = QuotationCustomerOut.model_fields["ai_notice"].default
+    return out
 
 
 @router.put("/quotations/{quotation_id}/adjustment", dependencies=STAFF_ONLY, response_model=QuotationOut,

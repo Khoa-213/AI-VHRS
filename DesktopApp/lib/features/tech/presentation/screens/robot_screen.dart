@@ -15,6 +15,7 @@ import '../widgets/job_widgets.dart';
 import '../widgets/station_limits_card.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
+import '../widgets/tool_setup_card.dart';
 import '../widgets/writing_area_dialog.dart';
 
 /// The technician's robots and the paper positions saved on them (migration 0036, owner request 2026-11-29: a menu of its
@@ -71,6 +72,8 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
           ),
           // The hard limits live in agent.json of the computer wired to the robot: shown for that robot only.
           if (agentDir != null && selected == here) ...[
+            const SizedBox(height: 16),
+            ToolSetupCard(key: ValueKey('tcp$selected'), dir: agentDir, robotId: selected),
             const SizedBox(height: 16),
             StationLimitsCard(key: ValueKey('sl$selected'), dir: agentDir, robotId: selected),
           ],
