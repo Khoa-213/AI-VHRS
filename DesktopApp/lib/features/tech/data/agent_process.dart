@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../auth/domain/models/auth_state.dart';
 import '../../auth/presentation/auth_notifier.dart';
+import 'tool_setup.dart';
 
 /// The Robot Agent on this workstation, run by the app (owner 2026-11-26: the agent lives inside the desktop app).
 ///
@@ -388,6 +389,10 @@ class AgentLocalApi {
 
   /// Reads where the pen tip is now, in mm in the robot's frame (`POST /api/robot/identify`): read only, the arm does not
   /// move. [mode] is the agent's `real`, `sim` or `mock`. 502 ROBOT_UNREACHABLE, 409 ROBOT_CONFIG_MISMATCH otherwise.
+  /// Read only (2026-12-07): the tool slot, flange-to-TCP length and pen direction the FAIRINO controller has now, as the
+  /// operator taught them. The arm does not move; only at the workstation.
+  Future<ToolReading> toolSetup() async => ToolReading.fromJson(await _send('POST', '/api/robot/tool-setup', body: const {}));
+
   Future<({double x, double y, double z})> penTip(String mode) async {
     final r = await _send('POST', '/api/robot/identify', body: {'mode': mode});
     final tcp = [for (final v in r['tcp_mm'] as List<dynamic>) (v as num).toDouble()];
