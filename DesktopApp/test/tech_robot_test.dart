@@ -534,7 +534,23 @@ void main() {
       await _pump(tester, '/tech/robot', agentDir: _agentDir().path);
       await tester.enterText(find.byType(TextField).first, '3');
       await tester.pumpAndSettle();
-      expect(find.textContaining('The floor is not under the paper (lowest corner z = 0.00 mm, A5)'), findsOneWidget);
+      expect(find.textContaining('The floor is above the lowest point a plan reaches (0.00 mm'), findsOneWidget);
+    });
+
+    testWidgets('the floor is checked against the lowest corner minus the press, and a tight floor is flagged', (tester) async {
+      await _pump(tester, '/tech/robot', agentDir: _agentDir().path);
+      await tester.enterText(find.byType(TextField).at(1), '0.32');
+      await tester.enterText(find.byType(TextField).first, '-0.1');            // under the corner, above corner - press
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The floor is above the lowest point a plan reaches (-0.32 mm'), findsOneWidget);
+      expect(find.textContaining('Lowest point a plan can reach: z = -0.32 mm'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, '-0.5');            // 0.18 mm under it
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The floor is only 0.18 mm under'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, '-1.5');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The floor is only'), findsNothing);
+      expect(find.textContaining('The floor is above'), findsNothing);
     });
 
     testWidgets("another computer's robot shows no hard limits", (tester) async {

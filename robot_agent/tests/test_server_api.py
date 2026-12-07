@@ -19,6 +19,7 @@ from vhrs_agent.cli import DEMO_CFG, DEMO_LIMITS, DEMO_PROBES, DEMO_START, DEMO_
 from vhrs_agent.port import Mode, RobotInfo
 from vhrs_agent.server import AgentService, ServerConfig, create_server_app
 from vhrs_agent.sim import SimRobot
+from vhrs_agent.runner import StationLimits
 
 USERS = {"tech-token": {"id": 5, "role": "TECHNICAL_STAFF", "full_name": "Ky Thuat", "email": "Tech@X.vn"},
          "other-token": {"id": 6, "role": "TECHNICAL_STAFF", "full_name": "Ky Thuat 2", "email": "tech2@x.vn"},
@@ -669,3 +670,26 @@ def test_the_tool_setup_card_needs_a_real_workstation(tmp_path):
     svc, c, _ = make(tmp_path)
     r = c.post("/api/robot/tool-setup", headers=auth())
     assert r.status_code == 403 and r.json()["error"]["code"] == "MODE_DISABLED"
+
+
+def test_station_limits_are_read_again_from_agent_json_without_a_restart(tmp_path):
+    # 2026-12-07: a floor fixed in the desktop app applies at the next check; a broken file refuses, never the values read at start.
+    f = tmp_path / "agent.json"
+    f.write_text(json.dumps({"backend_url": "https://be.test", "station_limits": {"z_floor_mm": 5.1, "max_press_mm": 0.32}}), encoding="utf-8")
+    svc, _, _ = make(tmp_path, modes=("mock", "sim", "real"))
+    svc.cfg.config_path = f
+    assert svc.station() == StationLimits(z_floor_mm=5.1, max_press_mm=0.32)
+    f.write_text(json.dumps({"station_limits": {"z_floor_mm": 3.5, "max_press_mm": 0.32}}), encoding="utf-8")
+    assert svc.station() == StationLimits(z_floor_mm=3.5, max_press_mm=0.32)
+    for broken in ("{not json", json.dumps({}), json.dumps({"station_limits": {"z_floor_mm": "x", "max_press_mm": 0.32}}),
+                   json.dumps({"station_limits": {"z_floor_mm": 3.5}}), json.dumps({"station_limits": {"z_floor_mm": True, "max_press_mm": 1}})):
+        f.write_text(broken, encoding="utf-8")
+        assert svc.station() is None
+    f.unlink()
+    assert svc.station() is None
+
+
+def test_from_file_remembers_where_agent_json_is(tmp_path):
+    f = tmp_path / "agent.json"
+    f.write_text(json.dumps({"backend_url": "https://be.test"}), encoding="utf-8")
+    assert ServerConfig.from_file(f).config_path == f

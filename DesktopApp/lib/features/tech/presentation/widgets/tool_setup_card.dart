@@ -87,7 +87,7 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
       final running = ref.read(agentControllerProvider).phase == AgentPhase.running;
       setState(() {
         _now = readToolSetup(widget.dir);
-        _notice = running ? '${t('dk.tcp.saved')} ${t('dk.sl.restart')}' : t('dk.tcp.saved');
+        _notice = running ? '${t('dk.tcp.saved')} ${t('dk.tcp.restart')}' : t('dk.tcp.saved');
       });
     } catch (e) {
       setState(() => _error = t('dk.sl.writeFailed', {'error': '$e'}));

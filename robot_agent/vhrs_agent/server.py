@@ -131,6 +131,7 @@ class ServerConfig:
     require_signed_packages: bool = False                 # U1: refuse packages without a signed snapshot (after the legacy jobs are done)
     station_limits: dict[str, float] | None = None        # RB-02: {z_floor_mm, max_press_mm} of THIS workstation; REAL refuses without them
     allowed_hosts: list[str] = field(default_factory=list)   # FU-09: host names (besides localhost and IP addresses) this console answers to
+    config_path: Path | None = None                       # the agent.json this config came from: station_limits are read again from it
 
     @classmethod
     def from_file(cls, path: str | Path) -> "ServerConfig":
@@ -138,6 +139,7 @@ class ServerConfig:
         raw = {k: v for k, v in raw.items() if not k.startswith("_")}
         raw["run_dir"] = Path(raw.get("run_dir", "runs"))
         raw["modes"] = tuple(raw.get("modes", ("mock", "sim")))
+        raw["config_path"] = Path(path)
         return cls(**raw)
 
 
@@ -843,7 +845,26 @@ class AgentService:
         return Watchdogs(**self.cfg.watchdogs) if self.cfg.watchdogs else None
 
     def station(self) -> StationLimits | None:
-        return StationLimits(**self.cfg.station_limits) if self.cfg.station_limits else None
+        """Read again from agent.json at every check (2026-12-07), so a floor fixed in the desktop app applies without restarting the
+        agent. A file that cannot be read or limits that are not two numbers give None: REAL then refuses (STATION_LIMITS_UNCONFIGURED);
+        it never falls back to the values read at start."""
+        raw = self.cfg.station_limits
+        if self.cfg.config_path is not None:
+            try:
+                raw = json.loads(Path(self.cfg.config_path).read_text(encoding="utf-8-sig")).get("station_limits")
+            except (OSError, ValueError, AttributeError):
+                return None
+        if not raw:
+            return None
+        try:
+            if set(raw) != {"z_floor_mm", "max_press_mm"}:
+                return None
+            vals = {k: float(v) for k, v in raw.items() if not isinstance(v, bool)}
+        except (TypeError, ValueError):
+            return None
+        if len(vals) != 2 or not all(math.isfinite(v) for v in vals.values()):
+            return None
+        return StationLimits(**vals)
 
     # ---- running
     def _runner(self, ctx: JobCtx, mode: str, speed: float | None, token: str, waive_dry_run: bool = False) -> tuple[JobRunner, RobotPort]:
