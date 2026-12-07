@@ -158,10 +158,15 @@ def test_a_field_left_empty_is_removed_and_other_specs_stay(client, wcat, tech, 
 # ---------------------------------------------------------------------------------------------- the job
 def test_a_job_on_the_letter_takes_its_position_and_is_refused_outside_its_area(client, cust, staff, mgr, wcat, robot,
                                                                                  tech, store, paper_restored):
-    oid, jid = _prepared(client, cust, staff, mgr, wcat, robot, tech)
+    # The letter is measured BEFORE the order is taken (owner 2026-12-06: the sheet of a paper cannot change while open orders
+    # are written on it, their sketch is laid out for the old sheet), so the sketch and the job are on 112 x 165.
     assert _area(client, tech[0], paper_restored, AREA).status_code == 200
+    oid, jid = _prepared(client, cust, staff, mgr, wcat, robot, tech)
+    r = _area(client, tech[0], paper_restored, {**AREA, "sheet_width_mm": 110, "sheet_height_mm": 160})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "PAPER_SHEET_IN_USE", r.text
+    assert r.json()["error"]["details"]["sheet"] == "112x165"
     d = client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()
-    assert d["paper_size"] == "112x165" and d["saved_position"] is None
+    assert d["paper_size"] == "112x165" and d["saved_position"] is None and d["sheet_mismatch"] is None
     r = _post(client, tech, jid, "calibration/saved", SAVED_BODY)
     assert r.status_code == 409 and r.json()["error"]["details"]["paper_size"] == "112x165"
     client.post(f"{T}/robots/{robot}/paper-positions", headers=tech[0],

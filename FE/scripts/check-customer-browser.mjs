@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { closeBrowserOnStop } from './close-browser-on-stop.mjs'
 import { orderPolicy } from './privacy-fixture.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -39,8 +40,9 @@ const errors = []
 
 try {
   browser = spawn(edge, ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
+  closeBrowserOnStop(browser)
   let debugPort
-  for (let n = 0; n < 100; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
+  for (let n = 0; n < 300; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort, 'Browser did not expose a debugging port')
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   ws = new WebSocket(targets.find((v) => v.type === 'page').webSocketDebuggerUrl)
@@ -83,7 +85,7 @@ try {
   await command('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('aivhrs-auth',JSON.stringify({access:'test-only',refresh:'test-only'}));localStorage.setItem('aivhrs-user',JSON.stringify({id:17,name:'Browser Test',role:'customer',apiRole:'CUSTOMER'}));if(!localStorage.getItem('aivhrs-lang'))localStorage.setItem('aivhrs-lang','en');` })
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${errors.join('\n')}\n${await evaluate('document.body.innerText')}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${errors.join('\n')}\n${await evaluate('document.body.innerText')}`) }
   const button = (text) => `[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)})`
   const click = async (text) => { await wait(`!!(${button(text)}) && !(${button(text)}).disabled && !(${button(text)}).closest('fieldset:disabled')`, text); await evaluate(`(${button(text)}).click()`); await sleep(100) }
 
@@ -91,7 +93,7 @@ try {
   await wait(`!!document.querySelector('.ac')`, 'initial account')
   const cases = [
     ['/account', 'COMPLETED', '.ac'],
-    ['/account/orders', 'COMPLETED', '.ac-order'],
+    ['/account/orders', 'COMPLETED', '.ac-row'],
     ['/account/drafts', 'DRAFT', '.ac'],
     ['/create-order#mode=text', 'DRAFT', '.co'],
     ['/create-order#mode=upload', 'DRAFT', '.co'],

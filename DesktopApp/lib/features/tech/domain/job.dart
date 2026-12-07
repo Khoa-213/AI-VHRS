@@ -185,6 +185,10 @@ class TechJobDetail {
   final ({String sheet, double widthMm, double heightMm, bool measured})? sheet;
   final List<RuledLine> ruledLines;
 
+  /// Backend 2026-12-06: `{sketch: [sheet names the trajectory is laid out for], paper: the paper's sheet now}` when they
+  /// differ (the paper was measured again after the sketch); the job will not calibrate until the sketch is made again.
+  final Map<String, dynamic>? sheetMismatch;
+
   const TechJobDetail({
     required this.job,
     required this.orderType,
@@ -202,6 +206,7 @@ class TechJobDetail {
     this.savedPosition,
     this.sheet,
     this.ruledLines = const [],
+    this.sheetMismatch,
   });
 
   factory TechJobDetail.fromJson(Map<String, dynamic> j) => TechJobDetail(
@@ -233,6 +238,7 @@ class TechJobDetail {
           for (final l in (j['ruled_lines'] as List<dynamic>? ?? const []))
             if (l is Map<String, dynamic>) RuledLine.fromJson(l),
         ],
+        sheetMismatch: j['sheet_mismatch'] is Map ? Map<String, dynamic>.from(j['sheet_mismatch'] as Map) : null,
       );
 
   /// What the technician may do now. [hash] is the SHA-256 of the package this client verified.

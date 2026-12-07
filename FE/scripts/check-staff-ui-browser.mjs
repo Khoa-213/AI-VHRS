@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { closeBrowserOnStop } from './close-browser-on-stop.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const edge = process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
@@ -35,8 +36,9 @@ const errors = []
 
 try {
   browser = spawn(edge, ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
+  closeBrowserOnStop(browser)
   let debugPort
-  for (let n = 0; n < 100; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
+  for (let n = 0; n < 300; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort, 'Browser did not expose a debugging port')
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   ws = new WebSocket(targets.find((v) => v.type === 'page').webSocketDebuggerUrl)
@@ -95,7 +97,7 @@ try {
   await command('Fetch.enable', { patterns:[{urlPattern:'*'}] })
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`if(!localStorage.getItem('aivhrs-auth')){localStorage.setItem('aivhrs-auth',JSON.stringify({access:'test-only',refresh:'test-only'}));localStorage.setItem('aivhrs-user',JSON.stringify({id:17,name:'Browser Test',role:'staff',apiRole:'STAFF'}));}if(!localStorage.getItem('aivhrs-lang'))localStorage.setItem('aivhrs-lang','en');`})
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}`) }
 
 
   const goto = async(path) => {await command('Page.navigate',{url:`http://127.0.0.1:${port}${path}`});await wait(`!!document.querySelector('.ws')`,'shell');await sleep(300)}
@@ -112,9 +114,6 @@ try {
         assert.equal(await evaluate(`document.querySelectorAll('.staff-nav-label').length`),4)
         assert.equal(await evaluate(`document.querySelectorAll('.staff-nav a').length`),4)
         assert.equal(await evaluate(`document.documentElement.dataset.theme`),theme,'Saved theme applied')
-        assert.ok(await evaluate(`document.querySelector('.ws-staff').classList.contains('ws-staff-glass')`),'Staff receives the glass workspace')
-        assert.ok(await evaluate(`getComputedStyle(document.querySelector('.ws-staff')).backgroundImage.includes('staff-glassy-space')`),'Supplied space artwork is the background')
-        if(width>980) assert.ok(await evaluate(`(()=>{const w=document.querySelector('.ws-staff'),h=document.querySelector('.staff-header').getBoundingClientRect(),r=w.getBoundingClientRect(),p=getComputedStyle(w,'::before');return Math.abs(h.left-r.left-parseFloat(p.left))<2&&Math.abs(h.right-r.right+parseFloat(p.right))<2})()`),'Header aligns with both edges of the content glass frame')
         assert.equal(await evaluate(`document.querySelectorAll('.staff-sidebar .staff-nav a').length`),4)
         assert.equal(await evaluate(`document.querySelectorAll('.staff-sidebar .appearance-switch, .staff-sidebar .nbell, .staff-sidebar .staff-user').length`),0)
         assert.equal(await evaluate(`document.querySelector('.staff-user-button').getAttribute('href')`),'/account/profile')

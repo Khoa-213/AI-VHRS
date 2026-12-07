@@ -177,6 +177,7 @@ def test_a_job_calibrates_on_its_papers_measured_sheet(client, cust, staff, mgr,
     assert d["sheet"] == {"sheet": "147x209", "size": "A5", "orientation": "PORTRAIT", "width_mm": 147.0, "height_mm": 209.0,
                           "measured": True}
     assert d["ruled_lines"] == [] and d["saved_position"] is None                  # not calibrated, never measured here
+    assert d["sheet_mismatch"] is None                                              # the sketch was laid out for 147 x 209
     r = _post(client, tech, jid, "calibration/saved", SAVED_BODY)
     assert r.status_code == 409 and _err(r) == "PAPER_POSITION_MISSING"
 
@@ -200,11 +201,33 @@ def test_a_job_calibrates_on_its_papers_measured_sheet(client, cust, staff, mgr,
     cal = _post(client, tech, jid, "calibration/saved", SAVED_BODY, status=201).json()
     assert cal["probe_points"][1]["x"] == pytest.approx(147, abs=0.01)
 
-    # the paper is measured again (it was 2 mm smaller on each side): the old corners belong to another sheet
-    _measure_paper(client, mgr, wcat["paper"], sheet_width_mm=145, sheet_height_mm=207)
-    r = _post(client, tech, jid, "calibration/saved", SAVED_BODY)
-    assert r.status_code == 409 and _err(r) == "PAPER_POSITION_MISSING"           # a position belongs to one real sheet
-    _measure_paper(client, mgr, wcat["paper"], clear_measured_size=True)            # the module's other tests use plain A5
+    # Owner 2026-12-06: the paper cannot be measured again (2 mm smaller on each side) while this order is written on it: its
+    # sketch and the job's trajectory are laid out for 147 x 209. The answer names the order; name and price still change.
+    r = client.patch(f"{M}/papers/{wcat['paper']}", headers=mgr, json={"sheet_width_mm": 145, "sheet_height_mm": 207})
+    assert r.status_code == 409 and _err(r) == "PAPER_SHEET_IN_USE", r.text
+    details = r.json()["error"]["details"]
+    assert _sql("select code from orders where id=:o", o=oid) in details["orders"]
+    assert (details["sheet"], details["new_sheet"]) == ("147x209", "145x207")
+    # (the class alone could still change: the measured sheet, which the robot writes, would stay 147 x 209)
+    for body in ({"orientation": "LANDSCAPE", "sheet_width_mm": 209, "sheet_height_mm": 147}, {"clear_measured_size": True}):
+        assert _err(client.patch(f"{M}/papers/{wcat['paper']}", headers=mgr, json=body)) == "PAPER_SHEET_IN_USE"
+    assert _measure_paper(client, mgr, wcat["paper"], name="Giay test A5 doi ten", unit_price=9500)["name"] == "Giay test A5 doi ten"
+    assert client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()["sheet"]["sheet"] == "147x209"
+
+    # the sheet changed anyway (by SQL here, as a change made before that rule): the job says so and will not calibrate on
+    # a sheet its trajectory was not laid out for, by saved position or by measured corners
+    _sql("update paper_types set sheet_width_mm=145, sheet_height_mm=207 where id=:p returning id", p=wcat["paper"])
+    d = client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()
+    assert d["sheet"]["sheet"] == "145x207"
+    assert d["sheet_mismatch"] == {"sketch": ["147x209"], "paper": "145x207", "paper_mm": [145.0, 207.0]}
+    for path, body in (("calibration/saved", SAVED_BODY),
+                       ("calibration", {"checklist": CHECKLIST, "force_zero_offset": 0.02, "probe_points": corners(145, 207),
+                                        "frame_transform": MOTION})):
+        r = _post(client, tech, jid, path, body)
+        assert r.status_code == 409 and _err(r) == "PAPER_SIZE_MISMATCH", r.text
+    assert _sql("select count(*) from calibrations where job_id=:j and is_valid", j=jid) == 1   # the one measured above
+    # back to plain A5 for the module's other tests (by SQL: the rule above refuses the change while this order is open)
+    _sql("update paper_types set sheet_width_mm=null, sheet_height_mm=null where id=:p returning id", p=wcat["paper"])
 
 
 # ---------------------------------------------------------------------------------------------- the follow-up audit

@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Order, Profile, OrderStatus, User } from '../types'
 import { clearPageCache } from '../hooks/pageCache'
+import { googleSignedOut } from '../services/google'
 import { getTokens, onMaintenanceMode, onPasswordChangeRequired, onSessionExpired } from '../services/api'
 import { apiGoogleLogin, apiLogin, apiLogout, apiMe, apiUpdateMe, apiVerifyPhone, apiVerifyPhoneFirebase, type PhoneReminder, type SignedIn } from '../services/auth'
 
@@ -208,6 +209,7 @@ export async function signInWithGoogle(idToken: string): Promise<User> {
 /** Signs out here at once and revokes the session on the server in the background. */
 export function signOut() {
   void apiLogout()
+  googleSignedOut()
   maintenanceStore.set(null)
   passwordChangeStore.set(false)
   reminderStore.set(null)

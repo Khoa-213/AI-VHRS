@@ -89,6 +89,35 @@ class TechnicianJobService:
             raise AppError(503, "STORAGE_NOT_CONFIGURED", "Chưa cấu hình dịch vụ lưu trữ file.")
         return self.storage
 
+    def _sheet_mismatch(self, job: ProductionJob, paper: PaperType | None) -> dict[str, Any] | None:
+        """Owner 2026-12-06: the trajectory the robot gets names the sheet it was laid out for (each page's `paper_size`: the
+        paper's sheet when the sketch was made), while the sheet the job calibrates is read from the catalogue now. A paper
+        measured again after the sketch (148 x 210 became 130 x 170) would have the job calibrated on one sheet and written
+        for another; the agent then stops with SHEET_SIZE_MISMATCH, after the corners were measured. The Manager is refused
+        that change while such orders are open (manager_catalog.update_paper, PAPER_SHEET_IN_USE); this catches what slipped
+        past it (a change before that rule, a change by SQL). None when they agree or the trajectory cannot be read."""
+        if paper is None:
+            return None
+        try:
+            raw = self._storage().read(job.package_uri or self.sketches.get_by_id(job.sketch_id).trajectory_uri)
+            pages = tj.parse(json.loads(raw)) if raw is not None else []
+        except (AppError, ValueError, AttributeError):
+            return None
+        sizes = sorted({p.paper_size for p in pages})
+        if not sizes or sizes == [paper.sheet]:
+            return None
+        return {"sketch": sizes, "paper": paper.sheet, "paper_mm": paper.sheet_mm}
+
+    def _require_sheet_match(self, job: ProductionJob, order: Order) -> None:
+        """Refuse to calibrate a job whose trajectory and paper name different sheets (see _sheet_mismatch)."""
+        paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
+        wrong = self._sheet_mismatch(job, paper)
+        if wrong is not None:
+            raise AppError(409, "PAPER_SIZE_MISMATCH",
+                           f"Phác thảo của đơn được dàn cho tờ {', '.join(wrong['sketch'])} nhưng giấy của đơn nay là tờ "
+                           f"{wrong['paper']}. Không hiệu chuẩn được: báo Staff sinh lại phác thảo đúng tờ giấy, hoặc Manager "
+                           "trả giấy về số đo cũ.", wrong)
+
     def _require_open(self, job: ProductionJob, order: Order) -> None:
         if job.status not in jr.OPEN_STATUSES:
             raise AppError(409, "JOB_NOT_ACTIVE", f"Job đã {job.status.value}, không còn thao tác được.",
@@ -212,6 +241,9 @@ class TechnicianJobService:
                            "width_mm": paper.sheet_mm[0], "height_mm": paper.sheet_mm[1], "measured": paper.sheet_measured}
                           if paper else None),
                 "ruled_lines": ruled_lines(cal.probe_points, paper) if (cal and paper) else [],
+                # owner 2026-12-06: the trajectory names another sheet than the paper (the paper was measured again after the
+                # sketch): the job will not calibrate until the sketch is made again
+                "sheet_mismatch": self._sheet_mismatch(job, paper),
                 "saved_position": saved,
                 "copies_written": len(self._written_runs(job.id)),
                 "open_run": self._open_run_info(job.id),
@@ -427,6 +459,7 @@ class TechnicianJobService:
         order = self._order(job)
         self._require_open(job, order)
         self._require_status(job, JobStatus.PREPARING, JobStatus.PAUSED, what="Chỉ hiệu chuẩn")   # PAUSED: the gripper/paper changed after an abort
+        self._require_sheet_match(job, order)
         try:
             jr.check_checklist(checklist)
             jr.check_probe_points(probe_points)
@@ -472,6 +505,8 @@ class TechnicianJobService:
         job = self._job(job_id)
         order = self.orders.get(job.order_id)
         paper = self.catalog.paper(order.paper_type_id) if order and order.paper_type_id else None
+        if order is not None:
+            self._require_sheet_match(job, order)      # before the position is looked up: the sheet itself is the problem
         pos = active_position(self.session, job.robot_id, paper.sheet if paper else None)
         if pos is None:
             raise AppError(409, "PAPER_POSITION_MISSING", f"Robot này chưa có toạ độ đã lưu cho khổ "

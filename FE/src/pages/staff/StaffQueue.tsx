@@ -7,7 +7,7 @@ import { useThumb } from '../../hooks/useThumb'
 import { useLocale, useT } from '../../i18n'
 import { Link, navigate, useSearch } from '../../router/router'
 import { errText, orderErrorKey, type OrderStatus } from '../../services/orders'
-import { listWork, queueCounts, type WorkOrder } from '../../services/workshop'
+import { listWorkNewest, queueCounts, type WorkOrder } from '../../services/workshop'
 import { useOnNotification } from '../../store/notifications'
 import OrderDetail from './OrderDetail'
 
@@ -44,7 +44,7 @@ export default function StaffQueue({ id }: { id?: number }) {
   const stage = asked ?? (counts.data ? OPEN_STAGES.find((g) => countOf(g) > 0) ?? 'intake' : 'intake')
   const statuses: OrderStatus[] = scope === 'pool' && !batch ? ['SUBMITTED'] : GROUPS.find((g) => g.id === stage)!.statuses
   const key = JSON.stringify([scope, stage, q, page, ids])
-  const list = useAsync(async () => ({ key, ...await listWork({
+  const list = useAsync(async () => ({ key, ...await listWorkNewest({
     unassigned: !batch && scope === 'pool', mine: !batch && scope === 'mine',
     status: batch ? undefined : q.trim() ? (scope === 'pool' ? ['SUBMITTED'] : undefined) : statuses,
     q, page, pageSize: PAGE, orderIds: batch ? ids : undefined,

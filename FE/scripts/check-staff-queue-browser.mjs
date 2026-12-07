@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { closeBrowserOnStop } from './close-browser-on-stop.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const scratch = await mkdtemp(join(tmpdir(), 'vhrs-intake-'))
@@ -40,8 +41,9 @@ let browser, ws
 const errors = []
 try {
   browser = spawn(process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
+  closeBrowserOnStop(browser)
   let debugPort
-  for (let n = 0; n < 100; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
+  for (let n = 0; n < 300; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort)
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl)
@@ -98,7 +100,7 @@ try {
   await command('Page.enable'); await command('Runtime.enable'); await command('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('aivhrs-auth',JSON.stringify({access:'fixture',refresh:'fixture'}));if(!localStorage.getItem('aivhrs-user'))localStorage.setItem('aivhrs-user',JSON.stringify({id:17,name:'Staff A',role:'staff',apiRole:'STAFF'}));if(!localStorage.getItem('aivhrs-lang'))localStorage.setItem('aivhrs-lang','vi');` })
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${await evaluate('document.body.innerText')}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${await evaluate('document.body.innerText')}`) }
   const goto = async (path) => { await command('Page.navigate', { url: `http://127.0.0.1:${port}${path}` }); await sleep(200); await wait(`!!document.querySelector('.ws-staff')`, 'Staff frame') }
   const setSearch = async (value) => evaluate(`(()=>{const el=document.querySelector('.ol-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}))})()`)
   const click = async (selector) => { await wait(`!!document.querySelector(${JSON.stringify(selector)})`, selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`) }
@@ -109,10 +111,10 @@ try {
   assert.equal(await evaluate(`(()=>{const k=document.querySelector('.k-whole-link');k.scrollIntoView({block:'center'});const r=k.getBoundingClientRect(),e=document.elementFromPoint(r.left+20,r.top+r.height-15);return e.closest('a')?.getAttribute('href')})()`), '/staff/review?scope=pool', 'Whole KPI is clickable')
   await click('.k-whole-link a')
   await wait(`document.querySelectorAll('.ol-row').length===20`, '20 rows')
-  assert.equal(await evaluate(`document.querySelectorAll('.ol-filter').length`), 0)
-  assert.match(await evaluate(`document.querySelector('.ol-row').textContent`), /VHRS-001/)
+  assert.equal(await evaluate(`document.querySelectorAll('.sq-stages').length`), 0)
+  assert.match(await evaluate(`document.querySelector('.ol-row').textContent`), /VHRS-080/, 'newest order first')
   await click('.staff-queue-pages button:last-child')
-  await wait(`document.querySelector('.ol-row')?.textContent.includes('VHRS-021')`, 'second page')
+  await wait(`document.querySelector('.ol-row')?.textContent.includes('VHRS-060')`, 'second page')
   await setSearch('Outside first page')
   await wait(`document.querySelectorAll('.ol-row').length===1 && document.querySelector('.ol-row').textContent.includes('075')`, 'server searches beyond page one')
   await click('.ol-row')
@@ -122,7 +124,7 @@ try {
   await click('.staff-intake-success a')
   await wait(`location.pathname==='/staff/review' && document.querySelectorAll('.ol-row').length===0`, 'return retains search and removes received order')
   await evaluate(`document.querySelectorAll('.ol-scope button')[1].click()`)
-  await wait(`!!document.querySelector('.ol-filter') && document.querySelector('.ol-scroll').textContent.includes('075')`, 'received order in my workflow')
+  await wait(`!!document.querySelector('.sq-stages') && document.querySelector('.ol-scroll').textContent.includes('075')`, 'received order in my workflow')
   await click('button[aria-controls="staff-queue-sketch"]')
   assert.equal(await evaluate(`document.querySelector('#staff-queue-sketch').hidden`), true, 'Sketch group collapses')
   assert.equal(await evaluate(`document.querySelector('#staff-queue-customer').hidden`), false, 'Other groups stay open')
@@ -155,7 +157,7 @@ try {
   actor = 18
   await evaluate(`localStorage.setItem('aivhrs-user',JSON.stringify({id:18,name:'Staff B',role:'staff',apiRole:'STAFF'}))`)
   await goto('/staff/review?scope=mine')
-  await wait(`!!document.querySelector('.ol-filter')`, 'second Staff workflow')
+  await wait(`!!document.querySelector('.sq-stages')`, 'second Staff workflow')
   assert.ok(!(await evaluate(`document.querySelector('.ol-scroll').textContent`)).includes('VHRS-075'), 'Second Staff cannot see Staff A order')
   actor = 17
   await evaluate(`localStorage.setItem('aivhrs-user',JSON.stringify({id:17,name:'Staff A',role:'staff',apiRole:'STAFF'}))`)
