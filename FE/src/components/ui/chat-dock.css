@@ -60,3 +60,6 @@
 
 /* workshop side: who the thread is with */
 .cd-item-who{font-size:13px;font-weight:700;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A phone on Create Order: the step buttons stick to the bottom of the screen (co-home.css, .co-nav), so the chat button
+   rides above them instead of covering "Back". */
+@media (max-width:560px){body:has(.co-root .co-nav) .cd{bottom:calc(var(--co-nav-h,156px) + 12px)}}

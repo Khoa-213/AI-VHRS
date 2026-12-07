@@ -46,6 +46,7 @@
 .fr3-call--r i::before{left:-4.5px}
 .fr3-call--l{flex-direction:row-reverse;translate:-100% -50%}
 .fr3-call--l i::before{right:-4.5px}
+.fr3-call-list{display:none}
 .fr3-dark-copy{position:relative;display:flex;flex-direction:column;gap:16px;max-width:460px}
 .fr3-dark-copy .fr3-eyebrow{color:rgba(242,243,245,.55)}
 .fr3-dark-copy h2{margin:0;text-wrap:balance;font-weight:500;font-size:clamp(34px,3.8vw,56px);line-height:1.02;letter-spacing:-.04em;color:#f7f8fa}
@@ -110,10 +111,14 @@
   .fr3-joint{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,.7fr);gap:14px}
   .fr3-joint-bar,.fr3-joint-bar-h{display:none}
   .fr3-dark{grid-template-columns:minmax(0,1fr)}
-  .fr3-stage{min-height:440px}
-  .fr3-figure{height:420px}
-  .fr3-call{font-size:12px}
-  .fr3-call i{width:min(var(--len,28px),28px)}
+  .fr3-stage{min-height:0;display:flex;flex-direction:column;align-items:center;gap:20px}
+  .fr3-figure{height:auto;width:min(100%,340px)}
+  /* Only the dot stays on the arm; the label goes to the list under it. */
+  .fr3-call i{width:0}
+  .fr3-call>span{display:none}
+  .fr3-call-list{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0;padding:0;list-style:none;font-size:13px;color:#f2f3f5}
+  .fr3-call-list li{padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);font-variant-numeric:tabular-nums}
+  .fr3-call-list b{font-weight:600;color:rgba(242,243,245,.6)}
 }
 @media (prefers-reduced-motion:reduce){
   .fr3-line,.fr3-hero-foot{animation:none}

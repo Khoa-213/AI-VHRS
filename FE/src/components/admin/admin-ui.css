@@ -264,8 +264,11 @@
 .adm-toolbar{display:flex;flex-wrap:wrap;gap:10px}
 .adm .adm-toolbar .adm-input{width:auto;flex:0 1 190px}
 .adm .adm-toolbar .adm-toolbar-search{flex:1 1 260px}
+/* On a phone every field of the toolbar takes the whole line, so its placeholder is not cut. */
+@media (max-width:560px){.adm .adm-toolbar .adm-input{flex:1 1 100%}}
 .adm .adm-input option{background:var(--pop);color:var(--t1)}
-.adm-person-main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto}
+/* Three columns on a wide screen only: on a phone the row stacks (the 760px rule above), name and e-mail keep their width. */
+@media (min-width:761px){.adm-person-main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto}}
 .adm-person-meta{font-size:13px;color:var(--t3)}
 .adm .adm-fieldset{margin:0;padding:0;border:none;min-width:0}
 .adm .adm-fieldset legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:700;color:var(--t1)}
