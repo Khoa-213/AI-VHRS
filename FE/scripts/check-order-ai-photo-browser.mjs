@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { closeBrowserOnStop } from './close-browser-on-stop.mjs'
 import { aiPolicy } from './privacy-fixture.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -152,6 +153,7 @@ function answer(method, host, path, postData) {
 
 try {
   browser = spawn(edge, ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
+  closeBrowserOnStop(browser)
   let debugPort
   for (let n = 0; n < 100; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort, 'Browser did not expose a debugging port')
