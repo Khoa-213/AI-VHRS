@@ -46,27 +46,49 @@
 @keyframes lp-caret-run{from{left:0}to{left:100%}}
 @keyframes lp-blink{50%{opacity:0}}
 
-/* ---------- cards: five, two wide over three (owner 2026-12-07, after a reference) ----------
-   Soft grey cards with round corners, faint rings behind, white pieces of interface floating on them, black marks. Dark
-   theme: the same on a dark card, the pieces a step lighter. Handwriting stays on cream paper in navy ink in both. */
+/* ---------- the scenes: soft grey stage, faint rings, white pieces of interface floating on it, black marks ----------
+   (owner 2026-12-07, after a reference). Dark theme: the same on a dark stage, the pieces a step lighter. Handwriting stays
+   on cream paper in navy ink in both. */
 .lp-modes{--bn-card:#f4f5f7;--bn-card-edge:#e8eaef;--bn-panel:#ffffff;--bn-ghost:#eceef2;--bn-ring:#e2e5ea;--bn-ink:#0f1115;--bn-on-ink:#ffffff;
   --bn-text:var(--t1);--bn-muted:var(--t4);--bn-line:#eef0f3;--bn-pill-edge:#dfe2e8;
   --bn-shadow:0 1px 2px rgba(15,17,21,.06),0 24px 48px -20px rgba(15,17,21,.18)}
 :root:not([data-theme='light']) .lp-modes{--bn-card:#12151c;--bn-card-edge:#1f2430;--bn-panel:#1b1f29;--bn-ghost:#171b24;--bn-ring:#1f2430;--bn-ink:#f2f3f5;--bn-on-ink:#0f1115;
   --bn-line:#262b37;--bn-pill-edge:#323846;
   --bn-shadow:0 1px 2px rgba(0,0,0,.4),0 24px 48px -20px rgba(0,0,0,.7)}
-.lp-bn-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}
-.lp-bn-cell{grid-column:span 2;display:flex;transition:opacity var(--dur) ease var(--d),transform var(--dur) cubic-bezier(.2,.7,.2,1) var(--d)}
-.lp-bn-cell--wide{grid-column:span 3}
-.lp-bn-card{position:relative;flex:1;min-width:0;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;padding:44px 44px 40px;border-radius:28px;background:var(--bn-card);border:1px solid var(--bn-card-edge);color:var(--bn-text)}
-.lp-bn-card h3{margin:0;font-family:'Bricolage Grotesque','Figtree',system-ui,sans-serif;font-size:clamp(24px,2.2vw,32px);font-weight:600;line-height:1.1;letter-spacing:-.03em;color:var(--bn-text);text-wrap:balance}
-.lp-bn-card p{margin:12px 0 0;max-width:560px;font-size:clamp(15px,1.15vw,17px);line-height:1.5;color:var(--bn-muted);text-wrap:pretty}
-.lp-bn-flag{align-self:flex-start;display:inline-block;margin-bottom:16px;padding:4px 10px 3px;border-radius:8px 8px 8px 2px;background:var(--bn-ink);color:var(--bn-on-ink);font:700 12px/1.2 'Figtree',system-ui,sans-serif;white-space:nowrap}
-.lp-bn-card--again>.lp-bn-flag{background:var(--bn-panel);color:var(--bn-text);box-shadow:inset 0 0 0 1px var(--bn-pill-edge)}
-.lp-bn-art{position:relative;flex:1;min-height:380px;margin:24px 0 20px}
-.lp-bn-link{position:relative;z-index:4;align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:10px 18px;border-radius:999px;border:1.5px solid var(--bn-ink);background:var(--bn-panel);color:var(--bn-text);font-size:14px;font-weight:700;text-decoration:none;transition:background .25s,color .25s}
-.lp-bn-link:hover{background:var(--bn-ink);color:var(--bn-on-ink)}
-.lp-bn-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.lp-bn-flag{display:inline-block;padding:4px 10px 3px;border-radius:8px 8px 8px 2px;background:var(--bn-ink);color:var(--bn-on-ink);font:700 12px/1.2 'Figtree',system-ui,sans-serif;white-space:nowrap}
+
+/* ---------- one screen: the heading, then the list of ways beside the stage (2026-12-07) ----------
+   Like the hero and the FR3 section, the section is one screen tall and lies on the page's own ground; the stage has the
+   hero card's hairline edge and corners, the link is the site's white pill. The five cards it replaces made it two screens. */
+.lp-root>section.lp-modes{display:flex;flex-direction:column;box-sizing:border-box;height:100dvh;min-height:640px;max-height:1080px;padding:calc(var(--lp-head,84px) + clamp(12px,3.2vh,36px)) clamp(16px,3vw,32px) clamp(20px,4vh,48px)}
+.lp-modes .lp-modes-inner{flex:1;min-height:0;width:100%;gap:clamp(20px,3.6vh,40px)}
+.lp-modes .lp-h2-modes{font-size:clamp(30px,min(3.6vw,6.2vh),56px)}
+.lp-modes .lp-modes-lede{font-size:clamp(14px,1.1vw,16px)}
+.lp-md-wrap{flex:1;min-height:0;display:flex}
+.lp-md{flex:1;min-height:0;display:grid;grid-template-columns:minmax(300px,420px) minmax(0,1fr);gap:clamp(24px,4vw,64px)}
+.lp-md-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;justify-content:center}
+.lp-md-item{position:relative;border-top:1px solid var(--fx-08)}
+.lp-md-item:last-child{border-bottom:1px solid var(--fx-08)}
+.lp-md-pick{width:100%;display:flex;align-items:baseline;gap:16px;padding:clamp(12px,2vh,18px) 0;border:0;background:none;color:var(--t4);font:inherit;text-align:left;cursor:pointer;transition:color .2s}
+.lp-md-pick:hover,.lp-md-item--on .lp-md-pick{color:var(--t1)}
+.lp-md-pick:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.lp-md-num{flex:none;width:24px;font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:var(--t5)}
+.lp-md-item--on .lp-md-num{color:var(--t1)}
+.lp-md-title{font-size:clamp(17px,1.4vw,20px);font-weight:700;line-height:1.25;letter-spacing:-.02em}
+.lp-md-more{display:flex;flex-direction:column;align-items:flex-start;gap:clamp(12px,2vh,18px);padding:0 0 clamp(16px,2.6vh,24px) 40px;animation:lp-md-open .45s cubic-bezier(.2,.7,.2,1)}
+.lp-md-more[hidden]{display:none}
+.lp-md-more p{margin:0;font-size:15px;line-height:1.6;color:var(--t4);text-wrap:pretty}
+.lp-modes .lp-md-go{padding:12px 22px;font-size:15px}
+/* The turn of the open way runs along its lower edge, like the FR3 section's progress line. */
+.lp-md-time{position:absolute;z-index:1;left:0;right:0;bottom:-1px;height:2px;background:var(--accent-fill);transform:scaleX(0);transform-origin:0 50%}
+.lp-md-time--run{animation:lp-md-time var(--turn) linear forwards}
+.lp-md-stage{position:relative;min-height:0;overflow:hidden;isolation:isolate;border:1px solid var(--line-strong);border-radius:clamp(14px,1.8vw,24px);background:var(--bn-card)}
+.lp-md-flag{position:absolute;z-index:5;left:20px;top:18px}
+.lp-md-room{position:absolute;inset:56px 28px 28px}
+.lp-md-scene{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--fit,1));animation:lp-md-in .5s ease}
+@keyframes lp-md-open{from{opacity:0;transform:translateY(-6px)}}
+@keyframes lp-md-time{to{transform:scaleX(1)}}
+@keyframes lp-md-in{from{opacity:0}}
 
 /* Shared pieces. */
 .lp-bn-rings{position:absolute;z-index:-1;left:50%;top:58%;width:720px;aspect-ratio:1;translate:-50% -50%;border-radius:50%;border:1px solid var(--bn-ring);pointer-events:none}
@@ -165,20 +187,17 @@
 .lp-bn-tile--ink svg{width:70%;height:auto;overflow:visible}
 .lp-bn-sign{fill:none;stroke:currentColor;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1}
 .lp-modes[data-on] .lp-bn-sign{animation:lp-bn-trace 1.8s cubic-bezier(.45,.05,.4,1) 1.2s forwards}
-.lp-bn-card:hover .lp-bn-sign{animation:lp-bn-again 1.8s cubic-bezier(.45,.05,.4,1) forwards}
+.lp-md-stage:hover .lp-bn-sign{animation:lp-bn-again 1.8s cubic-bezier(.45,.05,.4,1) forwards}
 @keyframes lp-bn-again{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 
-@media (max-width:1100px){
-  .lp-bn-cell,.lp-bn-cell--wide{grid-column:1 / -1}
+@media (max-width:900px){
+  .lp-root>section.lp-modes{height:auto;min-height:0;max-height:none;padding:clamp(56px,10vw,88px) 16px}
+  .lp-md{grid-template-columns:minmax(0,1fr);gap:20px}
+  .lp-md-stage{order:-1;height:min(420px,96vw)}
+  .lp-md-room{inset:52px 12px 16px}
+  .lp-md-more{padding-left:40px}
 }
 @media (max-width:560px){
-  .lp-bn-grid{gap:12px}
-  .lp-bn-card{padding:28px 22px 26px;border-radius:24px}
-  .lp-bn-art{min-height:340px;margin:20px -6px 16px}
-  .lp-bn-chip{padding:8px 14px 8px 8px;gap:10px}
-  .lp-bn-ico{width:38px;height:38px}
-  .lp-bn-tiles{grid-template-columns:repeat(4,minmax(0,64px));grid-auto-rows:64px;gap:12px}
-  .lp-bn-phone{width:170px;height:340px}
   .lp-caret i{font-size:10px;padding:3px 6px 2px}
 }
 @media (prefers-reduced-motion:reduce){
@@ -187,7 +206,7 @@
   .lp-modes .lp-mark--bot::before{transform:skewX(-6deg)}
   .lp-modes .lp-caret{animation:none!important;opacity:1;left:100%}
   .lp-modes .lp-caret::before{animation:none!important}
-  .lp-bn-cell{transition:none}
+  .lp-md-more,.lp-md-scene{animation:none}
   .lp-modes .lp-bn-write .lp-ink,.lp-modes .lp-bn-box .lp-ink{animation:none!important;clip-path:none}
   .lp-modes .lp-bn-box:not(.lp-bn-box--empty){animation:none!important;border-style:solid;border-color:var(--paper-ink);background:rgba(255,255,255,.55)}
   .lp-modes .lp-bn-box:not(.lp-bn-box--empty)::after{animation:none!important;opacity:1}

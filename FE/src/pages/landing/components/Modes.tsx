@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { ArrowCounterClockwise, DeviceTablet, PencilSimple, Play, Waveform } from '@phosphor-icons/react'
 import { ORDER_HREF } from '../../../constants'
 import Reveal from '../../../components/ui/Reveal'
@@ -13,10 +13,11 @@ import { LEARNED_PHRASES, SAMPLE_GLYPHS, TEMPLATE_SAMPLE, type Strokes } from '.
  * visitor's cursor sweeps the colour over their part (`[[...]]` in `lp.modes.title`); the AI's cursor runs a highlighter over
  * its part (`{{...}}`), so the two ideas never look alike. Accents above and below the letters stay whole: every painted
  * layer reaches past the line box.
- * Under it a bento of five cards, two wide over three (owner 2026-12-07, after a reference of soft grey cards with white
- * pieces of interface floating on them). The learned handwriting (order type OT-2) is told in two cards, its two moments:
- * the first time the visitor fills in a sample sheet and the AI learns it; every time after, a new message writes itself in
- * that hand. Then the three ways to give the words: typed text with a template, a photo of handwriting, drawing on a tablet.
+ * Under it the five ways, one at a time, in one screen like the hero and the FR3 section (2026-12-07; the bento of five
+ * cards was two screens tall): a numbered list on the left, the chosen way open with its copy and link, and on the right a
+ * stage with its scene (white pieces of interface on the page, black marks). The learned handwriting (order type OT-2) is
+ * told in two ways, its two moments: the first time the visitor fills in a sample sheet and the AI learns it; every time
+ * after, a new message writes itself in that hand. Then typed text with a template, a photo of handwriting, a tablet.
  * Every letter of handwriting is the robot's own strokes (`learnedStrokes.ts`), never a web font.
  */
 
@@ -85,22 +86,7 @@ const SENT = ['Gửi mẹ, con nhớ mẹ nhiều', 'Chúc mừng sinh nhật em
 /** The typed message of the text card: the words of `TEMPLATE_SAMPLE`, so the preview under it writes the same line. */
 const TYPED = 'Bình an hạnh phúc'
 
-/** The card frame: flag, title, copy, the scene, and the link at the foot. */
 type Kind = 'learn' | 'again' | 'text' | 'upload' | 'draw'
-function Card({ kind, wide, delay, href, children }: { kind: Kind; wide?: boolean; delay: number; href: string; children: ReactNode }) {
-  const t = useT()
-  return (
-    <Reveal className={`lp-bn-cell${wide ? ' lp-bn-cell--wide' : ''}`} delay={delay} dur=".8s">
-      <article className={`lp-bn-card lp-bn-card--${kind}`}>
-        <span className="lp-bn-flag">{t(`lp.mode.${kind}.tag`)}</span>
-        <h3>{t(`lp.mode.${kind}.title`)}</h3>
-        <p>{t(`lp.mode.${kind}.copy`)}</p>
-        <div className="lp-bn-art" aria-hidden="true">{children}</div>
-        <a className="lp-bn-link" href={href}>{t(`lp.mode.${kind}.link`)}</a>
-      </article>
-    </Reveal>
-  )
-}
 
 /** A white chip with a square mark, a bold line and a small line. */
 function Chip({ ink, icon, title, sub, className }: { ink?: boolean; icon: ReactNode; title: string; sub: string; className: string }) {
@@ -239,6 +225,44 @@ function DrawArt() {
   )
 }
 
+/** The five ways, in the order they are told: the learned hand (its two moments), then typed text, a photo, the tablet. */
+const MODES: { kind: Kind; href: string; wide?: boolean }[] = [
+  { kind: 'learn', href: ORDER_HREF, wide: true },
+  { kind: 'again', href: '/account/styles', wide: true },
+  { kind: 'text', href: `${ORDER_HREF}#mode=text` },
+  { kind: 'upload', href: `${ORDER_HREF}#mode=upload` },
+  { kind: 'draw', href: `${ORDER_HREF}#mode=draw` },
+]
+/** Each scene is laid out at this size and scaled to the stage, so the stage can be any size and the scene stays whole. */
+const SCENE = { wide: [600, 400], narrow: [380, 400] } as const
+/** How long one way stays on before the next one comes, while nobody touches the section. */
+const TURN_MS = 7000
+
+function Scene({ kind, on }: { kind: Kind; on: boolean }) {
+  if (kind === 'learn') return <FirstArt />
+  if (kind === 'again') return <AgainArt on={on} />
+  if (kind === 'text') return <TextArt />
+  if (kind === 'upload') return <UploadArt />
+  return <DrawArt />
+}
+
+/** Scales the scene's fixed design box to the stage it sits in (never above 1.25, so small text stays crisp). */
+function useFit(w: number, h: number) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => {
+      const { width, height } = e.contentRect
+      setScale(Math.max(0.4, Math.min(width / w, height / h, 1.25)))
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [w, h])
+  return { ref, scale }
+}
+
 export default function Modes() {
   const t = useT()
   const { ref, seen } = useReveal<HTMLElement>()
@@ -249,6 +273,47 @@ export default function Modes() {
   const again = () => {
     if (performance.now() - last.current > 2600) setRound((r) => r + 1)
   }
+
+  // One way at a time (owner 2026-12-07: the five cards made the section two screens tall). The ways take turns on their
+  // own while the section is in view; pointing at it or focusing in it holds the turn, and a pick by the visitor stops the
+  // turns for good. Reduced motion: no turns.
+  const [active, setActive] = useState(0)
+  const [hold, setHold] = useState(false)
+  const [picked, setPicked] = useState(false)
+  const [inView, setInView] = useState(false)
+  const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const turning = seen && inView && !hold && !picked && !still
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting), { threshold: 0.4 })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [ref])
+  useEffect(() => {
+    if (!turning) return
+    const id = window.setTimeout(() => setActive((i) => (i + 1) % MODES.length), TURN_MS)
+    return () => window.clearTimeout(id)
+  }, [turning, active])
+
+  // The site header floats over the page on wide screens and grows to two rows on some widths: the section keeps its
+  // heading clear of it by its real height (0 when the header scrolls with the page).
+  useEffect(() => {
+    const el = ref.current
+    const head = document.querySelector<HTMLElement>('.lp-header')
+    if (!el || !head) return
+    const put = () => el.style.setProperty('--lp-head', `${getComputedStyle(head).position === 'fixed' ? head.offsetHeight : 0}px`)
+    const ro = new ResizeObserver(put)
+    ro.observe(head)
+    window.addEventListener('resize', put)
+    put()
+    return () => { ro.disconnect(); window.removeEventListener('resize', put) }
+  }, [ref])
+
+  const mode = MODES[active]
+  const [w, h] = mode.wide ? SCENE.wide : SCENE.narrow
+  const { ref: stageRef, scale } = useFit(w, h)
+
   return (
     <section id="modes" ref={ref} className="lp-modes" data-on={seen || undefined}>
       <div className="lp-modes-inner">
@@ -259,13 +324,49 @@ export default function Modes() {
           <p className="lp-modes-lede">{t('lp.modes.lede')}</p>
         </Reveal>
 
-        <div className="lp-bn-grid">
-          <Card kind="learn" wide delay={0} href={ORDER_HREF}><FirstArt /></Card>
-          <Card kind="again" wide delay={0.1} href="/account/styles"><AgainArt on={seen} /></Card>
-          <Card kind="text" delay={0.2} href={`${ORDER_HREF}#mode=text`}><TextArt /></Card>
-          <Card kind="upload" delay={0.3} href={`${ORDER_HREF}#mode=upload`}><UploadArt /></Card>
-          <Card kind="draw" delay={0.4} href={`${ORDER_HREF}#mode=draw`}><DrawArt /></Card>
+        <Reveal className="lp-md-wrap" delay={0.15} dur=".8s">
+        <div
+          className="lp-md"
+          onPointerEnter={() => setHold(true)}
+          onPointerLeave={() => setHold(false)}
+          onFocus={() => setHold(true)}
+          onBlur={(e: FocusEvent<HTMLDivElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold(false) }}
+        >
+          <ol className="lp-md-list">
+            {MODES.map((m, i) => {
+              const on = i === active
+              return (
+                <li key={m.kind} className={`lp-md-item${on ? ' lp-md-item--on' : ''}`}>
+                  <button
+                    type="button"
+                    className="lp-md-pick"
+                    aria-expanded={on}
+                    aria-controls={`lp-md-${m.kind}`}
+                    onClick={() => { setActive(i); setPicked(true) }}
+                  >
+                    <span className="lp-md-num">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="lp-md-title">{t(`lp.mode.${m.kind}.title`)}</span>
+                  </button>
+                  <div id={`lp-md-${m.kind}`} className="lp-md-more" hidden={!on}>
+                    <p>{t(`lp.mode.${m.kind}.copy`)}</p>
+                    <a className="lp-cta-btn lp-md-go" href={m.href}>{t(`lp.mode.${m.kind}.link`)}</a>
+                  </div>
+                  {on && <span key={`${active}-${turning}`} className={`lp-md-time${turning ? ' lp-md-time--run' : ''}`} style={{ ['--turn' as string]: `${TURN_MS}ms` }} aria-hidden="true" />}
+                </li>
+              )
+            })}
+          </ol>
+
+          <div className={`lp-md-stage lp-md-stage--${mode.kind}`} aria-hidden="true">
+            <span className="lp-bn-flag lp-md-flag">{t(`lp.mode.${mode.kind}.tag`)}</span>
+            <div ref={stageRef} className="lp-md-room">
+              <div key={mode.kind} className="lp-md-scene" style={{ width: w, height: h, ['--fit' as string]: scale }}>
+                <Scene kind={mode.kind} on={turning || picked || hold} />
+              </div>
+            </div>
+          </div>
         </div>
+        </Reveal>
       </div>
     </section>
   )
