@@ -108,17 +108,18 @@
 /* ---------- hero ---------- */
 .lp-hero{--hp:0;position:relative;overflow:hidden;isolation:isolate;min-height:calc(100dvh - clamp(16px,2.2vw,32px));padding:0;display:block}
 .lp-halo{position:absolute;z-index:0;left:50%;top:48%;width:min(40vw,540px);aspect-ratio:1;translate:-50% -50%;border-radius:50%;pointer-events:none;
-  background:conic-gradient(from 0deg,rgba(173,131,245,0),rgba(173,131,245,.62),rgba(205,184,255,.55),rgba(255,255,255,.5),rgba(173,131,245,0));
+  background:conic-gradient(from 0deg,rgba(205,184,255,0),rgba(205,184,255,.6),rgba(232,222,255,.62),rgba(255,255,255,.7),rgba(205,184,255,0));
   -webkit-mask:radial-gradient(farthest-side,transparent 93%,#000 94.5%,#000 97%,transparent 100%);mask:radial-gradient(farthest-side,transparent 93%,#000 94.5%,#000 97%,transparent 100%);
   filter:blur(2px);opacity:0;animation:lp-halo-in 1.6s ease .5s forwards,lp-spin 24s linear infinite;
   transform:scale(calc(1 + var(--hp) * .5))}
 /* A light runs round the ring, faster than the ring turns (owner 2026-12-04: the ring back, with a light going round).
-   Violet to white (owner 2026-12-08: the greyed pink, violet and blue sank into the page). */
+   Lavender to white, more white than violet (owner 2026-12-08: the greyed pink, violet and blue sank into the page, then
+   the first violet was too violet). */
 .lp-halo::after{content:"";position:absolute;inset:0;border-radius:50%;
-  background:conic-gradient(from 0deg,transparent 0deg 250deg,rgba(173,131,245,.45) 290deg,rgba(205,184,255,.9) 330deg,#fff 352deg,transparent 358deg);
+  background:conic-gradient(from 0deg,transparent 0deg 250deg,rgba(205,184,255,.45) 290deg,rgba(236,228,255,.92) 330deg,#fff 352deg,transparent 358deg);
   animation:lp-spin 3.2s linear infinite}
-:root[data-theme="light"] .lp-halo{background:conic-gradient(from 0deg,rgba(122,79,224,0),rgba(122,79,224,.6),rgba(173,131,245,.55),rgba(214,200,255,.6),rgba(122,79,224,0))}
-:root[data-theme="light"] .lp-halo::after{background:conic-gradient(from 0deg,transparent 0deg 250deg,rgba(173,131,245,.4) 290deg,rgba(138,96,232,.85) 330deg,#6a3fd6 352deg,transparent 358deg)}
+:root[data-theme="light"] .lp-halo{background:conic-gradient(from 0deg,rgba(173,131,245,0),rgba(173,131,245,.5),rgba(201,179,255,.62),rgba(228,216,255,.75),rgba(173,131,245,0))}
+:root[data-theme="light"] .lp-halo::after{background:conic-gradient(from 0deg,transparent 0deg 250deg,rgba(201,179,255,.45) 290deg,rgba(170,140,242,.8) 330deg,#9a76ec 352deg,transparent 358deg)}
 /* Stronger on the dark page, where the violet and white would otherwise sink (owner 2026-12-08). */
 .lp-halo{--halo-o:.6}
 :root:not([data-theme="light"]) .lp-halo{--halo-o:.9}
