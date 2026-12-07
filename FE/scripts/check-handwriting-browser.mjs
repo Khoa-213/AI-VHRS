@@ -204,9 +204,12 @@ try {
   await wait(`document.querySelector('.hw-pad-char')?.innerText === 'a' && !!document.querySelector('.hw-pad[open]')`, 'next box (a again)')
   await pen(0.2, 0.3, 0.8, 0.8)
   await evaluate(`document.querySelector('.hw-pad').close()`)
-  for (let i = 0; i < 50 && state.puts.length === 0; i++) await sleep(100)
-  assert.equal(state.puts.length, 1, 'the page was saved once the pad closed')
-  const put = state.puts[0]
+  // The writer saves as it goes (a box is saved when the pad moves on, the page again when it closes), so wait for the save
+  // that holds both boxes.
+  const both = () => state.puts.find((p) => p.body.cells.some((c) => c.cell === 'p1c01'))
+  for (let i = 0; i < 50 && !both(); i++) await sleep(100)
+  assert.ok(both(), 'the page was saved with both boxes once the pad closed')
+  const put = both()
   assert.equal(put.page, 1)
   assert.deepEqual(put.body.cells.map((c) => c.cell), ['p1c00', 'p1c01'])
   assert.equal(put.body.cells[0].strokes.length, 2, 'two strokes in the first box')

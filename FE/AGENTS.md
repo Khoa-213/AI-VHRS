@@ -56,6 +56,24 @@ const locale = useLocale() // dates and numbers: date.toLocaleDateString(locale,
 - Keep layout working at the longest language: Vietnamese and Japanese text can be longer or wrap differently.
   Do not give buttons a fixed width that clips them.
 
+## CI (2026-12-07)
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`. Besides the backend and robot agent tests it has
+two web jobs:
+- `frontend`: `npm ci`, `i18n:check`, `check-privacy-locales.mjs`, `npm run build`, then every `scripts/check-*-browser.mjs` in
+  the runner's Chrome (`TECH_BROWSER_PATH=/usr/bin/google-chrome`; the scripts answer every API call themselves). Three are
+  skipped until they are brought up to the current screens: `check-handwriting-browser`, `check-staff-queue-browser`,
+  `check-staff-ui-browser` (listed in the job). A new browser script is picked up by itself; remove a name from the skip
+  list once its script passes again.
+- `e2e_real_users`: a real backend (PostgreSQL service, `alembic upgrade head`, `seed_workshop_data.py`, uvicorn, providers
+  MOCK), the app built with `VITE_API_BASE_URL` and served by `vite preview`, then `scripts/e2e-real-users.mjs`: the seeded
+  Customer, Staff, Manager and Admin sign in through the real form and walk their screens, nothing intercepted; a page
+  error or a 5xx other than 503 (a provider not configured, e.g. no file storage) fails it. Screenshots and the server log
+  are an artifact. Each role uses a browser of its own (see the script). Never point it at the deployed backend; the
+  script refuses `onrender.com`.
+Run it locally: start the backend with the job's variables, `VITE_API_BASE_URL=http://127.0.0.1:8000/api/v1 npx vite build`,
+`npx vite preview --port 4173`, then `TECH_BROWSER_PATH=<chrome> node scripts/e2e-real-users.mjs`.
+
 ## Before finishing
 
 ```bash
@@ -145,7 +163,7 @@ backend gains a field, add it to the UI; do not keep fields the backend does not
   backend (`GET /locations/provinces`, `.../{code}/wards`, GHN two levels, no district; `services/locations.ts`), and the pick-up hours
   come with the quote (`pickup_hours`, the backend's `working_hours`; `utils/pickupSlots.ts` keeps the seed only as a fallback). Final payment and tracking have no pages yet.
 - The workshop side lives in `src/pages/staff/` and `src/services/workshop.ts`: dashboard, `Workbench` (intake, sketch, quotation, chat),
-  `Approvals`, `Schedule` and `Catalog` (Manager only, via `services/manage.ts`: templates, robots, price list, and `Materials.tsx`, where paper, pens, ink colors and paper-pen compatibility are one list-and-detail view because the customer only sees the chain paper → compatible active pen → that pen's active inks; anything a customer cannot order is flagged. Owner 2026-12-05: an item opens read only; **Edit** puts every field, the sheet, the links and the ink colors into one draft saved by one button (changed fields marked, a guard before a draft is lost); a new item that is not orderable yet is created switched off with the missing steps listed; stopping a sale asks first; stock is read only there and links to the Stock tab (`/staff/catalog?tab=stock&item=PAPER:3`, `item=attention`), where receipts and count corrections live; Delete (paper, pen, ink color) calls `DELETE` routes the backend does not have yet: 405 is shown as `mg.del.notReady`, 409 as `mg.del.inUse`). Role gate is `RequireStaff` (Staff or Manager; Admin has no access to orders).
+  `Approvals`, `Schedule` and `Catalog` (Manager only, via `services/manage.ts`: templates, robots, price list, and `Materials.tsx`, where paper, pens, ink colors and paper-pen compatibility are one list-and-detail view because the customer only sees the chain paper → compatible active pen → that pen's active inks; anything a customer cannot order is flagged. Owner 2026-12-05: an item opens read only; **Edit** puts every field, the sheet, the links and the ink colors into one draft saved by one button (changed fields marked, a guard before a draft is lost); a new item that is not orderable yet is created switched off with the missing steps listed; stopping a sale asks first; stock is read only there and links to the Stock tab (`/staff/catalog?tab=stock&item=PAPER:3`, `item=attention`), where receipts and count corrections live; Delete (paper, pen, ink color) is refused here while stock is left (a pen's ink colors included, since they go with it) and by the backend with `409 IN_USE` (`mg.del.inUse`) while an order, a goods receipt or a measured profile uses it: such an item is stopped from sale instead. The backend itself does not check the stock count, so keep that check. Paper pictures (2026-12-07, `paperPictures.ts`, `PictureDrop.tsx`): the product photo (`PUT/DELETE /manager/papers/{id}/image`, beside the fields) and the sheet picture (`.../face`, dropped on the sheet drawing, proportion checked within 6%), the file being the request body, sent after the paper is saved; a new paper whose picture fails stays created and says so). Role gate is `RequireStaff` (Staff or Manager; Admin has no access to orders).
 - Errors from the API go through `orderErrorKey` / `errText` (`services/orders.ts`): known codes have translated text, any other code shows the backend's own message. Add a code to `ERROR_KEYS` and `err.*` when you want it translated.
 - Workshop screens (Staff, Manager) render inside `components/ws/Shell.tsx`. Both render the Staff frame (`.ws.ws-staff`, see "Staff presentation"), on top of `components/ws/ws.css` and `workshop.css`; the accent is the `--acc` variable. Use the shared pieces in `components/ws/parts.tsx` and `charts.tsx` before adding new markup.
 - The order chat (`components/ui/Chat.tsx`) is shared by the customer and the workshop, and is reached only through the floating

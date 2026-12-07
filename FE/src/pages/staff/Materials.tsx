@@ -6,13 +6,15 @@ import { Link } from '../../router/router'
 import { ApiError } from '../../services/api'
 import {
   PEN_CATEGORIES, PEN_NO_PRESET, SURFACES, adminCompat, adminInks, adminPapers, adminPens, createInk, createPaper, createPen, deleteInk,
-  deletePaper, deletePen, patchInk, patchPaper, patchPen, setCompat,
+  deletePaper, deletePen, patchInk, patchPaper, patchPen, setCompat, setPaperPicture,
   type AdminInk, type AdminPaper, type AdminPen, type PenCategory,
 } from '../../services/manage'
 import { orderErrorKey } from '../../services/orders'
 import { ErrorLine, decOnly, intOnly } from './catalogKit'
+import { faceOffShape, pictureErrorKey, usePicture } from './paperPictures'
+import PictureDrop from './PictureDrop'
 import SheetFields from './SheetFields'
-import { emptySheet, sheetBody, sheetFromPaper, sheetProblem } from './sheetDraft'
+import { emptySheet, n, nominal, sheetBody, sheetFromPaper, sheetProblem } from './sheetDraft'
 import './materials.css'
 
 /*
@@ -24,7 +26,8 @@ import './materials.css'
  * draft (fields, sheet, links, ink colors) saved by one button, with the changed fields marked and a guard before the
  * draft is thrown away. Stock is read only here: receipts and corrections live in the Stock tab, so the ledger always
  * adds up. A new item that is not yet orderable is still created, switched off, with the missing steps listed. Switching
- * off asks first; delete waits for the backend (405 until the routes exist, 409 when orders use the item).
+ * off asks first; delete is refused while stock is left (checked here, inks of a pen included) or while an order,
+ * a goods receipt or a measured profile uses the item (the backend's 409); such an item is stopped from sale instead.
  */
 
 type Kind = 'paper' | 'pen'
@@ -63,7 +66,7 @@ function useCatalog() {
 
 /** The backend has no DELETE route yet (same path as PATCH, so 405), or orders use the item (409). */
 const deleteErr = (e: unknown) =>
-  e instanceof ApiError && (e.status === 405 || e.status === 404) ? 'mg.del.notReady' : e instanceof ApiError && e.status === 409 ? 'mg.del.inUse' : orderErrorKey(e)
+  e instanceof ApiError && e.code === 'IN_USE' ? 'mg.del.inUse' : orderErrorKey(e)
 
 const stockHref = (kind: 'PAPER' | 'PEN' | 'INK', id: number) => `/staff/catalog?tab=stock&item=${kind}:${id}`
 
@@ -113,12 +116,12 @@ export default function Materials() {
   const pen = kind === 'pen' && typeof sel === 'number' ? c.pens.find((p) => p.id === sel) : undefined
   const item = paper ?? pen
 
-  const saved = (id: number, msg = '') => {
+  const saved = (id: number, msg = '', err = '') => {
     setDirty(false)
     setEditing(false)
     setSel(id)
     setNote(msg)
-    setNoteErr('')
+    setNoteErr(err)
   }
   const toggle = (x: AdminPaper | AdminPen) => {
     const send = () => (kind === 'paper' ? patchPaper(x.id, { is_active: !x.active }) : patchPen(x.id, { is_active: !x.active }))
@@ -212,7 +215,7 @@ export default function Materials() {
             item={item}
             onEdit={() => { setNote(''); setEditing(true) }}
             onToggle={() => toggle(item)}
-            onDelete={() => setAsk(deleteAsk(t, kind, item, () => { setAsk(null); open(kind, null); setNote(t('mg.del.done', { name: item.name })); void c.reload() }))}
+            onDelete={() => setAsk(deleteAsk(t, kind, item, kind === 'pen' ? c.inksOf(item.id) : [], () => { setAsk(null); open(kind, null); setNote(t('mg.del.done', { name: item.name })); void c.reload() }))}
           />
         )}
         {paper && !editing && <PaperView c={c} paper={paper} />}
@@ -258,19 +261,20 @@ function Confirm({ ask, onClose }: { ask: NonNullable<Ask>; onClose: () => void 
 }
 
 /** Delete one paper or pen: the consequences, then the code typed to confirm. Stock must be back to 0 first. */
-function deleteAsk(t: ReturnType<typeof useT>, kind: Kind, x: AdminPaper | AdminPen, done: () => void): Ask {
+function deleteAsk(t: ReturnType<typeof useT>, kind: Kind, x: AdminPaper | AdminPen, inks: AdminInk[], done: () => void): Ask {
   return {
     title: t(kind === 'paper' ? 'mg.del.paperTitle' : 'mg.del.penTitle', { name: x.name }), danger: true,
-    body: <DeleteBody kind={kind} x={x} done={done} />,
+    body: <DeleteBody kind={kind} x={x} inks={inks} done={done} />,
   }
 }
 
-function DeleteBody({ kind, x, done }: { kind: Kind; x: AdminPaper | AdminPen; done: () => void }) {
+function DeleteBody({ kind, x, inks, done }: { kind: Kind; x: AdminPaper | AdminPen; inks: AdminInk[]; done: () => void }) {
   const t = useT()
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const blocked = x.stock > 0
+  const stocked = inks.filter((i) => i.stock > 0)
+  const blocked = x.stock > 0 || stocked.length > 0
   const go = async () => {
     setBusy(true)
     setErr('')
@@ -292,9 +296,14 @@ function DeleteBody({ kind, x, done }: { kind: Kind; x: AdminPaper | AdminPen; d
         <li>{t('mg.del.orders')}</li>
         <li>{t('mg.del.final')}</li>
       </ul>
-      {blocked && (
+      {x.stock > 0 && (
         <p className="wk-warn">
           {t('mg.del.stock', { n: x.stock })} <Link to={stockHref(kind === 'paper' ? 'PAPER' : 'PEN', x.id)}>{t('mg.e.toStock')}</Link>
+        </p>
+      )}
+      {stocked.length > 0 && (
+        <p className="wk-warn">
+          {t('mg.del.inkStock', { names: stocked.map((i) => `${i.name} (${i.stock})`).join(', ') })} <Link to={stockHref('INK', stocked[0].id)}>{t('mg.e.toStock')}</Link>
         </p>
       )}
       <label className="vh-label">
@@ -351,6 +360,12 @@ function PaperView({ c, paper }: { c: Ctx; paper: AdminPaper }) {
         </div>
       </header>
       {c.paperIssue(paper) && <p className="wk-warn" role="status">{t('mg.m.warnPaper')}</p>}
+      {(paper.imageUrl || paper.faceUrl) && (
+        <div className="mt-shots">
+          {paper.imageUrl && <figure><img src={paper.imageUrl} alt={t('mg.pic.photo')} /><figcaption>{t('mg.pic.photo')}</figcaption></figure>}
+          {paper.faceUrl && <figure><img src={paper.faceUrl} alt={t('mg.pic.face')} /><figcaption>{t('mg.pic.face')}</figcaption></figure>}
+        </div>
+      )}
       <div className="mt-facts">
         <Fact label={t('mg.price')}><b className="vh-mono">{paper.unitPrice.toLocaleString()}</b></Fact>
         <StockFact kind="PAPER" id={paper.id} stock={paper.stock} />
@@ -479,7 +494,7 @@ function useDirty(n: number, onDirty: (v: boolean) => void) {
   useEffect(() => { onDirty(n > 0) }, [n, onDirty])
 }
 
-interface EditorProps { c: Ctx; onDirty: (v: boolean) => void; onSaved: (id: number, note?: string) => void; onCancel: () => void }
+interface EditorProps { c: Ctx; onDirty: (v: boolean) => void; onSaved: (id: number, note?: string, err?: string) => void; onCancel: () => void }
 
 function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { paper?: AdminPaper }) {
   const t = useT()
@@ -493,19 +508,29 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
   const [err, setErr] = useState('')
   const set = (patch: Partial<typeof d>) => setD({ ...d, ...patch })
 
+  const photo = usePicture(paper?.imageUrl ?? null)
+  const face = usePicture(paper?.faceUrl ?? null)
+  const pictures = [['image', photo], ['face', face]] as const
+
   const sheetChanged = JSON.stringify(sheetBody(d.sheet)) !== JSON.stringify(sheetBody(base.sheet))
   const chg = {
     name: d.name !== base.name, gsm: d.gsm !== base.gsm, surface: d.surface !== base.surface, price: d.price !== base.price,
-    sheet: sheetChanged, links: !sameSet(d.links, base.links),
+    sheet: sheetChanged, links: !sameSet(d.links, base.links), photo: photo.changed, face: face.changed,
   }
-  const changes = isNew ? (d.name ? 1 : 0) : Object.values(chg).filter(Boolean).length
+  const changes = isNew ? (d.name || photo.changed || face.changed ? 1 : 0) : Object.values(chg).filter(Boolean).length
   useDirty(changes, onDirty)
+  const [nw, nh] = nominal(d.sheet.size, d.sheet.orientation)
+  const faceBad = faceOffShape(face, n(d.sheet.w) || nw, n(d.sheet.h) || nh)
   const sheetBad = sheetProblem(d.sheet, isNew)
   const todo: [string, boolean][] = [
     [t('mg.e.tName'), !!d.name.trim()], [t('mg.e.tPrice'), Number(d.price) > 0],
     [t('mg.e.tPen'), [...d.links].some(c.orderable)],
   ]
-  const canSave = !!d.name.trim() && !sheetBad && (isNew || changes > 0)
+  const canSave = !!d.name.trim() && !sheetBad && !faceBad && (isNew || changes > 0)
+  // The paper must exist (and have its final size) before a picture can be sent to it.
+  const sendPictures = async (paperId: number) => {
+    for (const [slot, p] of pictures) if (p.changed) await setPaperPicture(paperId, slot, p.file)
+  }
 
   const save = async () => {
     setBusy(true)
@@ -518,8 +543,10 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
         for (const pen of d.links) await setCompat(made.id, pen, true)
         const ready = todo.every(([, ok]) => ok)
         if (!ready) await patchPaper(made.id, { is_active: false })
+        // A picture that fails does not undo the paper: it is opened with the reason, and the picture is added in Edit.
+        const pictureErr = await sendPictures(made.id).then(() => '', pictureErrorKey)
         await c.reload()
-        onSaved(made.id, t(ready ? 'mg.e.madeOn' : 'mg.e.madeOff', { name: made.name }))
+        onSaved(made.id, t(pictureErr ? 'mg.pic.partial' : ready ? 'mg.e.madeOn' : 'mg.e.madeOff', { name: made.name }), pictureErr)
         return
       }
       const body: Parameters<typeof patchPaper>[1] = {}
@@ -534,10 +561,11 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
       if (Object.keys(body).length) await patchPaper(paper.id, body)
       for (const pen of d.links) if (!base.links.has(pen)) await setCompat(paper.id, pen, true)
       for (const pen of base.links) if (!d.links.has(pen)) await setCompat(paper.id, pen, false)
+      await sendPictures(paper.id)
       await c.reload()
       onSaved(paper.id, t('mg.e.saved', { n: changes }))
     } catch (e) {
-      setErr(orderErrorKey(e))
+      setErr(pictureErrorKey(e))
       await c.reload()
       // A new paper that exists already but whose links failed: open it, the rest is finished there.
       if (!paper && id !== null) onSaved(id, t('mg.m.partial', { name: d.name.trim() }))
@@ -551,18 +579,29 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
       <header className="mt-head"><h3>{isNew ? t('mg.m.newPaper') : t('mg.e.editing', { name: paper.name })}</h3></header>
       <ErrorLine err={err} />
       {isNew && <Todo items={todo} />}
-      <div className="wk-form">
-        <Field label={t('mg.name')} grow changed={!isNew && chg.name}><input className="vh-input" value={d.name} maxLength={200} onChange={(e) => set({ name: e.target.value })} /></Field>
-        <Field label={t('mg.surface')} changed={!isNew && chg.surface}>
-          <select className="vh-select" value={d.surface} onChange={(e) => set({ surface: e.target.value })}>{SURFACES.map((s) => <option key={s} value={s}>{t(`surface.${s}`)}</option>)}</select>
-        </Field>
-        <Field label={t('mg.gsm')} changed={!isNew && chg.gsm}><input className="vh-input" inputMode="numeric" value={d.gsm} onChange={(e) => set({ gsm: intOnly(e.target.value) })} /></Field>
-        <Field label={t('mg.price')} changed={!isNew && chg.price}><input className="vh-input" inputMode="numeric" value={d.price} onChange={(e) => set({ price: intOnly(e.target.value) })} /></Field>
+      <div className="mt-top">
+        <div className="mt-photo">
+          <span>{t('mg.pic.photo')}</span>
+          <PictureDrop draft={photo} label={t('mg.pic.photo')} className="mt-drop">
+            {photo.shown ? <><img src={photo.shown} alt={t('mg.pic.photo')} /><span className="pd-over">{t('mg.pic.change')}</span></> : <><b>{t('mg.pic.pick')}</b><small>{t('mg.pic.limits')}</small></>}
+          </PictureDrop>
+          <p className="sd-sub">{t('mg.pic.photoHint')}</p>
+        </div>
+        <div className="mt-top-fields">
+          <div className="wk-form">
+            <Field label={t('mg.name')} grow changed={!isNew && chg.name}><input className="vh-input" value={d.name} maxLength={200} onChange={(e) => set({ name: e.target.value })} /></Field>
+            <Field label={t('mg.surface')} changed={!isNew && chg.surface}>
+              <select className="vh-select" value={d.surface} onChange={(e) => set({ surface: e.target.value })}>{SURFACES.map((s) => <option key={s} value={s}>{t(`surface.${s}`)}</option>)}</select>
+            </Field>
+            <Field label={t('mg.gsm')} changed={!isNew && chg.gsm}><input className="vh-input" inputMode="numeric" value={d.gsm} onChange={(e) => set({ gsm: intOnly(e.target.value) })} /></Field>
+            <Field label={t('mg.price')} changed={!isNew && chg.price}><input className="vh-input" inputMode="numeric" value={d.price} onChange={(e) => set({ price: intOnly(e.target.value) })} /></Field>
+          </div>
+          <p className="mt-note">{t(isNew ? 'mg.e.stockNew' : 'mg.e.stockHere')}</p>
+        </div>
       </div>
-      <p className="mt-note">{t(isNew ? 'mg.e.stockNew' : 'mg.e.stockHere')}</p>
       <div className={`mt-sect${!isNew && chg.sheet ? ' mt-sect-chg' : ''}`}>
         <h4>{t('mg.sh.title')}</h4>
-        <SheetFields value={d.sheet} onChange={(sheet) => set({ sheet })} measureRequired={isNew} />
+        <SheetFields value={d.sheet} onChange={(sheet) => set({ sheet })} measureRequired={isNew} face={face} />
       </div>
       <div className={`mt-sect${!isNew && chg.links ? ' mt-sect-chg' : ''}`}>
         <h4>{t('mg.m.pensTitle')}</h4>
@@ -607,6 +646,7 @@ function PenEditor({ c, pen, onDirty, onSaved, onCancel }: EditorProps & { pen?:
   const setInk = (key: string, patch: Partial<InkDraft>) => set({ inks: d.inks.map((i) => (i.key === key ? { ...i, ...patch } : i)) })
 
   const old = (i: InkDraft) => base.inks.find((b) => b.key === i.key)
+  const stockOf = (i: InkDraft) => (pen && i.id !== null ? c.inksOf(pen.id).find((x) => x.id === i.id)?.stock ?? 0 : 0)
   const inkChanged = (i: InkDraft) => {
     const o = old(i)
     return !o ? !!i.name.trim() : i.gone || o.name !== i.name || o.hex !== i.hex || o.price !== i.price || o.active !== i.active
@@ -731,10 +771,12 @@ function PenEditor({ c, pen, onDirty, onSaved, onCancel }: EditorProps & { pen?:
                 </label>
                 <label className="wk-check"><input type="checkbox" checked={i.active} disabled={i.gone} onChange={(e) => setInk(i.key, { active: e.target.checked })} /> {t('mg.active')}</label>
                 <button
+                  disabled={stockOf(i) > 0}
                   className={`vh-btn vh-btn--ghost vh-btn--sm${i.gone ? '' : ' mt-btn-quiet-danger'}`}
                   onClick={() => (i.id === null ? set({ inks: d.inks.filter((x) => x.key !== i.key) }) : setInk(i.key, { gone: !i.gone }))}
                 >{t(i.gone ? 'mg.e.undo' : 'co.remove')}</button>
               </div>
+              {stockOf(i) > 0 && <small className="mt-note">{t('mg.del.inkKeep', { n: stockOf(i) })} <Link className="vh-link" to={stockHref('INK', i.id!)}>{t('mg.e.toStock')}</Link></small>}
             </li>
           ))}
         </ul>

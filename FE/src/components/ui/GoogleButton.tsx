@@ -22,11 +22,17 @@ function loadGis(): Promise<Gis> {
     const s = document.createElement('script')
     s.src = SRC
     s.async = true
-    s.onload = () => resolve((window as unknown as { google: Gis }).google)
-    s.onerror = () => {
+    const fail = () => {
       loading = null
       reject(new Error('GOOGLE_UNAVAILABLE'))
     }
+    // A script that loads but defines no `google.accounts` (a blocked or stubbed address) is as good as none.
+    s.onload = () => {
+      const g = (window as unknown as { google?: Gis }).google
+      if (g?.accounts) resolve(g)
+      else fail()
+    }
+    s.onerror = fail
     document.head.appendChild(s)
   })
   return loading

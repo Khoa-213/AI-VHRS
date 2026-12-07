@@ -91,7 +91,7 @@ try {
   await wait(`!!document.querySelector('.ac')`, 'initial account')
   const cases = [
     ['/account', 'COMPLETED', '.ac'],
-    ['/account/orders', 'COMPLETED', '.ac-order'],
+    ['/account/orders', 'COMPLETED', '.ac-row'],
     ['/account/drafts', 'DRAFT', '.ac'],
     ['/create-order#mode=text', 'DRAFT', '.co'],
     ['/create-order#mode=upload', 'DRAFT', '.co'],

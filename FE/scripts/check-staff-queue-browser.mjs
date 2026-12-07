@@ -109,7 +109,7 @@ try {
   assert.equal(await evaluate(`(()=>{const k=document.querySelector('.k-whole-link');k.scrollIntoView({block:'center'});const r=k.getBoundingClientRect(),e=document.elementFromPoint(r.left+20,r.top+r.height-15);return e.closest('a')?.getAttribute('href')})()`), '/staff/review?scope=pool', 'Whole KPI is clickable')
   await click('.k-whole-link a')
   await wait(`document.querySelectorAll('.ol-row').length===20`, '20 rows')
-  assert.equal(await evaluate(`document.querySelectorAll('.ol-filter').length`), 0)
+  assert.equal(await evaluate(`document.querySelectorAll('.sq-stages').length`), 0)
   assert.match(await evaluate(`document.querySelector('.ol-row').textContent`), /VHRS-001/)
   await click('.staff-queue-pages button:last-child')
   await wait(`document.querySelector('.ol-row')?.textContent.includes('VHRS-021')`, 'second page')
@@ -122,7 +122,7 @@ try {
   await click('.staff-intake-success a')
   await wait(`location.pathname==='/staff/review' && document.querySelectorAll('.ol-row').length===0`, 'return retains search and removes received order')
   await evaluate(`document.querySelectorAll('.ol-scope button')[1].click()`)
-  await wait(`!!document.querySelector('.ol-filter') && document.querySelector('.ol-scroll').textContent.includes('075')`, 'received order in my workflow')
+  await wait(`!!document.querySelector('.sq-stages') && document.querySelector('.ol-scroll').textContent.includes('075')`, 'received order in my workflow')
   await click('button[aria-controls="staff-queue-sketch"]')
   assert.equal(await evaluate(`document.querySelector('#staff-queue-sketch').hidden`), true, 'Sketch group collapses')
   assert.equal(await evaluate(`document.querySelector('#staff-queue-customer').hidden`), false, 'Other groups stay open')
@@ -155,7 +155,7 @@ try {
   actor = 18
   await evaluate(`localStorage.setItem('aivhrs-user',JSON.stringify({id:18,name:'Staff B',role:'staff',apiRole:'STAFF'}))`)
   await goto('/staff/review?scope=mine')
-  await wait(`!!document.querySelector('.ol-filter')`, 'second Staff workflow')
+  await wait(`!!document.querySelector('.sq-stages')`, 'second Staff workflow')
   assert.ok(!(await evaluate(`document.querySelector('.ol-scroll').textContent`)).includes('VHRS-075'), 'Second Staff cannot see Staff A order')
   actor = 17
   await evaluate(`localStorage.setItem('aivhrs-user',JSON.stringify({id:17,name:'Staff A',role:'staff',apiRole:'STAFF'}))`)

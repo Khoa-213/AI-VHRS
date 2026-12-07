@@ -54,12 +54,16 @@ export interface AdminPaper {
   unitPrice: number
   stock: number
   active: boolean
+  /** The product photo the customer sees, and the flat picture of one sheet the sketch is drawn on. */
+  imageUrl: string | null
+  faceUrl: string | null
 }
 
 interface RawPaper {
   id: number; code: string; name: string; gsm: number; surface: string; size: string; unit_price: string; stock_qty: number; is_active: boolean
   orientation?: Orientation; sheet_width_mm?: string | null; sheet_height_mm?: string | null; sheet?: string; sheet_mm?: number[]; sheet_measured?: boolean
   specs?: Record<string, { value?: unknown } | undefined> | null
+  image_url?: string | null; face_url?: string | null
 }
 const specNum = (p: RawPaper, key: string): number | null => {
   const v = p.specs?.[key]?.value
@@ -74,6 +78,7 @@ const toPaper = (p: RawPaper): AdminPaper => ({
     marginRight: specNum(p, 'margin_right_mm'), firstLine: specNum(p, 'first_line_mm'), linePitch: specNum(p, 'line_pitch_mm'),
   },
   unitPrice: num(p.unit_price) ?? 0, stock: p.stock_qty, active: p.is_active,
+  imageUrl: p.image_url ?? null, faceUrl: p.face_url ?? null,
 })
 
 /** `writing` of `POST` / `PATCH /manager/papers` (0041): only the values given; the ruling goes as a pair. */
@@ -95,6 +100,9 @@ export const createPaper = async (b: SheetBody & { name: string; gsm: number; su
 export const patchPaper = async (id: number, b: Partial<SheetBody & { name: string; gsm: number; surface: string; unit_price: number; is_active: boolean; clear_measured_size: boolean }>) =>
   toPaper(await api<RawPaper>(`/manager/papers/${id}`, { method: 'PATCH', body: b }))
 export const stockPaper = async (id: number, b: StockChange) => toPaper(await api<RawPaper>(`/manager/papers/${id}/stock`, { method: 'POST', body: b }))
+/** `PUT` with the file as the body replaces the picture, `null` takes it off. */
+export const setPaperPicture = async (id: number, slot: 'image' | 'face', file: File | null) =>
+  toPaper(await api<RawPaper>(`/manager/papers/${id}/${slot}`, file ? { method: 'PUT', body: file } : { method: 'DELETE' }))
 /** 2026-12-05: only while nothing points at it (orders, receipts, profiles...); otherwise `409 IN_USE`. */
 export const deletePaper = (id: number) => api<void>(`/manager/papers/${id}`, { method: 'DELETE' })
 
