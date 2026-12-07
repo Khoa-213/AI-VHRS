@@ -4,6 +4,7 @@ import '../../../core/constants/api_constants.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/network_exceptions.dart';
 import '../domain/activity.dart';
+import '../domain/charts.dart';
 import '../domain/robot.dart';
 
 /// Robot control, one to one with FE `services/robot.ts`. The app never talks to the workstation:
@@ -58,6 +59,14 @@ class RobotApi {
       'page_size': pageSize,
     }));
   }
+
+  /// `GET /technician/robot-charts`: the robot log as numbers for charts (my runs and commands, strokes of my jobs, alerts
+  /// of my robots), per day over [days] (1 to 31) and per ten minutes today.
+  Future<RobotCharts> charts({int days = 7, int? robotId}) async =>
+      RobotCharts.fromJson(await _client.get<Map<String, dynamic>>('/technician/robot-charts', queryParameters: {
+        'days': days,
+        if (robotId != null) 'robot_id': robotId,
+      }));
 
   /// `GET /technician/jobs/{id}/writing-time`: how long the robot wrote this job (writing runs only).
   Future<WritingTime> writingTime(int jobId) async =>
