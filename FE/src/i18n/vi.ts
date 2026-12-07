@@ -2615,6 +2615,7 @@ export const vi: Record<Key, string> = {
   "auth.err.googleUnverified": "Tài khoản Google này chưa xác minh email.",
   "auth.err.googleNotAllowed": "Tài khoản xưởng và kỹ thuật viên đăng nhập bằng email và mật khẩu.",
   "auth.err.googleDown": "Hiện chưa dùng được đăng nhập Google.",
+  "auth.err.googleNoReply": "Google chưa phản hồi. Bấm lại nút Google, và cho phép cửa sổ bật lên cho trang này nếu trình duyệt đã chặn.",
   "td.flow.manualSimulation": "Nhập kết quả bằng tay",
   "td.flow.manualSimulationHelp": "Chỉ dùng khi máy trạm không báo được. Xem trước quỹ đạo không đồng nghĩa mô phỏng đạt.",
   "td.flow.simServerRejected": "Máy chủ kiểm lại kế hoạch và đánh dấu mô phỏng không đạt. Xem lỗi trong lịch sử job.",

@@ -85,7 +85,7 @@ export default function RegisterForm({ onSuccess, onSignIn }: { onSuccess: (user
     {busy && <p className="entry-login-notice" role="status">{t('login.waking')}</p>}
     {GOOGLE_CLIENT_ID && !created && <>
       <div className="entry-login-divider">{t('login.or')}</div>
-      <GoogleButton disabled={busy} onToken={(token) => void google(token)} onError={() => setError(t('auth.err.googleDown'))} />
+      <GoogleButton disabled={busy} onToken={(token) => void google(token)} onError={() => setError(t('auth.err.googleDown'))} onNoReply={() => setError(t('auth.err.googleNoReply'))} />
     </>}
     <p className="entry-login-register">{t('reg.haveAccount')}{' '}<button type="button" className="entry-register-switch" onClick={onSignIn} disabled={busy}>{t('login.title')}</button></p>
   </form>

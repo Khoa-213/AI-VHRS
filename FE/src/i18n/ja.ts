@@ -2614,6 +2614,7 @@ export const ja: Record<Key, string> = {
   "auth.err.googleUnverified": "このGoogleアカウントはメールが未確認です。",
   "auth.err.googleNotAllowed": "工房・技術者アカウントはメールとパスワードでログインしてください。",
   "auth.err.googleDown": "現在Googleログインは利用できません。",
+  "auth.err.googleNoReply": "Googleから応答がありません。もう一度Googleボタンを押してください。ブラウザがポップアップをブロックした場合は、このサイトで許可してください。",
   "td.flow.manualSimulation": "結果を手動入力",
   "td.flow.manualSimulationHelp": "ワークステーションが報告できない場合のみ使用します。軌跡のプレビューはシミュレーション合格を意味しません。",
   "td.flow.simServerRejected": "サーバーが計画を再検証し、シミュレーションを不合格にしました。エラーはジョブ履歴を確認してください。",
