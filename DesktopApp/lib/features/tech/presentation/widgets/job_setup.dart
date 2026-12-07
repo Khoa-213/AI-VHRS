@@ -715,6 +715,18 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
             ),
             const SizedBox(height: 8),
           ],
+          // Backend 2026-12-06: the trajectory was laid out for another sheet than the paper has now; calibration is refused
+          // (PAPER_SIZE_MISMATCH) until the Staff makes the sketch again.
+          if (widget.detail.sheetMismatch != null) ...[
+            Text(
+              t('dk.cal.sheetMismatch', {
+                'sketch': ((widget.detail.sheetMismatch!['sketch'] as List<dynamic>?) ?? const []).join(', '),
+                'paper': '${widget.detail.sheetMismatch!['paper'] ?? ''}',
+              }),
+              style: const TextStyle(fontSize: 13, color: AppColors.error, height: 1.4),
+            ),
+            const SizedBox(height: 8),
+          ],
           if (widget.detail.ruledLines.isNotEmpty) ...[
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
