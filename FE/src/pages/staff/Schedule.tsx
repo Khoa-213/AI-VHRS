@@ -4,18 +4,31 @@ import type { Job as JobFn } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
 import { Link, navigate } from '../../router/router'
+import { allPages } from '../../services/api'
 import { orderErrorKey, errText } from '../../services/orders'
 import {
-  listJobs, listTechnicians, orderJobs, rescheduleJob, scheduleQueue, unscheduleJob, type Job,
+  listJobs, listTechnicians, orderJobs, rescheduleJob, scheduleQueue, unscheduleJob, type Job, type QueueRow,
 } from '../../services/workshop'
 import ScheduleCalendar from './ScheduleCalendar'
 import { ReasonPicks } from './managerKit'
 
+/** `eta` is the backend's own order (nearest delivery first); the other two go by when the order was confirmed. */
+const SORTS = ['eta', 'newest', 'oldest'] as const
+type Sort = (typeof SORTS)[number]
+const sortQueue = (rows: QueueRow[], sort: Sort) => {
+  if (sort === 'eta') return rows
+  const at = (r: QueueRow) => (r.confirmedAt ? Date.parse(r.confirmedAt) : 0)
+  const dir = sort === 'newest' ? -1 : 1
+  return [...rows].sort((a, b) => dir * (at(a) - at(b) || a.orderId - b.orderId))
+}
+
 /** Manager only: paid orders waiting for a technician and a time slot, the robot optional (FR-40 to FR-42, migration 0032). This only writes the schedule; nothing contacts a robot. */
 export default function Schedule({ id }: { id?: number }) {
   const t = useT()
-  const queue = useAsync(() => scheduleQueue(), [], 30000, { cache: 'schedule-queue' })
-  const rows = queue.data?.items ?? []
+  // Every page: sorting one page alone would leave the newest order on a later one.
+  const queue = useAsync(() => allPages(scheduleQueue, 50), [], 30000, { cache: 'schedule-queue' })
+  const [sort, setSort] = useState<Sort>('eta')
+  const rows = sortQueue(queue.data ?? [], sort)
   const locale = useLocale()
   const [version, setVersion] = useState(0)
   const changed = () => {
@@ -28,6 +41,12 @@ export default function Schedule({ id }: { id?: number }) {
       <div className="wk-layout">
         <aside className="wk-list" aria-label={t('wk.scheduleQueue')}>
           <h2 className="wk-list-title">{t('wk.scheduleQueue')}</h2>
+          <label className="vh-label">
+            {t('wk.sched.sort')}
+            <select className="vh-select" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              {SORTS.map((s) => <option key={s} value={s}>{t(`wk.sched.sort.${s}`)}</option>)}
+            </select>
+          </label>
           {!!queue.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(queue.error))}</p>}
           {queue.loading && !queue.data && <p className="sd-sub" role="status">{t('co.loading')}</p>}
           <ul>
