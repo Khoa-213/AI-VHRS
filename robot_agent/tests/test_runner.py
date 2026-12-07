@@ -63,7 +63,9 @@ def run(r, pg=None, **kw):
 
 def events(tmp_path):
     out = []
-    for f in sorted((tmp_path / "job7").glob("run-*.jsonl")):
+    # In the order the runs were written, as the server reads them: two runs in the same second have names that sort by
+    # their random suffix.
+    for f in sorted((tmp_path / "job7").glob("run-*.jsonl"), key=lambda p: p.stat().st_mtime_ns):
         out += [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines()]
     return out
 
