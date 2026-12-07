@@ -24,6 +24,8 @@ export const PAPER_SIZE_MM: Record<string, [number, number]> = {
 export type Orientation = 'PORTRAIT' | 'LANDSCAPE'
 /** A measured side may be up to this much larger than the class (the backend's `SHEET_SIZE_NOT_IN_CLASS`). */
 export const SHEET_SLACK_MM = 10
+/** The shortest side the robot writes on (the backend's `sheet_key`); the longest sheet is an A4. */
+export const SHEET_MIN_MM = 30
 
 /** The printed sheet as the Manager measured it (mm): margins off the decoration and, on a ruled sheet, the lines. */
 export interface PaperWriting {

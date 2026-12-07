@@ -840,6 +840,7 @@ const ERROR_KEYS: Record<string, string> = {
   // 7z-16: paper sheet, pen preset, password, announcements
   SHEET_SIZE_NOT_IN_CLASS: 'err.sheetNotInClass',
   SHEET_LARGER_THAN_SIZE: 'err.sheetNotInClass',
+  PAPER_SHEET_IN_USE: 'err.paperSheetInUse',
   MARGINS_TOO_LARGE: 'err.marginsTooLarge',
   RULING_OFF_SHEET: 'err.rulingOffSheet',
   PEN_PRESET_MISSING: 'err.penPresetMissing',

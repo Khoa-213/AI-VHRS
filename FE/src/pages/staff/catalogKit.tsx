@@ -1,36 +1,42 @@
 import { useState } from 'react'
 import type { Job as JobFn } from '../../services/async'
 import { useT } from '../../i18n'
+import { ApiError } from '../../services/api'
 import type { StockChange } from '../../services/manage'
 import { errText, orderErrorKey } from '../../services/orders'
 
 /** Shared pieces of the Manager catalog screens (Catalog.tsx, Materials.tsx). */
 
-/** Runs a change with one busy flag and one error line for the whole tab. */
+/** Runs a change with one busy flag and one error line for the whole tab. `note`: the order codes a refusal names
+    (`details.orders`, e.g. PAPER_SHEET_IN_USE), shown under the line. */
 export function useRun(after: () => void) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [note, setNote] = useState('')
   const run = async (job: JobFn) => {
     if (busy) return false
     setBusy(true)
     setErr('')
+    setNote('')
     try {
       await job()
       after()
       return true
     } catch (e) {
       setErr(orderErrorKey(e))
+      const orders = e instanceof ApiError && e.details && typeof e.details === 'object' ? (e.details as { orders?: unknown }).orders : null
+      setNote(Array.isArray(orders) ? orders.map(String).join(', ') : '')
       return false
     } finally {
       setBusy(false)
     }
   }
-  return { busy, err, run }
+  return { busy, err, note, run }
 }
 
-export function ErrorLine({ err }: { err: string }) {
+export function ErrorLine({ err, note }: { err: string; note?: string }) {
   const t = useT()
-  return err ? <p className="lg-error" role="alert">{errText(t, err)}</p> : null
+  return err ? <p className="lg-error" role="alert">{errText(t, err)}{note && <><br /><small>{t('mg.err.orders', { codes: note })}</small></>}</p> : null
 }
 
 /** Stock change of one row: add or set a level, with the reason the backend audits. */

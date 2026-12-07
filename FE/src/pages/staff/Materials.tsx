@@ -209,11 +209,11 @@ function Head({ name, sub, active, onActive, price, onPrice, priceLabel, stock, 
 
 function PaperDetail({ c, paper, onDeleted }: { c: Ctx; paper: AdminPaper; onDeleted: () => void }) {
   const t = useT()
-  const { busy, err, run } = useRun(() => void c.reload())
+  const { busy, err, note, run } = useRun(() => void c.reload())
   const on = c.pensOf(paper.id)
   return (
     <>
-      <ErrorLine err={err} />
+      <ErrorLine err={err} note={note} />
       <Head
         name={paper.name} sub={`${paper.code} · ${paper.size} · ${t(`surface.${paper.surface}`)} · ${paper.gsm} gsm`} busy={busy}
         active={paper.active} onActive={(v) => void run(() => patchPaper(paper.id, { is_active: v }))}

@@ -1,4 +1,4 @@
-import { PAPER_SIZE_MM, SHEET_SLACK_MM, type AdminPaper, type Orientation, type SheetBody, type WritingBody } from '../../services/manage'
+import { PAPER_SIZE_MM, PAPER_SIZES, SHEET_MIN_MM, SHEET_SLACK_MM, type AdminPaper, type Orientation, type SheetBody, type WritingBody } from '../../services/manage'
 
 /**
  * The sheet of a paper type as the Manager enters it (BE 7z-16, migration 0041): the class first, then how the sheet lies
@@ -39,6 +39,28 @@ export const nominal = (size: string, o: Orientation): [number, number] => {
 
 export const n = (v: string) => (v.trim() === '' ? null : Number(v))
 
+/** The smallest class that holds a measured sheet lying as it is (each side at most SHEET_SLACK_MM over the class), with the
+    orientation its sides give; null when no class holds it (longer than an A4 plus the slack). Owner 2026-12-06: the Manager
+    types the measured size of any sheet and the class follows, instead of choosing a class first. The class only files the
+    paper (price, stock, parcel); the robot writes the measured sheet. */
+export function classFor(w: number, h: number): { size: string; orientation: Orientation } | null {
+  const orientation: Orientation = w > h ? 'LANDSCAPE' : 'PORTRAIT'
+  let best: { size: string; area: number } | null = null
+  for (const size of PAPER_SIZES) {
+    const [nw, nh] = nominal(size, orientation)
+    if (w <= nw + SHEET_SLACK_MM && h <= nh + SHEET_SLACK_MM && (!best || nw * nh < best.area)) best = { size, area: nw * nh }
+  }
+  return best && { size: best.size, orientation }
+}
+
+/** The draft with a new measurement: once both sides are typed, the class and orientation follow them. */
+export function withMeasure(d: SheetDraft, patch: Partial<Pick<SheetDraft, 'w' | 'h'>>): SheetDraft {
+  const next = { ...d, ...patch }
+  const w = n(next.w), h = n(next.h)
+  if (w === null || h === null || !(w > 0 && h > 0)) return next
+  return { ...next, ...(classFor(w, h) ?? { orientation: w > h ? 'LANDSCAPE' : 'PORTRAIT' }) }
+}
+
 /** What the backend would refuse, as a translation key; null when the draft can be sent. */
 export function sheetProblem(d: SheetDraft, measureRequired: boolean): string | null {
   const w = n(d.w), h = n(d.h)
@@ -47,6 +69,8 @@ export function sheetProblem(d: SheetDraft, measureRequired: boolean): string | 
   const W = w ?? nw, H = h ?? nh
   if (w !== null && h !== null) {
     if (!(w > 0 && h > 0)) return 'mg.sh.err.measure'
+    if (Math.min(w, h) < SHEET_MIN_MM) return 'mg.sh.err.small'
+    if (!classFor(w, h)) return 'mg.sh.err.tooBig'
     if ((d.orientation === 'PORTRAIT' && w > h) || (d.orientation === 'LANDSCAPE' && w < h)) return 'mg.sh.err.orient'
     if (w > nw + SHEET_SLACK_MM || h > nh + SHEET_SLACK_MM) return 'mg.sh.err.class'
   }
