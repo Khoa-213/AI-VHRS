@@ -3,7 +3,12 @@
 
 .lp-root{--frame:#05070a;--surface:#0b0d13;background:var(--frame)}
 :root[data-theme="light"] .lp-root{--frame:#f1f2f4;--surface:#ffffff}
+/* Home page, both themes: one ground from top to bottom (owner 2026-12-07), no grey frame between the sections.
+   Create Order (.co-root) keeps its grey frame. */
+:root .lp-root:not(.co-root){--frame:var(--surface)}
 .lp-root>section.lp-hero{margin:clamp(8px,1.1vw,16px);border-radius:clamp(14px,1.8vw,24px);background:var(--surface)}
+/* On the one-colour home page the hero card keeps its outline: a thin line like the framed footer (owner 2026-12-07). */
+.lp-root:not(.co-root)>section.lp-hero{border:1px solid var(--line-strong)}
 
 /* ---------- navbar ---------- */
 .lp-header{position:fixed;left:0;right:0;top:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none;--pill:rgba(232,236,242,.82)}
@@ -22,6 +27,9 @@
 .lp-nav-group{display:flex;align-items:center;height:38px;padding:0 6px;border-radius:999px;background:var(--pill);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .lp-nav .lp-nav-group a{font-size:12.5px;font-weight:500;color:var(--t1);padding:8px 14px;border-radius:999px;white-space:nowrap;transition:background .2s}
 .lp-nav .lp-nav-group a:hover{background:var(--fx-08)}
+/* The page you are on (the spec page, `/robot`): the link reads as chosen. */
+.lp-nav .lp-nav-group a[aria-current='page']{background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+.lp-root .lp-header .lp-nav a.lp-nav-lead--off{background:var(--pill);color:var(--t1);box-shadow:inset 0 0 0 1px var(--pill-edge,transparent)}
 .lp-actions{display:flex;align-items:center;gap:6px;padding:0;background:none;border-radius:0}
 .lp-tools{display:flex;align-items:center;height:38px;padding:0 4px;border-radius:999px;background:var(--pill);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .lp-icon-btn{width:32px;height:32px;color:var(--t1)}

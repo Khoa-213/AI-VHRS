@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { navigate, useSearch } from '../../router/router'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
@@ -16,11 +17,12 @@ type Tab = (typeof TABS)[number]
 /** Manager only: the catalog the customer chooses from, its stock, the writing templates, the robots and the price list. */
 export default function Catalog() {
   const t = useT()
-  // `?tab=styles` (a "new handwriting style to review" notification) opens that tab
-  const [tab, setTab] = useState<Tab>(() => {
-    const q = new URLSearchParams(window.location.search).get('tab')
-    return (TABS as readonly string[]).includes(q ?? '') ? (q as Tab) : 'materials'
-  })
+  // The tab is in the address (`?tab=stock&item=PAPER:3`), so other screens can open the stock of one item.
+  const search = new URLSearchParams(useSearch())
+  const asked = search.get('tab') as Tab | null
+  const tab: Tab = asked && (TABS as readonly string[]).includes(asked) ? asked : 'materials'
+  const item = search.get('item')
+  const setTab = (x: Tab) => navigate(`/staff/catalog${x === 'materials' ? '' : `?tab=${x}`}`, { replace: true })
   return (
     <Shell area="manager" active="catalog" title={t('mg.title')} lede={t('mg.lede')}>
       <div className="wk-page mg">
@@ -30,7 +32,7 @@ export default function Catalog() {
           ))}
         </div>
         {tab === 'materials' && <Materials />}
-        {tab === 'stock' && <Stock />}
+        {tab === 'stock' && <Stock key={item ?? ''} focus={item} />}
         {tab === 'templates' && <Templates />}
         {tab === 'styles' && <StyleReview />}
         {tab === 'robots' && <Robots />}

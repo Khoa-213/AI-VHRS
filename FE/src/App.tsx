@@ -47,6 +47,7 @@ const PrivacyPreview = lazy(() => import('./pages/order/PrivacyPreview'))
 const PaymentResult = lazy(() => import('./pages/order/PaymentResult'))
 const ResetPassword = lazy(() => import('./pages/login/ResetPassword'))
 const Verify = lazy(() => import('./pages/verify/Verify'))
+const RobotSpecs = lazy(() => import('./pages/robot/RobotSpecs'))
 
 /** Workshop screens, fetched in the background once a Staff or Manager is signed in, so moving between them never waits. */
 const workshopScreens = () => Promise.all([
@@ -104,6 +105,8 @@ function Routes() {
   const draft = /^\/create-order\/draft\/(\d+)\/?$/.exec(path)
   if (draft) return <CreateOrder key="create" orderId={Number(draft[1])} />
   if (path === '/create-order' || path === '/create-order/draw') return <CreateOrder key="create" />
+  // The FR3 spec page, public (owner 2026-12-07).
+  if (path === '/robot') return <RobotSpecs />
   // The public certificate check behind the QR code (U8).
   if (path === '/verify') return <Verify />
   const verify = /^\/verify\/([^/]+)\/?$/.exec(path)

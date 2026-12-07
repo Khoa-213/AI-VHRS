@@ -1,5 +1,8 @@
 /* The modes section (Modes.tsx): the heading as a shared document, the four mode cards. */
 .lp-modes{--paper-ink:#1b2440}
+/* No ground of its own (owner 2026-12-07): the page frame around the hero card runs on behind the section, so the hero
+   and the cards read as one page, not two blocks cut apart. The tiles keep their own fill. */
+.lp-root>section.lp-modes{background:transparent}
 
 /* ---------- heading: the visitor's cursor selects, the robot's cursor types ---------- */
 .lp-h2-modes{max-width:20ch;text-wrap:balance}
@@ -43,218 +46,152 @@
 @keyframes lp-caret-run{from{left:0}to{left:100%}}
 @keyframes lp-blink{50%{opacity:0}}
 
-/* ---------- cards: a bento grid (owner 2026-12-05, after FE/bento_grid.md) ----------
-   Flat tiles in one solid pastel each, dark ink on every tile in both themes, a tight 12px gap, 20px corners, no border,
-   no shadow, no tilt. The learned hand takes the big two-by-two tile; typing sits wide beside it, photo and tablet under. */
-.lp-modes .lp-mode-grid{position:relative;isolation:isolate;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:1fr;gap:0}
-/* Interlock: the colours live in the SVG behind; the stroke in the page colour draws the curved gaps. Every row is the same
-   height (1fr) so the cells line up with the SVG's grid. */
-/* Clipped to the grid's box (the outer edges are straight), on a layer of its own so the cards' small animations and the
-   glass header above never make the browser repaint it. */
-.lp-mode-paint{position:absolute;inset:0;z-index:-1;width:100%;height:100%;overflow:hidden;pointer-events:none;transform:translateZ(0)}
-.lp-paint-tiles path{stroke:var(--edge);stroke-width:12;stroke-linejoin:round;transition:fill .3s}
-.lp-paint-gaps path{fill:none;stroke:var(--bg);stroke-width:10;stroke-linejoin:round}
-.lp-mode-paint--narrow{display:none}
-/* Lifted off the page by a soft shadow on the grid's box (a box-shadow, cheap to scroll; a drop-shadow filter on the SVG
-   was not). */
-.lp-modes .lp-mode-grid{box-shadow:0 28px 48px -12px rgba(0,0,0,.5)}
-:root[data-theme='light'] .lp-modes .lp-mode-grid{box-shadow:0 1px 1px rgba(15,20,32,.06),0 28px 56px -16px rgba(15,20,32,.16)}
-/* The owner's palettes (2026-12-05). Dark page: every tile the darkest colour #17181D, text cream #FFFFF3, slate #506872
-   as the accent on the paper art and the tile edges. Light page: the site's own light tokens, every tile --bg-2, text --t1,
-   paper accent --t3, edges --line-strong (owner 2026-12-05: not the rust/amber set). --b-* fills a tile, --i-* is its
-   text and line colour, --p-* the accent on its paper art, --edge the hairline that draws each tile's curved outline. */
-.lp-modes{--edge:rgba(80,104,114,.55);
-  --b-learn:#17181D;--i-learn:#FFFFF3;--p-learn:#506872;
-  --b-text:#17181D;--i-text:#FFFFF3;--p-text:#506872;
-  --b-upload:#17181D;--i-upload:#FFFFF3;--p-upload:#506872;
-  --b-draw:#17181D;--i-draw:#FFFFF3;--p-draw:#506872}
-:root[data-theme='light'] .lp-modes{--edge:var(--line-strong);
-  --b-learn:var(--bg-2);--i-learn:var(--t1);--p-learn:var(--t3);
-  --b-text:var(--bg-2);--i-text:var(--t1);--p-text:var(--t3);
-  --b-upload:var(--bg-2);--i-upload:var(--t1);--p-upload:var(--t3);
-  --b-draw:var(--bg-2);--i-draw:var(--t1);--p-draw:var(--t3)}
-.lp-paint-learn{fill:var(--b-learn)}
-.lp-paint-text{fill:var(--b-text)}
-.lp-paint-upload{fill:var(--b-upload)}
-.lp-paint-draw{fill:var(--b-draw)}
-.lp-mode-grid:has(.lp-mode-cell--learn:hover) .lp-paint-learn{fill:color-mix(in srgb,var(--b-learn) 94%,var(--i-learn))}
-.lp-mode-grid:has(.lp-mode-cell--text:hover) .lp-paint-text{fill:color-mix(in srgb,var(--b-text) 94%,var(--i-text))}
-.lp-mode-grid:has(.lp-mode-cell--upload:hover) .lp-paint-upload{fill:color-mix(in srgb,var(--b-upload) 94%,var(--i-upload))}
-.lp-mode-grid:has(.lp-mode-cell--draw:hover) .lp-paint-draw{fill:color-mix(in srgb,var(--b-draw) 94%,var(--i-draw))}
-.lp-mode-cell{display:flex;min-width:0;transition:opacity var(--dur) ease var(--d),transform var(--dur) cubic-bezier(.2,.7,.2,1) var(--d)}
-.lp-modes .lp-mode-cell--learn{grid-column:1 / span 2;grid-row:1 / span 2}
-.lp-modes .lp-mode-cell--text{grid-column:3 / span 2;grid-row:1}
-.lp-modes .lp-mode-cell--upload{grid-column:3;grid-row:2}
-.lp-modes .lp-mode-cell--draw{grid-column:4;grid-row:2}
-/* --tone is the ink drawn on the tile; --deep the accent used on its paper art. */
-.lp-mode-card.lp-mode-card--learn{--fill:var(--b-learn);--tone:var(--i-learn);--deep:var(--p-learn)}
-.lp-mode-card.lp-mode-card--text{--fill:var(--b-text);--tone:var(--i-text);--deep:var(--p-text)}
-.lp-mode-card.lp-mode-card--upload{--fill:var(--b-upload);--tone:var(--i-upload);--deep:var(--p-upload)}
-.lp-mode-card.lp-mode-card--draw{--fill:var(--b-draw);--tone:var(--i-draw);--deep:var(--p-draw)}
-.lp-mode-card{--on-tone:var(--fill);
-  position:relative;flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto auto;grid-template-areas:"top" "art" "body" "link";align-content:start;row-gap:16px;
-  padding:44px 40px;border:0;border-radius:0;overflow:visible;overflow-wrap:anywhere;color:var(--tone);text-decoration:none;background:transparent}
-.lp-mode-card--learn{grid-template-rows:auto auto 1fr auto}
-.lp-mode-card--learn{grid-template-areas:"top" "body" "art" "link"}
-.lp-mode-card:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.lp-mode-glow{display:none}
-.lp-mode-body{grid-area:body;display:flex;flex-direction:column;gap:10px}
-.lp-mode-body h3{margin:0;font-family:'Bricolage Grotesque','Figtree',system-ui,sans-serif;font-size:clamp(20px,1.9vw,26px);font-weight:500;line-height:1.15;letter-spacing:-.025em;color:var(--tone)}
-.lp-mode-card--learn .lp-mode-body h3{font-size:clamp(26px,2.8vw,36px)}
-.lp-mode-body p{margin:0;max-width:52ch;font-size:15px;line-height:1.6;color:color-mix(in srgb,var(--tone) 74%,transparent);text-wrap:pretty}
-.lp-mode-top{grid-area:top;position:relative;display:flex;align-items:center;gap:12px}
-.lp-mode-num{display:inline-block;font:500 11px/1.4 'Figtree',system-ui,sans-serif;letter-spacing:.09em;color:var(--tone);opacity:.65}
-/* The flag of the heading's cursors, reused: who does what. On the tile both are ink; the visitor's is ink on the tile's colour. */
-.lp-flag{display:inline-block;padding:4px 9px 3px;border-radius:7px 7px 7px 1px;font:700 12px/1 'Figtree',system-ui,sans-serif;font-style:normal;letter-spacing:0;white-space:nowrap}
-.lp-flag--you{background:var(--tone);color:var(--on-tone)}
-.lp-flag--ai{background:var(--t1);color:var(--bg)}
-.lp-mode-tag{position:relative;display:inline-flex;align-items:center;padding-left:8px}
-.lp-mode-tag::before{content:"";position:absolute;left:0;top:50%;width:2px;height:18px;margin-top:-9px;border-radius:2px;background:var(--tone);opacity:.5}
-.lp-modes[data-on] .lp-mode-tag::before{animation:lp-blink 1.05s steps(1) 3.4s infinite}
-/* The link: an ink pill, filled with ink under the pointer. */
-.lp-mode-link{grid-area:link;align-self:end;justify-self:start;display:inline-flex;align-items:center;padding:10px 18px;border:1.5px solid var(--tone);border-radius:999px;font-size:14px;font-weight:700;color:var(--tone);background:transparent;transition:background .3s,color .3s}
-.lp-mode-card:hover .lp-mode-link{background:var(--tone);color:var(--fill)}
-/* Robot strokes: a thin line whatever the size. */
+/* ---------- cards: five, two wide over three (owner 2026-12-07, after a reference) ----------
+   Soft grey cards with round corners, faint rings behind, white pieces of interface floating on them, black marks. Dark
+   theme: the same on a dark card, the pieces a step lighter. Handwriting stays on cream paper in navy ink in both. */
+.lp-modes{--bn-card:#f4f5f7;--bn-card-edge:#e8eaef;--bn-panel:#ffffff;--bn-ghost:#eceef2;--bn-ring:#e2e5ea;--bn-ink:#0f1115;--bn-on-ink:#ffffff;
+  --bn-text:var(--t1);--bn-muted:var(--t4);--bn-line:#eef0f3;--bn-pill-edge:#dfe2e8;
+  --bn-shadow:0 1px 2px rgba(15,17,21,.06),0 24px 48px -20px rgba(15,17,21,.18)}
+:root:not([data-theme='light']) .lp-modes{--bn-card:#12151c;--bn-card-edge:#1f2430;--bn-panel:#1b1f29;--bn-ghost:#171b24;--bn-ring:#1f2430;--bn-ink:#f2f3f5;--bn-on-ink:#0f1115;
+  --bn-line:#262b37;--bn-pill-edge:#323846;
+  --bn-shadow:0 1px 2px rgba(0,0,0,.4),0 24px 48px -20px rgba(0,0,0,.7)}
+.lp-bn-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}
+.lp-bn-cell{grid-column:span 2;display:flex;transition:opacity var(--dur) ease var(--d),transform var(--dur) cubic-bezier(.2,.7,.2,1) var(--d)}
+.lp-bn-cell--wide{grid-column:span 3}
+.lp-bn-card{position:relative;flex:1;min-width:0;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;padding:44px 44px 40px;border-radius:28px;background:var(--bn-card);border:1px solid var(--bn-card-edge);color:var(--bn-text)}
+.lp-bn-card h3{margin:0;font-family:'Bricolage Grotesque','Figtree',system-ui,sans-serif;font-size:clamp(24px,2.2vw,32px);font-weight:600;line-height:1.1;letter-spacing:-.03em;color:var(--bn-text);text-wrap:balance}
+.lp-bn-card p{margin:12px 0 0;max-width:560px;font-size:clamp(15px,1.15vw,17px);line-height:1.5;color:var(--bn-muted);text-wrap:pretty}
+.lp-bn-flag{align-self:flex-start;display:inline-block;margin-bottom:16px;padding:4px 10px 3px;border-radius:8px 8px 8px 2px;background:var(--bn-ink);color:var(--bn-on-ink);font:700 12px/1.2 'Figtree',system-ui,sans-serif;white-space:nowrap}
+.lp-bn-card--again>.lp-bn-flag{background:var(--bn-panel);color:var(--bn-text);box-shadow:inset 0 0 0 1px var(--bn-pill-edge)}
+.lp-bn-art{position:relative;flex:1;min-height:380px;margin:24px 0 20px}
+.lp-bn-link{position:relative;z-index:4;align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:10px 18px;border-radius:999px;border:1.5px solid var(--bn-ink);background:var(--bn-panel);color:var(--bn-text);font-size:14px;font-weight:700;text-decoration:none;transition:background .25s,color .25s}
+.lp-bn-link:hover{background:var(--bn-ink);color:var(--bn-on-ink)}
+.lp-bn-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+/* Shared pieces. */
+.lp-bn-rings{position:absolute;z-index:-1;left:50%;top:58%;width:720px;aspect-ratio:1;translate:-50% -50%;border-radius:50%;border:1px solid var(--bn-ring);pointer-events:none}
+.lp-bn-rings::after{content:"";position:absolute;inset:90px;border-radius:50%;border:1px solid var(--bn-ring)}
+.lp-bn-rings--r{left:72%}
+.lp-bn-rings--sm{width:520px;left:66%}
+.lp-bn-panel{position:absolute;background:var(--bn-panel);border-radius:18px;box-shadow:var(--bn-shadow)}
+.lp-bn-chip{z-index:3;display:flex;align-items:center;gap:14px;padding:12px 20px 12px 12px;white-space:nowrap}
+.lp-bn-chip b{display:block;font-size:clamp(16px,1.4vw,20px);font-weight:600;letter-spacing:-.02em;color:var(--bn-text)}
+.lp-bn-chip em{display:block;font-style:normal;font-size:14px;color:var(--bn-muted)}
+.lp-bn-ico{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;background:var(--bn-panel);color:var(--bn-text);box-shadow:inset 0 0 0 1px var(--bn-pill-edge)}
+.lp-bn-ico--ink{background:var(--bn-ink);color:var(--bn-on-ink);box-shadow:0 10px 20px -8px rgba(15,17,21,.5)}
+.lp-bn-pill{display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:999px;background:var(--bn-panel);box-shadow:inset 0 0 0 1px var(--bn-pill-edge);font-size:13px;font-weight:600;color:var(--bn-text);white-space:nowrap}
+.lp-bn-pill--on{background:var(--bn-ink);color:var(--bn-on-ink);box-shadow:none}
+.lp-bn-paper{display:block;background:#f6f0e2;color:var(--paper-ink);border-radius:8px}
+.lp-bn-paper--ruled{background-image:repeating-linear-gradient(to bottom,transparent 0 34px,rgba(27,36,64,.08) 34px 35px)}
 .lp-ink{display:block;overflow:visible;height:auto}
 .lp-ink path{fill:none;stroke:currentColor;stroke-width:1.9px;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
-/* Flags on the moving pens: small, above and to the right of the point. */
-.lp-photo-flag .lp-flag--ai,.lp-sample-nib .lp-flag--ai{background:var(--paper-ink);color:#fff}
-.lp-tab-nib .lp-flag--you{background:var(--deep);color:#fff}
-.lp-sample-nib b,.lp-tab-nib b{position:absolute;left:9px;bottom:9px;padding:3px 6px 2px;font-size:10px}
-.lp-photo-flag{position:absolute;left:118px;top:4px;opacity:0;pointer-events:none}
-.lp-photo-flag b{padding:3px 6px 2px;font-size:10px}
-.lp-modes[data-on] .lp-photo-flag{animation:lp-scan 1.3s ease-in-out .9s both}
-.lp-modes[data-on] .lp-mode-card:hover .lp-photo-flag{animation-name:lp-scan-b;animation-delay:0s}
+/* A line of robot strokes written from left to right. */
+.lp-bn-write{display:block}
+.lp-bn-write .lp-ink{width:100%;max-height:100%}
+.lp-modes[data-on] .lp-bn-write .lp-ink{clip-path:inset(-20% 100% -20% 0);animation:lp-bn-write 2.2s cubic-bezier(.5,.1,.4,1) .9s forwards}
+@keyframes lp-bn-write{to{clip-path:inset(-20% -2% -20% 0)}}
 
-/* ---------- the learned hand: a sample sheet the AI learns, then a note that writes itself, again and again ---------- */
-/* The learned hand's tile is tall and narrow in the bento: sheet above, note below. Side by side only when the tile is wide
-   enough (container query), so nothing runs out of the tile. */
-.lp-mode-card--learn{container-type:inline-size}
-.lp-art.lp-art--learn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;align-self:center;justify-self:stretch;min-width:0;max-width:100%}
-.lp-art--learn .lp-learn-thread{transform:rotate(80deg)}
-.lp-art--learn .lp-learn-note{width:100%;max-width:420px;min-height:140px}
-@container (min-width:680px){
-  .lp-art.lp-art--learn{flex-direction:row;gap:4px}
-  .lp-art--learn .lp-learn-thread{transform:none}
-  .lp-art--learn .lp-learn-note{width:auto;max-width:330px;min-height:170px}
-}
-.lp-learn-sheet,.lp-learn-note{position:relative;min-width:0;max-width:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:16px 16px 18px;border-radius:6px;color:var(--paper-ink);box-shadow:0 1px 1px rgba(0,0,0,.08),0 22px 40px -16px var(--sh-45)}
-.lp-learn-sheet{flex:none;background:#f3ecdc;transform:rotate(-2deg)}
-.lp-learn-note{flex:1;max-width:330px;min-height:170px;background:#f8f4ec;transform:rotate(1.5deg)}
-.lp-learn-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
-.lp-learn-head em{min-width:0}
-.lp-learn-head b{font-size:11px;padding:3px 7px 2px}
-/* On paper the flags keep to the paper's colours: the visitor's in the card's deep colour, the AI's in ink. */
-.lp-learn-head .lp-flag--you{background:var(--deep);color:#fff}
-.lp-learn-head .lp-flag--ai{background:var(--paper-ink);color:#fff}
-.lp-learn-head em{font:600 12px/1.2 'Figtree',system-ui,sans-serif;font-style:normal;color:#6d6a62}
-.lp-learn-grid{display:grid;grid-template-columns:repeat(4,46px);gap:6px}
-.lp-learn-box{position:relative;display:grid;place-items:center;height:52px;border:1px dashed rgba(27,36,64,.22);border-radius:4px;transition:border-color .4s,background .4s}
-.lp-learn-box .lp-ink{width:auto;height:34px;max-width:38px;clip-path:inset(-20% 100% -20% 0)}
-.lp-learn-bar{height:4px;border-radius:4px;background:rgba(27,36,64,.1);overflow:hidden}
-.lp-learn-bar i{display:block;height:100%;width:100%;border-radius:inherit;background:var(--deep);transform:scaleX(0);transform-origin:0 50%}
-.lp-learn-thread{flex:none;overflow:visible;color:var(--tone)}
-.lp-learn-thread path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1}
-.lp-learn-line{position:relative;display:block;margin-top:auto;margin-bottom:auto}
-.lp-learn-line .lp-ink{width:100%;clip-path:inset(-30% 100% -30% 0)}
-.lp-learn-nib{position:absolute;top:30%;left:0;width:9px;height:9px;border-radius:50%;background:var(--paper-ink);box-shadow:0 0 0 4px rgba(27,36,64,.12);opacity:0}
-.lp-learn-note .lp-learn-head b{transition:transform .3s}
-/* The first time: the letters are written one by one, each box marked learned, the bar fills. */
-.lp-modes[data-on] .lp-learn-box .lp-ink{animation:lp-write .5s cubic-bezier(.45,.05,.4,1) calc(.6s + var(--i) * .26s) both}
-.lp-modes[data-on] .lp-learn-box{animation:lp-learned .4s ease calc(1s + var(--i) * .26s) both}
-.lp-modes[data-on] .lp-learn-bar i{animation:lp-fill 2.2s linear .8s both}
-.lp-modes[data-on] .lp-learn-thread path{animation:lp-trace .6s ease-out 2.9s both}
-@keyframes lp-learned{to{border-style:solid;border-color:var(--deep);background:color-mix(in srgb,var(--deep) 12%,transparent)}}
-@keyframes lp-fill{to{transform:scaleX(1)}}
-/* Every time after: a new message writes itself; the flag counts the times. */
-.lp-learn-note:not([data-turn='0']) .lp-learn-line .lp-ink{animation:lp-write 2.3s cubic-bezier(.45,.05,.4,1) .15s both}
-.lp-learn-note:not([data-turn='0']) .lp-learn-nib{animation:lp-nib 2.3s cubic-bezier(.45,.05,.4,1) .15s both}
-.lp-learn-note:not([data-turn='0']) .lp-learn-head b{animation:lp-pop .4s cubic-bezier(.3,1.6,.5,1)}
-@keyframes lp-pop{from{transform:scale(.8)}}
+/* 1. The first time: two chips over a sample sheet, joined by dashed lines. */
+.lp-bn-at-l{left:4%;top:4px}
+.lp-bn-at-r{right:4%;top:36px}
+.lp-bn-dash{position:absolute;border:0 dashed #b9bec8}
+.lp-bn-dash--l{left:18%;top:76px;width:56px;height:74px;border-left-width:1.5px;border-bottom-width:1.5px;border-bottom-left-radius:10px}
+.lp-bn-dash--r{right:20%;top:108px;width:48px;height:42px;border-right-width:1.5px;border-bottom-width:1.5px;border-bottom-right-radius:10px}
+.lp-bn-sheet{left:50%;top:150px;z-index:2;width:min(400px,82%);translate:-50% 0;rotate:-2deg;box-sizing:border-box;padding:16px 16px 18px;border-radius:10px;background:#f6f0e2;color:var(--paper-ink)}
+.lp-bn-sheet-head{display:flex;justify-content:space-between;margin-bottom:12px;font-size:12.5px;color:rgba(27,36,64,.7)}
+.lp-bn-boxes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.lp-bn-box{position:relative;height:50px;display:grid;place-items:center;border:1px dashed rgba(27,36,64,.25);border-radius:8px}
+.lp-bn-box .lp-ink{width:auto;height:30px;max-width:80%}
+.lp-bn-box::after{content:"";position:absolute;right:5px;top:5px;width:7px;height:7px;border-radius:50%;background:#2f7a4f;opacity:0}
+.lp-bn-bar{display:block;height:5px;margin-top:14px;border-radius:5px;background:rgba(27,36,64,.1);overflow:hidden}
+.lp-bn-bar i{display:block;width:74%;height:100%;border-radius:inherit;background:var(--paper-ink);transform:scaleX(0);transform-origin:0 50%}
+.lp-modes[data-on] .lp-bn-box:not(.lp-bn-box--empty){animation:lp-bn-learned .4s ease calc(.8s + var(--i) * .22s) forwards}
+.lp-modes[data-on] .lp-bn-box:not(.lp-bn-box--empty)::after{animation:lp-bn-dot .3s ease calc(1s + var(--i) * .22s) forwards}
+.lp-modes[data-on] .lp-bn-box .lp-ink{clip-path:inset(-20% 100% -20% 0);animation:lp-bn-write .5s ease calc(.6s + var(--i) * .22s) forwards}
+.lp-modes[data-on] .lp-bn-bar i{animation:lp-bn-bar 2.2s cubic-bezier(.5,.1,.4,1) .8s forwards}
+@keyframes lp-bn-learned{to{border-style:solid;border-color:var(--paper-ink);background:rgba(255,255,255,.55)}}
+@keyframes lp-bn-dot{to{opacity:1}}
+@keyframes lp-bn-bar{to{transform:scaleX(1)}}
 
-/* ---------- the template card: the sample sheet writes itself ---------- */
-.lp-sample{grid-area:art;align-self:center;position:relative;min-height:150px;display:flex;align-items:center;justify-content:center;padding:22px;border-radius:6px;background:#f3ecdc;
-  box-shadow:0 1px 1px rgba(0,0,0,.08),0 22px 40px -14px var(--sh-45);transform:rotate(-1.2deg);transition:transform .6s cubic-bezier(.22,1,.36,1)}
-.lp-mode-card:hover .lp-sample{transform:rotate(0deg)}
-.lp-sample::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:repeating-linear-gradient(to bottom,transparent 0 30px,rgba(27,36,64,.07) 30px 31px)}
-.lp-sample-line{position:relative;display:block;width:100%;max-width:300px}
-.lp-sample-ink{width:100%;color:var(--paper-ink);clip-path:inset(-30% 0 -30% 0)}
-.lp-sample-nib{position:absolute;top:30%;left:100%;width:9px;height:9px;border-radius:50%;background:var(--paper-ink);box-shadow:0 0 0 4px rgba(27,36,64,.12);opacity:0}
-.lp-modes[data-on] .lp-sample-ink{animation:lp-write 2.2s cubic-bezier(.45,.05,.4,1) .9s both}
-.lp-modes[data-on] .lp-sample-nib{animation:lp-nib 2.2s cubic-bezier(.45,.05,.4,1) .9s both}
-.lp-modes[data-on] .lp-mode-card:hover .lp-sample-ink{animation-name:lp-write-b;animation-delay:0s}
-.lp-modes[data-on] .lp-mode-card:hover .lp-sample-nib{animation-name:lp-nib-b;animation-delay:0s}
-@keyframes lp-write{from{clip-path:inset(-30% 100% -30% 0)}to{clip-path:inset(-30% 0 -30% 0)}}
-@keyframes lp-write-b{from{clip-path:inset(-30% 100% -30% 0)}to{clip-path:inset(-30% 0 -30% 0)}}
-@keyframes lp-nib{0%{left:0;opacity:1}92%{opacity:1}100%{left:100%;opacity:0}}
-@keyframes lp-nib-b{0%{left:0;opacity:1}92%{opacity:1}100%{left:100%;opacity:0}}
+/* 2. Every time after: the list of messages behind, a new note writing itself in front. */
+.lp-bn-list{left:14%;right:2%;top:24px;z-index:1;display:flex;flex-direction:column;padding:16px 0 6px}
+.lp-bn-list-title{padding:0 18px 12px;font-size:17px;font-weight:600;color:var(--bn-text)}
+.lp-bn-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:11px 18px;border-top:1px solid var(--bn-line);font-size:14px;color:var(--bn-muted)}
+.lp-bn-row>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lp-bn-row b{min-width:52px;font-weight:600;color:var(--bn-text)}
+.lp-bn-row--dim{opacity:.45}
+.lp-bn-note{left:2%;top:238px;z-index:3;width:min(380px,74%);box-sizing:border-box;padding:14px 16px 18px;rotate:-3deg}
+.lp-bn-note-head{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--bn-muted)}
+.lp-bn-note-head .lp-bn-flag{margin:0}
+.lp-bn-note-head em{font-style:normal}
+.lp-bn-note .lp-bn-paper{margin-top:12px;height:76px;box-sizing:border-box;padding:16px 18px;display:flex;align-items:center}
+.lp-bn-note .lp-bn-write{width:100%;height:100%}
+.lp-bn-note .lp-bn-write .lp-ink{height:100%;width:auto;max-width:100%}
+.lp-modes[data-on] .lp-bn-note .lp-bn-write .lp-ink{animation-delay:.3s}
+.lp-bn-at-br{right:3%;top:300px}
 
-/* ---------- the photo: scanned top to bottom, then its strokes are traced in ink ---------- */
-.lp-art{grid-area:art;position:relative;align-self:center;justify-self:center;display:block;min-height:150px;transform:rotate(4deg);transition:transform .6s cubic-bezier(.22,1,.36,1)}
-.lp-art svg{display:block;overflow:visible}
-.lp-mode-card:hover .lp-art{transform:rotate(0deg) translateY(-3px)}
-.lp-photo-frame{fill:#fbfaf7;filter:drop-shadow(0 16px 18px rgba(0,0,0,.3))}
-:root[data-theme='light'] .lp-photo-frame{filter:drop-shadow(0 14px 16px rgba(24,34,56,.18))}
-.lp-photo-paper{fill:#e6dece}
-.lp-photo-raw{fill:none;stroke:#7e7767;stroke-width:2.4;stroke-linecap:round;opacity:.55;filter:blur(.7px)}
-.lp-photo-trace{fill:none;stroke:var(--paper-ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1}
-.lp-photo-scan{fill:url(#lp-scan);opacity:0}
-.lp-modes[data-on] .lp-photo-scan{animation:lp-scan 1.3s ease-in-out .9s both}
-.lp-modes[data-on] .lp-photo-trace{animation:lp-trace 1.1s ease-out 1.6s both}
-.lp-modes[data-on] .lp-mode-card:hover .lp-photo-scan{animation-name:lp-scan-b;animation-delay:0s}
-.lp-modes[data-on] .lp-mode-card:hover .lp-photo-trace{animation-name:lp-trace-b;animation-delay:.7s}
-@keyframes lp-scan{0%{opacity:1;transform:translateY(-14px)}90%{opacity:1}100%{opacity:0;transform:translateY(116px)}}
-@keyframes lp-scan-b{0%{opacity:1;transform:translateY(-14px)}90%{opacity:1}100%{opacity:0;transform:translateY(116px)}}
-@keyframes lp-trace{to{stroke-dashoffset:0}}
-@keyframes lp-trace-b{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+/* 3. Typed text: the message box, a floating mark, the preview button, the line it will write. */
+.lp-bn-input{left:0;right:0;top:18px;z-index:1;display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:16px}
+.lp-bn-input em{font-style:normal;font-size:13px;color:var(--bn-muted)}
+.lp-bn-typed{font-size:17px;color:var(--bn-text)}
+.lp-bn-typed i{display:inline-block;width:2px;height:20px;margin-left:2px;vertical-align:-4px;background:var(--bn-text);animation:lp-blink 1.05s steps(1) infinite}
+.lp-bn-pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.lp-bn-float{position:absolute;right:-8px;top:-6px;z-index:3;width:54px;height:54px;border-radius:14px;rotate:12deg}
+.lp-bn-cta{position:absolute;left:-10px;right:-10px;top:190px;z-index:2;display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;padding:8px 16px;box-sizing:border-box;border-radius:14px;background:var(--bn-ink);color:var(--bn-on-ink);font-size:clamp(16px,1.4vw,19px);font-weight:600;text-align:center;box-shadow:0 0 0 8px color-mix(in srgb,var(--bn-panel) 90%,transparent),0 26px 40px -18px rgba(15,17,21,.55)}
+.lp-bn-preview{position:absolute;left:6%;right:6%;top:286px;padding:16px 20px}
+.lp-bn-preview .lp-ink{max-height:40px}
+.lp-modes[data-on] .lp-bn-preview .lp-ink{animation-delay:1.4s}
 
-/* ---------- the tablet: a pencil draws one flowing line ---------- */
-.lp-art--tablet{transform:rotate(-3deg)}
-.lp-tab-body{fill:#1a1d24;filter:drop-shadow(0 18px 20px rgba(0,0,0,.32))}
-:root[data-theme='light'] .lp-tab-body{filter:drop-shadow(0 16px 18px rgba(24,34,56,.2))}
-.lp-tab-screen{fill:#f7f5f0}
-.lp-tab-ink{fill:none;stroke:var(--paper-ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1}
-.lp-tab-nib{position:absolute;left:0;top:0;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px var(--paper-ink),0 4px 8px rgba(0,0,0,.3);offset-anchor:50% 50%;offset-rotate:0deg;offset-distance:0%;opacity:0}
-.lp-modes[data-on] .lp-tab-ink{animation:lp-trace 1.8s cubic-bezier(.45,.05,.4,1) 1.2s both}
-.lp-modes[data-on] .lp-tab-nib{animation:lp-pen 1.8s cubic-bezier(.45,.05,.4,1) 1.2s both}
-.lp-modes[data-on] .lp-mode-card:hover .lp-tab-ink{animation-name:lp-trace-b;animation-delay:0s}
-.lp-modes[data-on] .lp-mode-card:hover .lp-tab-nib{animation-name:lp-pen-b;animation-delay:0s}
-@keyframes lp-pen{0%{offset-distance:0%;opacity:1}94%{opacity:1}100%{offset-distance:100%;opacity:0}}
-@keyframes lp-pen-b{0%{offset-distance:0%;opacity:1}94%{opacity:1}100%{offset-distance:100%;opacity:0}}
+/* 4. A photo: the steps beside a phone where the strokes are traced over the picture. */
+.lp-bn-steps{position:absolute;left:0;top:64px;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.lp-bn-step{display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:12px;background:var(--bn-panel);box-shadow:inset 0 0 0 1px var(--bn-pill-edge),0 8px 20px -12px rgba(15,17,21,.25);font-size:15px;font-weight:600;color:var(--bn-text);white-space:nowrap}
+.lp-bn-step--on{background:var(--bn-ink);color:var(--bn-on-ink);box-shadow:0 12px 22px -12px rgba(15,17,21,.5)}
+.lp-bn-step--dim{color:var(--bn-muted)}
+.lp-bn-phone{position:absolute;right:2%;top:0;z-index:2;width:196px;height:380px;box-sizing:border-box;padding:9px;border-radius:36px;background:#0f1115;box-shadow:0 30px 50px -20px rgba(15,17,21,.5),inset 0 0 0 1px #2a2f3a}
+.lp-bn-screen{display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;border-radius:28px;background:#ffffff}
+.lp-bn-screen-bar{padding:22px 8px 8px;background:#0f1115;color:#fff;font-size:11px;text-align:center}
+.lp-bn-photo{flex:1;min-height:0;margin:14px;border-radius:8px;background:#e7e0d0;padding:8px}
+.lp-bn-raw{fill:none;stroke:rgba(27,36,64,.35);stroke-width:2.6;stroke-linecap:round}
+.lp-bn-trace{fill:none;stroke:var(--paper-ink);stroke-width:2.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1}
+.lp-modes[data-on] .lp-bn-trace{animation:lp-bn-trace 1.2s cubic-bezier(.5,.1,.4,1) forwards}
+@keyframes lp-bn-trace{to{stroke-dashoffset:0}}
+.lp-bn-screen-btn{display:grid;place-items:center;height:34px;margin:0 14px 16px;border-radius:10px;background:#0f1115;color:#fff;font-size:12px;font-weight:600}
+
+/* 5. The tablet: the canvas tools as tiles, the black one draws a stroke. */
+.lp-bn-tiles{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,minmax(0,84px));grid-auto-rows:84px;gap:16px;place-content:center}
+.lp-bn-tile{display:grid;place-items:center;border-radius:20px;background:var(--bn-panel);color:var(--bn-text);box-shadow:var(--bn-shadow)}
+.lp-bn-tile--ghost{background:var(--bn-ghost);box-shadow:none}
+.lp-bn-tile--ink{background:var(--bn-ink);color:var(--bn-on-ink);scale:1.08;box-shadow:0 22px 34px -14px rgba(15,17,21,.6)}
+.lp-bn-tile--ink svg{width:70%;height:auto;overflow:visible}
+.lp-bn-sign{fill:none;stroke:currentColor;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1}
+.lp-modes[data-on] .lp-bn-sign{animation:lp-bn-trace 1.8s cubic-bezier(.45,.05,.4,1) 1.2s forwards}
+.lp-bn-card:hover .lp-bn-sign{animation:lp-bn-again 1.8s cubic-bezier(.45,.05,.4,1) forwards}
+@keyframes lp-bn-again{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 
 @media (max-width:1100px){
-  .lp-modes .lp-mode-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .lp-mode-paint--wide{display:none}
-  .lp-mode-paint--narrow{display:block}
-  .lp-modes .lp-mode-cell--learn,.lp-modes .lp-mode-cell--text{grid-column:1 / -1;grid-row:auto}
-  .lp-modes .lp-mode-cell--upload,.lp-modes .lp-mode-cell--draw{grid-column:auto;grid-row:auto}
-}
-@media (max-width:600px){
-  /* A phone: plain tiles, no curves (as the bento does under 600px). */
-  .lp-modes .lp-mode-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:12px}
-  .lp-modes .lp-mode-grid,:root[data-theme='light'] .lp-modes .lp-mode-grid{box-shadow:none}
-  .lp-mode-paint--narrow{display:none}
-  .lp-modes .lp-mode-cell--learn,.lp-modes .lp-mode-cell--text,.lp-modes .lp-mode-cell--upload,.lp-modes .lp-mode-cell--draw{grid-column:auto}
-  .lp-mode-card{padding:24px;grid-template-rows:none;background:var(--fill);border-radius:28px 20px 28px 20px;overflow:hidden}
-  :root[data-theme='light'] .lp-mode-card{box-shadow:0 1px 1px rgba(15,20,32,.06),0 18px 36px -18px rgba(15,20,32,.18)}
+  .lp-bn-cell,.lp-bn-cell--wide{grid-column:1 / -1}
 }
 @media (max-width:560px){
-  .lp-learn-grid{grid-template-columns:repeat(4,minmax(0,46px))}
-  .lp-art{transform:rotate(2deg) scale(.9)}
+  .lp-bn-grid{gap:12px}
+  .lp-bn-card{padding:28px 22px 26px;border-radius:24px}
+  .lp-bn-art{min-height:340px;margin:20px -6px 16px}
+  .lp-bn-chip{padding:8px 14px 8px 8px;gap:10px}
+  .lp-bn-ico{width:38px;height:38px}
+  .lp-bn-tiles{grid-template-columns:repeat(4,minmax(0,64px));grid-auto-rows:64px;gap:12px}
+  .lp-bn-phone{width:170px;height:340px}
   .lp-caret i{font-size:10px;padding:3px 6px 2px}
 }
 @media (prefers-reduced-motion:reduce){
-  .lp-mode-card,.lp-mode-card:hover{transform:none;animation:none;transition:none}
   .lp-modes .lp-mark::before{animation:none!important;transform:none}
   .lp-modes .lp-mark--you::after{animation:none!important;clip-path:none}
   .lp-modes .lp-mark--bot::before{transform:skewX(-6deg)}
   .lp-modes .lp-caret{animation:none!important;opacity:1;left:100%}
   .lp-modes .lp-caret::before{animation:none!important}
-  .lp-sample-ink,.lp-sample-nib,.lp-photo-scan,.lp-photo-trace,.lp-tab-ink,.lp-tab-nib,.lp-photo-flag,.lp-mode-tag::before,
-  .lp-learn-box,.lp-learn-box .lp-ink,.lp-learn-bar i,.lp-learn-thread path,.lp-learn-line .lp-ink,.lp-learn-nib,.lp-learn-head b{animation:none!important}
-  .lp-photo-trace,.lp-tab-ink,.lp-learn-thread path{stroke-dashoffset:0}
-  .lp-learn-box .lp-ink,.lp-learn-line .lp-ink{clip-path:none}
-  .lp-learn-bar i{transform:none}
-  .lp-learn-box{border-style:solid;border-color:var(--deep);background:color-mix(in srgb,var(--deep) 12%,transparent)}
-  .lp-sample,.lp-art{transition:none}
+  .lp-bn-cell{transition:none}
+  .lp-modes .lp-bn-write .lp-ink,.lp-modes .lp-bn-box .lp-ink{animation:none!important;clip-path:none}
+  .lp-modes .lp-bn-box:not(.lp-bn-box--empty){animation:none!important;border-style:solid;border-color:var(--paper-ink);background:rgba(255,255,255,.55)}
+  .lp-modes .lp-bn-box:not(.lp-bn-box--empty)::after{animation:none!important;opacity:1}
+  .lp-modes .lp-bn-bar i{animation:none!important;transform:none}
+  .lp-modes .lp-bn-trace,.lp-modes .lp-bn-sign{animation:none!important;stroke-dashoffset:0}
+  .lp-bn-typed i{animation:none}
 }
