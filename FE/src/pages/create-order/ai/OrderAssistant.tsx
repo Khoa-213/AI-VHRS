@@ -11,7 +11,7 @@ import {
   type AiCatalog, type AiEvent, type AiMessage, type AiProposal, type AiSelection, type AiSession, type AiStatus, type AttachPhotos, type EnsureOrder, type ReloadOrder,
   type SketchInfo,
 } from '../../../services/orderAi'
-import { ACCEPTED_UPLOADS, errText, orderErrorKey, type PhotoBlock, type PhotoIssue } from '../../../services/orders'
+import { UPLOAD_PICKER_ACCEPT, errText, orderErrorKey, type PhotoBlock, type PhotoIssue } from '../../../services/orders'
 import InkShelf from '../InkShelf'
 import PaperShelf from '../PaperShelf'
 import PenShelf from '../PenShelf'
@@ -624,7 +624,7 @@ export default function OrderAssistant({ orderId, ensureOrder, sketch, photoMode
                 />
               </div>
               <div className="oa-bar">
-                <input ref={filePick} type="file" multiple hidden accept={ACCEPTED_UPLOADS.join(',')}
+                <input ref={filePick} type="file" multiple hidden accept={UPLOAD_PICKER_ACCEPT}
                   onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void attach(files) }} />
                 <button type="button" className="oa-tool oa-attach" aria-label={t('oa.attach')} title={t('oa.attach')}
                   disabled={busy || uploading || !canWrite} onClick={() => filePick.current?.click()}>
