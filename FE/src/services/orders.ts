@@ -996,6 +996,7 @@ const ERROR_KEYS: Record<string, string> = {
   JOB_ALREADY_STARTED: 'err.jobStarted',
   STOCK_NEGATIVE: 'err.stockNegative',
   CODE_TAKEN: 'err.codeTaken',
+  IN_USE: 'err.inUse',
   JOB_NOT_FOUND: 'err.jobNotFound',
   JOB_STATE_CONFLICT: 'err.jobState',
   RUN_OPEN: 'td.flow.error.RUN_OPEN',

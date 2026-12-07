@@ -114,10 +114,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   return (
     <div className="wk-order">
       <header className="wk-order-head">
-        <div>
-          <h2>{order.code}</h2>
-          <p className="sd-sub">{order.customerName}</p>
-        </div>
+        <h2>{order.code}{order.customerName && <span className="sd-sub"> - {order.customerName}</span>}</h2>
         <span className="vh-chip" style={{ color: STATUS_COLOR[order.status] }}>{t(`os.${order.status}`)}</span>
       </header>
 
@@ -146,6 +143,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
 
       {FULFILLMENT_STATES.includes(order.status) && <FulfillmentPanel order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
 
+      {/* What the customer sent on the left; the facts, the decision and the chat in a column on the right
+          (owner 2026-12-06: read the order, decide beside it). Everything about later stages stays full width below. */}
+      <div className="wk-top">
       <section className="wk-block wk-content" aria-label={t('wk.content')}>
         <h3>{t('wk.content')}</h3>
         <OrderPreview order={order} inkColor={mats.ink?.hex} viewer="workshop" />
@@ -160,6 +160,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         {canvas?.canvas && <p className="sd-sub">{t('co.strokes', { n: canvas.canvas.strokes.length })}</p>}
       </section>
 
+        <div className="wk-side">
       <section className="wk-block wk-specs" aria-label={t('or.details')}>
         <h3>{t('or.details')}</h3>
         <dl className="wk-rows">
@@ -170,13 +171,8 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         </dl>
       </section>
 
-      {order.status !== 'SUBMITTED' && order.status !== 'NEED_INFO' && <ChangeRequests order={order} />}
-
-      {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}
-      {claimedElsewhere && <Link to={returnTo} className="vh-btn vh-btn--ghost vh-btn--md">{t('staff.queue.back')}</Link>}
-
       {order.status === 'SUBMITTED' && (
-        <section className="wk-block" aria-label={t('wk.intake')}>
+        <section className="wk-block wk-intake" aria-label={t('wk.intake')}>
           <h3>{t('wk.intake')}</h3>
           {unassigned && !manager && <p className="sd-sub">{t('wk.decideClaims')}</p>}
           {manager && <p className="sd-sub">{t('wk.managerIntake')}</p>}
@@ -230,6 +226,20 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         </section>
       )}
 
+      {order.status !== 'DRAFT' && (
+        <button type="button" className="vh-btn vh-btn--ghost vh-btn--md wk-link" onClick={() => openChat(order.id, false)}>
+          <ChatCircleDots size={18} aria-hidden />
+          {t('cd.ws.ask')}
+        </button>
+      )}
+        </div>
+      </div>
+
+      {order.status !== 'SUBMITTED' && order.status !== 'NEED_INFO' && <ChangeRequests order={order} />}
+
+      {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}
+      {claimedElsewhere && <Link to={returnTo} className="vh-btn vh-btn--ghost vh-btn--md">{t('staff.queue.back')}</Link>}
+
       {order.status === 'NEED_INFO' && <p className="sd-sub">{t('wk.waitingInfo')}</p>}
 
       {order.status === 'ACCEPTED' && (!accepted || showSketch) && (
@@ -278,12 +288,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         <Link to={`/staff/schedule/${order.id}`} className="vh-btn vh-btn--primary vh-btn--md wk-link">{t('wk.goSchedule')}</Link>
       )}
 
-      {order.status !== 'DRAFT' && (
-        <button type="button" className="vh-btn vh-btn--ghost vh-btn--md wk-link" onClick={() => openChat(order.id, false)}>
-          <ChatCircleDots size={18} aria-hidden />
-          {t('cd.ws.ask')}
-        </button>
-      )}
     </div>
   )
 }

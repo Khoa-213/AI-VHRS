@@ -1,4 +1,5 @@
 import MaintenanceScreen from './components/ui/MaintenanceScreen'
+import CrashBoundary from './components/ui/CrashBoundary'
 import PasswordChangeScreen from './components/ui/PasswordChangeScreen'
 import type { Section } from './pages/account/Account'
 import Landing from './pages/landing/Landing'
@@ -174,5 +175,5 @@ function Routes() {
 export default function App() {
   useInterceptLinks()
   const auth = useAuthDialog()
-  return <><Suspense fallback={<PageLoader />}><Routes /></Suspense><ChatDock /><MaintenanceScreen /><PasswordChangeScreen />{auth ? <SignInDialog initialMode={auth.mode} next={auth.next} onClose={closeAuth} /> : <PhoneReminderDialog />}</>
+  return <CrashBoundary><Suspense fallback={<PageLoader />}><Routes /></Suspense><ChatDock /><MaintenanceScreen /><PasswordChangeScreen />{auth ? <SignInDialog initialMode={auth.mode} next={auth.next} onClose={closeAuth} /> : <PhoneReminderDialog />}</CrashBoundary>
 }

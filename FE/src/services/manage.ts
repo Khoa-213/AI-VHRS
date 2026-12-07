@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api, apiFile } from './api'
 import { num } from './orders'
 
 /** Manager only: materials, stock, compatibility, writing templates, handwriting styles, robots and the versioned price list (`/manager/*`). */
@@ -95,6 +95,8 @@ export const createPaper = async (b: SheetBody & { name: string; gsm: number; su
 export const patchPaper = async (id: number, b: Partial<SheetBody & { name: string; gsm: number; surface: string; unit_price: number; is_active: boolean; clear_measured_size: boolean }>) =>
   toPaper(await api<RawPaper>(`/manager/papers/${id}`, { method: 'PATCH', body: b }))
 export const stockPaper = async (id: number, b: StockChange) => toPaper(await api<RawPaper>(`/manager/papers/${id}/stock`, { method: 'POST', body: b }))
+/** 2026-12-05: only while nothing points at it (orders, receipts, profiles...); otherwise `409 IN_USE`. */
+export const deletePaper = (id: number) => api<void>(`/manager/papers/${id}`, { method: 'DELETE' })
 
 // ---------- pens ----------
 
@@ -139,6 +141,7 @@ export const createPen = async (b: {
 export const patchPen = async (id: number, b: Partial<{ name: string; category: PenCategory; stroke_width_mm: number; surcharge: number; is_active: boolean }>) =>
   toPen(await api<RawPen>(`/manager/pens/${id}`, { method: 'PATCH', body: b }))
 export const stockPen = async (id: number, b: StockChange) => toPen(await api<RawPen>(`/manager/pens/${id}/stock`, { method: 'POST', body: b }))
+export const deletePen = (id: number) => api<void>(`/manager/pens/${id}`, { method: 'DELETE' })
 
 // ---------- inks ----------
 
@@ -161,6 +164,7 @@ export const createInk = async (penId: number, b: { name: string; hex_code: stri
 export const patchInk = async (id: number, b: Partial<{ name: string; hex_code: string | null; unit_price: number; is_active: boolean }>) =>
   toInk(await api<RawInk>(`/manager/inks/${id}`, { method: 'PATCH', body: b }))
 export const stockInk = async (id: number, b: StockChange) => toInk(await api<RawInk>(`/manager/inks/${id}/stock`, { method: 'POST', body: b }))
+export const deleteInk = (id: number) => api<void>(`/manager/inks/${id}`, { method: 'DELETE' })
 
 // ---------- compatibility ----------
 
@@ -175,15 +179,6 @@ export const adminCompat = async (): Promise<Compat[]> =>
   (await api<{ paper_type_id: number; pen_type_id: number; is_compatible: boolean; note: string | null }[]>('/manager/compatibility')).map((c) => ({
     paperId: c.paper_type_id, penId: c.pen_type_id, compatible: c.is_compatible, note: c.note,
   }))
-// ---------- delete (owner 2026-12-05: the screen is ready, the backend routes come later) ----------
-// Each route sits on the same path as the item's PATCH, so until the backend adds DELETE it answers 405; the screen
-// reads that as "not available yet" (`deleteNotReady`). A 409 means the item is used by orders and can only be
-// switched off.
-
-export const deletePaper = (id: number) => api<void>(`/manager/papers/${id}`, { method: 'DELETE' })
-export const deletePen = (id: number) => api<void>(`/manager/pens/${id}`, { method: 'DELETE' })
-export const deleteInk = (id: number) => api<void>(`/manager/inks/${id}`, { method: 'DELETE' })
-
 export const setCompat = (paperId: number, penId: number, compatible: boolean, note?: string) =>
   api(`/manager/compatibility/${paperId}/${penId}`, { method: 'PUT', body: { is_compatible: compatible, ...(note ? { note } : {}) } })
 
@@ -211,6 +206,7 @@ export const createTemplate = async (b: { name: string; kind: string; font_uri: 
   toTemplate(await api<RawTemplate>('/manager/templates', { method: 'POST', body: b }))
 export const patchTemplate = async (id: number, b: Partial<{ name: string; kind: string; font_uri: string; is_active: boolean }>) =>
   toTemplate(await api<RawTemplate>(`/manager/templates/${id}`, { method: 'PATCH', body: b }))
+export const deleteTemplate = (id: number) => api<void>(`/manager/templates/${id}`, { method: 'DELETE' })
 
 export interface StyleRow {
   id: number
@@ -226,6 +222,52 @@ export const adminStyles = async (status = 'PENDING_REVIEW'): Promise<StyleRow[]
   (await api<{ id: number; owner_id: number; name: string; status: string; coverage_pct: string | null; right_to_use_confirmed: boolean; created_at: string }[]>(
     `/manager/styles?status=${status}`,
   )).map((s) => ({ id: s.id, ownerId: s.owner_id, name: s.name, status: s.status, coverage: num(s.coverage_pct), rightToUse: s.right_to_use_confirmed, createdAt: s.created_at }))
+/** One box of a style's sample sheet as the server read it; strokes in x-height units from the box's baseline, y down. */
+export interface ReviewCell {
+  cell: string
+  pageNo: number
+  char: string
+  status: 'OK' | 'EMPTY' | 'OVERFLOW' | 'NOISY' | 'MARKS_UNCLEAR' | 'INCOMPLETE'
+  strokes: [number, number][][]
+  rejected: boolean
+  /** The neighbouring character the box looks written for (the writer slipped a box), or null. */
+  like: string | null
+  /** The customer said the flagged box is written right. */
+  writerConfirmed: boolean
+}
+export interface StyleReview {
+  id: number
+  name: string
+  status: string
+  coveragePct: number
+  missing: string[]
+  pagesTotal: number
+  box: { boxMm: number; baselineMm: number; xHeightMm: number }
+  cells: ReviewCell[]
+}
+interface RawReview {
+  id: number; name: string; status: string; coverage_pct: number; missing: string[]; pages_total: number
+  box: { box_mm: number; baseline_mm: number; x_height_mm: number }
+  cells: { cell: string; page_no: number; char: string; status: ReviewCell['status']; strokes: [number, number][][]; rejected: boolean; like?: string | null; writer_confirmed?: boolean }[]
+}
+const toReview = (r: RawReview): StyleReview => ({
+  id: r.id, name: r.name, status: r.status, coveragePct: r.coverage_pct, missing: r.missing, pagesTotal: r.pages_total,
+  box: { boxMm: r.box.box_mm, baselineMm: r.box.baseline_mm, xHeightMm: r.box.x_height_mm },
+  cells: r.cells.map((c) => ({ cell: c.cell, pageNo: c.page_no, char: c.char, status: c.status, strokes: c.strokes, rejected: c.rejected, like: c.like ?? null, writerConfirmed: !!c.writer_confirmed })),
+})
+/** Every box of a style's sheet (`GET /manager/styles/{id}`). */
+export const styleReview = async (id: number) => toReview(await api<RawReview>(`/manager/styles/${id}`))
+/** Drops (or takes back) one box before approving; only while the style waits for review. */
+export const setStyleSample = async (id: number, cell: string, rejected: boolean) =>
+  toReview(await api<RawReview>(`/manager/styles/${id}/samples/${cell}`, { method: 'PUT', body: { rejected } }))
+/** The box as photographed (or drawn), as an object URL. */
+export const styleCellImage = async (id: number, cell: string) => URL.createObjectURL((await apiFile(`/manager/styles/${id}/cells/${cell}.png`)).blob)
+/** A sentence written with the style before approving (`POST /manager/styles/{id}/preview`). */
+export const previewStyleAdmin = async (id: number, text: string) => {
+  const r = await api<{ text: string; missing: string[]; width_mm: number; height_mm: number; strokes: [number, number][][] }>(
+    `/manager/styles/${id}/preview`, { method: 'POST', body: { text: text.trim() || null } })
+  return { text: r.text, missing: r.missing, widthMm: r.width_mm, heightMm: r.height_mm, strokes: r.strokes }
+}
 export const approveStyle = (id: number) => api(`/manager/styles/${id}/approve`, { method: 'POST' })
 export const rejectStyle = (id: number, reason: string) => api(`/manager/styles/${id}/reject`, { method: 'POST', body: { reason } })
 

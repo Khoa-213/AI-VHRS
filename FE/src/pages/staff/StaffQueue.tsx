@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { CaretLeft, CaretRight, MagnifyingGlass, X } from '@phosphor-icons/react'
-import AdminSelect from '../../components/admin/AdminSelect'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
 import { useDebounced } from '../../hooks/useDebounced'
+import { useThumb } from '../../hooks/useThumb'
 import { useLocale, useT } from '../../i18n'
 import { Link, navigate, useSearch } from '../../router/router'
 import { errText, orderErrorKey, type OrderStatus } from '../../services/orders'
@@ -20,25 +20,30 @@ const GROUPS: { id: string; statuses: OrderStatus[] }[] = [
 ]
 const PAGE = 20
 
+/** The four stages an open order goes through: one shows at a time, each paged on its own (owner 2026-12-06: the
+    groups of one shared page showed "on another page" and grew long together). */
+const OPEN_STAGES = ['intake', 'sketch', 'customer', 'production']
+
 /** Same Staff frame and order detail, with a server-paged pool and personal workflow. */
 export default function StaffQueue({ id }: { id?: number }) {
   const t = useT()
   const locale = useLocale()
-  const [collapsed, setCollapsed] = useState<string[]>([])
   const search = useSearch()
   const params = new URLSearchParams(search)
   const scope = params.get('scope') === 'mine' ? 'mine' : 'pool'
-  const stage = GROUPS.some((g) => g.id === params.get('stage')) ? params.get('stage')! : 'open'
+  const asked = GROUPS.some((g) => g.id === params.get('stage')) ? params.get('stage')! : null
   const query = params.get('q') ?? ''
   const q = useDebounced(query, 250)
   const page = Math.max(1, Math.floor(Number(params.get('page')) || 1))
   const ids = (params.get('ids') ?? '').split(',').map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 100)
   const batch = ids.length > 0
-  const statuses: OrderStatus[] = scope === 'pool' && !batch ? ['SUBMITTED'] : stage === 'open'
-    ? GROUPS.filter((g) => g.id !== 'closed').flatMap((g) => g.statuses)
-    : GROUPS.find((g) => g.id === stage)!.statuses
-  const key = JSON.stringify([scope, stage, q, page, ids])
   const counts = useAsync(queueCounts, [], 15000, { cache: 'queue-counts' })
+  const groupCount = (statuses: OrderStatus[]) => statuses.reduce((sum, s) => sum + (counts.data?.mine[s] ?? 0), 0)
+  const countOf = (id: string) => groupCount(GROUPS.find((g) => g.id === id)!.statuses)
+  // No stage in the address (or the old "open" view): the first stage that has orders.
+  const stage = asked ?? (counts.data ? OPEN_STAGES.find((g) => countOf(g) > 0) ?? 'intake' : 'intake')
+  const statuses: OrderStatus[] = scope === 'pool' && !batch ? ['SUBMITTED'] : GROUPS.find((g) => g.id === stage)!.statuses
+  const key = JSON.stringify([scope, stage, q, page, ids])
   const list = useAsync(async () => ({ key, ...await listWork({
     unassigned: !batch && scope === 'pool', mine: !batch && scope === 'mine',
     status: batch ? undefined : q.trim() ? (scope === 'pool' ? ['SUBMITTED'] : undefined) : statuses,
@@ -48,13 +53,17 @@ export default function StaffQueue({ id }: { id?: number }) {
   const scroll = useRef<HTMLDivElement>(null)
   const position = useRef({ top: 0, window: 0 })
   const returnTo = `/staff/review${search}`
-  const change = (values: Record<string, string | null>) => {
+  // `close`: the Pool / Mine switch shows that side's list and shuts the open order (owner 2026-12-06: switching to the
+  // pool must show the unclaimed orders, not keep an order open).
+  const change = (values: Record<string, string | null>, close = false) => {
     const next = new URLSearchParams(search)
     next.delete('page')
     for (const [name, value] of Object.entries(values)) value === null ? next.delete(name) : next.set(name, value)
-    navigate(`/staff/review${id ? `/${id}` : ''}?${next}`, { replace: !!values.q || values.q === '' })
+    navigate(`/staff/review${id && !close ? `/${id}` : ''}?${next}`, { replace: !!values.q || values.q === '' })
     position.current = { top: 0, window: 0 }
   }
+  const scopeThumb = useThumb<HTMLDivElement>('scope', [scope, batch, counts.data, locale])
+  const stageThumb = useThumb<HTMLDivElement>('stage', [stage, q, counts.data, locale, scope])
   const reload = () => { void list.reload(); void counts.reload(); window.dispatchEvent(new Event('staff-queue-changed')) }
   useOnNotification(reload)
   useEffect(() => {
@@ -69,7 +78,6 @@ export default function StaffQueue({ id }: { id?: number }) {
     if (current && page > 1 && !current.items.length) change({ page: String(Math.max(1, Math.ceil(current.total / PAGE))) })
   }, [current, page])
 
-  const groupCount = (statuses: OrderStatus[]) => statuses.reduce((sum, s) => sum + (counts.data?.mine[s] ?? 0), 0)
   const mineOpen = groupCount(GROUPS.filter((g) => g.id !== 'closed').flatMap((g) => g.statuses))
   const now = Date.now()
   const row = (o: WorkOrder) => {
@@ -80,56 +88,50 @@ export default function StaffQueue({ id }: { id?: number }) {
     const time = sent.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
     const date = sent.toDateString() === new Date(now).toDateString()
       ? t('staff.queue.today', { time }) : sent.toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-    return <li key={o.id}><Link to={`/staff/review/${o.id}${search}`} className={`ol-row${id === o.id ? ' on' : ''}`} aria-current={id === o.id ? 'page' : undefined} onClick={() => {
+    // Two lines: the code and how long it has waited, then the customer and where the order stands (the pool: when it came in).
+    return <li key={o.id}><Link to={`/staff/review/${o.id}${search}`} className={`ol-row sq-row${id === o.id ? ' on' : ''}`} aria-current={id === o.id ? 'page' : undefined} title={date} onClick={() => {
       position.current = { top: scroll.current?.scrollTop ?? 0, window: document.querySelector('.ws-staff>.app2')?.scrollTop ?? 0 }
     }}><span className="ol-row-top"><b>{o.code}</b></span>
-      <span className="ol-row-meta">{o.customerName} · {date}</span>
+      <span className="ol-row-meta">{o.customerName} · {scope === 'mine' && !batch ? t(`os.${o.status}`) : date}</span>
       <span className={`ol-age${minutes >= 2880 ? ' late' : ''}`}>{wait}</span>
-      {scope === 'mine' && <span className="ol-row-next">{t(`os.${o.status}`)}</span>}
     </Link></li>
   }
-  const groups = batch || q.trim() || scope === 'pool' || stage !== 'open'
-    ? [{ id: batch ? 'batch' : q.trim() ? 'searchTitle' : scope === 'pool' ? 'intake' : stage, rows: current?.items ?? [], n: current?.total ?? 0 }]
-    : GROUPS.filter((g) => g.id !== 'closed' && (g.id !== 'intake' || groupCount(g.statuses) > 0)).map((g) => ({ ...g,
-      rows: (current?.items ?? []).filter((o) => g.statuses.includes(o.status)), n: groupCount(g.statuses),
-    }))
+  const rows = current?.items ?? []
+  const title = batch ? t('staff.queue.batchTitle') : q.trim() ? t('wk.ol.searchTitle') : null
+  const board = scope === 'mine' && !batch
 
-  return <Shell area="staff" active="review" loading={!list.data && !list.error} title={t('wk.title')}>
-    <div className={`wk-layout${!id ? ` staff-board${scope === 'pool' || batch || q.trim() || stage !== 'open' ? ' staff-board-single staff-intake-list' : ''}` : ''}`}>
+  return <Shell area="staff" active="review" loading={!list.data && !list.error} title={t('wk.title')} tools={<div ref={scopeThumb} className="ol-scope sq-scope sq-pills" role="group" aria-label={t('wk.ol.scope')}>
+          <span className="sq-thumb" aria-hidden />
+          {(['pool', 'mine'] as const).map((s) => <button key={s} aria-pressed={scope === s && !batch} className={scope === s && !batch ? 'on' : ''} onClick={() => change({ scope: s, stage: null, q: null, ids: null }, true)}>
+            {t(`wk.ol.${s}`)} {counts.data && <span className="ol-scope-count">{s === 'pool' ? counts.data.pool : mineOpen}</span>}
+          </button>)}
+        </div>}>
+    <div className="sq-bar">
+      {board && <div ref={stageThumb} className="sq-stages sq-pills" role="group" aria-label={t('wk.ol.stages')}>
+        <span className="sq-thumb" aria-hidden />
+        {[...OPEN_STAGES, 'closed'].map((g) => {
+          const n = countOf(g)
+          const on = !q.trim() && stage === g
+          return <button key={g} type="button" aria-pressed={on} className={`sq-stage${on ? ' on' : ''}${n ? '' : ' zero'}${g === 'closed' ? ' closed' : ''}`} onClick={() => change({ stage: g, q: null })}>
+            {t(`wk.ol.g.${g}`)}{counts.data && <span className="n">{n}</span>}
+          </button>
+        })}
+      </div>}
+      <label className="ol-search"><MagnifyingGlass size={16} aria-hidden /><input type="search" maxLength={100} value={query} placeholder={t('wk.search')} aria-label={t('wk.search')} onChange={(e) => change({ q: e.target.value })} />
+        {query && <button type="button" className="ol-clear" aria-label={t('wk.ol.clearSearch')} onClick={() => change({ q: null })}><X size={15} aria-hidden /></button>}
+      </label>
+    </div>
+    {batch && <p className="sub">{t('staff.queue.batch', { n: ids.length })} <button className="link" onClick={() => change({ ids: null })}>{t('staff.queue.allQueue')}</button></p>}
+    {!!(list.error || counts.error) && <p className="lg-error" role="alert">{errText(t, orderErrorKey(list.error || counts.error))}</p>}
+    <div className={`wk-layout sq${!id ? ' staff-board staff-board-single staff-intake-list' : ''}`}>
       <aside className="ol" aria-label={t('wk.queue')}>
-        <div className="ol-top">
-          <div className="ol-scope" role="group" aria-label={t('wk.ol.scope')}>
-            {(['pool', 'mine'] as const).map((s) => <button key={s} aria-pressed={scope === s && !batch} className={scope === s && !batch ? 'on' : ''} onClick={() => change({ scope: s, stage: null, q: null, ids: null })}>
-              {t(`wk.ol.${s}`)} {counts.data && <span className="ol-scope-count">{s === 'pool' ? counts.data.pool : mineOpen}</span>}
-            </button>)}
-          </div>
-          <label className="ol-search"><MagnifyingGlass size={16} aria-hidden /><input type="search" maxLength={100} value={query} placeholder={t('wk.search')} aria-label={t('wk.search')} onChange={(e) => change({ q: e.target.value })} />
-            {query && <button type="button" className="ol-clear" aria-label={t('wk.ol.clearSearch')} onClick={() => change({ q: null })}><X size={15} aria-hidden /></button>}
-          </label>
-          {scope === 'mine' && !batch && <div className="ol-filter"><AdminSelect label={t('wk.ol.stages')} value={stage} onChange={(value) => change({ stage: value })} options={[
-            { value: 'open', label: t('wk.ol.g.open') },
-            ...GROUPS.filter((g) => g.id !== 'intake' || groupCount(g.statuses) > 0).map((g) => ({ value: g.id, label: counts.data ? `${t(`wk.ol.g.${g.id}`)} (${groupCount(g.statuses)})` : t(`wk.ol.g.${g.id}`) })),
-          ]} /></div>}
-        </div>
-        {batch && <p className="sub">{t('staff.queue.batch', { n: ids.length })} <button className="link" onClick={() => change({ ids: null })}>{t('staff.queue.allQueue')}</button></p>}
-        {!!(list.error || counts.error) && <p className="lg-error" role="alert">{errText(t, orderErrorKey(list.error || counts.error))}</p>}
         <div className="ol-scroll" ref={scroll} aria-busy={!current}>
           {!current && !list.error && <p className="sub" role="status">{t('co.loading')}</p>}
-          {current && groups.map((g) => {
-            const collapsible = scope === 'mine' && !batch && !q.trim()
-            const open = !collapsible || !collapsed.includes(g.id)
-            const heading = <><span>{g.id === 'batch' ? t('staff.queue.batchTitle') : t(`wk.ol.${g.id === 'searchTitle' ? g.id : `g.${g.id}`}`)}</span><em className="ol-count">{counts.data || batch || q.trim() || scope === 'pool' || stage !== 'open' ? g.n : '…'}</em></>
-            return <section className="ol-sec" key={g.id}>
-              <h3>{collapsible ? <button type="button" className="ol-sec-head" aria-expanded={open} aria-controls={`staff-queue-${g.id}`} onClick={() => setCollapsed((ids) => open ? [...ids, g.id] : ids.filter((value) => value !== g.id))}>
-                <CaretRight size={12} weight="bold" className={open ? 'open' : ''} aria-hidden />{heading}
-              </button> : <span className="ol-sec-head static">{heading}</span>}</h3>
-            <div id={`staff-queue-${g.id}`} hidden={!open}>
-            <ul>{g.rows.map(row)}</ul>
-            {!g.rows.length && <p className="ol-empty">{t(g.n ? 'staff.queue.otherPage' : 'wk.ol.empty')}</p>}
-            {scope === 'mine' && !batch && !q.trim() && stage === 'open' && g.rows.length < g.n && <button className="ol-more" onClick={() => change({ stage: g.id })}>{t('wk.ol.seeAll', { n: g.n })}</button>}
-            </div>
-          </section>
-          })}
+          {current && <section className="ol-sec">
+            {title && <h3><span className="ol-sec-head static"><span>{title}</span><em className="ol-count">{current.total}</em></span></h3>}
+            <ul>{rows.map(row)}</ul>
+            {!rows.length && <p className="ol-empty">{t(q.trim() ? 'wk.ol.noMatch' : 'wk.ol.empty')}</p>}
+          </section>}
         </div>
         {current && <div className="ol-foot staff-queue-pages"><span>{t('staff.queue.page', { page, pages: Math.max(1, Math.ceil(current.total / PAGE)), total: current.total })}</span><div>
           <button className="ol-more" aria-label={t('staff.queue.prev')} disabled={page <= 1} onClick={() => change({ page: String(page - 1) })}><CaretLeft size={16} aria-hidden /></button>

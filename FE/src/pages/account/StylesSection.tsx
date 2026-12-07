@@ -4,6 +4,7 @@ import { useLocale, useT } from '../../i18n'
 import { Link, navigate } from '../../router/router'
 import { errText, orderErrorKey } from '../../services/orders'
 import { createStyle, deleteStyle, listStyles, type Style } from '../../services/styles'
+import StyleGuide from './StyleGuide'
 import './styles.css'
 
 /**
@@ -52,6 +53,7 @@ export default function StylesSection() {
         {!creating && <button type="button" className="co-btn co-btn--line co-btn--sm" onClick={() => setCreating(true)}>{t('hs.new')}</button>}
       </div>
       <p className="hs-intro">{t('hs.intro')}</p>
+      <StyleGuide open={list.data?.length === 0} />
 
       {creating && (
         <form className="hs-new" onSubmit={(e) => { e.preventDefault(); void create() }}>

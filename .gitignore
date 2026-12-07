@@ -213,3 +213,7 @@ robot_agent/runs/agent_stderr.log
 
 # Ảnh chữ viết tay chủ dự án gửi để đo phục dựng OT-1 (tải từ mạng, có logo / watermark, không thuộc mã nguồn)
 /Ảnh chữ viết tay/
+
+# JUnit reports written by .github/workflows/ci.yml
+BE/reports/
+robot_agent/reports/

@@ -1,11 +1,11 @@
 /* The shared appearance preference changes Staff colours, never the document/paper artwork. */
 :root[data-theme='dark'] .ws.ws-staff{
   color-scheme:dark;
-  --shell:#0c0d12;--bg:#1c1c28;--bg-2:#232432;--stage:#232432;--card:#1c1c28;--surface:#1c1c28;--field:#272938;--pop:#232432;
-  --ink:#f4f5fa;--ink2:#d5d9e6;--ink3:#a6aec4;--line:#333748;--line-strong:#4c526a;
+  --shell:#0a0a0a;--bg:#141414;--bg-2:#1a1a1a;--stage:#1a1a1a;--card:#141414;--surface:#141414;--field:#1f1f1f;--pop:#1a1a1a;
+  --ink:#f4f5fa;--ink2:#d5d9e6;--ink3:#a6aec4;--line:#2a2a2a;--line-strong:#404040;
   --t1:#f4f5fa;--t2:#e2e5ef;--t3:#c9cfe0;--t4:#b2bbd0;--t5:#9ca7bf;--t6:#8894af;
-  --acc:#dce3f5;--acc-soft:#2d334a;--acc-mid:#4a5678;--accent-text:#d2dcf4;--accent-text-hover:#eef2ff;--on-accent:#171923;--staff-focus:#d2dcf4;
-  --tray:#242736;--tray-hover:#343c54;--tray-on:#2d334a;--header-line:#353b50;
+  --acc:#dce3f5;--acc-soft:#262626;--acc-mid:#454545;--accent-text:#d2dcf4;--accent-text-hover:#eef2ff;--on-accent:#171923;--staff-focus:#d2dcf4;
+  --tray:#1c1c1c;--tray-hover:#2c2c2c;--tray-on:#262626;--header-line:#262626;
   --btn-inv-bg:#edf0fa;--btn-inv-fg:#171923;--btn-inv-hover:#dbe2f5;
   --staff-series-2:#a0aecf;--staff-series-3:#6e7eaa;--staff-series-4:#444f72;
   --good:#8ed29e;--good-solid:#8ed29e;--good-08:rgba(142,210,158,.1);--good-1:rgba(142,210,158,.12);--good-3:rgba(142,210,158,.3);
@@ -17,8 +17,8 @@
 }
 :root[data-theme='dark'] .ws.ws-staff .staff-kpis .k:first-child{background:#101017;border-color:#333748;color:#fff}
 :root[data-theme='dark'] .ws.ws-staff :is(.wk-order-head,.wk-block,.wk-list){background:var(--card)}
-:root[data-theme='dark'] .ws.ws-staff .staff-kpis .k:last-child{background:#272e45;border-color:#3c486b}
-:root[data-theme='dark'] .ws.ws-staff .staff-kpis .k:first-child .ico{background:#292d42;color:var(--acc)}
+:root[data-theme='dark'] .ws.ws-staff .staff-kpis .k:last-child{background:#1f1f1f;border-color:#333333}
+:root[data-theme='dark'] .ws.ws-staff .staff-kpis .k:first-child .ico{background:#262626;color:var(--acc)}
 :root[data-theme='dark'] .ws.ws-staff .staff-period button.on{background:var(--acc);color:var(--on-accent)}
 :root[data-theme='dark'] .ws.ws-staff .staff-distribution svg text{fill:var(--ink)}
 :root[data-theme='dark'] .ws.ws-staff .staff-distribution svg>circle:first-child{stroke:var(--line)}
@@ -46,6 +46,7 @@
 /* Selected tabs use dark text on their light surface in dark mode. */
 :root[data-theme='dark'] .ws.ws-staff .wk-tabs button{color:var(--ink2)}
 :root[data-theme='dark'] .ws.ws-staff .wk-tabs button.on{background:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+:root[data-theme='dark'] .ws.ws-staff .wk-tabs.sq-pills button.on{background:transparent}
 
 /* Plain headings, without an outer column panel or animated border. */
 .ws.ws-staff .staff-board .ol-sec .ol-sec-head[aria-expanded]{border:1px solid var(--line-strong);background:var(--card);color:var(--ink);box-shadow:none;animation:none;transition:background-color .15s ease}
@@ -61,7 +62,7 @@
 :root[data-theme='dark'] .ws.ws-staff .wc-col{background-image:linear-gradient(to bottom,var(--line) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.035) 1px,transparent 1px)}
 :root[data-theme='dark'] .ws.ws-staff .wc-past{background:rgba(0,0,0,.22)}
 :root[data-theme='dark'] .ws.ws-staff .wc-locked{background-image:repeating-linear-gradient(135deg,var(--field) 0 6px,var(--card) 6px 13px)}
-:root[data-theme='dark'] .ws.ws-staff a.wc-ev.sched,:root[data-theme='dark'] .ws.ws-staff .wc-legend i.sched{background:#2e3446;color:#e3e7f2;border-left-color:#8b95a8}
+:root[data-theme='dark'] .ws.ws-staff a.wc-ev.sched,:root[data-theme='dark'] .ws.ws-staff .wc-legend i.sched{background:#2a2a2a;color:#e3e7f2;border-left-color:#8b95a8}
 :root[data-theme='dark'] .ws.ws-staff a.wc-ev.run,:root[data-theme='dark'] .ws.ws-staff .wc-legend i.run{background:var(--btn-inv-bg);color:var(--btn-inv-fg);border-left-color:#ffffff}
 :root[data-theme='dark'] .ws.ws-staff :is(.wc-sug,.wc-sugg){background:var(--card);color:var(--ink)}
 :root[data-theme='dark'] .ws.ws-staff .wc-sugg{color:var(--acc)}
@@ -79,3 +80,8 @@
 :root[data-theme='dark'] .ws.ws-staff :is(.wc-verdict.risk,.wc-ev.risk){background:rgba(245,158,11,.16);color:#fcd34d}
 :root[data-theme='dark'] .ws.ws-staff :is(.wc-verdict.bad,.wc-ev.bad){background:rgba(248,113,113,.15);color:#fca5a5}
 :root[data-theme='dark'] .ws.ws-manager .mgr-banner.bad .mgr-banner-go{color:#1c1c28}
+:root[data-theme='dark'] .ws.ws-staff .staff-attention-action{color:#1c1c28}
+/* the handwriting sheet of a style (StyleReview.tsx) in the dark theme */
+:root[data-theme='dark'] .ws.ws-staff .sv-filter button.on,:root[data-theme='dark'] .ws.ws-staff .sv-pages button.on{background:var(--btn-inv-bg);border-color:var(--btn-inv-bg);color:var(--btn-inv-fg)}
+:root[data-theme='dark'] .ws.ws-staff .sv-box,:root[data-theme='dark'] .ws.ws-staff .sv-detail{background:var(--field)}
+:root[data-theme='dark'] .ws.ws-staff .sv-try{background:var(--field)}

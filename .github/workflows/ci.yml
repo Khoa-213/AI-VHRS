@@ -1,0 +1,172 @@
+# CI for AI-VHRS (Review 2, RF-04): the backend and the robot agent test suites run on every push and pull request to
+# main, on a throw-away PostgreSQL. Nothing here reaches Supabase, payOS, GHN, an SMS gateway, an LLM or a robot: every
+# provider is MOCK or unconfigured, and the only secrets are made up for this run (see BE/tests/conftest.py, which also
+# blanks any provider credential it finds). JUnit reports are uploaded as artifacts and summarised on the run page.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"          # the version the backend runs with in production (BE/Dockerfile)
+
+jobs:
+  backend:
+    name: Backend tests (pytest on a fresh PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: vhrs
+          POSTGRES_PASSWORD: vhrs
+          POSTGRES_DB: vhrs_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vhrs -d vhrs_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: BE
+    env:
+      # --- the database of this run only (service container above); BE/.env does not exist in CI ---
+      DATABASE_URL: postgresql://vhrs:vhrs@127.0.0.1:5432/vhrs_ci
+      JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else
+      # --- storage: a URL so catalogue media addresses can be formed, but NO key, so the real bucket is never touched
+      #     (tests use the in-memory double; the few live-storage tests skip themselves when the key is missing) ---
+      SUPABASE_URL: https://ci.invalid
+      SUPABASE_SERVICE_KEY: ""
+      STORAGE_BUCKET: order-inputs
+      CATALOG_MEDIA_BUCKET: catalog-media
+      # --- every provider in MOCK mode or unconfigured (names from BE/app/core/config.py) ---
+      PAYMENT_MODE: mock
+      CARRIER_MODE: mock
+      SMS_MODE: mock
+      ALLOW_TEST_PAYMENTS: "true"
+      PAYOS_CLIENT_ID: ""
+      PAYOS_API_KEY: ""
+      PAYOS_CHECKSUM_KEY: ""
+      VNPAY_TMN_CODE: ""
+      VNPAY_HASH_SECRET: ""
+      MOMO_PARTNER_CODE: ""
+      MOMO_ACCESS_KEY: ""
+      MOMO_SECRET_KEY: ""
+      GHN_TOKEN: ""
+      GHN_SHOP_ID: ""
+      CARRIER_WEBHOOK_SECRET: ""
+      SMTP_HOST: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: ""
+      SPEEDSMS_ACCESS_TOKEN: ""
+      ESMS_API_KEY: ""
+      ESMS_SECRET_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
+      GEMINI_API_KEY: ""
+      GEMINI_MODEL: ""
+      GOOGLE_CLIENT: ""
+      FIREBASE_PROJECT_ID: ""
+      # --- nothing runs in the background, no real robot is driven, no real signing key (conftest makes a throw-away one) ---
+      BACKGROUND_JOBS_ENABLED: "false"
+      MOTION_VALIDATION_REQUIRED: "false"
+      PRODUCTION_SIGNING_KEY: ""
+      PRODUCTION_SIGNING_KEY_ID: ci
+      RATE_LIMIT_ENABLED: "true"
+      ENABLE_DOCS: "true"
+      CORS_ORIGINS: '["http://localhost:5173"]'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: BE/requirements*.txt
+
+      - name: Install the backend and its test tools
+        run: pip install -r requirements-dev.txt
+
+      - name: Build the schema on the empty database (alembic upgrade head)
+        run: |
+          python -m alembic upgrade head
+          python - <<'EOF'
+          import os
+          from sqlalchemy import create_engine, text
+          with create_engine(os.environ["DATABASE_URL"]).connect() as c:
+              print("alembic revision:", c.execute(text("select version_num from alembic_version")).scalar())
+          EOF
+
+      # The same master data a fresh deployment gets (idempotent script, ON CONFLICT DO NOTHING, no network): two tests of
+      # the paper look-up need the workshop's seed template TPL-001.
+      - name: Seed the workshop master data (scripts/seed_workshop_data.py)
+        run: python scripts/seed_workshop_data.py
+
+      - name: Run the backend test suite
+        run: >-
+          python -m pytest -q -p no:cacheprovider --timeout=600
+          --junitxml=reports/be-junit.xml -o junit_family=xunit2
+
+      - name: Upload the JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: be-junit
+          path: BE/reports/be-junit.xml
+          if-no-files-found: warn
+
+      - name: Summarise the results on the run page
+        if: always()
+        run: python ../.github/scripts/junit_summary.py reports/be-junit.xml "Backend (BE/tests)" >> "$GITHUB_STEP_SUMMARY"
+
+  robot_agent:
+    name: Robot agent tests (fake SDK, no robot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: robot_agent
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: BE/requirements*.txt
+
+      # The agent shares the backend's deterministic geometry (robot_agent/tests/conftest.py puts BE/ on sys.path) and uses
+      # numpy, httpx and fastapi from the same requirements. No Fairino SDK and no PyBullet: the SDK is faked by the tests,
+      # and the simulation tests skip themselves when PyBullet or the FR3 model is absent.
+      - name: Install the agent's dependencies (same pins as the backend)
+        run: pip install -r ../BE/requirements-dev.txt
+
+      - name: Run the agent test suite (2 minutes per test at most, so a hung test cannot block CI)
+        run: >-
+          python -m pytest -q -p no:cacheprovider --timeout=120
+          --junitxml=reports/agent-junit.xml -o junit_family=xunit2
+
+      - name: Upload the JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-junit
+          path: robot_agent/reports/agent-junit.xml
+          if-no-files-found: warn
+
+      - name: Summarise the results on the run page
+        if: always()
+        run: python ../.github/scripts/junit_summary.py reports/agent-junit.xml "Robot agent (robot_agent/tests)" >> "$GITHUB_STEP_SUMMARY"

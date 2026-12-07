@@ -1,7 +1,8 @@
 """Manager-only administration of materials, templates, handwriting styles, robots and prices.
 
 FR-30 (PricingConfig with versions), FR-39 (robots), FR-41 (papers / pens / inks / compatibility / stock),
-FR-42 (templates active/inactive, approve handwriting styles). Rows are switched off, never deleted. Admin has no
+FR-42 (templates active/inactive, approve handwriting styles). Rows are switched off rather than deleted; only a row
+nothing points at yet can be deleted (DELETE routes, 2026-12-05). Admin has no
 access here (BR-02: Manager runs production, prices and materials; Admin only administers the system).
 """
 from typing import Annotated, Any, Literal
@@ -78,6 +79,7 @@ _IMAGE_NOTE = ("Thân request là chính file ảnh (không phải multipart, kh
                "Lỗi: `422 FILE_TOO_LARGE | UNSUPPORTED_FILE | INVALID_IMAGE | IMAGE_TOO_MANY_PIXELS | IMAGE_TOO_SMALL`, "
                "`503 STORAGE_NOT_CONFIGURED | STORAGE_UNAVAILABLE | MEDIA_BUCKET_NOT_PUBLIC`.")
 _IMAGE_GONE = "Gỡ ảnh: `image_url` thành null, file bị xoá khỏi kho (bản đã cache có thể còn tối đa 1 ngày). Gọi lại không lỗi."
+_DELETE_NOTE = ("Chỉ xoá được khi chưa có gì trỏ tới: đơn (kể cả báo giá), phiếu nhập / xuất kho, hồ sơ đo, hiệu chuẩn, vị trí giấy đã đo, bản nháp studio đang mở; ngược lại `409 IN_USE {uses}` → hãy tắt (`is_active=false`). Ảnh của mục bị xoá khỏi kho sau khi commit. Ghi audit `CATALOG_*_DELETE` / `TEMPLATE_DELETE`.")
 
 
 # ---- papers --------------------------------------------------------------------------------------
@@ -130,6 +132,13 @@ def paper_image_remove(paper_id: int, svc: Svc, media: Media) -> PaperOut:
     return PaperOut.model_validate(svc.remove_image("paper", paper_id, media))
 
 
+@router.delete("/papers/{paper_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Xoá loại giấy thêm nhầm (chưa dùng ở đâu)",
+               description=_DELETE_NOTE, responses={409: {"model": ErrorOut, "description": "IN_USE"}})
+def delete_paper(paper_id: int, svc: Svc, media: Media) -> Response:
+    svc.delete_material("paper", paper_id, media)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/papers/{paper_id}/stock", response_model=PaperOut, summary="Điều chỉnh tồn kho giấy (ghi audit, có lý do)")
 def paper_stock(paper_id: int, body: StockIn, svc: Svc) -> PaperOut:
     return PaperOut.model_validate(svc.adjust_stock("paper", paper_id, body.mode, body.quantity, body.reason))
@@ -167,6 +176,13 @@ def pen_image_remove(pen_id: int, svc: Svc, media: Media) -> PenOut:
     return PenOut.model_validate(svc.remove_image("pen", pen_id, media))
 
 
+@router.delete("/pens/{pen_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Xoá loại bút thêm nhầm (cùng các màu mực của nó, khi chưa dùng ở đâu)",
+               description=_DELETE_NOTE, responses={409: {"model": ErrorOut, "description": "IN_USE"}})
+def delete_pen(pen_id: int, svc: Svc, media: Media) -> Response:
+    svc.delete_material("pen", pen_id, media)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/inks", response_model=list[InkOut], summary="Danh sách màu mực (lọc theo bút)")
 def inks(session: SessionDep, _: ManagerDep, pen_id: int | None = Query(default=None)) -> list[InkOut]:
     return [InkOut.model_validate(i) for i in CatalogRepository(session).all_inks(pen_id)]
@@ -192,6 +208,13 @@ def ink_image(ink_id: int, data: ImageBody, svc: Svc, media: Media) -> InkOut:
 @router.delete("/inks/{ink_id}/image", response_model=InkOut, summary="Gỡ ảnh của màu mực", description=_IMAGE_GONE)
 def ink_image_remove(ink_id: int, svc: Svc, media: Media) -> InkOut:
     return InkOut.model_validate(svc.remove_image("ink", ink_id, media))
+
+
+@router.delete("/inks/{ink_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Xoá màu mực thêm nhầm (chưa dùng ở đâu)",
+               description=_DELETE_NOTE, responses={409: {"model": ErrorOut, "description": "IN_USE"}})
+def delete_ink(ink_id: int, svc: Svc, media: Media) -> Response:
+    svc.delete_material("ink", ink_id, media)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/inks/{ink_id}/stock", response_model=InkOut, summary="Điều chỉnh tồn kho mực")
@@ -300,6 +323,13 @@ def create_template(body: TemplateIn, svc: Svc) -> TemplateAdminOut:
 @router.patch("/templates/{template_id}", response_model=TemplateAdminOut, summary="Sửa / bật-tắt mẫu chữ")
 def update_template(template_id: int, body: TemplatePatch, svc: Svc) -> TemplateAdminOut:
     return _template_out(svc.update_template(template_id, body.model_dump(exclude_unset=True)))
+
+
+@router.delete("/templates/{template_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Xoá mẫu chữ thêm nhầm (chưa đơn nào dùng)",
+               description=_DELETE_NOTE, responses={409: {"model": ErrorOut, "description": "IN_USE"}})
+def delete_template(template_id: int, svc: Svc, media: Media) -> Response:
+    svc.delete_template(template_id, media)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/styles", response_model=list[StyleOut], summary="FR-42 Bộ nét chờ duyệt (lọc theo trạng thái)")

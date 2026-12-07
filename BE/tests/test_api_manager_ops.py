@@ -308,3 +308,57 @@ def test_new_threshold_and_deposit_apply_to_new_quotations_only(client, cust, st
     old_plus10 = int((Decimal(old_q["computed_total"]) * Decimal("1.10") / 100).to_integral_value(rounding="ROUND_CEILING") * 100)
     r = client.put(f"{W}/quotations/{old_q['id']}/adjustment", headers=sh, json={"adjusted_total": old_plus10, "reason": "Khách quen"})
     assert r.status_code == 200 and r.json()["adjustment_status"] == "WITHIN_THRESHOLD"
+
+
+# ---- deleting a row added by mistake (owner, 2026-12-05) ------------------------------------------
+def test_a_material_nothing_uses_can_be_deleted_with_its_ledger_and_audit(client, mgr):
+    p = _paper(client, mgr, stock_qty=10)                       # opening stock = one ADJUST row in the ledger
+    pen = _pen(client, mgr, stock_qty=2)
+    ink = client.post(f"{M}/pens/{pen['id']}/inks", headers=mgr,
+                      json={"name": "Xanh", "hex_code": "#0000ff", "unit_price": 0, "stock_qty": 3}).json()
+    assert client.delete(f"{M}/papers/{p['id']}", headers=mgr).status_code == 204
+    assert client.delete(f"{M}/pens/{pen['id']}", headers=mgr).status_code == 204       # takes its ink with it
+    assert p["id"] not in [x["id"] for x in client.get(f"{M}/papers", headers=mgr).json()]
+    assert pen["id"] not in [x["id"] for x in client.get(f"{M}/pens", headers=mgr).json()]
+    assert ink["id"] not in [x["id"] for x in client.get(f"{M}/inks", headers=mgr).json()]
+    for kind, i in (("PAPER", p["id"]), ("PEN", pen["id"]), ("INK", ink["id"])):
+        assert _sql("select count(*) from stock_movements where item_kind=:k and item_id=:i", k=kind, i=i) == 0
+    assert _audit("CATALOG_PAPER_DELETE", p["id"]) == 1 and _audit("CATALOG_PEN_DELETE", pen["id"]) == 1
+    assert _audit("CATALOG_INK_DELETE", ink["id"]) == 1
+    assert client.delete(f"{M}/papers/{p['id']}", headers=mgr).status_code == 404        # gone, not "deleted again"
+
+
+def test_a_material_or_template_an_order_uses_is_refused_and_kept(client, mgr, cust, wcat):
+    from tests.test_api_workshop import _ot3
+    _ot3(client, cust, wcat)                 # the order uses wcat's paper, gel pen, its ink and the template
+    for path, table in ((f"papers/{wcat['paper']}", "paper_types"), (f"pens/{wcat['gel']}", "pen_types"),
+                        (f"inks/{wcat['gel_ink']}", "ink_colors"), (f"templates/{wcat['tpl']}", "templates")):
+        r = client.delete(f"{M}/{path}", headers=mgr)
+        assert r.status_code == 409 and _err(r) == "IN_USE", (path, r.text)
+        assert r.json()["error"]["details"]["uses"].get("orders", 0) >= 1, r.text
+        assert _sql(f"select count(*) from {table} where id=:i", i=int(path.rsplit("/", 1)[1])) == 1
+
+
+def test_a_goods_receipt_or_a_used_ink_blocks_deletion(client, mgr):
+    p = _paper(client, mgr, stock_qty=0)
+    r = client.post(f"{M}/stock/receipts", headers=mgr,
+                    json={"lines": [{"item_kind": "PAPER", "item_id": p["id"], "quantity": 5}]})
+    assert r.status_code == 201, r.text
+    r = client.delete(f"{M}/papers/{p['id']}", headers=mgr)
+    assert r.status_code == 409 and _err(r) == "IN_USE" and r.json()["error"]["details"]["uses"] == {"stock": 1}
+    pen = _pen(client, mgr, stock_qty=0)                          # a pen is kept while one of its inks is in a receipt
+    ink = client.post(f"{M}/pens/{pen['id']}/inks", headers=mgr,
+                      json={"name": "Do", "hex_code": "#ff0000", "unit_price": 0, "stock_qty": 0}).json()
+    assert client.post(f"{M}/stock/receipts", headers=mgr,
+                       json={"lines": [{"item_kind": "INK", "item_id": ink["id"], "quantity": 2}]}).status_code == 201
+    r = client.delete(f"{M}/pens/{pen['id']}", headers=mgr)
+    assert r.status_code == 409 and r.json()["error"]["details"]["uses"] == {"ink_stock": 1}
+
+
+def test_a_fresh_template_is_deleted_by_a_manager_only(client, mgr, staff):
+    t = client.post(f"{M}/templates", headers=mgr, json={"code": _tag() + "_t", "name": "Mau nham", "kind": "SINGLE_LINE_FONT",
+                                                         "font_uri": "hershey:scripts"}).json()
+    assert client.delete(f"{M}/templates/{t['id']}", headers=staff[0]).status_code == 403
+    assert client.delete(f"{M}/templates/{t['id']}", headers=mgr).status_code == 204
+    assert t["id"] not in [x["id"] for x in client.get(f"{M}/templates", headers=mgr).json()]
+    assert _audit("TEMPLATE_DELETE", t["id"]) == 1
