@@ -25,7 +25,7 @@ from app.repositories.catalog import CatalogRepository
 from app.services import handwriting_styles as styles_svc
 from app.repositories.ops import JobRepository, RobotRepository
 from app.domain import material_specs
-from app.services import audit, catalog_media, notifications
+from app.services import audit, catalog_media, notifications, paper_sheet
 from app.services.stock import Ledger
 from app.services.stroke_ai.outline_font import OUTLINE_PREFIX
 from app.services.stroke_ai.text_to_stroke import FONT_PREFIX, SUPPORTED_FONTS
@@ -182,8 +182,13 @@ class ManagerCatalogService:
 
     def update_paper(self, paper_id: int, changes: dict[str, Any]) -> PaperType:
         """0041: also the size class, orientation, measured size (or `clear_measured_size`) and the printed sheet's
-        measurements (`writing`, a value left out is kept). The measured size is checked against the class it ends up in."""
+        measurements (`writing`, a value left out is kept). The measured size is checked against the class it ends up in.
+
+        Owner 2026-12-06: the sheet (`PaperType.sheet`: the measured size, else the class lying as chosen) cannot change while
+        open orders are written on it (`409 PAPER_SHEET_IN_USE`, services/paper_sheet.py). The class alone may change while
+        the measured size stays: the robot writes the sheet, the class only files the paper."""
         row = self._locked(PaperType, paper_id, "Không tìm thấy loại giấy.")
+        sheet_before = row.sheet
         writing = changes.pop("writing", None)
         clear = changes.pop("clear_measured_size", False)
         fields = ("name", "gsm", "surface", "size", "orientation", "sheet_width_mm", "sheet_height_mm", "unit_price", "is_active",
@@ -198,6 +203,7 @@ class ManagerCatalogService:
             new.update({"sheet_width_mm": None, "sheet_height_mm": None})
             row.sheet_width_mm = row.sheet_height_mm = None
         self._sheet_after(row.size, row.orientation, row.sheet_width_mm, row.sheet_height_mm)
+        paper_sheet.require_sheet_free(self.session, row, sheet_before, row.sheet)
         filled = self._put_writing(row, writing)
         if filled:
             new["writing"] = filled

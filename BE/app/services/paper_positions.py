@@ -283,6 +283,9 @@ class PaperPositionService:
         else:
             orient = getattr(paper.orientation, "value", paper.orientation) or "PORTRAIT"
             sheet = sheet_key(*nominal_mm(paper.size, orient))
+        # owner 2026-12-06: the sheet itself cannot change while open orders are written on it (the margins and ruling can)
+        from app.services.paper_sheet import require_sheet_free    # late: this module is imported by the catalogue service
+        require_sheet_free(self.session, paper, paper.sheet, sheet)
         width, height = sheet_mm(sheet)
 
         vals = {k: area.get(k) for k in AREA_SPECS}
