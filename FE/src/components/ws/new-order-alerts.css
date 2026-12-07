@@ -25,4 +25,13 @@
 .nwo :focus-visible{outline:2px solid var(--nwo-acc);outline-offset:2px}
 @keyframes nwo-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.nwo-card{animation:none}}
-@media(max-width:560px){.nwo{top:auto;bottom:96px}}
+/* A phone: a slim strip above the chat button, so the page stays readable. The desktop-alert offer is left out there: a
+   phone browser does not show background notifications for a web page that is not installed. */
+@media(max-width:560px){
+  .nwo{top:auto;bottom:88px;right:12px;width:calc(100vw - 24px);gap:8px}
+  .nwo-card{gap:10px;padding:8px 32px 8px 8px}
+  .nwo-icon{width:30px;height:30px}
+  .nwo-text b{font-size:13px}
+  .nwo-open{padding:7px 10px;font-size:12px}
+  .nwo-allow{display:none}
+}

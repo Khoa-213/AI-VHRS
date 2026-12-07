@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # Optional regex for dynamic origins such as Vercel preview URLs:
     # https://ai-vhrs-fe-[a-z0-9-]+-<team>\.vercel\.app . Keep it as narrow as possible.
     cors_origin_regex: str | None = None
+    # 2026-12-06: error reports to Sentry (core/monitoring.py). The DSN of the project's FastAPI project; empty = off.
+    sentry_dsn: str | None = None
+    sentry_environment: str = "production"
     # Swagger UI / ReDoc / openapi.json. Turn off in production.
     enable_docs: bool = True
     rate_limit_enabled: bool = True

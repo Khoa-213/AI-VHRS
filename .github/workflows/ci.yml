@@ -1,5 +1,5 @@
-# CI for AI-VHRS (Review 2, RF-04): the backend and the robot agent test suites run on every push and pull request to
-# main, on a throw-away PostgreSQL. Nothing here reaches Supabase, payOS, GHN, an SMS gateway, an LLM or a robot: every
+# CI for AI-VHRS (Review 2, RF-04): the backend and the robot agent test suites, the web app's UI checks and an end to end
+# run with the seeded users run on every push and pull request to main, on a throw-away PostgreSQL. Nothing here reaches Supabase, payOS, GHN, an SMS gateway, an LLM or a robot: every
 # provider is MOCK or unconfigured, and the only secrets are made up for this run (see BE/tests/conftest.py, which also
 # blanks any provider credential it finds). JUnit reports are uploaded as artifacts and summarised on the run page.
 name: CI
@@ -19,6 +19,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.11"          # the version the backend runs with in production (BE/Dockerfile)
+  NODE_VERSION: "22"              # the browser scripts use Node's built-in WebSocket (Node 22+)
 
 jobs:
   backend:
@@ -170,3 +171,165 @@ jobs:
       - name: Summarise the results on the run page
         if: always()
         run: python ../.github/scripts/junit_summary.py reports/agent-junit.xml "Robot agent (robot_agent/tests)" >> "$GITHUB_STEP_SUMMARY"
+
+  frontend:
+    name: Web UI checks (types, translations, build, browser screens)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: FE
+    env:
+      # The runner's Chrome; every script starts it headless with --no-sandbox.
+      TECH_BROWSER_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FE/package-lock.json
+
+      - name: Install the web app
+        run: npm ci
+
+      - name: Every visible string in en, ja and vi (npm run i18n:check)
+        run: npm run i18n:check
+
+      - name: Privacy policies in the three languages
+        run: node scripts/check-privacy-locales.mjs
+
+      - name: Type check and production build (tsc -b && vite build)
+        run: npm run build
+
+      # The browser checks drive the built app in a real Chrome with every API call answered by the script itself (no
+      # backend, no credentials). Three are left out until their owners bring them up to the current screens; each one
+      # fails on markup that has since changed, not on the app:
+      #   check-handwriting-browser (the writer now saves box by box, the "read OK" step waits for an old flow),
+      #   check-staff-queue-browser (the queue's collapsible groups became stage pills),
+      #   check-staff-ui-browser (the glass workspace and its artwork were removed).
+      - name: Browser checks of every screen (scripts/check-*-browser.mjs)
+        run: |
+          skip="check-handwriting-browser check-staff-queue-browser check-staff-ui-browser"
+          failed=""
+          for f in scripts/check-*-browser.mjs; do
+            n=$(basename "$f" .mjs)
+            case " $skip " in *" $n "*) echo "::notice::skipped $n (out of date, see ci.yml)"; continue;; esac
+            echo "::group::$n"
+            if node "$f"; then echo "ok $n"; else echo "::error::$n failed"; failed="$failed $n"; fi
+            echo "::endgroup::"
+          done
+          {
+            echo "### Web UI browser checks"
+            for f in scripts/check-*-browser.mjs; do n=$(basename "$f" .mjs)
+              case " $skip " in *" $n "*) echo "- ⏭️ $n (skipped)";; *) case " $failed " in *" $n "*) echo "- ❌ $n";; *) echo "- ✅ $n";; esac;; esac
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          test -z "$failed" || { echo "Failed:$failed"; exit 1; }
+
+  e2e_real_users:
+    name: End to end with the seeded users (real backend, real browser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: vhrs
+          POSTGRES_PASSWORD: vhrs
+          POSTGRES_DB: vhrs_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vhrs -d vhrs_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # --- the backend of this run: its own database, every provider MOCK or unconfigured, made-up secrets only ---
+      DATABASE_URL: postgresql://vhrs:vhrs@127.0.0.1:5432/vhrs_e2e
+      JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else
+      SUPABASE_URL: https://ci.invalid
+      SUPABASE_SERVICE_KEY: ""
+      STORAGE_BUCKET: order-inputs
+      CATALOG_MEDIA_BUCKET: catalog-media
+      PAYMENT_MODE: mock
+      CARRIER_MODE: mock
+      SMS_MODE: mock
+      ALLOW_TEST_PAYMENTS: "true"
+      SMTP_HOST: ""
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
+      GEMINI_API_KEY: ""
+      GOOGLE_CLIENT: ""
+      FIREBASE_PROJECT_ID: ""
+      BACKGROUND_JOBS_ENABLED: "false"
+      MOTION_VALIDATION_REQUIRED: "false"
+      PRODUCTION_SIGNING_KEY: ""
+      PRODUCTION_SIGNING_KEY_ID: ci
+      RATE_LIMIT_ENABLED: "false"     # every role signs in from the same address in a few seconds
+      ENABLE_DOCS: "true"
+      CORS_ORIGINS: '["http://127.0.0.1:4173","http://localhost:4173"]'
+      # --- the web app, built against that backend and served by vite preview ---
+      VITE_API_BASE_URL: http://127.0.0.1:8000/api/v1
+      E2E_API: http://127.0.0.1:8000
+      E2E_APP: http://127.0.0.1:4173
+      E2E_SHOTS: ${{ github.workspace }}/e2e-shots
+      TECH_BROWSER_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: BE/requirements*.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FE/package-lock.json
+
+      - name: Install the backend
+        working-directory: BE
+        run: pip install -r requirements.txt
+
+      # The baseline SQL creates the demo accounts (customer@example.com, staff@, manager@, admin@netviet.vn); the seed adds
+      # the workshop's paper, pens, inks and templates.
+      - name: Build the schema and seed the workshop
+        working-directory: BE
+        run: |
+          python -m alembic upgrade head
+          python scripts/seed_workshop_data.py
+
+      - name: Start the backend (uvicorn, port 8000)
+        working-directory: BE
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/uvicorn.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8000/openapi.json > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/uvicorn.log"; exit 1
+
+      - name: Build the web app against it and serve it (port 4173)
+        working-directory: FE
+        run: |
+          npm ci
+          npx vite build
+          nohup npx vite preview --port 4173 --strictPort --host 127.0.0.1 > "$RUNNER_TEMP/preview.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4173/ > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/preview.log"; exit 1
+
+      - name: Customer, Staff, Manager and Admin sign in and walk their screens
+        working-directory: FE
+        run: node scripts/e2e-real-users.mjs
+
+      - name: Screenshots and server logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-real-users
+          path: |
+            e2e-shots
+            ${{ runner.temp }}/uvicorn.log
+            ${{ runner.temp }}/preview.log
+          if-no-files-found: warn

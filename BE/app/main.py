@@ -63,6 +63,11 @@ TAGS = [
 
 _settings = get_settings()
 
+if "pytest" not in sys.modules:
+    # Before the app is built, so the FastAPI integration sees it. Off without SENTRY_DSN (core/monitoring.py).
+    from app.core.monitoring import start_monitoring
+    start_monitoring(_settings.sentry_dsn, _settings.sentry_environment)
+
 
 async def _jobs_loop() -> None:
     """Phase 5a: run the background jobs every `interval` seconds (first run a minute after start). Errors never stop it.

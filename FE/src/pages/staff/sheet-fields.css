@@ -5,7 +5,9 @@
 .sh-fields .sd-sub{margin:0}
 .sh-orient{display:inline-flex;align-self:flex-start}
 .sh-x{align-self:flex-end;padding-bottom:12px;color:var(--ink3)}
-.sh-draw{flex:0 0 132px;display:flex;flex-direction:column;align-items:center;gap:6px;margin:0}
+.sh-face{flex:0 0 200px;display:flex;flex-direction:column;gap:6px;min-width:0;text-align:center}
+.sh-face .sd-sub{margin:0}
+.sh-draw{display:flex;flex-direction:column;align-items:center;gap:6px;margin:0}
 .sh-draw svg{display:block;width:120px;height:150px}
 .sh-draw figcaption{font-size:12px;color:var(--ink3)}
 .sh-sheet{fill:#fbfaf5;stroke:var(--line-strong);stroke-width:1;vector-effect:non-scaling-stroke}
@@ -15,4 +17,4 @@
 .mt-sheet-now b{font-weight:600}
 .sh-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--field);color:var(--ink2);font-size:12px;font-weight:600}
 .sh-tag.warn{background:color-mix(in srgb,var(--warn,#f59e0b) 18%,transparent);color:var(--ink)}
-@media (max-width:640px){.sh-draw{flex-basis:100%}}
+@media (max-width:640px){.sh-face{flex-basis:100%}}

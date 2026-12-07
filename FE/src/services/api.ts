@@ -94,7 +94,8 @@ interface Options {
 
 async function send(path: string, { method = 'GET', body, auth = true, token }: Options): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // A Blob is sent as it is (a catalog picture is the request body itself); everything else goes as JSON.
+  if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? body.type : 'application/json'
   const bearer = token ?? (auth ? getTokens()?.access : undefined)
   if (bearer) headers.Authorization = `Bearer ${bearer}`
 
@@ -104,7 +105,7 @@ async function send(path: string, { method = 'GET', body, auth = true, token }: 
     return await fetch(API_BASE + path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
       signal: ctrl.signal,
     })
   } catch (e) {

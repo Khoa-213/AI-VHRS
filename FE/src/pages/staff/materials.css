@@ -1,0 +1,84 @@
+/* Catalog > Materials (Materials.tsx) and Stock (Stock.tsx): read-only item, the one-draft editor with its save bar,
+   the confirm dialogs, and the stock rows opened from another screen. Theme tokens only, so the Staff dark theme follows. */
+.ws{--mt-bad:#b42318;--mt-bad-soft:color-mix(in srgb,#b42318 10%,transparent)}
+
+/* read only */
+.ws .mt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ws .mt-state{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--ink3)}
+.ws .mt-state.on{box-shadow:none;background:var(--acc-soft);color:var(--acc)}
+.ws .mt-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ws .mt-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;box-shadow:inset 0 0 0 1.5px var(--line);font-size:13px;font-weight:600;color:var(--ink)}
+.ws .mt-chip.off{opacity:.55}
+.ws .mt-chip .mt-dots{margin:0}
+.ws .mt-swatch{width:16px;height:16px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18)}
+.ws .mt-note{margin:0;font-size:13px;color:var(--ink3)}
+
+/* editor: a changed field or section keeps a strong edge until it is saved */
+.ws .mt-chg .vh-input,.ws .mt-chg .vh-select{box-shadow:0 0 0 1.5px var(--acc)}
+.ws .mt-sect-chg>h4::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:var(--acc);vertical-align:middle}
+.ws .mt-inks>li.mt-chg-row{box-shadow:inset 0 0 0 1.5px var(--acc-mid)}
+.ws .mt-inks>li.mt-new-ink{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line)}
+.ws .mt-inks>li.mt-gone{opacity:.5}
+.ws .mt-inks>li.mt-gone .mt-ink-input{text-decoration:line-through}
+.ws .mt-ink-input{flex:1 1 160px;min-width:0;height:36px}
+.ws .mt-todo{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--ink2)}
+.ws .mt-todo li{display:flex;align-items:center;gap:8px}
+.ws .mt-todo i{width:20px;height:20px;flex:none;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:800;background:var(--field)}
+.ws .mt-todo li.done i{background:var(--acc);color:var(--card,#fff)}
+.ws .mt-bar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:4px -4px -4px;padding:12px 14px;border-radius:16px;background:var(--card,#fff);box-shadow:0 -1px 0 var(--line),0 -10px 24px -18px rgba(0,0,0,.35)}
+.ws .mt-bar-msg{flex:1 1 220px;font-size:13px;font-weight:600;color:var(--ink2)}
+
+/* danger buttons: quiet in a row, filled in the dialog */
+.ws .mt-btn-quiet-danger{color:var(--mt-bad)}
+.ws .mt-btn-danger{background:var(--mt-bad);color:#fff;border:none}
+.ws .mt-btn-danger:disabled{opacity:.4;cursor:not-allowed}
+
+/* dialogs */
+.ws .mt-scrim{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:16px;background:rgba(10,14,22,.45)}
+.ws .mt-dlg{width:100%;max-width:480px;max-height:calc(100vh - 32px);overflow:auto;display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:22px;background:var(--card,#fff);color:var(--ink);box-shadow:0 24px 60px -20px rgba(0,0,0,.5)}
+.ws .mt-dlg h3{margin:0;font-size:18px;font-weight:600}
+.ws .mt-dlg-body{display:flex;flex-direction:column;gap:10px;font-size:14px;color:var(--ink2)}
+.ws .mt-dlg-body p{margin:0}
+.ws .mt-dlg-body ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.ws .mt-dlg-acts{justify-content:flex-end}
+
+/* stock rows */
+.ws .sk tr.sk-off{opacity:.55}
+.ws .sk tr.sk-focus>*{background:var(--acc-soft)}
+.ws .sk td.sk-acts{white-space:nowrap}
+.ws .sk td.sk-acts .vh-btn+.vh-btn{margin-left:6px}
+.ws .sk tr.sk-adjust>td{background:var(--field)}
+
+/* a count: two linked boxes, the result before saving, reasons as chips */
+.ws .sk-count{display:flex;flex-direction:column;gap:12px;padding:4px 0}
+.ws .sk-count .vh-label{min-width:0}
+.ws .sk-num{width:150px;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.ws .sk-result{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px;color:var(--ink3)}
+.ws .sk-big{font-size:22px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.ws .sk-delta{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;font-variant-numeric:tabular-nums}
+.ws .sk-delta.up{background:var(--acc-soft);color:var(--acc)}
+.ws .sk-delta.down{background:var(--mt-bad-soft);color:var(--mt-bad)}
+.ws .sk-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ws .sk-chip{height:32px;padding:0 12px;border:none;border-radius:999px;box-shadow:inset 0 0 0 1.5px var(--line);background:var(--card,#fff);color:var(--ink2);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.ws .sk-chip.on{background:var(--ink);color:var(--card,#fff);box-shadow:none}
+
+/* paper pictures: the product photo beside the fields, the sheet picture on the sheet drawing */
+.ws .mt-top{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:flex-start}
+.ws .mt-top>.mt-top-fields{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.ws .mt-photo{flex:0 0 200px;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--ink2)}
+.ws .mt-photo .sd-sub{margin:0;font-weight:400}
+.ws .pd{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.ws .pd-frame{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;border:1.5px dashed var(--line-strong);border-radius:14px;background:var(--field);color:var(--ink2);font-size:13px;text-align:center;cursor:pointer;overflow:hidden}
+.ws .pd-frame:hover{border-color:var(--ink3)}
+.ws .pd-frame:focus-within{outline:2px solid var(--staff-focus,var(--acc));outline-offset:2px}
+.ws .pd-frame small{font-weight:400;color:var(--ink3);padding:0 10px}
+.ws .pd-input{position:absolute;width:1px;height:1px;opacity:0}
+.ws .mt-drop{width:200px;height:200px}
+.ws .mt-drop.has{border-style:solid;border-color:var(--line)}
+.ws .mt-drop img{width:100%;height:100%;object-fit:cover}
+.ws .pd-over{position:absolute;left:8px;right:8px;bottom:8px;padding:6px;border-radius:999px;background:rgba(10,14,22,.7);color:#fff;font-weight:600}
+.ws .sh-drop{padding:10px 8px}
+.ws .pd-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;align-items:center}
+.ws .mt-shots{display:flex;flex-wrap:wrap;gap:16px}
+.ws .mt-shots figure{margin:0;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--ink3)}
+.ws .mt-shots img{height:120px;width:auto;max-width:220px;object-fit:cover;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);border:1px solid var(--line)}
