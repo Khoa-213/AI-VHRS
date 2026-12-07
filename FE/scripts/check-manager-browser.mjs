@@ -179,7 +179,7 @@ try {
   const asRole = (role) => command('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('aivhrs-auth',JSON.stringify({access:'test-only',refresh:'test-only'}));localStorage.setItem('aivhrs-user',JSON.stringify({id:4,name:'Manager Thử',role:'staff',apiRole:'${role}'}));if(!localStorage.getItem('aivhrs-lang'))localStorage.setItem('aivhrs-lang','en');` })
   let script = (await asRole('MANAGER')).identifier
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${(await evaluate('document.body.innerText')).slice(0, 500)}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${(await evaluate('document.body.innerText')).slice(0, 500)}`) }
   const go = async (route, ready = '.ws-manager .hd h1') => { await command('Page.navigate', { url: `http://127.0.0.1:${port}${route}` }); await wait(`!!document.querySelector(${JSON.stringify(ready)})`, `${route} ready`) }
   const shot = async (name) => {
     if (!shots) return

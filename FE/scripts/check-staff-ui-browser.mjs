@@ -97,7 +97,7 @@ try {
   await command('Fetch.enable', { patterns:[{urlPattern:'*'}] })
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`if(!localStorage.getItem('aivhrs-auth')){localStorage.setItem('aivhrs-auth',JSON.stringify({access:'test-only',refresh:'test-only'}));localStorage.setItem('aivhrs-user',JSON.stringify({id:17,name:'Browser Test',role:'staff',apiRole:'STAFF'}));}if(!localStorage.getItem('aivhrs-lang'))localStorage.setItem('aivhrs-lang','en');`})
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}`) }
 
 
   const goto = async(path) => {await command('Page.navigate',{url:`http://127.0.0.1:${port}${path}`});await wait(`!!document.querySelector('.ws')`,'shell');await sleep(300)}

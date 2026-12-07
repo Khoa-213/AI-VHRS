@@ -94,7 +94,7 @@ try {
   await command('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('aivhrs-lang', localStorage.getItem('aivhrs-lang') || 'en')` })
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value }
-  const wait = async (expression, label) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${errors.join('\n')}\n${log.slice(-12).join('\n')}\n${await evaluate('document.querySelector(".entry-login")?.innerText ?? document.body.innerText')}`) }
+  const wait = async (expression, label) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression).catch(() => false)) return; await sleep(100) } throw new Error(`Timed out: ${label}\n${errors.join('\n')}\n${log.slice(-12).join('\n')}\n${await evaluate('document.querySelector(".entry-login")?.innerText ?? document.body.innerText')}`) }
   const shot = async (name) => { const r = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); const f = join(scratch, name); await writeFile(f, Buffer.from(r.data, 'base64')); console.log('Screenshot: ' + f) }
   const panel = () => evaluate(`document.querySelector('.entry-login-panel')?.innerText ?? ''`)
   const title = () => evaluate(`document.querySelector('#entry-login-title')?.innerText ?? ''`)
