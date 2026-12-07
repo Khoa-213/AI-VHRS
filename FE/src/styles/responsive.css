@@ -21,10 +21,10 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 .ws .ad-diff{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
 
 @media(max-width:1280px){
-  .lp-header-inner{display:flex;flex-wrap:wrap;row-gap:10px}
-  .lp-header-inner>.lp-actions{margin-left:auto}
-  .lp-nav{order:3;width:100%;min-width:0;overflow-x:auto;justify-content:safe center;scrollbar-width:thin}
-  .lp-nav>a,.lp-nav-group{flex-shrink:0}
+  /* The landing header stays on one row down to 1100 px (2026-12-08: two rows made a tall frosted band over the page on
+     scroll). The logo and the tools keep their width; the links sit in the middle of the room left between them. */
+  .lp-header-inner{grid-template-columns:auto minmax(0,1fr) auto}
+  .lp-header-inner>.lp-nav{justify-self:center}
   .vh-header-inner{flex-wrap:wrap;gap:8px 16px}
   .vh-actions{margin-left:auto}
   .vh-nav{order:3;flex-basis:100%;flex-wrap:nowrap;justify-content:safe center;overflow-x:auto;scrollbar-width:thin}
