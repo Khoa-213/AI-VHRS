@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowCounterClockwise, DeviceTablet, PencilSimple, Play, Waveform } from '@phosphor-icons/react'
 import { ORDER_HREF } from '../../../constants'
 import Reveal from '../../../components/ui/Reveal'
@@ -13,9 +13,9 @@ import { LEARNED_PHRASES, SAMPLE_GLYPHS, TEMPLATE_SAMPLE, type Strokes } from '.
  * visitor's cursor sweeps the colour over their part (`[[...]]` in `lp.modes.title`); the AI's cursor runs a highlighter over
  * its part (`{{...}}`), so the two ideas never look alike. Accents above and below the letters stay whole: every painted
  * layer reaches past the line box.
- * Under it the five ways, one at a time, in one screen like the hero and the FR3 section (2026-12-07; the bento of five
- * cards was two screens tall): a numbered list on the left, the chosen way open with its copy and link, and on the right a
- * stage with its scene (white pieces of interface on the page, black marks). The learned handwriting (order type OT-2) is
+ * Under it the five ways as numbered columns side by side, in one screen like the hero and the FR3 section (owner
+ * 2026-12-08, after a reference): the open column is in the other colour of the page and shows its scene, copy and link;
+ * the closed ones show their number, their name and a cut of their scene. The learned handwriting (order type OT-2) is
  * told in two ways, its two moments: the first time the visitor fills in a sample sheet and the AI learns it; every time
  * after, a new message writes itself in that hand. Then typed text with a template, a photo of handwriting, a tablet.
  * Every letter of handwriting is the robot's own strokes (`learnedStrokes.ts`), never a web font.
@@ -233,10 +233,15 @@ const MODES: { kind: Kind; href: string; wide?: boolean }[] = [
   { kind: 'upload', href: `${ORDER_HREF}#mode=upload` },
   { kind: 'draw', href: `${ORDER_HREF}#mode=draw` },
 ]
-/** Each scene is laid out at this size and scaled to the stage, so the stage can be any size and the scene stays whole. */
+/** Each scene is laid out at this size and scaled to the row, the same scale open or closed, so opening a column only
+ *  uncovers more of it and nothing jumps. */
 const SCENE = { wide: [600, 400], narrow: [380, 400] } as const
-/** How long one way stays on before the next one comes, while nobody touches the section. */
-const TURN_MS = 7000
+/** How much wider the open column is than a closed one. */
+const GROW = 2.6
+/** Room the number at the top and the words at the foot take in a column (px), the scene gets the rest. */
+const TOP = 64
+const FOOT = 176
+const GAP = 12
 
 function Scene({ kind, on }: { kind: Kind; on: boolean }) {
   if (kind === 'learn') return <FirstArt />
@@ -244,23 +249,6 @@ function Scene({ kind, on }: { kind: Kind; on: boolean }) {
   if (kind === 'text') return <TextArt />
   if (kind === 'upload') return <UploadArt />
   return <DrawArt />
-}
-
-/** Scales the scene's fixed design box to the stage it sits in (never above 1.25, so small text stays crisp). */
-function useFit(w: number, h: number) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(1)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => {
-      const { width, height } = e.contentRect
-      setScale(Math.max(0.4, Math.min(width / w, height / h, 1.25)))
-    })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [w, h])
-  return { ref, scale }
 }
 
 export default function Modes() {
@@ -273,28 +261,6 @@ export default function Modes() {
   const again = () => {
     if (performance.now() - last.current > 2600) setRound((r) => r + 1)
   }
-
-  // One way at a time (owner 2026-12-07: the five cards made the section two screens tall). The ways take turns on their
-  // own while the section is in view; pointing at it or focusing in it holds the turn, and a pick by the visitor stops the
-  // turns for good. Reduced motion: no turns.
-  const [active, setActive] = useState(0)
-  const [hold, setHold] = useState(false)
-  const [picked, setPicked] = useState(false)
-  const [inView, setInView] = useState(false)
-  const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const turning = seen && inView && !hold && !picked && !still
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting), { threshold: 0.4 })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [ref])
-  useEffect(() => {
-    if (!turning) return
-    const id = window.setTimeout(() => setActive((i) => (i + 1) % MODES.length), TURN_MS)
-    return () => window.clearTimeout(id)
-  }, [turning, active])
 
   // The site header floats over the page on wide screens and grows to two rows on some widths: the section keeps its
   // heading clear of it by its real height (0 when the header scrolls with the page).
@@ -310,9 +276,43 @@ export default function Modes() {
     return () => { ro.disconnect(); window.removeEventListener('resize', put) }
   }, [ref])
 
-  const mode = MODES[active]
-  const [w, h] = mode.wide ? SCENE.wide : SCENE.narrow
-  const { ref: stageRef, scale } = useFit(w, h)
+  // Columns side by side, one open (owner 2026-12-08, after a reference of numbered columns with a cut picture in each):
+  // the column under the pointer, or focused, or tapped, opens and turns to the other colour of the page (black on the light
+  // page, white on the dark one), lifts a little, and its scene comes up in full colour and plays again. The last one opened
+  // stays open. Widths and the scene's scale are worked out from the row's size, so the words keep their lines while a
+  // column opens.
+  const [active, setActive] = useState(0)
+  const [plays, setPlays] = useState(0)
+  const open = (i: number) => {
+    if (i === active) return
+    setActive(i)
+    setPlays((n) => n + 1)
+  }
+  // A column opens when the pointer rests on it for a moment, so sweeping across the row does not open each one in turn.
+  const intent = useRef(0)
+  const rest = (i: number) => {
+    window.clearTimeout(intent.current)
+    intent.current = window.setTimeout(() => open(i), 110)
+  }
+  useEffect(() => () => window.clearTimeout(intent.current), [])
+  const rowRef = useRef<HTMLOListElement>(null)
+  useLayoutEffect(() => {
+    const row = rowRef.current
+    if (!row) return
+    const put = () => {
+      const { width, height } = row.getBoundingClientRect()
+      const stacked = window.matchMedia('(max-width:900px)').matches
+      const col = (width - GAP * (MODES.length - 1)) / (MODES.length - 1 + GROW)
+      const fit = stacked ? Math.min(0.8, (width - 32) / SCENE.wide[0]) : Math.max(0.4, Math.min((height - TOP - FOOT) / SCENE.wide[1], (col * GROW - 24) / SCENE.wide[0], 1.1))
+      row.style.setProperty('--col', `${col}px`)
+      row.style.setProperty('--col-on', `${col * GROW}px`)
+      row.style.setProperty('--fit', String(fit))
+    }
+    const ro = new ResizeObserver(put)
+    ro.observe(row)
+    put()
+    return () => ro.disconnect()
+  }, [])
 
   return (
     <section id="modes" ref={ref} className="lp-modes" data-on={seen || undefined}>
@@ -324,48 +324,46 @@ export default function Modes() {
           <p className="lp-modes-lede">{t('lp.modes.lede')}</p>
         </Reveal>
 
-        <Reveal className="lp-md-wrap" delay={0.15} dur=".8s">
-        <div
-          className="lp-md"
-          onPointerEnter={() => setHold(true)}
-          onPointerLeave={() => setHold(false)}
-          onFocus={() => setHold(true)}
-          onBlur={(e: FocusEvent<HTMLDivElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold(false) }}
-        >
-          <ol className="lp-md-list">
+        <Reveal className="lp-ac-wrap" delay={0.15} dur=".8s">
+          <ol ref={rowRef} className="lp-ac" style={{ ['--grow' as string]: GROW }}>
             {MODES.map((m, i) => {
               const on = i === active
+              const [w, h] = m.wide ? SCENE.wide : SCENE.narrow
               return (
-                <li key={m.kind} className={`lp-md-item${on ? ' lp-md-item--on' : ''}`}>
-                  <button
-                    type="button"
-                    className="lp-md-pick"
-                    aria-expanded={on}
-                    aria-controls={`lp-md-${m.kind}`}
-                    onClick={() => { setActive(i); setPicked(true) }}
-                  >
-                    <span className="lp-md-num">{String(i + 1).padStart(2, '0')}</span>
-                    <span className="lp-md-title">{t(`lp.mode.${m.kind}.title`)}</span>
-                  </button>
-                  <div id={`lp-md-${m.kind}`} className="lp-md-more" hidden={!on}>
-                    <p>{t(`lp.mode.${m.kind}.copy`)}</p>
-                    <a className="lp-cta-btn lp-md-go" href={m.href}>{t(`lp.mode.${m.kind}.link`)}</a>
+                <li
+                  key={m.kind}
+                  className={`lp-ac-item${on ? ' lp-ac-item--on' : ''}`}
+                  onPointerEnter={(e) => { if (e.pointerType === 'mouse') rest(i) }}
+                  onPointerLeave={() => window.clearTimeout(intent.current)}
+                  onClick={() => open(i)}
+                >
+                  <div className="lp-ac-top">
+                    <span className="lp-ac-rule" aria-hidden="true" />
+                    <span className="lp-ac-num">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="lp-bn-flag lp-ac-tag" aria-hidden="true">{t(`lp.mode.${m.kind}.tag`)}</span>
                   </div>
-                  {on && <span key={`${active}-${turning}`} className={`lp-md-time${turning ? ' lp-md-time--run' : ''}`} style={{ ['--turn' as string]: `${TURN_MS}ms` }} aria-hidden="true" />}
+                  <div className="lp-ac-art" aria-hidden="true">
+                    <div key={on ? `on-${plays}` : 'off'} className="lp-ac-scene" style={{ width: w, height: h }}>
+                      <Scene kind={m.kind} on={on} />
+                    </div>
+                  </div>
+                  <div className="lp-ac-foot">
+                    <h3 className="lp-ac-title">
+                      <button type="button" className="lp-ac-pick" aria-expanded={on} aria-controls={`lp-ac-${m.kind}`} onFocus={() => open(i)}>
+                        {t(`lp.mode.${m.kind}.title`)}
+                      </button>
+                    </h3>
+                    <div id={`lp-ac-${m.kind}`} className="lp-ac-more" inert={!on}>
+                      <div>
+                        <p>{t(`lp.mode.${m.kind}.copy`)}</p>
+                        <a className="lp-ac-go" href={m.href}>{t(`lp.mode.${m.kind}.link`)}</a>
+                      </div>
+                    </div>
+                  </div>
                 </li>
               )
             })}
           </ol>
-
-          <div className={`lp-md-stage lp-md-stage--${mode.kind}`} aria-hidden="true">
-            <span className="lp-bn-flag lp-md-flag">{t(`lp.mode.${mode.kind}.tag`)}</span>
-            <div ref={stageRef} className="lp-md-room">
-              <div key={mode.kind} className="lp-md-scene" style={{ width: w, height: h, ['--fit' as string]: scale }}>
-                <Scene kind={mode.kind} on={turning || picked || hold} />
-              </div>
-            </div>
-          </div>
-        </div>
         </Reveal>
       </div>
     </section>
