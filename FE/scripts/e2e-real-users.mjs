@@ -50,9 +50,13 @@ async function openBrowser() {
   const dir = await mkdtemp(join(tmpdir(), 'vhrs-e2e-'))
   const browser = spawn(browserPath, ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${dir}`, 'about:blank'], { stdio: 'ignore' })
+  // A cold Chrome on a shared CI runner can take more than 10 s to write DevToolsActivePort: wait up to 30 s, the same as
+  // the check-*-browser scripts, and stop at once with its exit code if it quit instead.
+  let exited = null
+  browser.once('exit', (code, signal) => { exited = signal ?? code })
   let debugPort
-  for (let n = 0; n < 100 && !debugPort; n++) { try { debugPort = Number((await readFile(join(dir, 'DevToolsActivePort'), 'utf8')).split('\n')[0]) } catch { await sleep(100) } }
-  assert.ok(debugPort, 'Browser did not expose a debugging port')
+  for (let n = 0; n < 300 && !debugPort && exited === null; n++) { try { debugPort = Number((await readFile(join(dir, 'DevToolsActivePort'), 'utf8')).split('\n')[0]) } catch { await sleep(100) } }
+  assert.ok(debugPort, exited === null ? 'Browser did not expose a debugging port within 30 s' : `Browser exited (${exited}) before exposing a debugging port`)
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   const ws = new WebSocket(targets.find((v) => v.type === 'page').webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })

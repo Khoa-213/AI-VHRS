@@ -467,6 +467,42 @@ export const deleteInput = (orderId: number, inputId: number) => api(`/orders/${
 
 export const ACCEPTED_UPLOADS = ['image/jpeg', 'image/png', 'application/pdf']
 export const MAX_UPLOAD_MB = 20
+/** What the file pickers offer: any photo (turned into JPEG by `prepareUpload` when needed) and PDF. */
+export const UPLOAD_PICKER_ACCEPT = 'image/*,.heic,.heif,application/pdf'
+
+/** The real type from the first bytes, the way the server checks it; null when it is not JPEG, PNG or PDF. */
+async function sniffUpload(file: Blob): Promise<string | null> {
+  const b = new Uint8Array(await file.slice(0, 8).arrayBuffer())
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v)) return 'image/png'
+  if (String.fromCharCode(...b.slice(0, 5)) === '%PDF-') return 'application/pdf'
+  return null
+}
+
+/**
+ * The server takes only real JPEG, PNG or PDF. A JPEG or PNG with a wrong or missing type gets the right one; a photo in
+ * another format the browser can open (WEBP, GIF, BMP, AVIF, HEIC in Safari) is redrawn as JPEG. Null when it is neither.
+ */
+export async function prepareUpload(file: File): Promise<File | null> {
+  const real = await sniffUpload(file)
+  if (real) return real === file.type ? file : new File([file], file.name, { type: real })
+  try {
+    const bmp = await createImageBitmap(file)
+    const canvas = document.createElement('canvas')
+    canvas.width = bmp.width
+    canvas.height = bmp.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#fff'                                   // JPEG has no transparency: paper white under it
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(bmp, 0, 0)
+    bmp.close()
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.92))
+    return blob ? new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, { type: 'image/jpeg' }) : null
+  } catch {
+    return null
+  }
+}
 
 /** Whether the AI check of photos is on, and the sentence shown with the box above the upload area (7z-22). */
 export interface AiPhotoCheckInfo { available: boolean; consentText: string }
@@ -843,6 +879,7 @@ const ERROR_KEYS: Record<string, string> = {
   // 7z-16: paper sheet, pen preset, password, announcements
   SHEET_SIZE_NOT_IN_CLASS: 'err.sheetNotInClass',
   SHEET_LARGER_THAN_SIZE: 'err.sheetNotInClass',
+  PAPER_SHEET_IN_USE: 'err.paperSheetInUse',
   MARGINS_TOO_LARGE: 'err.marginsTooLarge',
   RULING_OFF_SHEET: 'err.rulingOffSheet',
   PEN_PRESET_MISSING: 'err.penPresetMissing',

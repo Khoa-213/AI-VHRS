@@ -1,0 +1,170 @@
+classDiagram
+class orders_router {
+  <<controller>>
+  POST /orders/{id}/submit
+  POST /orders/{id}/cancel
+}
+class customer_quotes_router {
+  <<controller>>
+  POST /orders/{id}/quotation/approve
+}
+class workshop_router {
+  <<controller>>
+  quotation and sketch endpoints
+  of Staff (UC-25, UC-26)
+}
+class scheduling_router {
+  <<controller>>
+  POST /manager/orders/{id}/schedule
+}
+class payments_router {
+  <<controller>>
+  POST /orders/{id}/payments/deposit
+  POST /webhooks/payments/payos
+}
+class robot_link_agent_router {
+  <<controller>>
+  POST /agent/sync
+  POST /agent/commands/{id}/result
+}
+class OrderService {
+  <<service>>
+  session: Session
+  actor: Account
+  create(order_type, quantity)
+  submit(order_id, terms_accepted, ...)
+  cancel(order_id, reason, refund_account)
+}
+class QuotationService {
+  <<service>>
+  quotes: QuotationRepository
+  create(order_id, complexity, ...)
+  adjust(quotation_id, adjusted_total, reason)
+  approve_adjustment(quotation_id)
+  send(quotation_id)
+}
+class QuotationApprovalService {
+  <<service>>
+  approve(order_id, option, deposit_pct, ...)
+}
+class SketchService {
+  <<service>>
+  sketches: SketchRepository
+  generate(order_id, paper_size, ...)
+  create_manual(order_id, trajectory, ...)
+  edit_strokes(order_id, version, op, ...)
+}
+class SchedulingService {
+  <<service>>
+  jobs: JobRepository
+  suggest(order_id)
+  schedule(order_id, technician_id, slot_start, ...)
+  reschedule(job_id, ...)
+  unschedule(job_id, reason)
+}
+class SnapshotService {
+  <<service>>
+  issue(order, actor_id)
+  try_issue(order)
+  check(snap, order_id, sketch_id, ...)
+  revoke(snap, reason, actor_id)
+}
+class PaymentService {
+  <<service>>
+  payments: PaymentRepository
+  start_deposit(order_id, gateway)
+  handle_payos_webhook(body)
+  handle_vnpay_ipn(params)
+  handle_momo_ipn(body)
+  _settle(payment, ...)
+}
+class EtaService {
+  <<service>>
+  estimate(order, start)
+  set_initial(order, quoted)
+  apply(order, proposed, reason)
+}
+class RobotLinkService {
+  <<service>>
+  hub: RobotHub
+  create_command(robot_id, job_id, kind, params, ...)
+  sync(robot_id, agent_id, status, frames, ...)
+  finish_command(robot_id, command_id, ok, ...)
+}
+class OrderRepository {
+  <<repository>>
+  get(order_id, lock): Order
+  claim(order_id, staff_id): bool
+}
+class QuotationRepository {
+  <<repository>>
+  live(order_id): Quotation
+  latest(order_id, statuses)
+  overdue(now): list[Quotation]
+}
+class SketchRepository {
+  <<repository>>
+  final(order_id): Sketch
+  next_version(order_id): int
+}
+class JobRepository {
+  <<repository>>
+  active_for_order(order_id): ProductionJob
+  busy(since, exclude_job_id)
+}
+class PaymentRepository {
+  <<repository>>
+  by_txn(gateway, txn_id, lock): Payment
+  success(order_id, ptype): Payment
+}
+class quotation_rules {
+  <<module>>
+  classify_adjustment(computed, adjusted,
+      threshold)
+}
+class payment_rules {
+  <<module>>
+  resolve_deposit(total, min_pct,
+      requested_pct)
+}
+class Sketch {
+  <<entity>>
+  version, content_hash
+  is_final, similarity_score
+}
+class Quotation {
+  <<entity>>
+  version, status: QuotationStatus
+  computed_total, adjusted_total
+  adjustment_status, valid_until
+}
+class Order {
+  <<entity>>
+  code, order_type
+  order_status: OrderStatus
+  production_status: ProductionStatus
+  eta, total_amount, deposit_pct
+}
+class Payment {
+  <<entity>>
+  type, amount, gateway
+  status: PaymentStatus
+  gateway_txn_id, refund_of_id
+}
+class ProductionJob {
+  <<entity>>
+  status: JobStatus
+  slot_start, slot_end
+  snapshot_id, package_hash
+}
+class ProductionSnapshot {
+  <<entity>>
+  package_id, payload_sha256
+  signature, revoked_at
+}
+class RobotCommand {
+  <<entity>>
+  kind, status
+  idempotency_key
+  expires_at, finished_at
+}

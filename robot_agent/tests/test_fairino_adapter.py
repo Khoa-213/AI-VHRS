@@ -5,6 +5,7 @@ import time
 import numpy as np
 import pytest
 
+from vhrs_agent import fairino_robot as fr
 from vhrs_agent.fairino_robot import FairinoConfig, FairinoRobot, _SDKWorker
 from vhrs_agent.port import CommunicationLost, Control, RobotError, StopRequested
 
@@ -627,3 +628,59 @@ def test_a_slow_probe_in_the_sdk_constructor_does_not_poison_later_connections(m
     PoisonedRPC.is_conect = False                              # left over from an earlier failed probe in this process
     rpc = fr._open_sdk_connection("192.168.58.2")
     assert isinstance(rpc, PoisonedRPC) and PoisonedRPC.is_conect is True
+
+
+# ---------------------------------------------------------------- read-only TCP card (2026-12-07)
+def test_an_inspect_only_connection_reads_a_new_tcp_and_refuses_every_motion():
+    rpc = FakeRPC(tool=3)                                       # the operator taught the pen TCP into another slot
+    rpc.GetTCPOffset = lambda flag=1: (rpc._log("GetTCPOffset"), (0, [0.4, -0.3, 99.9, 0.0, 0.0, 0.0]))[1]
+    with pytest.raises(RobotError) as e:
+        make(rpc, tcp_offset_mm=175.73).connect()               # the normal connection still refuses it
+    assert e.value.code == "TOOL_MISMATCH"
+    robot = make(rpc, tcp_offset_mm=175.73, inspect_only=True)
+    robot.connect()
+    got = robot.read_tool_setup()
+    assert got["active_tool_id"] == 3 and got["flange_to_tcp_mm"] == 100.0
+    assert got["tcp_pose"][:3] == [300.0, 0.0, 25.0] and got["tcp_offset_mm_deg"] == [0.4, -0.3, 99.9, 0.0, 0.0, 0.0]
+    for move in (lambda: robot.execute(np.zeros((2, 3)), np.ones(2), Control(), lambda *_: None),
+                 lambda: robot.align_to(np.zeros(3), Control()), lambda: robot._send_linear([0] * 20)):
+        with pytest.raises(RobotError) as e:
+            move()
+        assert e.value.code == "INSPECT_ONLY"
+    assert not ({n for n, _ in rpc.calls} & MOTION_CALLS)
+
+
+def test_the_pen_length_check_still_holds_on_a_normal_connection():
+    rpc = FakeRPC()                                             # flange-TCP distance 100 mm
+    with pytest.raises(RobotError) as e:
+        make(rpc, tcp_offset_mm=101.5).connect()
+    assert e.value.code == "TCP_OFFSET_MISMATCH"
+    make(FakeRPC(), tcp_offset_mm=100.9).connect()              # within 1 mm
+
+
+# ---------------------------------------------------------------- C: the TCP taught again on the controller (2026-12-08)
+def test_the_tool_offset_is_recovered_from_the_tcp_and_flange_poses():
+    from vhrs_agent import datum
+    # the Tool2 slot taught on 2026-12-06 and an arbitrary flange pose: the TCP pose the controller would report gives it back
+    offset = [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]
+    flange = [-80.0, 430.0, 180.0, 178.0, 1.5, 40.0]
+    rf, ro = datum.euler_to_matrix(*flange[3:]), datum.euler_to_matrix(*offset[3:])
+    tcp = [*(np.asarray(flange[:3]) + rf @ np.asarray(offset[:3])), *datum.matrix_to_euler(rf @ ro)]
+    got = fr.tool_offset_from_poses(tcp, flange)
+    d_mm, d_deg = fr.tool_offset_diff(offset, got)
+    assert d_mm < 1e-3 and d_deg < 1e-3
+
+
+def test_a_tcp_changed_on_the_controller_since_the_desktop_saved_it_is_refused():
+    make(FakeRPC(), tool_offset_mm_deg=(0.0, 0.0, 100.0, 0.0, 0.0, 0.0)).connect()           # the fake's offset: 100 mm along z
+    make(FakeRPC(), tool_offset_mm_deg=(0.3, 0.0, 100.0, 0.0, 0.0, 0.4)).connect()           # within 0.5 mm / 0.5 deg
+    for saved in ((0.0, 0.0, 100.0, 0.0, 0.0, 10.0), (2.0, 0.0, 100.0, 0.0, 0.0, 0.0)):
+        with pytest.raises(RobotError) as e:
+            make(FakeRPC(), tool_offset_mm_deg=saved).connect()
+        assert e.value.code == "TCP_CHANGED_ON_CONTROLLER" and "controller" in e.value.details
+    with pytest.raises(RobotError) as e:
+        make(FakeRPC(), tool_offset_mm_deg=(0.0, 0.0, 100.0)).connect()
+    assert e.value.code == "INVALID_CONFIG"
+    robot = make(FakeRPC(), tool_offset_mm_deg=(0.0, 0.0, 100.0, 0.0, 0.0, 10.0), inspect_only=True)
+    robot.connect()                                              # the card's read-only connection still reads the new TCP
+    assert robot.read_tool_setup()["tool_offset_mm_deg"] == [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]

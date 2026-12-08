@@ -150,6 +150,37 @@ class FairinoConfig:
     linear_settle_s: float = 0.03             # ...and has stood still this long (was a fixed 0.1 s per MoveL: ~50 s of a 34-stroke job)
     # owner 2026-11-30, "viết liền nét": blend radius (mm) of the MoveLs of one writing stroke; 0 = off (stop at every MoveL)
     linear_blend_mm: float = 0.0
+    # 2026-12-07: a read-only connection for the desktop "TCP and pen direction" card: it skips the tool-slot and pen-length
+    # checks (so a TCP just re-taught on the controller can be read and compared) and refuses every motion.
+    inspect_only: bool = False
+    # 2026-12-08 (owner, C): the controller's tool offset (x, y, z mm, rx, ry, rz deg of the TCP in the flange frame) as the desktop
+    # card last saved it. When set, a different offset on the controller (the TCP taught again without saving it here) is refused.
+    tool_offset_mm_deg: tuple[float, ...] | None = None
+
+
+TCP_OFFSET_TOL_MM = 1.0                        # flange-TCP distance vs the measured pen length (TCP_OFFSET_MISMATCH)
+TOOL_OFFSET_TOL_MM = 0.5                       # saved vs controller tool offset, position (TCP_CHANGED_ON_CONTROLLER)
+TOOL_OFFSET_TOL_DEG = 0.5                      # ...and direction
+
+
+def tool_offset_from_poses(tcp_pose, flange_pose) -> list[float]:
+    """The TCP in the flange frame (x, y, z mm, rx, ry, rz deg, R = Rz @ Ry @ Rx as on the FR3) from the TCP and flange poses read
+    at the same moment: the tool offset the controller applies, whatever the arm's pose and whether or not the SDK has GetTCPOffset."""
+    from vhrs_agent import datum
+    t, f = np.asarray(tcp_pose, dtype=float), np.asarray(flange_pose, dtype=float)
+    rf = datum.euler_to_matrix(*f[3:6])
+    pos = rf.T @ (t[:3] - f[:3])
+    rot = rf.T @ datum.euler_to_matrix(*t[3:6])
+    return [round(float(v), 3) for v in (*pos, *datum.matrix_to_euler(rot))]
+
+
+def tool_offset_diff(a, b) -> tuple[float, float]:
+    """(position mm, angle deg) between two tool offsets."""
+    from vhrs_agent import datum
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    r = datum.euler_to_matrix(*a[3:6]).T @ datum.euler_to_matrix(*b[3:6])
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(r)) - 1.0) / 2.0))))
+    return float(np.linalg.norm(a[:3] - b[:3])), ang
 
 
 def _open_sdk_connection(ip: str) -> Any:
@@ -238,6 +269,7 @@ class FairinoRobot(RobotPort):
 
     def _send_linear(self, values) -> None:
         """One nonblocking MoveL request with the SDK's exact wire layout, no retry."""
+        self._motion_allowed()
         if self._lost:
             raise CommunicationLost("LINK_DOWN", "Không gửi MoveL trên kết nối đã lỗi.")
         if self._linear_proxy is None:
@@ -365,9 +397,11 @@ class FairinoRobot(RobotPort):
             if getattr(self._rpc, "robot_state_pkg", None) is None or isinstance(self._rpc.robot_state_pkg, type):
                 raise RobotError("INVALID_TCP_FEEDBACK", "Chưa nhận gói trạng thái robot.")
         tool = self._ok(self._call("GetActualTCPNum"), "GetActualTCPNum")[1]
-        if int(tool) != self.cfg.tool_id:
-            raise RobotError("TOOL_MISMATCH", f"Robot đang dùng tool {tool}, cấu hình yêu cầu tool {self.cfg.tool_id}.")
-        self._check_tcp_offset()
+        if not self.cfg.inspect_only:
+            if int(tool) != self.cfg.tool_id:
+                raise RobotError("TOOL_MISMATCH", f"Robot đang dùng tool {tool}, cấu hình yêu cầu tool {self.cfg.tool_id}.")
+            self._check_tcp_offset()
+            self._check_tool_offset()
         lim = self._ok(self._call("GetJointSoftLimitDeg"), "GetJointSoftLimitDeg")
         self._joint_limits = [float(v) for v in lim[1]]
         return RobotInfo(Mode.REAL, str(model), controller_version=str(controller), firmware_version=None,
@@ -380,9 +414,25 @@ class FairinoRobot(RobotPort):
         tcp = np.array(self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1][:3], float)
         fl = np.array(self._ok(self._call("GetActualToolFlangePose"), "GetActualToolFlangePose")[1][:3], float)
         got = float(np.linalg.norm(tcp - fl))
-        if abs(got - self.cfg.tcp_offset_mm) > 1.0:
+        if abs(got - self.cfg.tcp_offset_mm) > TCP_OFFSET_TOL_MM:
             raise RobotError("TCP_OFFSET_MISMATCH", f"Khoảng cách flange-TCP {got:.2f} mm khác độ dài bút đã đo "
                              f"{self.cfg.tcp_offset_mm:.2f} mm: TCP chưa đúng, không điều khiển.")
+
+    def _check_tool_offset(self) -> None:
+        saved = self.cfg.tool_offset_mm_deg
+        if saved is None:
+            return
+        if len(saved) != 6 or not np.all(np.isfinite(np.asarray(saved, dtype=float))):
+            raise RobotError("INVALID_CONFIG", "fairino.tool_offset_mm_deg phải có 6 số (x, y, z, rx, ry, rz).")
+        tcp = self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1]
+        fl = self._ok(self._call("GetActualToolFlangePose"), "GetActualToolFlangePose")[1]
+        now = tool_offset_from_poses(tcp, fl)
+        d_mm, d_deg = tool_offset_diff(saved, now)
+        if d_mm > TOOL_OFFSET_TOL_MM or d_deg > TOOL_OFFSET_TOL_DEG:
+            raise RobotError("TCP_CHANGED_ON_CONTROLLER",
+                             f"TCP trên controller đã đổi so với lần lưu ở máy trạm (lệch {d_mm:.2f} mm, {d_deg:.2f}°). Mở thẻ "
+                             "\"TCP bút và hướng bút\" ở trang Robot, Đọc từ robot rồi Lưu, sau đó đo lại toạ độ giấy.",
+                             {"saved": list(saved), "controller": now, "diff_mm": round(d_mm, 3), "diff_deg": round(d_deg, 3)})
 
     def disconnect(self) -> None:
         try:
@@ -406,6 +456,25 @@ class FairinoRobot(RobotPort):
         except (RobotError, CommunicationLost):
             return False
         return list(err) == [0, 0] and int(estop) == 0
+
+    def read_tool_setup(self) -> dict[str, Any]:
+        """Read only: the tool slot the controller uses, the flange-to-TCP distance and the pose (TCP and flange), and the
+        slot's offset when the SDK has GetTCPOffset. Called after connect(); moves nothing."""
+        tool = int(self._ok(self._call("GetActualTCPNum"), "GetActualTCPNum")[1])
+        tcp = np.asarray(self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1], dtype=float)
+        fl = np.asarray(self._ok(self._call("GetActualToolFlangePose"), "GetActualToolFlangePose")[1], dtype=float)
+        offset = None
+        if hasattr(self._rpc, "GetTCPOffset"):               # last: an SDK error here marks the link lost, nothing is left to read
+            res = self._call("GetTCPOffset")
+            if not isinstance(res, int) and res and res[0] == 0:
+                offset = [round(float(v), 3) for v in list(res[1])[:6]]
+        return {"active_tool_id": tool, "flange_to_tcp_mm": round(float(np.linalg.norm(tcp[:3] - fl[:3])), 2),
+                "tcp_pose": [round(float(v), 3) for v in tcp[:6]], "flange_pose": [round(float(v), 3) for v in fl[:6]],
+                "tcp_offset_mm_deg": offset, "tool_offset_mm_deg": tool_offset_from_poses(tcp, fl)}
+
+    def _motion_allowed(self) -> None:
+        if self.cfg.inspect_only:
+            raise RobotError("INSPECT_ONLY", "Kết nối chỉ đọc (xem TCP): không gửi lệnh chuyển động.")
 
     def read_tcp(self) -> np.ndarray:
         return np.array(self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1][:3], dtype=np.float64)
@@ -494,11 +563,13 @@ class FairinoRobot(RobotPort):
         return problems
 
     def align_to(self, target_mm: np.ndarray, ctl: Control, box=None, speed_mm_s: float | None = None) -> dict:
+        self._motion_allowed()
         from vhrs_agent.linear_motion import align_to_start
         return align_to_start(self, target_mm, ctl, box, speed_mm_s)
 
     def execute(self, points_mm: np.ndarray, speeds_mm_s: np.ndarray, ctl: Control, on_tcp: TcpCallback) -> None:
         """Stream Cartesian targets, one per control period, spaced by the planned speed."""
+        self._motion_allowed()
         if self.cfg.motion_method == "movel":
             from vhrs_agent.linear_motion import LinearExecutor
             # owner 2026-11-30: one continuous motion per stroke (off by default). Only the writing itself and the pen-up travel

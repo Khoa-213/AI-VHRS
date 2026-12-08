@@ -8,7 +8,7 @@ import { useSaveQueue } from '../../hooks/useSaveQueue'
 import { useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
-  ACCEPTED_UPLOADS, MAX_UPLOAD_MB, createOrder, deleteInput, editPhoto, estimate, getAiPhotoCheckInfo, getInks, getOrder, getPapers, getPens, getTemplates,
+  ACCEPTED_UPLOADS, MAX_UPLOAD_MB, UPLOAD_PICKER_ACCEPT, prepareUpload, createOrder, deleteInput, editPhoto, estimate, getAiPhotoCheckInfo, getInks, getOrder, getPapers, getPens, getTemplates,
   incompleteFields, orderErrorKey, patchOrder, photoBlocking, photoIssues, provideInfo, putText, submitOrder, uploadOriginal,
   type Alignment, type CropBox, type Estimate, type Order, type OrderPatch, type OrderType, type SheetSize, type TextLayout, errText } from '../../services/orders'
 import { useUser } from '../../store/store'
@@ -638,8 +638,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     if (!files?.length) return 0
     setErr('')
     let added = 0
-    for (const f of Array.from(files)) {
-      if (!ACCEPTED_UPLOADS.includes(f.type)) { setErr('err.fileType'); continue }
+    for (const picked of Array.from(files)) {
+      const f = await prepareUpload(picked)
+      if (!f || !ACCEPTED_UPLOADS.includes(f.type)) { setErr('err.fileType'); continue }
       if (f.size > MAX_UPLOAD_MB * 1024 * 1024) { setErr('err.fileTooLarge'); continue }
       setUploading((n) => n + 1)
       try {
@@ -1284,7 +1285,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           void addFiles(e.dataTransfer.files)
                         }}
                       >
-                        <input type="file" multiple accept={ACCEPTED_UPLOADS.join(',')} className="co-file" onChange={(e) => { void addFiles(e.target.files); e.target.value = '' }} />
+                        <input type="file" multiple accept={UPLOAD_PICKER_ACCEPT} className="co-file" onChange={(e) => { void addFiles(e.target.files); e.target.value = '' }} />
                         <span className="co-drop-icon">
                           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />

@@ -584,14 +584,16 @@ class JobRunner:
         state = prog.get("state")
         if done == 0 and state not in ("STOPPED", "UNKNOWN", "RUNNING", "FAULT"):
             return {**prog, "resume_at": 0}
-        if state == "DONE":
-            raise RunRefused("JOB_ALREADY_WRITTEN", "Job này đã viết xong; chạy lại sẽ viết chồng nét.")
         if restart:
             # owner 2026-12-03: "viết lại từ đầu" = the operator put a NEW sheet in and asked for it by name (`restart`), never a
-            # side effect of resume_from; the half-written sheet is not written on again
+            # side effect of resume_from; the half-written sheet is not written on again. Owner 2026-12-08: also after a run that
+            # wrote every stroke (a bad copy, or the next copy of the order), on a new sheet, asked for the same way.
             if resume_from not in (None, 0):
                 raise RunRefused("RESTART_WITH_RESUME", "Viết lại từ đầu không đi cùng resume_from khác 0.")
-            return {**prog, "resume_at": 0, "completed": 0, "restarted_from": done}
+            return {**prog, "resume_at": 0, "completed": 0, "restarted_from": done, "restarted_after_done": state == "DONE"}
+        if state == "DONE":
+            raise RunRefused("JOB_ALREADY_WRITTEN", "Job này đã viết xong; chạy lại sẽ viết chồng nét. Muốn viết lại thì đặt tờ giấy "
+                             "MỚI rồi chọn Viết lại từ đầu (restart=true).", {"completed": done})
         if state in ("RUNNING", "UNKNOWN") and not confirm_unknown:
             raise RunRefused("OUTCOME_UNKNOWN", "Lần chạy trước kết thúc không rõ (mất kết nối hoặc agent tắt đột ngột). "
                              "Kiểm tra bản viết trên giấy rồi xác nhận bằng confirm_unknown.", {"completed": done})

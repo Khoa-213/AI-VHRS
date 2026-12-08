@@ -16,6 +16,7 @@ import 'package:ai_vhrs_mobile/features/tech/data/prefs.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/providers.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/station_limits.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/tech_api.dart';
+import 'package:ai_vhrs_mobile/features/tech/data/tool_setup.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/paper_position.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/robot.dart';
@@ -104,7 +105,15 @@ class _Api implements TechApi {
 class _Agent extends AgentLocalApi {
   final List<Mm3> tips;
   final modes = <String>[];
-  _Agent(this.tips) : super(base: 'http://127.0.0.1:8765/', code: 'x');
+  final ToolReading? tool;
+  int toolReads = 0;
+  _Agent(this.tips, {this.tool}) : super(base: 'http://127.0.0.1:8765/', code: 'x');
+
+  @override
+  Future<ToolReading> toolSetup() async {
+    toolReads++;
+    return tool!;
+  }
 
   @override
   Future<Mm3> penTip(String mode) async {
@@ -502,6 +511,7 @@ void main() {
       expect(tester.widget<TechButton>(save).onPressed, isNull);
 
       await tester.ensureVisible(find.text('Read the pen tip'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Read the pen tip'));
       await tester.pumpAndSettle();
       expect(agent.modes, ['real'], reason: 'read only, in the mode this workstation allows');
@@ -524,12 +534,151 @@ void main() {
       await _pump(tester, '/tech/robot', agentDir: _agentDir().path);
       await tester.enterText(find.byType(TextField).first, '3');
       await tester.pumpAndSettle();
-      expect(find.textContaining('The floor is not under the paper (lowest corner z = 0.00 mm, A5)'), findsOneWidget);
+      expect(find.textContaining('The floor is above the lowest point a plan reaches (0.00 mm'), findsOneWidget);
+    });
+
+    testWidgets('the floor is checked against the lowest corner minus the press, and a tight floor is flagged', (tester) async {
+      await _pump(tester, '/tech/robot', agentDir: _agentDir().path);
+      await tester.enterText(find.byType(TextField).at(1), '0.32');
+      await tester.enterText(find.byType(TextField).first, '-0.1');            // under the corner, above corner - press
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The floor is above the lowest point a plan reaches (-0.32 mm'), findsOneWidget);
+      expect(find.textContaining('Lowest point a plan can reach: z = -0.32 mm'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, '-0.5');            // 0.18 mm under it
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The floor is only 0.18 mm under'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, '-1.5');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The floor is only'), findsNothing);
+      expect(find.textContaining('The floor is above'), findsNothing);
     });
 
     testWidgets("another computer's robot shows no hard limits", (tester) async {
       await _pump(tester, '/tech/robot', agentDir: _agentDir(robot: 47).path);
       expect(find.text('Workstation hard limits'), findsNothing);
+    });
+  });
+
+  group('pen TCP and pen direction (fairino of agent.json, 2026-12-07)', () {
+    const reading = ToolReading(activeToolId: 3, flangeToTcpMm: 180.12, orientationDeg: [0.37, -2.108, -26.69]);
+    Map<String, dynamic> fairino() => {'ip': '1.2.3.4', 'tool_id': 2, 'tcp_offset_mm': 175.73, 'orientation_deg': [0.37, -2.108, -36.69],
+                                       'servo_cmd_period_s': 0.008};
+
+    Directory dirWithRobot() {
+      final d = _agentDir();
+      final f = File('${d.path}/agent.json');
+      final j = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>..['fairino'] = fairino()..['agent_key'] = 'k';
+      f.writeAsStringSync(jsonEncode(j));
+      return d;
+    }
+
+    test('the direction difference uses Rz @ Ry @ Rx', () {
+      expect(orientationDiffDeg([0.37, -2.108, -36.69], [0.37, -2.108, -36.69]), closeTo(0, 1e-6));
+      expect(orientationDiffDeg([0.37, -2.108, -36.69], [0.37, -2.108, -26.69]), closeTo(10, 1e-6));
+      expect(orientationDiffDeg([180, 0, 0], [-180, 0, 0]), closeTo(0, 1e-6));     // the same pose written two ways
+    });
+
+    test('saving keeps every other setting, leaves a backup and refuses a length the controller does not report', () {
+      final d = dirWithRobot();
+      expect(toolLengthProblem(181.5, reading), 'disagrees');
+      expect(toolLengthProblem(30, reading), 'out_of_range');
+      expect(toolLengthProblem(null, reading), 'not_number');
+      expect(toolLengthProblem(180.5, reading), isNull);
+      expect(() => writeToolSetup(d.path, toolId: 3, tcpOffsetMm: 181.5, reading: reading), throwsArgumentError);
+      expect(File('${d.path}/agent.json.bak').existsSync(), isFalse, reason: 'nothing written on a refusal');
+
+      writeToolSetup(d.path, toolId: 3, tcpOffsetMm: 180.5, reading: reading, now: DateTime.utc(2026, 12, 7, 8));
+      final j = jsonDecode(File('${d.path}/agent.json').readAsStringSync()) as Map<String, dynamic>;
+      expect(j['fairino'], {...fairino(), 'tool_id': 3, 'tcp_offset_mm': 180.5});      // direction kept
+      expect([j['robot_id'], j['agent_key']], [46, 'k']);
+      expect(j['_tool_setup']['set_at'], '2026-12-07T08:00:00.000Z');
+      expect(j['_tool_setup']['controller_flange_to_tcp_mm'], 180.12);
+      expect(File('${d.path}/agent.json.bak').readAsStringSync(), contains('175.73'));
+      final back = readToolSetup(d.path);
+      expect((back.toolId, back.tcpOffsetMm, back.setAt), (3, 180.5, DateTime.utc(2026, 12, 7, 8)));
+
+      writeToolSetup(d.path, toolId: 3, tcpOffsetMm: 180.5, reading: reading, orientationDeg: reading.orientationDeg);
+      expect(readToolSetup(d.path).orientationDeg, [0.37, -2.108, -26.69]);
+      final bare = _agentDir();                                                      // no fairino block: not a REAL station
+      expect(() => writeToolSetup(bare.path, toolId: 3, tcpOffsetMm: 180.5, reading: reading), throwsStateError);
+    });
+
+    testWidgets('read from the robot, type the ruler length, save after a confirm, then the old paper positions are listed',
+        (tester) async {
+      final dir = dirWithRobot();
+      final agent = _Agent(const [], tool: reading);
+      final api = _Api();
+      await _pump(tester, '/tech/robot', agent: agent, api: api, agentDir: dir.path, size: const Size(1440, 2200));
+      expect(find.text('Pen TCP and pen direction'), findsOneWidget);
+      expect(find.text('Not read yet'), findsOneWidget);
+      final save = find.widgetWithText(TechButton, 'Save the TCP to this workstation');
+      expect(tester.widget<TechButton>(save).onPressed, isNull);
+
+      await tester.ensureVisible(find.text('Read from the robot'));
+      await tester.tap(find.text('Read from the robot'));
+      await tester.pumpAndSettle();
+      expect(agent.toolReads, 1);
+      expect(find.text('Needs updating'), findsOneWidget);
+      expect(find.text('robot: 180.12 mm'), findsOneWidget);
+      expect(find.textContaining('The two directions differ by 10.00°'), findsOneWidget);
+
+      final ruler = find.byType(TextField).first;
+      await tester.enterText(ruler, '182');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The controller reports 180.12 mm'), findsOneWidget);
+      expect(tester.widget<TechButton>(save).onPressed, isNull);
+      await tester.enterText(ruler, '180,4');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(readToolSetup(dir.path).tcpOffsetMm, 175.73, reason: 'nothing written before the confirm');
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      final now = readToolSetup(dir.path);
+      expect((now.toolId, now.tcpOffsetMm), (3, 180.4));
+      expect(now.orientationDeg, [0.37, -2.108, -26.69]);
+      expect(find.text('Matches the robot'), findsOneWidget);
+      expect(find.textContaining('Saved in agent.json'), findsOneWidget);
+      // A (owner 2026-12-08): the slot and length changed, so the saved positions were touched with the old TCP and stop being used
+      expect(find.textContaining('Paper positions A5 are no longer used'), findsOneWidget);
+      expect(api.retired.map((r) => r.$1), [11]);
+      expect(api.retired.single.$2, contains('TCP'));
+    });
+
+    test('a save that moves the pen tip is told apart from one that does not (A, 2026-12-08)', () {
+      const off = [12.157, -6.317, 175.199, 179.659, 0.533, -53.031];
+      const r = ToolReading(activeToolId: 2, flangeToTcpMm: 175.73, orientationDeg: [0.37, -2.108, -36.69], toolOffset: off);
+      const same = ToolSetup(toolId: 2, tcpOffsetMm: 175.73, orientationDeg: [0.37, -2.108, -36.69], toolOffset: off);
+      expect(toolSetupChanges(same, r, 175.73, null), isFalse);
+      expect(toolSetupChanges(same, r, 175.73, const [0.37, -2.108, -36.69]), isFalse);
+      expect(toolSetupChanges(same, r, 175.2, null), isTrue);                                    // another ruler length
+      expect(toolSetupChanges(same, r, 175.73, const [0.37, -2.108, 53.31]), isTrue);            // another writing direction
+      const moved = ToolSetup(toolId: 2, tcpOffsetMm: 175.73, toolOffset: [12.157, -6.317, 179.62, 179.659, 0.533, -53.031]);
+      expect(toolSetupChanges(moved, r, 175.73, null), isTrue);                                  // taught again on the controller
+      expect(toolSetupChanges(const ToolSetup(toolId: 2, tcpOffsetMm: 175.73), r, 175.73, null), isTrue);   // nothing saved yet
+      expect(toolSetupChanges(const ToolSetup(toolId: 1, tcpOffsetMm: 175.73, toolOffset: off), r, 175.73, null), isTrue);
+    });
+
+    test("the controller's tool offset is written for the agent to compare (C, 2026-12-08)", () {
+      final d = dirWithRobot();
+      const r = ToolReading(activeToolId: 2, flangeToTcpMm: 175.73, orientationDeg: [0.37, -2.108, -36.69],
+          toolOffset: [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]);
+      writeToolSetup(d.path, toolId: 2, tcpOffsetMm: 175.73, reading: r);
+      final j = jsonDecode(File('${d.path}/agent.json').readAsStringSync()) as Map<String, dynamic>;
+      expect(j['fairino']['tool_offset_mm_deg'], [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]);
+      expect(readToolSetup(d.path).toolOffset, [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]);
+      final parsed = ToolReading.fromJson({
+        'robot': {'active_tool_id': 2, 'flange_to_tcp_mm': 175.73, 'tcp_pose': [1, 2, 3, 0.37, -2.108, -36.69],
+                  'tool_offset_mm_deg': [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]},
+        'tolerance_mm': 1.0,
+      });
+      expect(parsed.toolOffset, hasLength(6));
+    });
+
+    testWidgets("another computer's robot shows no TCP card", (tester) async {
+      await _pump(tester, '/tech/robot', agentDir: _agentDir(robot: 47).path);
+      expect(find.text('Pen TCP and pen direction'), findsNothing);
     });
   });
 }

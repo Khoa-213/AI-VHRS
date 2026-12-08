@@ -1,0 +1,29 @@
+sequenceDiagram
+  participant gw as payOS
+  participant rt as payments.router
+  participant ps as PaymentService
+  participant ad as payOS adapter
+  participant pr as PaymentRepository
+  participant eta as EtaService
+  participant sn as SnapshotService
+  participant nt as NotificationService
+  gw->>rt: POST /webhooks/payments/payos
+  rt->>ps: handle_payos_webhook(body)
+  ps->>ad: parse_webhook(body)
+  ad-->>ps: event (txn id, amount, signature checked)
+  alt signature or event invalid
+  ps-->>rt: reject
+  else valid event
+  ps->>pr: lock order, then lock payment by (gateway, txn_id)
+  alt payment already SUCCESS (repeated webhook)
+  ps-->>rt: acknowledge without change (idempotent)
+  else first delivery
+  ps->>ps: _settle(payment): payment SUCCESS
+  ps->>eta: set_initial(order, quoted)
+  ps->>sn: try_issue(order)
+  ps->>ps: audit.record(DEPOSIT_PAID)
+  ps-)nt: notify(DEPOSIT_PAID)
+  ps-->>rt: settled
+  end
+  end
+  rt-->>gw: HTTP 200

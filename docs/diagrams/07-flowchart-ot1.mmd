@@ -1,0 +1,22 @@
+flowchart TD
+  S([Start]) --> A1[1 decode and orient]
+  A1 --> A2[2 find paper, warp flat]
+  A2 --> A3[3 remove ruling folds shadow blobs]
+  A3 --> A4[4 binarise ink]
+  A4 --> D5{5 paper edge sure?}
+  D5 -- no --> R[retry once, warn PAPER_EDGE_UNSURE] --> A6
+  D5 -- yes --> A6[6 skeleton Zhang-Suen]
+  A6 --> A7[7 graph, prune spurs, assemble]
+  A7 --> A8[8 drop short paths]
+  A8 --> D9{9 strokes left?}
+  D9 -- no --> E1([NO_STROKES_FOUND])
+  D9 -- yes --> D10{10 too many?}
+  D10 -- yes --> E2([IMAGE_TOO_NOISY])
+  D10 -- no --> A11[11 smooth, simplify, order]
+  A11 --> A12[12 place, region confidence]
+  A12 --> D13{13 another page?}
+  D13 -- yes --> A1
+  D13 -- no --> A14[14 mean similarity, order, metrics]
+  A14 --> A15[15 warning UNCERTAIN_REGIONS, complexity]
+  A15 --> A16[16 return]
+  A16 --> T([End])

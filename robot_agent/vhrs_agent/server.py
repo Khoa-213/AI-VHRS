@@ -21,10 +21,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -60,8 +62,19 @@ REAL_ENABLE_MAX_MINUTES = 120
 # Refusals from a robot that DID answer (or from agent.json itself): wrong tool slot, work object, model, controller line, TCP,
 # missing settings. Shown as ROBOT_CONFIG_MISMATCH, not as a lost connection, so the operator fixes the setup instead of the cable.
 ROBOT_CONFIG_CODES = frozenset({"TOOL_MISMATCH", "WOBJ_MISMATCH", "WRONG_ROBOT", "CONTROLLER_UNSUPPORTED", "TCP_OFFSET_MISMATCH",
-                                "INVALID_CONFIG", "UNCONFIGURED", "SDK_MISSING"})
+                                "TCP_CHANGED_ON_CONTROLLER", "INVALID_CONFIG", "UNCONFIGURED", "SDK_MISSING"})
 REAL_ENABLE_FILE = "REAL_ENABLED.json"
+
+
+def _utc(value: Any) -> datetime | None:
+    """An ISO time (backend `created_at`, the desktop app's `set_at`) as an aware UTC datetime; a naive one is UTC; junk is None."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        t = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc)
 LOOPBACK = ("127.0.0.1", "::1", "localhost")       # callers on this computer (D03 / 1a)
 FORWARDED = ("x-forwarded-for", "forwarded", "x-real-ip")
 
@@ -130,6 +143,7 @@ class ServerConfig:
     require_signed_packages: bool = False                 # U1: refuse packages without a signed snapshot (after the legacy jobs are done)
     station_limits: dict[str, float] | None = None        # RB-02: {z_floor_mm, max_press_mm} of THIS workstation; REAL refuses without them
     allowed_hosts: list[str] = field(default_factory=list)   # FU-09: host names (besides localhost and IP addresses) this console answers to
+    config_path: Path | None = None                       # the agent.json this config came from: station_limits are read again from it
 
     @classmethod
     def from_file(cls, path: str | Path) -> "ServerConfig":
@@ -137,6 +151,7 @@ class ServerConfig:
         raw = {k: v for k, v in raw.items() if not k.startswith("_")}
         raw["run_dir"] = Path(raw.get("run_dir", "runs"))
         raw["modes"] = tuple(raw.get("modes", ("mock", "sim")))
+        raw["config_path"] = Path(path)
         return cls(**raw)
 
 
@@ -154,6 +169,7 @@ class JobCtx:
     pen_name: str | None
     summary: dict[str, Any]
     loaded_at: float = field(default_factory=time.time)
+    calibrated_at: str | None = None       # created_at of the job's calibration (B, 2026-12-08: refused for REAL if older than the TCP)
 
 
 @dataclass
@@ -405,9 +421,9 @@ class AgentService:
             except Exception:                                                 # noqa: BLE001 - no PyBullet or no model: timing model only
                 return SimRobot(start, speed_factor=sf)
         from vhrs_agent.fairino_robot import FairinoConfig, FairinoRobot
-        if not self.cfg.fairino:
+        c = self.fairino_cfg()
+        if not c:
             raise ApiError(409, "REAL_NOT_CONFIGURED", "Chưa cấu hình kết nối FAIRINO (ip, tool_id, orientation_deg, servo_cmd_period_s).")
-        c = dict(self.cfg.fairino)
         c["orientation_deg"] = tuple(c["orientation_deg"])
         return FairinoRobot(FairinoConfig(**c))
 
@@ -459,6 +475,63 @@ class AgentService:
             raise ApiError(502, "ROBOT_UNREACHABLE", f"{type(exc).__name__}: {exc}") from exc
         finally:
             robot.disconnect()
+
+    def tool_setup(self) -> dict[str, Any]:
+        """Read only (2026-12-07, desktop "TCP and pen direction" card): connect to the real controller WITHOUT the tool-slot and
+        pen-length checks, read the TCP the operator taught on the controller, and compare it with agent.json. No enable, no
+        motion (the connection refuses any). The desktop app writes agent.json itself; the agent uses new values after a restart."""
+        if "real" not in self.cfg.modes:
+            raise ApiError(403, "MODE_DISABLED", "Agent này không bật chế độ REAL (agent.json, modes): máy này không nối với robot thật.")
+        if not self.fairino_cfg() and self.robot_factory is None:
+            raise ApiError(409, "REAL_NOT_CONFIGURED", "Chưa cấu hình kết nối FAIRINO (ip, tool_id, orientation_deg, servo_cmd_period_s).")
+        self._hold()
+        try:
+            return self._tool_setup()
+        finally:
+            self._busy = False
+
+    def _tool_setup(self) -> dict[str, Any]:
+        from vhrs_agent import datum
+        from vhrs_agent.fairino_robot import TCP_OFFSET_TOL_MM, FairinoConfig, FairinoRobot
+        cfg = self.fairino_cfg() or {}
+        if self.robot_factory is not None:
+            robot = self.robot_factory("inspect")
+        else:
+            c = {**cfg, "orientation_deg": tuple(cfg["orientation_deg"]), "inspect_only": True}
+            robot = FairinoRobot(FairinoConfig(**c))
+        read = getattr(robot, "read_tool_setup", None)
+        if read is None:
+            raise ApiError(409, "TOOL_SETUP_UNSUPPORTED", "Robot này không đọc được TCP (chỉ robot FAIRINO thật).")
+        try:
+            info = robot.connect()
+            got = read()
+        except RobotError as exc:
+            raise ApiError(502, "ROBOT_UNREACHABLE", f"{exc.code}: {exc.message}", {"reason": exc.code}) from exc
+        except Exception as exc:                                              # noqa: BLE001
+            raise ApiError(502, "ROBOT_UNREACHABLE", f"{type(exc).__name__}: {exc}") from exc
+        finally:
+            robot.disconnect()
+        want_tool, want_len = cfg.get("tool_id"), cfg.get("tcp_offset_mm")
+        want_ori = cfg.get("orientation_deg")
+        now_ori = got["tcp_pose"][3:6]
+        ori_diff = None
+        if want_ori is not None and len(now_ori) == 3:
+            r = datum.euler_to_matrix(*want_ori).T @ datum.euler_to_matrix(*now_ori)
+            ori_diff = round(math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(r)) - 1.0) / 2.0)))), 3)
+        len_diff = None if want_len is None else round(abs(got["flange_to_tcp_mm"] - float(want_len)), 2)
+        from vhrs_agent.fairino_robot import TOOL_OFFSET_TOL_DEG, TOOL_OFFSET_TOL_MM, tool_offset_diff
+        want_off, now_off = cfg.get("tool_offset_mm_deg"), got.get("tool_offset_mm_deg")
+        off_ok = None
+        if want_off is not None and now_off is not None:
+            d_mm, d_deg = tool_offset_diff(want_off, now_off)
+            off_ok = d_mm <= TOOL_OFFSET_TOL_MM and d_deg <= TOOL_OFFSET_TOL_DEG
+        return {"controller": info.as_dict(), "robot": got, "read_at": time.time(),
+                "configured": {"tool_id": want_tool, "tcp_offset_mm": want_len, "orientation_deg": want_ori,
+                               "tool_offset_mm_deg": want_off},
+                "tolerance_mm": TCP_OFFSET_TOL_MM,
+                "checks": {"tool_matches": want_tool is not None and int(want_tool) == got["active_tool_id"],
+                           "length_diff_mm": len_diff, "length_matches": len_diff is not None and len_diff <= TCP_OFFSET_TOL_MM,
+                           "orientation_diff_deg": ori_diff, "tool_offset_matches": off_ok}}
 
     def check_real_robot(self) -> dict[str, Any]:
         """Read-only: connect to the real controller, ask for a heartbeat and the TCP. No enable, no motion.
@@ -529,6 +602,7 @@ class AgentService:
             if "real" not in self.cfg.modes:
                 raise ApiError(403, "MODE_DISABLED", "Chế độ REAL không được bật trên agent này.")
             self.real_gate(ctx.job_id)
+            self.require_calibration_after_tcp(ctx)
             if authorization != authorization_token(ctx.job_id, ctx.summary["plan_digest"]):
                 raise ApiError(409, "AUTHORIZATION_REQUIRED", "Chưa có xác nhận của người vận hành cho job và kế hoạch này.")
             if corner is not None:
@@ -765,7 +839,7 @@ class AgentService:
                    "estimated_seconds": report.stats.get("estimated_seconds"), "validation": report.as_dict(),
                    "authorization_token": authorization_token(job_id, digest), "signed": job.get("signed") is not None}
         ctx = JobCtx(job_id, who["id"], detail["robot_id"], job["pages"], job["hash"], cal["probe_points"], cfg, ws, limits,
-                     pen["name"], summary)
+                     pen["name"], summary, calibrated_at=cal.get("created_at"))
         self.jobs[job_id] = ctx
         return ctx
 
@@ -792,10 +866,76 @@ class AgentService:
         return Watchdogs(**self.cfg.watchdogs) if self.cfg.watchdogs else None
 
     def station(self) -> StationLimits | None:
-        return StationLimits(**self.cfg.station_limits) if self.cfg.station_limits else None
+        """Read again from agent.json at every check (2026-12-07), so a floor fixed in the desktop app applies without restarting the
+        agent. A file that cannot be read or limits that are not two numbers give None: REAL then refuses (STATION_LIMITS_UNCONFIGURED);
+        it never falls back to the values read at start."""
+        raw = self.cfg.station_limits
+        if self.cfg.config_path is not None:
+            try:
+                raw = json.loads(Path(self.cfg.config_path).read_text(encoding="utf-8-sig")).get("station_limits")
+            except (OSError, ValueError, AttributeError):
+                return None
+        if not raw:
+            return None
+        try:
+            if set(raw) != {"z_floor_mm", "max_press_mm"}:
+                return None
+            vals = {k: float(v) for k, v in raw.items() if not isinstance(v, bool)}
+        except (TypeError, ValueError):
+            return None
+        if len(vals) != 2 or not all(math.isfinite(v) for v in vals.values()):
+            return None
+        return StationLimits(**vals)
+
+    TOOL_KEYS = ("tool_id", "tcp_offset_mm", "orientation_deg", "tool_offset_mm_deg")
+
+    def fairino_cfg(self) -> dict[str, Any] | None:
+        """The `fairino` block for the next connection (owner 2026-12-08): the pen TCP keys (TOOL_KEYS) are read again from
+        agent.json, so a TCP saved in the desktop card applies without restarting the agent; a connection already open keeps
+        the values it was made with. The other keys (ip, motion settings) are the ones read at start. A file that cannot be read
+        refuses, it never falls back to the TCP read at start."""
+        base = dict(self.cfg.fairino) if self.cfg.fairino else None
+        if self.cfg.config_path is None or base is None:
+            return base
+        try:
+            fresh = json.loads(Path(self.cfg.config_path).read_text(encoding="utf-8-sig")).get("fairino")
+        except (OSError, ValueError, AttributeError) as exc:
+            raise ApiError(409, "INVALID_CONFIG", f"Không đọc được agent.json ({type(exc).__name__}): không nối robot thật.") from exc
+        if not isinstance(fresh, dict):
+            raise ApiError(409, "INVALID_CONFIG", "agent.json không còn khối \"fairino\": không nối robot thật.")
+        for k in self.TOOL_KEYS:
+            if k in fresh:
+                base[k] = fresh[k]
+            else:
+                base.pop(k, None)
+        return base
+
+    def tool_setup_at(self) -> datetime | None:
+        """When the desktop card last saved the TCP (`_tool_setup.set_at` of agent.json, read again every time like the station
+        limits); None when it never did or the file cannot be read."""
+        if self.cfg.config_path is None:
+            return None
+        try:
+            meta = json.loads(Path(self.cfg.config_path).read_text(encoding="utf-8-sig")).get("_tool_setup") or {}
+            return _utc(meta.get("set_at"))
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    def require_calibration_after_tcp(self, ctx: "JobCtx") -> None:
+        """B (owner 2026-12-08): corners touched with the old TCP put the new pen tip somewhere else. A job calibrated before the TCP
+        was last saved on this workstation is refused for REAL until it is calibrated again (on paper positions measured again)."""
+        at = self.tool_setup_at()
+        cal = _utc(ctx.calibrated_at)
+        if at is not None and cal is not None and cal < at:
+            raise ApiError(409, "CALIBRATION_BEFORE_TCP_CHANGE",
+                           "Job này hiệu chuẩn trước lần đổi TCP gần nhất trên máy trạm: toạ độ giấy đo bằng TCP cũ. Đo lại toạ độ "
+                           "giấy, hiệu chuẩn lại job rồi tải lại.",
+                           {"calibrated_at": cal.isoformat(), "tcp_set_at": at.isoformat()})
 
     # ---- running
     def _runner(self, ctx: JobCtx, mode: str, speed: float | None, token: str, waive_dry_run: bool = False) -> tuple[JobRunner, RobotPort]:
+        if mode == "real":
+            self.require_calibration_after_tcp(ctx)
         robot = self.make_robot(mode, speed)
         frame = build_frame(ctx.probes)
         gripper = self.make_gripper(mode, ctx, frame)
@@ -805,7 +945,7 @@ class AgentService:
                            watchdogs=self.watchdogs(), wait_for_paper=self._wait_for_paper,
                            unsensed=bool(mode == "real" and gripper is None and self.cfg.unsensed_gripper), waive_dry_run=waive_dry_run,
                            station=self.station())
-        tool = float(self.cfg.sim["tool_offset_mm"]) if mode != "real" else float((self.cfg.fairino or {}).get("tcp_offset_mm") or 0) or None
+        tool = float(self.cfg.sim["tool_offset_mm"]) if mode != "real" else float((self.fairino_cfg() or {}).get("tcp_offset_mm") or 0) or None
         self.hub.attach(runner, ctx.pages, frame, ctx.limits, ctx.cfg.press_mm, ctx.cfg.pen_up_clearance_mm or 0.0, ctx.job_id, tool_mm=tool)
         return runner, robot
 
@@ -989,6 +1129,12 @@ def create_server_app(service: AgentService) -> FastAPI:
     def identify(body: ModeIn, request: Request) -> dict[str, Any]:
         service.user(request)
         return service.do_identify(body.mode)
+
+    @app.post("/api/robot/tool-setup")
+    def tool_setup(request: Request) -> dict[str, Any]:
+        require_workstation(request)                                         # the robot's own setup: read at the workstation only
+        service.user(request)
+        return service.tool_setup()
 
     @app.post("/api/jobs/{job_id}/load")
     def load(job_id: int, request: Request) -> dict[str, Any]:

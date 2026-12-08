@@ -1,0 +1,39 @@
+sequenceDiagram
+  participant tc as Technician
+  participant rt as robot_link routers
+  participant rl as RobotLinkService
+  participant db as robot_commands
+  participant ag as LinkClient
+  participant jr as JobRunner
+  participant fr as Fairino FR3
+  tc->>rt: start run on the robot
+  rt->>rl: create_command(robot_id, job_id, kind, params)
+  alt agent of the robot is not online
+  rt-->>tc: error: robot not reachable (no command created)
+  else agent online
+  rl->>db: insert RobotCommand (status PENDING, expires_at)
+  rt-->>tc: command queued
+  end
+  ag->>rt: POST /agent/sync (about once per second, outbound only)
+  rt->>rl: sync(robot_id, agent_id, status, frames)
+  rl->>db: read PENDING commands
+  rl-->>ag: commands in the response
+  alt REAL run outside the workstation session
+  ag-->>rt: result: refused (BR-19)
+  else allowed (simulation, or REAL from the workstation)
+  ag->>jr: start(command)
+  jr->>fr: motion commands over SDK (TCP/IP)
+  fr-->>jr: done or error
+  ag->>rt: POST /agent/commands/{id}/result
+  rt->>rl: finish_command(robot_id, command_id, ok)
+  alt ok
+  rl->>db: status DONE
+  else not ok
+  rl->>db: status FAILED, error_code (AGENT_ERROR by default)
+  end
+  end
+  alt no result after 30 s (CONTROL) or 300 s
+  rl->>db: status FAILED, error_code NO_ANSWER
+  else command still PENDING after expires_at
+  rl->>db: status EXPIRED (never replayed)
+  end

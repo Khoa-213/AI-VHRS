@@ -113,6 +113,9 @@ Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web
 | `GRIPPER_REQUIRED`, `GRIPPER_NO_DATA`, `GRIPPER_UNCALIBRATED`, `GRIPPER_ZERO_DRIFT` | Viết cần dữ liệu lực mà gripper không cho | Kiểm cổng và hiệu chuẩn gripper. Dùng gripper lò xo không cảm biến là quyết định của chủ dự án (`unsensed_gripper`), AI không tự bật | VH, CDA |
 | `ROBOT_NOT_READY`, `ROBOT_UNREACHABLE` | Robot không trả lời, đang lỗi hoặc đang dừng khẩn | Kiểm nguồn, cáp mạng, IP, trạng thái trên pendant | VH |
 | `ROBOT_CONFIG_MISMATCH` | Robot có trả lời nhưng tool / hệ toạ độ không khớp `fairino` trong `agent.json` | Sửa cấu hình cho khớp robot, không sửa robot cho khớp file | VH |
+| `TOOL_MISMATCH` / `TCP_OFFSET_MISMATCH` (trong `ROBOT_CONFIG_MISMATCH`) | Vừa dạy lại TCP bút trên controller (slot khác, hoặc độ dài flange → đầu bút khác `tcp_offset_mm` quá 1 mm) | DesktopApp → Robot → thẻ **TCP bút và hướng bút**: Đọc từ robot (chỉ đọc), nhập độ dài bút đo bằng thước, Lưu (agent dùng số mới từ lần nối robot kế tiếp, không cần khởi động lại); đo lại các toạ độ giấy thẻ đó liệt kê; chạy thử REAL nhấc bút. Không chép số của controller vào ô thước | VH |
+| `TCP_CHANGED_ON_CONTROLLER` (trong `ROBOT_CONFIG_MISMATCH`) | TCP trên controller (x, y, z, rx, ry, rz của tool) khác số thẻ TCP đã lưu ở `fairino.tool_offset_mm_deg` quá 0.5 mm / 0.5°: dạy lại TCP mà chưa lưu ở máy trạm | Thẻ **TCP bút và hướng bút**: Đọc từ robot, Lưu (toạ độ giấy cũ tự ngừng dùng) (agent dùng số mới từ lần nối robot kế tiếp, không cần khởi động lại); đo lại toạ độ giấy; hiệu chuẩn lại job | VH |
+| `CALIBRATION_BEFORE_TCP_CHANGE` | Job hiệu chuẩn trước lần lưu TCP gần nhất (`_tool_setup.set_at`): các góc giấy đo bằng TCP cũ | Đo lại toạ độ giấy khổ đó, hiệu chuẩn lại job, tải lại job. Không sửa `set_at` | VH |
 | `CONTROLLER_BUSY`, `AGENT_BUSY` | Agent đang chạy việc khác, hoặc một tiến trình agent khác đang giữ robot (`runs/agent.lock`) | Chờ, hoặc tắt tiến trình thừa. Từ 2026-12-03 (S4) agent tự gỡ khoá của tiến trình chắc chắn đã chết (ghi `stale_lock_cleared` trong nhật ký chạy); còn báo lỗi này nghĩa là tiến trình ghi trong khoá có thể còn sống hoặc file khoá không đọc được: kiểm `pid` trong file bằng `tasklist`, chỉ xoá khi tiến trình đó không còn | VH |
 
 ### 3.2. Hiệu chuẩn và kế hoạch
@@ -166,6 +169,9 @@ Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web
 | `IDEMPOTENCY_KEY_REUSED` | Gửi lại cùng khoá với tham số khác | Mỗi lần bấm dùng một khoá mới |
 
 ## 4. Các tình huống thường gặp
+
+**Đo lại TCP bút (2026-12-07).** Dạy TCP trên controller FAIRINO như mọi khi. Phần còn lại làm trên DesktopApp, tab Robot, thẻ "TCP bút và hướng bút" (chỉ hiện trên máy nối với robot đó): `POST /api/robot/tool-setup` đọc slot tool, độ dài flange → TCP, hướng bút qua kết nối **chỉ đọc** (`inspect_only`, mọi lệnh chuyển động bị từ chối `INSPECT_ONLY`); app ghi `fairino.tool_id`, `fairino.tcp_offset_mm` (số đo bằng thước, phải lệch ≤ 1 mm so với controller) và, nếu chọn, `fairino.orientation_deg` vào `agent.json` (file cũ là `agent.json.bak`, mốc thời gian trong `_tool_setup.set_at`). Hiệu chuẩn khối CNC (`scripts/calibrate_block.py`) tự dùng `tcp_offset_mm` mới, không cần sửa code.
+
 
 ### 4.1. Đơn nhiều bản
 

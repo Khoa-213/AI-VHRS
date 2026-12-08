@@ -59,8 +59,8 @@ List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotComma
     JobStep('prepare', done: prepared, why: j.downloadedAt == null || !verified ? 'tw.why.download' : j.robotId == null && soleRobot == null ? 'tw.why.robot' : null),
     JobStep('calibrate', done: started || calibrated, why: prepared ? null : 'tw.why.prepare'),
     JobStep('load', done: loaded, why: calibrated ? null : 'tw.why.calibrate'),
-    JobStep('real', manual: true, why: loaded ? null : 'tw.why.load'),
     JobStep('preflight', done: checked, why: loaded ? null : 'tw.why.load'),
+    JobStep('real', manual: true, why: loaded ? null : 'tw.why.load'),
     JobStep('simulate', done: simulated, why: calibrated ? null : 'tw.why.calibrate'),
     JobStep('dryRun', done: finished || ran(CommandKind.dryRun), why: simulated ? null : 'tw.why.simulate'),
     JobStep('write', done: started, why: simulated ? null : 'tw.why.simulate'),
@@ -712,6 +712,18 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
                 'h': widget.detail.sheet!.heightMm.toStringAsFixed(1),
               }),
               style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 8),
+          ],
+          // Backend 2026-12-06: the trajectory was laid out for another sheet than the paper has now; calibration is refused
+          // (PAPER_SIZE_MISMATCH) until the Staff makes the sketch again.
+          if (widget.detail.sheetMismatch != null) ...[
+            Text(
+              t('dk.cal.sheetMismatch', {
+                'sketch': ((widget.detail.sheetMismatch!['sketch'] as List<dynamic>?) ?? const []).join(', '),
+                'paper': '${widget.detail.sheetMismatch!['paper'] ?? ''}',
+              }),
+              style: const TextStyle(fontSize: 13, color: AppColors.error, height: 1.4),
             ),
             const SizedBox(height: 8),
           ],

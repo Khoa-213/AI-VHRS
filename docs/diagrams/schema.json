@@ -1,0 +1,8143 @@
+{
+ "tables": {
+  "accounts": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "role_id",
+     "type": "smallint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "email",
+     "type": "character varying(255)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "password_hash",
+     "type": "character varying(255)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "full_name",
+     "type": "character varying(150)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "phone",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "phone_verified_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "public.account_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "failed_login_count",
+     "type": "smallint",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "locked_until",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "addresses",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "last_login_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "must_change_password",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "role_id"
+     ],
+     "ref": "roles",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_accounts_role",
+     "unique": false,
+     "using": "btree",
+     "cols": "role_id",
+     "partial": false
+    },
+    {
+     "name": "ux_accounts_email",
+     "unique": true,
+     "using": "btree",
+     "cols": "lower((email)::text)",
+     "partial": false
+    },
+    {
+     "name": "ux_accounts_verified_phone",
+     "unique": true,
+     "using": "btree",
+     "cols": "phone",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "accounts_addresses_check",
+     "expr": "(jsonb_typeof(addresses) = 'array'::text)"
+    },
+    {
+     "name": "chk_accounts_failed_login",
+     "expr": "(failed_login_count >= 0)"
+    }
+   ]
+  },
+  "ai_chat_consents": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "account_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "policy_version",
+     "type": "character varying(20)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "accepted_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "withdrawn_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "account_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "account_id",
+     "policy_version"
+    ]
+   ],
+   "indexes": [],
+   "checks": []
+  },
+  "ai_messages": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "session_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "role",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "content",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "provider",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "model",
+     "type": "character varying(80)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "model_calls",
+     "type": "smallint",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "input_tokens",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "output_tokens",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "cost_usd",
+     "type": "numeric(12,6)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "latency_ms",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "input_sha256",
+     "type": "character(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "attempts",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "client_ref",
+     "type": "character varying(64)",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "session_id"
+     ],
+     "ref": "ai_sessions",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_ai_messages_created",
+     "unique": false,
+     "using": "btree",
+     "cols": "created_at",
+     "partial": false
+    },
+    {
+     "name": "ix_ai_messages_session",
+     "unique": false,
+     "using": "btree",
+     "cols": "session_id, id",
+     "partial": false
+    },
+    {
+     "name": "ux_ai_messages_client_ref",
+     "unique": true,
+     "using": "btree",
+     "cols": "session_id, client_ref",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "ai_messages_role_check",
+     "expr": "((role)::text = ANY (ARRAY[('USER'::character varying)::text, ('ASSISTANT'::character varying)::text]))"
+    },
+    {
+     "name": "ai_messages_status_check",
+     "expr": "((status)::text = ANY (ARRAY[('OK'::character varying)::text, ('FAILED'::character varying)::text, ('CAPPED'::character varying)::text]))"
+    }
+   ]
+  },
+  "ai_proposals": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "session_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "message_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "parent_proposal_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "base_state_hash",
+     "type": "character(64)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "before_state",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "after_state",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "changes",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "estimate",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "sketch_revision_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "sketch_revision_ids",
+     "type": "bigint[]",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "decided_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "message_id"
+     ],
+     "ref": "ai_messages",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "parent_proposal_id"
+     ],
+     "ref": "ai_proposals",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "session_id"
+     ],
+     "ref": "ai_sessions",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sketch_revision_id"
+     ],
+     "ref": "sketch_revisions",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "message_id"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_ai_proposals_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, status",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_ai_proposals_decided",
+     "expr": "(((status)::text = 'PENDING'::text) = (decided_at IS NULL))"
+    },
+    {
+     "name": "chk_ai_proposals_status",
+     "expr": "((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('APPLIED'::character varying)::text, ('REJECTED'::character varying)::text]))"
+    }
+   ]
+  },
+  "ai_sessions": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "draft_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "customer_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "provider",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "model",
+     "type": "character varying(80)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "consented_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "last_message_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "flags",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "title",
+     "type": "character varying(120)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "deleted_reason",
+     "type": "character varying(12)",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "customer_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "draft_id"
+     ],
+     "ref": "studio_drafts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "draft_id"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_ai_sessions_customer",
+     "unique": false,
+     "using": "btree",
+     "cols": "customer_id, last_message_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_ai_sessions_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_ai_sessions_deleted",
+     "expr": "(((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY (ARRAY[('CUSTOMER'::character varying)::text, ('RETENTION'::character varying)::text]))))"
+    },
+    {
+     "name": "chk_ai_sessions_target",
+     "expr": "(num_nonnulls(draft_id, order_id) = 1)"
+    }
+   ]
+  },
+  "ai_tool_calls": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "message_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "name",
+     "type": "character varying(40)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "args",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "result",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "ok",
+     "type": "boolean",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "revision_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "duration_ms",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "sketch_revision_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "message_id"
+     ],
+     "ref": "ai_messages",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "revision_id"
+     ],
+     "ref": "studio_revisions",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sketch_revision_id"
+     ],
+     "ref": "sketch_revisions",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_ai_tool_calls_message",
+     "unique": false,
+     "using": "btree",
+     "cols": "message_id",
+     "partial": false
+    }
+   ],
+   "checks": []
+  },
+  "alembic_version": {
+   "columns": [
+    {
+     "name": "version_num",
+     "type": "character varying(32)",
+     "notnull": true,
+     "default": false
+    }
+   ],
+   "pk": [
+    "version_num"
+   ],
+   "fk": [],
+   "unique": [],
+   "indexes": [],
+   "checks": []
+  },
+  "alert_catalog": {
+   "columns": [
+    {
+     "name": "code",
+     "type": "character varying(40)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "level",
+     "type": "smallint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "title_vi",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "action_vi",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "estop_advised",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "notify_roles",
+     "type": "text[]",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "send_email",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "threshold",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "is_active",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "code"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "updated_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "alert_catalog_level_check",
+     "expr": "((level >= 1) AND (level <= 4))"
+    },
+    {
+     "name": "chk_alert_level4_is_estop",
+     "expr": "((level = 4) = estop_advised)"
+    }
+   ]
+  },
+  "audit_logs": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "actor_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "action",
+     "type": "character varying(60)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "entity_type",
+     "type": "character varying(40)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "entity_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "old_value",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "new_value",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "reason",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "policy_version",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "ip_address",
+     "type": "inet",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "actor_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_audit_logs_actor",
+     "unique": false,
+     "using": "btree",
+     "cols": "actor_id, created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_audit_logs_entity",
+     "unique": false,
+     "using": "btree",
+     "cols": "entity_type, entity_id",
+     "partial": false
+    },
+    {
+     "name": "ix_audit_logs_time",
+     "unique": false,
+     "using": "btree",
+     "cols": "created_at DESC",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_audit_privacy",
+     "expr": "(((action)::text <> ALL (ARRAY[('PRIVACY_ACCEPT'::character varying)::text, ('PRIVACY_DECLINE'::character varying)::text])) OR (policy_version IS NOT NULL))"
+    }
+   ]
+  },
+  "auth_sessions": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "account_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "revoked_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "ip_address",
+     "type": "inet",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "user_agent",
+     "type": "character varying(255)",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "account_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_auth_sessions_account",
+     "unique": false,
+     "using": "btree",
+     "cols": "account_id",
+     "partial": true
+    },
+    {
+     "name": "ix_auth_sessions_expiry",
+     "unique": false,
+     "using": "btree",
+     "cols": "expires_at",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_auth_sessions_expiry",
+     "expr": "(expires_at > created_at)"
+    }
+   ]
+  },
+  "calibrations": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "technician_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "paper_type_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "pen_type_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "force_zero_offset",
+     "type": "numeric(8,4)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "probe_points",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "frame_transform",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "height_map",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "force_curve",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "is_valid",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "paper_type_id"
+     ],
+     "ref": "paper_types",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "pen_type_id"
+     ],
+     "ref": "pen_types",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "technician_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_calibrations_job",
+     "unique": false,
+     "using": "btree",
+     "cols": "job_id, created_at DESC",
+     "partial": false
+    }
+   ],
+   "checks": []
+  },
+  "handwriting_style_pages": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "style_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "page_no",
+     "type": "smallint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "file_url",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "mime_type",
+     "type": "character varying(50)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "read_result",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "uploaded_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "style_id"
+     ],
+     "ref": "handwriting_styles",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "style_id",
+     "page_no"
+    ]
+   ],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "handwriting_style_pages_page_no_check",
+     "expr": "((page_no >= 1) AND (page_no <= 20))"
+    }
+   ]
+  },
+  "handwriting_styles": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "owner_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "source_order_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "name",
+     "type": "character varying(150)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "glyph_set_uri",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "coverage_pct",
+     "type": "numeric(5,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "public.style_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "right_to_use_confirmed",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "keep_consent",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "approved_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "approved_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "delete_after",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "sheet_version",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "review_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "rejected_samples",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "submitted_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "approved_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "owner_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "source_order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_styles_owner",
+     "unique": false,
+     "using": "btree",
+     "cols": "owner_id",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "handwriting_styles_coverage_pct_check",
+     "expr": "((coverage_pct >= (0)::numeric) AND (coverage_pct <= (100)::numeric))"
+    }
+   ]
+  },
+  "htr_readings": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "input_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "source_key",
+     "type": "character(64)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "provider",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "model",
+     "type": "character varying(80)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "transcript",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "input_tokens",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "output_tokens",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "attempts",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "consent_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "consent_text",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "consent_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "input_id"
+     ],
+     "ref": "order_inputs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_htr_readings_created",
+     "unique": false,
+     "using": "btree",
+     "cols": "created_at",
+     "partial": false
+    },
+    {
+     "name": "ix_htr_readings_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, source_key",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_htr_read_has_text",
+     "expr": "(((status)::text <> 'READ'::text) OR ((transcript IS NOT NULL) AND (provider IS NOT NULL)))"
+    },
+    {
+     "name": "htr_readings_status_check",
+     "expr": "((status)::text = ANY (ARRAY[('READ'::character varying)::text, ('FAILED'::character varying)::text]))"
+    }
+   ]
+  },
+  "incidents": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "reported_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "type",
+     "type": "public.incident_type",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "photo_urls",
+     "type": "text[]",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "robot_status_after",
+     "type": "public.robot_status",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "resolved_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "resolved_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "resolution_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "reported_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "resolved_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_incidents_open",
+     "unique": false,
+     "using": "btree",
+     "cols": "created_at",
+     "partial": true
+    },
+    {
+     "name": "ix_incidents_robot",
+     "unique": false,
+     "using": "btree",
+     "cols": "robot_id, created_at DESC",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_incident_target",
+     "expr": "((job_id IS NOT NULL) OR (robot_id IS NOT NULL))"
+    }
+   ]
+  },
+  "ink_colors": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "pen_type_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "name",
+     "type": "character varying(60)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "hex_code",
+     "type": "character(7)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "unit_price",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "stock_qty",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "is_active",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "specs",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "image_path",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "image_updated_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "min_qty",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "pen_type_id"
+     ],
+     "ref": "pen_types",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "id",
+     "pen_type_id"
+    ],
+    [
+     "pen_type_id",
+     "name"
+    ]
+   ],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "chk_ink_min_qty",
+     "expr": "(min_qty >= 0)"
+    },
+    {
+     "name": "ink_colors_hex_code_check",
+     "expr": "(hex_code ~ '^#[0-9A-Fa-f]{6}$'::text)"
+    },
+    {
+     "name": "ink_colors_stock_qty_check",
+     "expr": "(stock_qty >= 0)"
+    },
+    {
+     "name": "ink_colors_unit_price_check",
+     "expr": "(unit_price >= (0)::numeric)"
+    }
+   ]
+  },
+  "job_events": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "event_type",
+     "type": "public.job_event_type",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "actor_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "incident_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "stroke_index",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "force_summary",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "payload",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "actor_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "incident_id"
+     ],
+     "ref": "incidents",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_job_events_job",
+     "unique": false,
+     "using": "btree",
+     "cols": "job_id, occurred_at",
+     "partial": false
+    }
+   ],
+   "checks": []
+  },
+  "material_profiles": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "paper_type_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "pen_type_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "ink_color_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "line_width_mm",
+     "type": "numeric(4,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "darkness",
+     "type": "numeric(4,3)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "bleed_mm",
+     "type": "numeric(4,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "v_max_mm_s",
+     "type": "numeric(5,1)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "character varying(12)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "method",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "evidence_uri",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "measured_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "measured_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "verified_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "verified_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "ink_color_id"
+     ],
+     "ref": "ink_colors",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "measured_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "paper_type_id"
+     ],
+     "ref": "paper_types",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "pen_type_id"
+     ],
+     "ref": "pen_types",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "verified_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ux_material_profile_combo",
+     "unique": true,
+     "using": "btree",
+     "cols": "paper_type_id, pen_type_id, ink_color_id, COALESCE(robot_id, (0)::bigint)",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_profile_measured",
+     "expr": "(((status)::text = 'UNCALIBRATED'::text) OR ((line_width_mm IS NOT NULL) AND (measured_at IS NOT NULL)))"
+    },
+    {
+     "name": "chk_profile_verified",
+     "expr": "(((status)::text <> 'VERIFIED'::text) OR (verified_at IS NOT NULL))"
+    },
+    {
+     "name": "material_profiles_bleed_mm_check",
+     "expr": "(bleed_mm >= (0)::numeric)"
+    },
+    {
+     "name": "material_profiles_darkness_check",
+     "expr": "((darkness >= (0)::numeric) AND (darkness <= (1)::numeric))"
+    },
+    {
+     "name": "material_profiles_line_width_mm_check",
+     "expr": "(line_width_mm > (0)::numeric)"
+    },
+    {
+     "name": "material_profiles_status_check",
+     "expr": "((status)::text = ANY (ARRAY[('UNCALIBRATED'::character varying)::text, ('MEASURED'::character varying)::text, ('VERIFIED'::character varying)::text]))"
+    },
+    {
+     "name": "material_profiles_v_max_mm_s_check",
+     "expr": "(v_max_mm_s > (0)::numeric)"
+    }
+   ]
+  },
+  "messages": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sender_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "body",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "attachments",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "read_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "kind",
+     "type": "character varying(20)",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sender_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_messages_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, created_at",
+     "partial": false
+    },
+    {
+     "name": "ix_messages_unread",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_message_not_empty",
+     "expr": "(((kind)::text = 'ORDER_CARD'::text) OR (body IS NOT NULL) OR (jsonb_array_length(attachments) > 0))"
+    },
+    {
+     "name": "chk_messages_kind",
+     "expr": "((kind)::text = ANY (ARRAY[('TEXT'::character varying)::text, ('ORDER_CARD'::character varying)::text]))"
+    }
+   ]
+  },
+  "notifications": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "account_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "type",
+     "type": "public.notification_type",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "msg_code",
+     "type": "character varying(10)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "title",
+     "type": "character varying(200)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "body",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "channel",
+     "type": "public.notification_channel",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "is_read",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "read_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "sent_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "account_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_notifications_account",
+     "unique": false,
+     "using": "btree",
+     "cols": "account_id, created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_notifications_unread",
+     "unique": false,
+     "using": "btree",
+     "cols": "account_id, created_at DESC",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_notification_read",
+     "expr": "(is_read = (read_at IS NOT NULL))"
+    }
+   ]
+  },
+  "order_inputs": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "kind",
+     "type": "public.order_input_kind",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sort_order",
+     "type": "smallint",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "file_url",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "mime_type",
+     "type": "character varying(50)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "file_size_bytes",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "rotation_deg",
+     "type": "smallint",
+     "notnull": false,
+     "default": true
+    },
+    {
+     "name": "crop_box",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "quality_result",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "is_quality_warning",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "text_content",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "template_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "handwriting_style_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "font_size_mm",
+     "type": "numeric(5,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "alignment",
+     "type": "character varying(10)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "layout",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "canvas_data",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "handwriting_style_id"
+     ],
+     "ref": "handwriting_styles",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "template_id"
+     ],
+     "ref": "templates",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_order_inputs_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, kind, sort_order",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_input_payload",
+     "expr": "(((kind = ANY (ARRAY['ORIGINAL_IMAGE'::public.order_input_kind, 'HANDWRITING_SAMPLE'::public.order_input_kind])) AND ((file_url IS NOT NULL) OR (deleted_at IS NOT NULL))) OR (kind = 'TEXT_CONTENT'::public.order_input_kind) OR ((kind = 'CANVAS'::public.order_input_kind) AND ((canvas_data IS NOT NULL) OR (deleted_at IS NOT NULL))))"
+    },
+    {
+     "name": "order_inputs_alignment_check",
+     "expr": "((alignment)::text = ANY (ARRAY[('LEFT'::character varying)::text, ('CENTER'::character varying)::text, ('RIGHT'::character varying)::text, ('JUSTIFY'::character varying)::text]))"
+    },
+    {
+     "name": "order_inputs_file_size_bytes_check",
+     "expr": "((file_size_bytes > 0) AND (file_size_bytes <= 20971520))"
+    },
+    {
+     "name": "order_inputs_font_size_mm_check",
+     "expr": "(font_size_mm > (0)::numeric)"
+    },
+    {
+     "name": "order_inputs_mime_type_check",
+     "expr": "((mime_type)::text = ANY (ARRAY[('image/jpeg'::character varying)::text, ('image/png'::character varying)::text, ('application/pdf'::character varying)::text]))"
+    },
+    {
+     "name": "order_inputs_rotation_deg_check",
+     "expr": "(rotation_deg = ANY (ARRAY[0, 90, 180, 270]))"
+    }
+   ]
+  },
+  "orders": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(20)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "customer_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_type",
+     "type": "public.order_type",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_status",
+     "type": "public.order_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "production_status",
+     "type": "public.production_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "paper_type_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "pen_type_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "ink_color_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "workshop_suggest_materials",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "quantity",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "char_count",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "complexity",
+     "type": "public.complexity_level",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "estimated_price_min",
+     "type": "numeric(14,0)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "estimated_price_max",
+     "type": "numeric(14,0)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "total_amount",
+     "type": "numeric(14,0)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "deposit_pct",
+     "type": "numeric(5,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "deposit_amount",
+     "type": "numeric(14,0)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "customer_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "terms_accepted_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "assigned_staff_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "assigned_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "reject_reason",
+     "type": "public.reject_reason",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "reject_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "info_request_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "privacy_policy_version",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "privacy_accepted_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "privacy_declined_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "keep_stroke_set",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "eta",
+     "type": "date",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "eta_postponed_days",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "free_rewrite_used",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "delivery_method",
+     "type": "public.delivery_method",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "delivery_address",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "pickup_slot_start",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "pickup_slot_end",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "last_saved_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "submitted_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "confirmed_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "accepted_product_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "received_confirmed_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "completed_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "cancel_reason",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "inputs_purged_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "awaiting_acceptance_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "acceptance_reminded_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "shipping_carrier",
+     "type": "public.carrier",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "shipping_service_code",
+     "type": "character varying(30)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "shipping_eta",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "restoration_mode",
+     "type": "character varying(10)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "physical_watermark",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "current_sketch_revision_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "current_sketch_revision_id"
+     ],
+     "ref": "sketch_revisions",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "ink_color_id",
+      "pen_type_id"
+     ],
+     "ref": "ink_colors",
+     "refcols": [
+      "id",
+      "pen_type_id"
+     ]
+    },
+    {
+     "cols": [
+      "assigned_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "assigned_staff_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "customer_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "paper_type_id"
+     ],
+     "ref": "paper_types",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "pen_type_id"
+     ],
+     "ref": "pen_types",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "code"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_orders_customer",
+     "unique": false,
+     "using": "btree",
+     "cols": "customer_id, created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_orders_drafts",
+     "unique": false,
+     "using": "btree",
+     "cols": "customer_id, last_saved_at DESC",
+     "partial": true
+    },
+    {
+     "name": "ix_orders_eta",
+     "unique": false,
+     "using": "btree",
+     "cols": "eta",
+     "partial": true
+    },
+    {
+     "name": "ix_orders_staff",
+     "unique": false,
+     "using": "btree",
+     "cols": "assigned_staff_id",
+     "partial": true
+    },
+    {
+     "name": "ix_orders_status",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_status, production_status",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_orders_estimate",
+     "expr": "((estimated_price_min IS NULL) OR (estimated_price_max IS NULL) OR (estimated_price_min <= estimated_price_max))"
+    },
+    {
+     "name": "chk_orders_materials_after_submit",
+     "expr": "((order_status = ANY (ARRAY['DRAFT'::public.order_status, 'CANCELLED'::public.order_status])) OR workshop_suggest_materials OR ((paper_type_id IS NOT NULL) AND (pen_type_id IS NOT NULL) AND (ink_color_id IS NOT NULL)))"
+    },
+    {
+     "name": "chk_orders_pickup_slot",
+     "expr": "((pickup_slot_end IS NULL) OR (pickup_slot_end > pickup_slot_start))"
+    },
+    {
+     "name": "chk_orders_privacy_before_quote",
+     "expr": "((order_status <> ALL (ARRAY['QUOTED'::public.order_status, 'AWAITING_DEPOSIT'::public.order_status, 'CONFIRMED'::public.order_status, 'AWAITING_ACCEPTANCE'::public.order_status, 'AWAITING_FINAL_PAYMENT'::public.order_status, 'READY_TO_DELIVER'::public.order_status, 'DELIVERING'::public.order_status, 'COMPLETED'::public.order_status])) OR (privacy_accepted_at IS NOT NULL))"
+    },
+    {
+     "name": "chk_orders_reject",
+     "expr": "((order_status <> 'REJECTED'::public.order_status) OR (reject_reason IS NOT NULL))"
+    },
+    {
+     "name": "chk_orders_restoration_mode",
+     "expr": "((restoration_mode)::text = ANY (ARRAY[('FAITHFUL'::character varying)::text, ('ASSISTED'::character varying)::text]))"
+    },
+    {
+     "name": "chk_orders_shipping_service",
+     "expr": "((shipping_carrier IS NULL) = (shipping_service_code IS NULL))"
+    },
+    {
+     "name": "chk_orders_staff_after_accept",
+     "expr": "((order_status = ANY (ARRAY['DRAFT'::public.order_status, 'SUBMITTED'::public.order_status, 'NEED_INFO'::public.order_status, 'REJECTED'::public.order_status, 'CANCELLED'::public.order_status])) OR (assigned_staff_id IS NOT NULL))"
+    },
+    {
+     "name": "orders_char_count_check",
+     "expr": "(char_count >= 0)"
+    },
+    {
+     "name": "orders_deposit_amount_check",
+     "expr": "(deposit_amount >= (0)::numeric)"
+    },
+    {
+     "name": "orders_deposit_pct_check",
+     "expr": "((deposit_pct > (0)::numeric) AND (deposit_pct <= (100)::numeric))"
+    },
+    {
+     "name": "orders_estimated_price_max_check",
+     "expr": "(estimated_price_max >= (0)::numeric)"
+    },
+    {
+     "name": "orders_estimated_price_min_check",
+     "expr": "(estimated_price_min >= (0)::numeric)"
+    },
+    {
+     "name": "orders_eta_postponed_days_check",
+     "expr": "(eta_postponed_days >= 0)"
+    },
+    {
+     "name": "orders_quantity_check",
+     "expr": "(quantity >= 1)"
+    },
+    {
+     "name": "orders_total_amount_check",
+     "expr": "(total_amount >= (0)::numeric)"
+    }
+   ]
+  },
+  "paper_pen_compats": {
+   "columns": [
+    {
+     "name": "paper_type_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "pen_type_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "is_compatible",
+     "type": "boolean",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "note",
+     "type": "character varying(255)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "updated_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "paper_type_id",
+    "pen_type_id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "paper_type_id"
+     ],
+     "ref": "paper_types",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "pen_type_id"
+     ],
+     "ref": "pen_types",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "updated_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [],
+   "checks": []
+  },
+  "paper_positions": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "paper_type_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "probe_points",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "frame_transform",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "is_active",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "measured_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "retired_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "retired_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "paper_size",
+     "type": "public.paper_size",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "measured_points",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "sheet",
+     "type": "character varying(16)",
+     "notnull": true,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "measured_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "paper_type_id"
+     ],
+     "ref": "paper_types",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "retired_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_paper_positions_robot",
+     "unique": false,
+     "using": "btree",
+     "cols": "robot_id, created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "uq_paper_positions_sheet_in_use",
+     "unique": true,
+     "using": "btree",
+     "cols": "robot_id, sheet",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_paper_position_points",
+     "expr": "((jsonb_typeof(probe_points) = 'array'::text) AND (jsonb_array_length(probe_points) >= 4))"
+    },
+    {
+     "name": "chk_paper_position_retired",
+     "expr": "(is_active = (retired_at IS NULL))"
+    },
+    {
+     "name": "ck_paper_positions_sheet",
+     "expr": "((sheet)::text ~ '^(A4|A5|A6|[0-9]{2,3}(\\.5)?x[0-9]{2,3}(\\.5)?)$'::text)"
+    }
+   ]
+  },
+  "paper_types": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(30)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "name",
+     "type": "character varying(120)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "gsm",
+     "type": "smallint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "surface",
+     "type": "public.paper_surface",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "size",
+     "type": "public.paper_size",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "unit_price",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "stock_qty",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "is_active",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "specs",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "image_path",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "image_updated_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "min_qty",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "face_path",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "face_updated_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "sheet_width_mm",
+     "type": "numeric(5,1)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "sheet_height_mm",
+     "type": "numeric(5,1)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "orientation",
+     "type": "public.paper_orientation",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [],
+   "unique": [
+    [
+     "code"
+    ]
+   ],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "chk_paper_min_qty",
+     "expr": "(min_qty >= 0)"
+    },
+    {
+     "name": "ck_paper_types_sheet",
+     "expr": "(((sheet_width_mm IS NULL) AND (sheet_height_mm IS NULL)) OR ((sheet_width_mm >= (30)::numeric) AND (sheet_width_mm <= (297)::numeric) AND ((sheet_height_mm >= (30)::numeric) AND (sheet_height_mm <= (297)::numeric))))"
+    },
+    {
+     "name": "paper_types_gsm_check",
+     "expr": "(gsm > 0)"
+    },
+    {
+     "name": "paper_types_stock_qty_check",
+     "expr": "(stock_qty >= 0)"
+    },
+    {
+     "name": "paper_types_unit_price_check",
+     "expr": "(unit_price >= (0)::numeric)"
+    }
+   ]
+  },
+  "payments": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "type",
+     "type": "public.payment_type",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "amount",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "deposit_pct",
+     "type": "numeric(5,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "gateway",
+     "type": "public.payment_gateway",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "gateway_txn_id",
+     "type": "character varying(100)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "public.payment_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "refund_of_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "refund_reason",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "confirmed_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "confirmed_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "invoice_url",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "gateway_payload",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "paid_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "confirmed_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "refund_of_id"
+     ],
+     "ref": "payments",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_payments_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, created_at",
+     "partial": false
+    },
+    {
+     "name": "ux_payments_active_refund",
+     "unique": true,
+     "using": "btree",
+     "cols": "refund_of_id, ((gateway_payload ->> 'refund_kind'::text))",
+     "partial": true
+    },
+    {
+     "name": "ux_payments_gateway_txn",
+     "unique": true,
+     "using": "btree",
+     "cols": "gateway, gateway_txn_id",
+     "partial": true
+    },
+    {
+     "name": "ux_payments_one_success_per_type",
+     "unique": true,
+     "using": "btree",
+     "cols": "order_id, type",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_payment_deposit_pct",
+     "expr": "((type = 'DEPOSIT'::public.payment_type) OR (deposit_pct IS NULL))"
+    },
+    {
+     "name": "chk_payment_refund_ref",
+     "expr": "((type = 'REFUND'::public.payment_type) = (refund_of_id IS NOT NULL))"
+    },
+    {
+     "name": "payments_amount_check",
+     "expr": "(amount > (0)::numeric)"
+    },
+    {
+     "name": "payments_deposit_pct_check",
+     "expr": "((deposit_pct > (0)::numeric) AND (deposit_pct <= (100)::numeric))"
+    }
+   ]
+  },
+  "pen_types": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(30)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "name",
+     "type": "character varying(120)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "category",
+     "type": "public.pen_category",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "stroke_width_mm",
+     "type": "numeric(4,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "f_target_n",
+     "type": "numeric(4,2)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "f_min_n",
+     "type": "numeric(4,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "f_max_n",
+     "type": "numeric(4,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "f_hard_n",
+     "type": "numeric(4,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "v_max_mm_s",
+     "type": "numeric(5,1)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "surcharge",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "stock_qty",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "is_active",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "specs",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "image_path",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "image_updated_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "min_qty",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [],
+   "unique": [
+    [
+     "code"
+    ]
+   ],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "chk_pen_force_band",
+     "expr": "((f_min_n > (0)::numeric) AND (f_min_n < f_target_n) AND (f_target_n < f_max_n) AND (f_max_n < f_hard_n))"
+    },
+    {
+     "name": "chk_pen_min_qty",
+     "expr": "(min_qty >= 0)"
+    },
+    {
+     "name": "pen_types_f_target_n_check",
+     "expr": "((f_target_n >= 0.3) AND (f_target_n <= 2.0))"
+    },
+    {
+     "name": "pen_types_stock_qty_check",
+     "expr": "(stock_qty >= 0)"
+    },
+    {
+     "name": "pen_types_stroke_width_mm_check",
+     "expr": "(stroke_width_mm > (0)::numeric)"
+    },
+    {
+     "name": "pen_types_surcharge_check",
+     "expr": "(surcharge >= (0)::numeric)"
+    },
+    {
+     "name": "pen_types_v_max_mm_s_check",
+     "expr": "(v_max_mm_s > (0)::numeric)"
+    }
+   ]
+  },
+  "phone_otps": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "account_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "phone",
+     "type": "character varying(20)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "otp_hash",
+     "type": "character varying(255)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "attempt_count",
+     "type": "smallint",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "max_attempts",
+     "type": "smallint",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "used_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "account_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_phone_otps_lookup",
+     "unique": false,
+     "using": "btree",
+     "cols": "phone, created_at DESC",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_otp_attempts",
+     "expr": "((attempt_count >= 0) AND (attempt_count <= max_attempts))"
+    },
+    {
+     "name": "chk_otp_expiry",
+     "expr": "(expires_at > created_at)"
+    }
+   ]
+  },
+  "pricing_configs": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "version",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "is_active",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "u_ot1",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "u_ot2",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "u_ot3",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "w_min",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "s_ot1",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "s_ot2",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "s_ot3",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "k_simple",
+     "type": "numeric(4,2)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "k_medium",
+     "type": "numeric(4,2)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "k_complex",
+     "type": "numeric(4,2)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "discount_tiers",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "p_min_pct",
+     "type": "numeric(5,2)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "adjust_threshold_pct",
+     "type": "numeric(5,2)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "canvas_mm_per_char",
+     "type": "numeric(6,2)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "version"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ux_pricing_configs_one_active",
+     "unique": true,
+     "using": "btree",
+     "cols": "is_active",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_pricing_k",
+     "expr": "((k_simple > (0)::numeric) AND (k_simple <= k_medium) AND (k_medium <= k_complex))"
+    },
+    {
+     "name": "chk_pricing_tiers",
+     "expr": "(jsonb_typeof(discount_tiers) = 'array'::text)"
+    },
+    {
+     "name": "pricing_configs_adjust_threshold_pct_check",
+     "expr": "(adjust_threshold_pct >= (0)::numeric)"
+    },
+    {
+     "name": "pricing_configs_p_min_pct_check",
+     "expr": "((p_min_pct > (0)::numeric) AND (p_min_pct <= (100)::numeric))"
+    },
+    {
+     "name": "pricing_configs_s_ot1_check",
+     "expr": "(s_ot1 >= (0)::numeric)"
+    },
+    {
+     "name": "pricing_configs_s_ot2_check",
+     "expr": "(s_ot2 >= (0)::numeric)"
+    },
+    {
+     "name": "pricing_configs_s_ot3_check",
+     "expr": "(s_ot3 >= (0)::numeric)"
+    },
+    {
+     "name": "pricing_configs_u_ot1_check",
+     "expr": "(u_ot1 >= (0)::numeric)"
+    },
+    {
+     "name": "pricing_configs_u_ot2_check",
+     "expr": "(u_ot2 >= (0)::numeric)"
+    },
+    {
+     "name": "pricing_configs_u_ot3_check",
+     "expr": "(u_ot3 >= (0)::numeric)"
+    },
+    {
+     "name": "pricing_configs_w_min_check",
+     "expr": "(w_min >= (0)::numeric)"
+    }
+   ]
+  },
+  "product_certificates": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(9)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "code"
+    ],
+    [
+     "order_id"
+    ]
+   ],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "product_certificates_code_check",
+     "expr": "((code)::text ~ '^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$'::text)"
+    }
+   ]
+  },
+  "product_photos": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "uploaded_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "kind",
+     "type": "public.photo_kind",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "url",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "overlay_url",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "qc_result",
+     "type": "public.qc_result",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "qc_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "uploaded_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_product_photos_job",
+     "unique": false,
+     "using": "btree",
+     "cols": "job_id",
+     "partial": false
+    },
+    {
+     "name": "ix_product_photos_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": false
+    }
+   ],
+   "checks": []
+  },
+  "production_jobs": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sketch_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "technician_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "scheduled_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "public.job_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "is_rewrite",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "slot_start",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "slot_end",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "estimated_duration_min",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "package_uri",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "package_hash",
+     "type": "character(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "packaged_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "downloaded_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "simulation_passed",
+     "type": "boolean",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "simulation_report",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "progress_pct",
+     "type": "numeric(5,2)",
+     "notnull": false,
+     "default": true
+    },
+    {
+     "name": "started_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "finished_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "snapshot_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "scheduled_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sketch_id"
+     ],
+     "ref": "sketches",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "snapshot_id"
+     ],
+     "ref": "production_snapshots",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "technician_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_jobs_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": false
+    },
+    {
+     "name": "ix_jobs_robot",
+     "unique": false,
+     "using": "btree",
+     "cols": "robot_id, slot_start",
+     "partial": false
+    },
+    {
+     "name": "ix_jobs_technician",
+     "unique": false,
+     "using": "btree",
+     "cols": "technician_id, slot_start",
+     "partial": false
+    },
+    {
+     "name": "ix_production_jobs_snapshot",
+     "unique": false,
+     "using": "btree",
+     "cols": "snapshot_id",
+     "partial": true
+    },
+    {
+     "name": "ux_jobs_one_active_per_order",
+     "unique": true,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_job_robot_before_prepare",
+     "expr": "((robot_id IS NOT NULL) OR (status = ANY (ARRAY['SCHEDULED'::public.job_status, 'CANCELLED'::public.job_status])))"
+    },
+    {
+     "name": "chk_job_run_requires_sim",
+     "expr": "((status <> ALL (ARRAY['WRITING'::public.job_status, 'PAUSED'::public.job_status, 'WRITTEN'::public.job_status, 'PHOTO_UPLOADED'::public.job_status, 'DONE'::public.job_status])) OR (simulation_passed IS TRUE))"
+    },
+    {
+     "name": "chk_job_slot",
+     "expr": "(slot_end > slot_start)"
+    },
+    {
+     "name": "production_jobs_estimated_duration_min_check",
+     "expr": "(estimated_duration_min > 0)"
+    },
+    {
+     "name": "production_jobs_progress_pct_check",
+     "expr": "((progress_pct >= (0)::numeric) AND (progress_pct <= (100)::numeric))"
+    }
+   ]
+  },
+  "production_snapshots": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "package_id",
+     "type": "uuid",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sketch_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "quotation_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "payment_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "schema_version",
+     "type": "character varying(40)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "payload",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "payload_sha256",
+     "type": "character(64)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "signature",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "key_id",
+     "type": "character varying(40)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "revoked_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "revoked_reason",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "payment_id"
+     ],
+     "ref": "payments",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "quotation_id"
+     ],
+     "ref": "quotations",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sketch_id"
+     ],
+     "ref": "sketches",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "package_id"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_production_snapshots_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ux_production_snapshot_active",
+     "unique": true,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_snapshot_revoke",
+     "expr": "((revoked_at IS NULL) = (revoked_reason IS NULL))"
+    },
+    {
+     "name": "chk_snapshot_sha256",
+     "expr": "(payload_sha256 ~ '^[0-9a-f]{64}$'::text)"
+    }
+   ]
+  },
+  "quality_evaluations": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "photo_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sketch_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "page_no",
+     "type": "smallint",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "method",
+     "type": "character varying(30)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "verdict",
+     "type": "character varying(14)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "metrics",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "overlay_path",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "photo_id"
+     ],
+     "ref": "product_photos",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sketch_id"
+     ],
+     "ref": "sketches",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_quality_evaluations_job",
+     "unique": false,
+     "using": "btree",
+     "cols": "job_id, created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_quality_evaluations_photo",
+     "unique": false,
+     "using": "btree",
+     "cols": "photo_id, created_at DESC",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "quality_evaluations_page_no_check",
+     "expr": "(page_no >= 1)"
+    },
+    {
+     "name": "quality_evaluations_verdict_check",
+     "expr": "((verdict)::text = ANY (ARRAY[('PASS'::character varying)::text, ('NEEDS_REVIEW'::character varying)::text, ('FAIL'::character varying)::text]))"
+    }
+   ]
+  },
+  "quotations": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "version",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sketch_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "pricing_config_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "public.quotation_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "line_items",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "chosen_option",
+     "type": "smallint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "char_count",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "quantity",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "complexity",
+     "type": "public.complexity_level",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "computed_total",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "adjusted_total",
+     "type": "numeric(14,0)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "adjustment_pct",
+     "type": "numeric(6,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "WHEN",
+     "type": "((adjusted_total IS NULL) OR (computed_total = (0)::numeric)) THEN NULL::numeric",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "ELSE",
+     "type": "round((((adjusted_total - computed_total) * 100.0) / computed_total), 2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "adjustment_reason",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "adjustment_status",
+     "type": "public.adjustment_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "approved_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "approved_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "final_total",
+     "type": "numeric(14,0)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "min_deposit_pct",
+     "type": "numeric(5,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "price_snapshot",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "eta",
+     "type": "date",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "file_url",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "sent_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "valid_until",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "customer_responded_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "customer_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "revision_reason",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "approved_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "pricing_config_id"
+     ],
+     "ref": "pricing_configs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sketch_id"
+     ],
+     "ref": "sketches",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "order_id",
+     "version"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_quotations_expiring",
+     "unique": false,
+     "using": "btree",
+     "cols": "valid_until",
+     "partial": true
+    },
+    {
+     "name": "ix_quotations_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, version DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_quotations_pending_approval",
+     "unique": false,
+     "using": "btree",
+     "cols": "created_at",
+     "partial": true
+    },
+    {
+     "name": "ux_quotations_one_live",
+     "unique": true,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_quote_adjust_reason",
+     "expr": "((adjusted_total IS NULL) OR (adjustment_reason IS NOT NULL))"
+    },
+    {
+     "name": "chk_quote_sent_validity",
+     "expr": "((sent_at IS NULL) OR (valid_until > sent_at))"
+    },
+    {
+     "name": "quotations_adjusted_total_check",
+     "expr": "(adjusted_total >= (0)::numeric)"
+    },
+    {
+     "name": "quotations_char_count_check",
+     "expr": "(char_count >= 0)"
+    },
+    {
+     "name": "quotations_computed_total_check",
+     "expr": "(computed_total >= (0)::numeric)"
+    },
+    {
+     "name": "quotations_line_items_check",
+     "expr": "(jsonb_typeof(line_items) = 'array'::text)"
+    },
+    {
+     "name": "quotations_min_deposit_pct_check",
+     "expr": "((min_deposit_pct > (0)::numeric) AND (min_deposit_pct <= (100)::numeric))"
+    },
+    {
+     "name": "quotations_quantity_check",
+     "expr": "(quantity >= 1)"
+    },
+    {
+     "name": "quotations_version_check",
+     "expr": "(version >= 1)"
+    }
+   ]
+  },
+  "review_photos": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "review_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "url",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sort_order",
+     "type": "smallint",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "review_id"
+     ],
+     "ref": "reviews",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_review_photos_review",
+     "unique": false,
+     "using": "btree",
+     "cols": "review_id, sort_order",
+     "partial": false
+    }
+   ],
+   "checks": []
+  },
+  "reviews": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "customer_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "rating",
+     "type": "smallint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "comment",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "hidden_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "customer_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "order_id"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_reviews_public",
+     "unique": false,
+     "using": "btree",
+     "cols": "created_at DESC, id DESC",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "reviews_rating_check",
+     "expr": "((rating >= 1) AND (rating <= 5))"
+    }
+   ]
+  },
+  "robot_agents": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "key_hash",
+     "type": "character(64)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "key_prefix",
+     "type": "character varying(12)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "revoked_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "last_seen_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "kind",
+     "type": "character varying(8)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "account_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "instance_id",
+     "type": "character varying(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "auth_session_id",
+     "type": "uuid",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "account_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_robot_agents_session",
+     "unique": false,
+     "using": "btree",
+     "cols": "robot_id, expires_at",
+     "partial": true
+    },
+    {
+     "name": "ux_robot_agents_key",
+     "unique": true,
+     "using": "btree",
+     "cols": "key_hash",
+     "partial": false
+    },
+    {
+     "name": "ux_robot_agents_manager_active",
+     "unique": true,
+     "using": "btree",
+     "cols": "robot_id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_robot_agents_kind",
+     "expr": "((((kind)::text = 'MANAGER'::text) AND (account_id IS NULL) AND (instance_id IS NULL)) OR (((kind)::text = 'SESSION'::text) AND (account_id IS NOT NULL) AND (instance_id IS NOT NULL) AND (expires_at IS NOT NULL)))"
+    }
+   ]
+  },
+  "robot_alerts": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "run_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(40)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "level",
+     "type": "smallint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "title_vi",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "action_vi",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "estop_advised",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "details",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "occurrences",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "raised_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "last_raised_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "emailed_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "acknowledged_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "acknowledged_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "resolved_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "resolved_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "resolution_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "acknowledged_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "code"
+     ],
+     "ref": "alert_catalog",
+     "refcols": [
+      "code"
+     ]
+    },
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "resolved_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "run_id"
+     ],
+     "ref": "robot_runs",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_robot_alerts_job",
+     "unique": false,
+     "using": "btree",
+     "cols": "job_id, raised_at",
+     "partial": false
+    },
+    {
+     "name": "ix_robot_alerts_open",
+     "unique": false,
+     "using": "btree",
+     "cols": "robot_id, level DESC, raised_at DESC",
+     "partial": true
+    },
+    {
+     "name": "ux_robot_alerts_one_open",
+     "unique": true,
+     "using": "btree",
+     "cols": "robot_id, code, COALESCE(job_id, (0)::bigint)",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_alert_ack_pair",
+     "expr": "((acknowledged_by IS NULL) = (acknowledged_at IS NULL))"
+    },
+    {
+     "name": "chk_alert_level4_is_estop",
+     "expr": "((level = 4) = estop_advised)"
+    },
+    {
+     "name": "robot_alerts_level_check",
+     "expr": "((level >= 1) AND (level <= 4))"
+    },
+    {
+     "name": "robot_alerts_occurrences_check",
+     "expr": "(occurrences >= 1)"
+    }
+   ]
+  },
+  "robot_commands": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "kind",
+     "type": "character varying(20)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "params",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "status",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "result",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "error_code",
+     "type": "character varying(40)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "error_message",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "idempotency_key",
+     "type": "character varying(80)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "delivered_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "finished_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_robot_commands_job",
+     "unique": false,
+     "using": "btree",
+     "cols": "job_id, created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_robot_commands_robot_status",
+     "unique": false,
+     "using": "btree",
+     "cols": "robot_id, status, created_at",
+     "partial": false
+    },
+    {
+     "name": "ux_robot_commands_idem",
+     "unique": true,
+     "using": "btree",
+     "cols": "created_by, idempotency_key",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_robot_command_kind",
+     "expr": "((kind)::text = ANY (ARRAY[('LOAD'::character varying)::text, ('PREFLIGHT'::character varying)::text, ('DRY_RUN'::character varying)::text, ('RUN'::character varying)::text, ('PAUSE'::character varying)::text, ('RESUME'::character varying)::text, ('STOP'::character varying)::text, ('PAPER_CHANGED'::character varying)::text, ('IDENTIFY'::character varying)::text, ('ALIGN_START'::character varying)::text]))"
+    },
+    {
+     "name": "chk_robot_command_status",
+     "expr": "((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('DELIVERED'::character varying)::text, ('DONE'::character varying)::text, ('FAILED'::character varying)::text, ('EXPIRED'::character varying)::text, ('CANCELLED'::character varying)::text]))"
+    }
+   ]
+  },
+  "robot_runs": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "run_id",
+     "type": "character varying(40)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "mode",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "dry_run",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "started_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "ended_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "result",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "completed_strokes",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "total_strokes",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "plan_digest",
+     "type": "character varying(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "authorized_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "authorized_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "agent_version",
+     "type": "character varying(30)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "robot_info",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "summary",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "authorized_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "run_id"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_robot_runs_job",
+     "unique": false,
+     "using": "btree",
+     "cols": "job_id, started_at",
+     "partial": false
+    },
+    {
+     "name": "ix_robot_runs_robot",
+     "unique": false,
+     "using": "btree",
+     "cols": "robot_id, started_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ux_robot_runs_one_open",
+     "unique": true,
+     "using": "btree",
+     "cols": "robot_id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_run_ended",
+     "expr": "((ended_at IS NULL) OR (ended_at >= started_at))"
+    },
+    {
+     "name": "chk_run_progress",
+     "expr": "((total_strokes = 0) OR (completed_strokes <= total_strokes))"
+    },
+    {
+     "name": "chk_run_real_authorized",
+     "expr": "(((mode)::text <> 'REAL'::text) OR (authorized_by IS NOT NULL) OR (NOT ((result)::text IS DISTINCT FROM 'REFUSED'::text)))"
+    },
+    {
+     "name": "robot_runs_completed_strokes_check",
+     "expr": "(completed_strokes >= 0)"
+    },
+    {
+     "name": "robot_runs_mode_check",
+     "expr": "((mode)::text = ANY (ARRAY[('MOCK'::character varying)::text, ('SIM'::character varying)::text, ('REAL'::character varying)::text]))"
+    },
+    {
+     "name": "robot_runs_result_check",
+     "expr": "((result)::text = ANY (ARRAY[('DONE'::character varying)::text, ('STOPPED'::character varying)::text, ('FAULT'::character varying)::text, ('UNKNOWN'::character varying)::text, ('DRY_RUN_DONE'::character varying)::text, ('REFUSED'::character varying)::text]))"
+    },
+    {
+     "name": "robot_runs_total_strokes_check",
+     "expr": "(total_strokes >= 0)"
+    }
+   ]
+  },
+  "robots": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(30)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "robot_type",
+     "type": "character varying(50)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "station",
+     "type": "character varying(50)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "public.robot_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "is_simulated",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "supported_pen_categories",
+     "type": "public.pen_category[]",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "controller_version",
+     "type": "character varying(60)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "firmware_version",
+     "type": "character varying(80)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "sdk_version",
+     "type": "character varying(60)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "agent_version",
+     "type": "character varying(30)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "connection_state",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "last_seen_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "last_mode",
+     "type": "character varying(10)",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [],
+   "unique": [
+    [
+     "code"
+    ]
+   ],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "chk_robots_connection_state",
+     "expr": "((connection_state)::text = ANY (ARRAY[('ONLINE'::character varying)::text, ('OFFLINE'::character varying)::text, ('UNKNOWN'::character varying)::text]))"
+    },
+    {
+     "name": "chk_robots_last_mode",
+     "expr": "((last_mode IS NULL) OR ((last_mode)::text = ANY (ARRAY[('MOCK'::character varying)::text, ('SIM'::character varying)::text, ('REAL'::character varying)::text])))"
+    }
+   ]
+  },
+  "roles": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "smallint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(30)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "name",
+     "type": "character varying(100)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [],
+   "unique": [
+    [
+     "code"
+    ]
+   ],
+   "indexes": [],
+   "checks": []
+  },
+  "shipments": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "carrier",
+     "type": "public.carrier",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "service_code",
+     "type": "character varying(30)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "waybill_code",
+     "type": "character varying(60)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "fee",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "is_fallback_fee",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "package_type",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "weight_g",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "to_address",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "public.shipment_status",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "carrier_status_raw",
+     "type": "character varying(60)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "label_url",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "picked_up_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "delivered_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_shipments_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": false
+    },
+    {
+     "name": "ux_shipments_waybill",
+     "unique": true,
+     "using": "btree",
+     "cols": "carrier, waybill_code",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "shipments_fee_check",
+     "expr": "(fee >= (0)::numeric)"
+    },
+    {
+     "name": "shipments_package_type_check",
+     "expr": "((package_type)::text = ANY (ARRAY[('FLAT_BOX_A5'::character varying)::text, ('FLAT_BOX_A4'::character varying)::text, ('TUBE'::character varying)::text]))"
+    },
+    {
+     "name": "shipments_weight_g_check",
+     "expr": "(weight_g > 0)"
+    }
+   ]
+  },
+  "showcase_posts": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "image_url",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "title",
+     "type": "character varying(200)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "order_type",
+     "type": "public.order_type",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "posted_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "is_visible",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "sort_order",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "posted_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_showcase_visible",
+     "unique": false,
+     "using": "btree",
+     "cols": "sort_order, created_at DESC",
+     "partial": true
+    }
+   ],
+   "checks": []
+  },
+  "sketch_approvals": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "quotation_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sketch_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sketch_version",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sketch_content_hash",
+     "type": "character(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "image_paths",
+     "type": "text[]",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "customer_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "chosen_option",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "total",
+     "type": "numeric(14,0)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "ip",
+     "type": "character varying(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "approved_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "customer_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "quotation_id"
+     ],
+     "ref": "quotations",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sketch_id"
+     ],
+     "ref": "sketches",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "quotation_id"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_sketch_approvals_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": false
+    }
+   ],
+   "checks": []
+  },
+  "sketch_regions": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "sketch_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "page_no",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "region_no",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "x0",
+     "type": "numeric(7,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "y0",
+     "type": "numeric(7,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "x1",
+     "type": "numeric(7,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "y1",
+     "type": "numeric(7,2)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "stroke_start",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "stroke_end",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "label",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "confidence",
+     "type": "numeric(4,3)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "metrics",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "text",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "source",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "edited_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "edited_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "sketch_id"
+     ],
+     "ref": "sketches",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "sketch_id",
+     "page_no",
+     "region_no"
+    ]
+   ],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "chk_sketch_region_strokes",
+     "expr": "(stroke_end >= stroke_start)"
+    },
+    {
+     "name": "sketch_regions_confidence_check",
+     "expr": "((confidence >= (0)::numeric) AND (confidence <= (1)::numeric))"
+    },
+    {
+     "name": "sketch_regions_label_check",
+     "expr": "((label)::text = ANY (ARRAY[('ORIGINAL'::character varying)::text, ('RESTORED'::character varying)::text, ('INFERRED'::character varying)::text]))"
+    },
+    {
+     "name": "sketch_regions_page_no_check",
+     "expr": "(page_no >= 1)"
+    },
+    {
+     "name": "sketch_regions_region_no_check",
+     "expr": "(region_no >= 1)"
+    },
+    {
+     "name": "sketch_regions_source_check",
+     "expr": "((source)::text = ANY (ARRAY[('AUTO'::character varying)::text, ('STAFF'::character varying)::text, ('CUSTOMER'::character varying)::text]))"
+    },
+    {
+     "name": "sketch_regions_stroke_start_check",
+     "expr": "(stroke_start >= 0)"
+    }
+   ]
+  },
+  "sketch_revisions": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "parent_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "seq",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "author",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "actor_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "tool_name",
+     "type": "character varying(40)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "provider",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "model",
+     "type": "character varying(80)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "note",
+     "type": "character varying(300)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "operation",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "geometry_uri",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "geometry_hash",
+     "type": "character(64)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "inputs_hash",
+     "type": "character(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "metrics",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "validation",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "inputs_snapshot",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "actor_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "parent_id"
+     ],
+     "ref": "sketch_revisions",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "order_id",
+     "seq"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_sketch_revisions_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, seq",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_sketch_rev_tool",
+     "expr": "(((author)::text <> 'AI'::text) OR (tool_name IS NOT NULL))"
+    },
+    {
+     "name": "sketch_revisions_author_check",
+     "expr": "((author)::text = ANY (ARRAY[('ENGINE'::character varying)::text, ('CUSTOMER'::character varying)::text, ('AI'::character varying)::text, ('STAFF'::character varying)::text]))"
+    },
+    {
+     "name": "sketch_revisions_seq_check",
+     "expr": "(seq >= 1)"
+    }
+   ]
+  },
+  "sketches": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "version",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "trajectory_uri",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "preview_url",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "similarity_score",
+     "type": "numeric(5,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "suggested_complexity",
+     "type": "public.complexity_level",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "estimated_writing_sec",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "total_stroke_mm",
+     "type": "numeric(12,2)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "pen_lift_count",
+     "type": "integer",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "approach_note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "content_hash",
+     "type": "character(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "is_final",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "image_urls",
+     "type": "text[]",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "render_profile_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "watermark",
+     "type": "jsonb",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "source_revision_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "document_uri",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "geometry_hash",
+     "type": "character varying(64)",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "source_revision_id"
+     ],
+     "ref": "sketch_revisions",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "render_profile_id"
+     ],
+     "ref": "material_profiles",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "order_id",
+     "version"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ux_sketches_one_final",
+     "unique": true,
+     "using": "btree",
+     "cols": "order_id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "sketches_estimated_writing_sec_check",
+     "expr": "(estimated_writing_sec >= 0)"
+    },
+    {
+     "name": "sketches_pen_lift_count_check",
+     "expr": "(pen_lift_count >= 0)"
+    },
+    {
+     "name": "sketches_similarity_score_check",
+     "expr": "((similarity_score >= (0)::numeric) AND (similarity_score <= (100)::numeric))"
+    },
+    {
+     "name": "sketches_total_stroke_mm_check",
+     "expr": "(total_stroke_mm >= (0)::numeric)"
+    },
+    {
+     "name": "sketches_version_check",
+     "expr": "(version >= 1)"
+    }
+   ]
+  },
+  "status_histories": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "state_type",
+     "type": "public.state_type",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "from_status",
+     "type": "character varying(30)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "to_status",
+     "type": "character varying(30)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "old_eta",
+     "type": "date",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "new_eta",
+     "type": "date",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "reason",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "actor_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "actor_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_status_histories_order",
+     "unique": false,
+     "using": "btree",
+     "cols": "order_id, created_at",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_history_payload",
+     "expr": "(((state_type = 'ETA'::public.state_type) AND (new_eta IS NOT NULL) AND (reason IS NOT NULL)) OR ((state_type <> 'ETA'::public.state_type) AND (to_status IS NOT NULL)))"
+    }
+   ]
+  },
+  "stock_movements": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "kind",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "item_kind",
+     "type": "character varying(5)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "item_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "quantity",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "stock_after",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "shortfall",
+     "type": "integer",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "job_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "receipt_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "actor_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "reason",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "actor_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "job_id"
+     ],
+     "ref": "production_jobs",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "receipt_id"
+     ],
+     "ref": "stock_receipts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_stock_movements_created",
+     "unique": false,
+     "using": "btree",
+     "cols": "created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_stock_movements_item",
+     "unique": false,
+     "using": "btree",
+     "cols": "item_kind, item_id, created_at DESC",
+     "partial": false
+    },
+    {
+     "name": "ix_stock_movements_job",
+     "unique": false,
+     "using": "btree",
+     "cols": "job_id",
+     "partial": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_stock_move_links",
+     "expr": "((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY (ARRAY[('ISSUE'::character varying)::text, ('RETURN'::character varying)::text])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))"
+    },
+    {
+     "name": "chk_stock_move_sign",
+     "expr": "((((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('RETURN'::character varying)::text])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))"
+    },
+    {
+     "name": "stock_movements_item_kind_check",
+     "expr": "((item_kind)::text = ANY (ARRAY[('PAPER'::character varying)::text, ('PEN'::character varying)::text, ('INK'::character varying)::text]))"
+    },
+    {
+     "name": "stock_movements_kind_check",
+     "expr": "((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('ISSUE'::character varying)::text, ('RETURN'::character varying)::text, ('ADJUST'::character varying)::text]))"
+    },
+    {
+     "name": "stock_movements_quantity_check",
+     "expr": "(quantity <> 0)"
+    },
+    {
+     "name": "stock_movements_shortfall_check",
+     "expr": "(shortfall >= 0)"
+    },
+    {
+     "name": "stock_movements_stock_after_check",
+     "expr": "(stock_after >= 0)"
+    }
+   ]
+  },
+  "stock_receipts": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(20)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "supplier",
+     "type": "character varying(200)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "received_on",
+     "type": "date",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "client_ref",
+     "type": "character varying(64)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "client_ref"
+    ],
+    [
+     "code"
+    ]
+   ],
+   "indexes": [],
+   "checks": []
+  },
+  "studio_drafts": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "customer_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "mode",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "status",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "title",
+     "type": "character varying(150)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "current_revision_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "order_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "flags",
+     "type": "jsonb",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "submitted_at",
+     "type": "timestamp with time zone",
+     "notnull": false,
+     "default": false
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "current_revision_id"
+     ],
+     "ref": "studio_revisions",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "customer_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "order_id"
+     ],
+     "ref": "orders",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "order_id"
+    ]
+   ],
+   "indexes": [
+    {
+     "name": "ix_studio_drafts_customer",
+     "unique": false,
+     "using": "btree",
+     "cols": "customer_id, status",
+     "partial": false
+    }
+   ],
+   "checks": [
+    {
+     "name": "chk_studio_submitted",
+     "expr": "(((status)::text <> 'SUBMITTED'::text) OR (submitted_at IS NOT NULL))"
+    },
+    {
+     "name": "studio_drafts_mode_check",
+     "expr": "((mode)::text = ANY (ARRAY[('TEXT'::character varying)::text, ('RESTORE'::character varying)::text]))"
+    },
+    {
+     "name": "studio_drafts_status_check",
+     "expr": "((status)::text = ANY (ARRAY[('OPEN'::character varying)::text, ('SUBMITTED'::character varying)::text, ('ABANDONED'::character varying)::text]))"
+    }
+   ]
+  },
+  "studio_revisions": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "draft_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "parent_id",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "seq",
+     "type": "integer",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "content",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "author",
+     "type": "character varying(10)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "tool_name",
+     "type": "character varying(40)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "note",
+     "type": "character varying(200)",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "draft_id"
+     ],
+     "ref": "studio_drafts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "parent_id"
+     ],
+     "ref": "studio_revisions",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "draft_id",
+     "seq"
+    ]
+   ],
+   "indexes": [],
+   "checks": [
+    {
+     "name": "chk_studio_rev_tool",
+     "expr": "(((author)::text <> 'AI'::text) OR (tool_name IS NOT NULL))"
+    },
+    {
+     "name": "studio_revisions_author_check",
+     "expr": "((author)::text = ANY (ARRAY[('CUSTOMER'::character varying)::text, ('AI'::character varying)::text]))"
+    },
+    {
+     "name": "studio_revisions_seq_check",
+     "expr": "(seq >= 1)"
+    }
+   ]
+  },
+  "system_settings": {
+   "columns": [
+    {
+     "name": "key",
+     "type": "character varying(60)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "value",
+     "type": "jsonb",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "updated_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "key"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "updated_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [],
+   "checks": []
+  },
+  "technician_robots": {
+   "columns": [
+    {
+     "name": "robot_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "technician_id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "assigned_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "assigned_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "robot_id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "assigned_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "robot_id"
+     ],
+     "ref": "robots",
+     "refcols": [
+      "id"
+     ]
+    },
+    {
+     "cols": [
+      "technician_id"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [],
+   "indexes": [
+    {
+     "name": "ix_technician_robots_technician",
+     "unique": false,
+     "using": "btree",
+     "cols": "technician_id",
+     "partial": false
+    }
+   ],
+   "checks": []
+  },
+  "templates": {
+   "columns": [
+    {
+     "name": "id",
+     "type": "bigint",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "code",
+     "type": "character varying(40)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "name",
+     "type": "character varying(150)",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "kind",
+     "type": "public.template_kind",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "font_uri",
+     "type": "text",
+     "notnull": true,
+     "default": false
+    },
+    {
+     "name": "preview_url",
+     "type": "text",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "is_active",
+     "type": "boolean",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "created_by",
+     "type": "bigint",
+     "notnull": false,
+     "default": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "notnull": true,
+     "default": true
+    }
+   ],
+   "pk": [
+    "id"
+   ],
+   "fk": [
+    {
+     "cols": [
+      "created_by"
+     ],
+     "ref": "accounts",
+     "refcols": [
+      "id"
+     ]
+    }
+   ],
+   "unique": [
+    [
+     "code"
+    ]
+   ],
+   "indexes": [],
+   "checks": []
+  }
+ },
+ "triggers": [
+  [
+   "trg_accounts_updated_at",
+   "accounts"
+  ],
+  [
+   "trg_alert_catalog_updated_at",
+   "alert_catalog"
+  ],
+  [
+   "trg_handwriting_styles_updated_at",
+   "handwriting_styles"
+  ],
+  [
+   "trg_order_inputs_updated_at",
+   "order_inputs"
+  ],
+  [
+   "trg_orders_photo_guard",
+   "orders"
+  ],
+  [
+   "trg_orders_state_guard",
+   "orders"
+  ],
+  [
+   "trg_orders_status_history",
+   "orders"
+  ],
+  [
+   "trg_orders_updated_at",
+   "orders"
+  ],
+  [
+   "trg_paper_positions_fill_sheet",
+   "paper_positions"
+  ],
+  [
+   "trg_paper_types_updated_at",
+   "paper_types"
+  ],
+  [
+   "trg_payments_updated_at",
+   "payments"
+  ],
+  [
+   "trg_pen_types_updated_at",
+   "pen_types"
+  ],
+  [
+   "trg_production_jobs_updated_at",
+   "production_jobs"
+  ],
+  [
+   "trg_production_snapshot_immutable",
+   "production_snapshots"
+  ],
+  [
+   "trg_reviews_guard",
+   "reviews"
+  ],
+  [
+   "trg_reviews_updated_at",
+   "reviews"
+  ],
+  [
+   "trg_robots_updated_at",
+   "robots"
+  ],
+  [
+   "trg_shipments_updated_at",
+   "shipments"
+  ],
+  [
+   "trg_showcase_posts_updated_at",
+   "showcase_posts"
+  ],
+  [
+   "trg_sketch_approval_immutable",
+   "sketch_approvals"
+  ],
+  [
+   "trg_templates_updated_at",
+   "templates"
+  ]
+ ],
+ "enums": [
+  "account_status",
+  "adjustment_status",
+  "carrier",
+  "complexity_level",
+  "delivery_method",
+  "incident_type",
+  "job_event_type",
+  "job_status",
+  "notification_channel",
+  "notification_type",
+  "order_input_kind",
+  "order_status",
+  "order_type",
+  "paper_orientation",
+  "paper_size",
+  "paper_surface",
+  "payment_gateway",
+  "payment_status",
+  "payment_type",
+  "pen_category",
+  "photo_kind",
+  "production_status",
+  "qc_result",
+  "quotation_status",
+  "reject_reason",
+  "robot_status",
+  "shipment_status",
+  "state_type",
+  "style_status",
+  "template_kind"
+ ]
+}

@@ -92,7 +92,13 @@ final desktopRouterProvider = Provider<GoRouter>((ref) {
               return NoTransitionPage(key: ValueKey('robot-$robot-$size'), child: RobotScreen(robotId: robot, paperSize: size));
             },
           ),
-          GoRoute(path: '/tech/history', pageBuilder: (_, _) => const NoTransitionPage(child: RobotHistoryScreen())),
+          GoRoute(
+            path: '/tech/history',
+            pageBuilder: (_, s) {
+              final charts = s.uri.queryParameters['view'] == 'charts';
+              return NoTransitionPage(key: ValueKey('history-$charts'), child: RobotHistoryScreen(charts: charts));
+            },
+          ),
           GoRoute(path: '/tech/agent', redirect: (_, _) => '/tech'), // the agent now lives in Overview
           GoRoute(path: '/settings', pageBuilder: (_, _) => const NoTransitionPage(child: SettingsScreen())),
         ],
