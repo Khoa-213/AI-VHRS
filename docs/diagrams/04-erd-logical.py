@@ -26,6 +26,7 @@ SPECS = {
     ("handwriting_styles", 1, 0, ["id", "owner_id", "source_order_id", "name", "status", "keep_consent", "approved_by", "approved_at"]),
     ("handwriting_style_pages", 2, 0, ["id", "style_id", "page_no", "file_url", "read_result"]),
     ("order_inputs", 0, 1, ["id", "order_id", "kind", "sort_order", "file_url", "text_content", "template_id", "handwriting_style_id", "quality_result", "canvas_data"]),
+    ("product_certificates", 2, 1, ["id", "order_id", "code", "created_at"]),
     ("orders", 1, 1, ["id", "code", "customer_id", "order_type", "order_status", "production_status", "paper_type_id", "pen_type_id", "ink_color_id", "assigned_staff_id", "eta", "total_amount", "deposit_pct", "current_sketch_revision_id"]),
     ("htr_readings", 0, 2, ["id", "order_id", "input_id", "status", "provider", "model", "transcript", "consent_by", "consent_text"]),
     ("status_histories", 2, 2, ["id", "order_id", "job_id", "state_type", "from_status", "to_status", "old_eta", "new_eta", "actor_id"]),
@@ -45,7 +46,6 @@ SPECS = {
     ("pricing_configs", 0, 0, ["id", "version", "is_active", "adjust_threshold_pct", "p_min_pct", "created_by"]),
     ("sketches", 1, 0, ["id", "order_id", "version", "content_hash", "is_final"]),
     ("quotations", 1, 1, ["id", "order_id", "version", "sketch_id", "pricing_config_id", "status", "computed_total", "adjusted_total", "adjustment_status", "final_total", "valid_until"]),
-    ("product_certificates", 3, 1, ["id", "order_id", "code", "created_at"]),
     ("sketch_approvals", 0, 2, ["id", "order_id", "quotation_id", "sketch_id", "sketch_version", "chosen_option", "total", "approved_at"]),
     ("payments", 1, 2, ["id", "order_id", "type", "amount", "gateway", "gateway_txn_id", "status", "refund_of_id", "paid_at"]),
     ("production_snapshots", 2, 2, ["id", "package_id", "order_id", "sketch_id", "quotation_id", "payment_id", "payload_sha256", "signature", "revoked_at"]),
@@ -121,6 +121,23 @@ HOME['orders'] = 5
 HOME['sketches'] = 11
 
 
+
+FH = 9.0
+def footer(d, shown):
+    """UNIQUE (composite) and named CHECK constraints of a table, as notes under the box (max 4 lines)."""
+    out, seen = [], set()
+    for u in d["unique"]:
+        if len(u) > 1: out.append("UNIQUE (%s)" % ", ".join(u)); seen.add(", ".join(u))
+    for i in d["indexes"]:
+        if i["unique"] and i["cols"] not in seen and "," in i["cols"] or (i["unique"] and i["partial"]):
+            if i["cols"] not in seen:
+                out.append("UNIQUE (%s)%s" % (i["cols"], " partial" if i["partial"] else "")); seen.add(i["cols"])
+    for c in d["checks"]:
+        if c["name"].startswith("chk_"): out.append("CHECK " + c["name"])
+    if len(out) > 4:
+        out = out[:3] + ["+ %d more notes: see section 2.2" % (len(out) - 3)]
+    return [o if len(o) <= 70 else o[:67] + "..." for o in out]
+
 def build(fname, title, tabs, notes, over=None):
     over = over or {}
     names = {t[0] for t in tabs}
@@ -133,12 +150,15 @@ def build(fname, title, tabs, notes, over=None):
         rows = []
         for c in cols:
             cd = coldef[c]
-            flag = "PK" if c in d["pk"] else ("FK" if c in fkcols else "")
+            uq1 = any(u == [c] for u in d["unique"]) or any(i["unique"] and not i["partial"] and i["cols"] == c for i in d["indexes"])
+            flag = " ".join(x for x in ("PK" if c in d["pk"] else "", "FK" if c in fkcols else "", "UQ" if (uq1 and c not in d["pk"]) else "") if x)
             rows.append((flag, c, short_type(cd["type"]), cd["notnull"]))
+        foot = footer(d, set(cols))
         wname = cv0.measure(name, 8.4, "bold")[0] + 24
-        wrow = max(cv0.measure("%s  %s" % (r[1], r[2]), FS)[0] for r in rows) + 52
-        w = max(wname, wrow, 150)
-        meta[name] = (rows, w, 24 + RH * len(rows) + 6, d)
+        wrow = max(cv0.measure("%s  %s" % (r[1], r[2]), FS)[0] for r in rows) + 70
+        wfoot = max([cv0.measure(f, FS - 0.7)[0] for f in foot] or [0]) + 16
+        w = max(wname, wrow, wfoot, 150)
+        meta[name] = (rows, w, 24 + RH * len(rows) + 6 + (FH * len(foot) + 6 if foot else 0), d, foot)
     cols_n = max(t[1] for t in tabs) + 1
     rows_n = max(t[2] for t in tabs) + 1
     colw = [max([meta[t[0]][1] for t in tabs if t[1] == c] or [150]) for c in range(cols_n)]
@@ -151,7 +171,7 @@ def build(fname, title, tabs, notes, over=None):
     cv = Canvas(W, H)
     cv.text(W / 2, 22, title, size=13, weight="bold")
     for (name, col, row, cols) in tabs:
-        rws, w, h, d = meta[name]
+        rws, w, h, d, foot = meta[name]
         b = Box(name, xs[col], ys[row], w, h)
         boxes[name] = (b, col, row)
         cv.rect(b.x, b.y, w, h, fc="white", ec=GREY)
@@ -160,9 +180,14 @@ def build(fname, title, tabs, notes, over=None):
         for i, (flag, c, t, nn) in enumerate(rws):
             y = b.y + 24 + RH * i + RH / 2 + 3.2
             cv.text(b.x + 8, y, flag, size=FS - 0.4, ha="left", va="baseline", weight="bold", color="#444444")
-            cv.text(b.x + 30, y, c + ("" if nn or flag == "PK" else " ?"), size=FS, ha="left", va="baseline", weight="bold" if flag == "PK" else "normal")
+            cv.text(b.x + 46, y, ("* " if (nn or "PK" in flag) else "  ") + c, size=FS, ha="left", va="baseline", weight="bold" if "PK" in flag else "normal")
             cv.text(b.x + w - 8, y, t, size=FS - 0.6, ha="right", va="baseline", color="#555555")
             note = notes.get("%s.%s" % (name, c))
+        if foot:
+            fy = b.y + 24 + RH * len(rws) + 6
+            cv.line([(b.x, fy), (b.x + w, fy)], lw=0.6, color=GREY)
+            for k, ft in enumerate(foot):
+                cv.text(b.x + 8, fy + 3 + FH * k + 7, ft, size=FS - 0.7, ha="left", va="baseline", color="#444444")
     # references to tables drawn in other figures
     for (name, col, row, cols) in tabs:
         b = boxes[name][0]
@@ -255,11 +280,15 @@ def build(fname, title, tabs, notes, over=None):
             if f["ref"] not in names and f["cols"][0] in cols:
                 ext.append("%s.%s -> %s (Figure %d)" % (name, f["cols"][0], f["ref"], HOME[f["ref"]]))
     y = H - 124
-    cv.text(30, y, "Legend: PK primary key, FK foreign key, ? nullable column, crow's foot as in the conceptual ERD (the foot is the FK side).", size=7.2, ha="left")
+    import textwrap
+    leg = "Legend: PK primary key, FK foreign key, UQ unique column, * mandatory (NOT NULL) column. Notes under a table: composite or partial UNIQUE and named CHECK constraints (the other checks are in section 2.2). Columns shown: keys, status and business columns; all columns are in schema.dbml. Crow's foot: the foot is the FK side."
+    for k, l in enumerate(textwrap.wrap(leg, int(W / 5.6))):
+        cv.text(30, y + 13 * k, l, size=7.2, ha="left")
+    y += 13 * (k + 1) - 13
     if ext:
         txt = "References to tables in other figures: " + "; ".join(ext)
         import textwrap
-        for i, l in enumerate(textwrap.wrap(txt, int(W / 5.0))[:9]):
+        for i, l in enumerate(textwrap.wrap(txt, int(W / 5.7))[:9]):
             cv.text(30, y + 13 * (i + 1), l, size=7.0, ha="left", color="#444444")
     cv.save(os.path.join(HERE, fname + ".png"))
     return list(names)

@@ -52,6 +52,7 @@ for n, t in rows:
 # decision 5: paper edge sure?
 yd5 = y - 19 + DH
 dec(CX, yd5, "", 5)
+cv.text(CX + DW + 8, yd5 - 26, "Is the paper edge sure?", size=7.3, ha="left", weight="bold")
 cv.text(CX + DW + 8, yd5 - 10, "edge unsure (PAPER_EDGE_UNSURE)", size=7, ha="left")
 cv.text(CX + DW + 8, yd5 + 4, "retry with the bright region of the photo;", size=7, ha="left")
 cv.text(CX + DW + 8, yd5 + 16, "if still unsure, warn and continue", size=7, ha="left")
@@ -69,6 +70,7 @@ y += BH / 2 + 18
 yd9 = y + DH
 down(CX, y - 18, yd9 - DH)
 dec(CX, yd9, "", 9)
+cv.text(CX + DW + 8, yd9 - 22, "Is any stroke left after step 8?", size=7.3, ha="left", weight="bold")
 cv.text(CX + DW + 8, yd9 - 6, "no stroke left", size=7, ha="left")
 cv.text(CX - 6, yd9 + DH + 10, "strokes found", size=7, ha="right")
 # error end right
@@ -80,6 +82,7 @@ y = yd9 + DH + 18
 yd10 = y + DH
 dec(CX, yd10, "", 10)
 down(CX, y, yd10 - DH)
+cv.text(CX + DW + 8, yd10 - 22, "Is the stroke count within the limit?", size=7.3, ha="left", weight="bold")
 cv.text(CX + DW + 8, yd10 - 6, "more than MAX_STROKES (4000)", size=7, ha="left")
 cv.text(CX - 6, yd10 + DH + 10, "within the limit", size=7, ha="right")
 cv.line([(CX + DW, yd10), (ex - 90, yd10)]); cv.arrow([(ex - 90, yd10), (ex - 90, yd10 + 14)])
@@ -93,6 +96,7 @@ down(CX, y + BH / 2, y + BH / 2 + 18); y += BH + 18
 # decision 13: more pages
 yd13 = y + 0 + DH - 18
 dec(CX, yd13, "", 13)
+cv.text(CX + DW + 8, yd13 - 22, "Is there another page photo?", size=7.3, ha="left", weight="bold")
 cv.text(CX + DW + 8, yd13 - 6, "another page", size=7, ha="left")
 cv.text(CX - 6, yd13 + DH + 10, "no more pages", size=7, ha="right")
 # loop back (right side, right-angled)
