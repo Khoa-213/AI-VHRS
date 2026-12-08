@@ -125,6 +125,20 @@ void main() {
     expect(find.text('38%'), findsOneWidget);                 // donut: did not finish 3 of 8
     expect(find.text('Strokes per day'), findsOneWidget);     // line
     expect(find.text('Lệch đường đi'), findsOneWidget);
+    // gauges: commands 36/40, strokes of real runs 300/400, alerts dealt with 3/4
+    expect(find.text('How much finished'), findsOneWidget);
+    expect(find.text('90%'), findsOneWidget);
+    expect(find.text('75%'), findsNWidgets(2));
+    expect(find.text('300 of 400'), findsOneWidget);
+    // commands by kind, named in the reader's language
+    expect(find.text('Commands by kind'), findsOneWidget);
+    expect(find.text('Preflight check'), findsOneWidget);
+    expect(find.text('6 done · 3 failed'), findsOneWidget);
+    // alerts per day and the most frequent ones
+    expect(find.text('Alerts per day'), findsOneWidget);
+    expect(find.text('Level 4'), findsOneWidget);
+    expect(find.text('Most frequent alerts'), findsOneWidget);
+    expect(find.text('Kiểm tra trước bị từ chối'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('30 days'));
@@ -144,6 +158,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('06/12'), findsWidgets);
     expect(find.text('Did not finish'), findsWidgets);
+  });
+
+  testWidgets('hovering a day of alerts shows them by level', (tester) async {
+    await _pump(tester);
+    final plot = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Alerts per day');
+    final box = tester.getRect(plot);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    // the last day (index 6) has one level-4 alert
+    await mouse.moveTo(Offset(box.left + 36 + (box.width - 36) * (6.5 / 7), box.center.dy));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('07/12'), findsWidgets);
+    expect(find.text('Level 4'), findsNWidgets(2));           // legend + tooltip
   });
 
   testWidgets('list and charts switch on the robot log', (tester) async {
