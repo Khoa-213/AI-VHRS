@@ -460,12 +460,37 @@ class AgentService:
         finally:
             self._busy = False
 
+    ORIENTATION_WARN_DEG = 3.0      # chosen, not measured: a position read with the pen turned further than this from the writing
+                                    # direction is flagged (the reading is still returned)
+
+    def _pen_direction(self, robot: Any) -> dict[str, Any]:
+        """Owner 2026-12-08: paper corners are read with the pen however the technician holds it, but written (and dotted) at the
+        fixed writing direction. When the tool point of the slot is not exactly the pen tip, a pen turned differently at each corner
+        shifts each reading differently (A5 measured 151 mm wide on a 148 mm sheet). Returns the pen's direction now and its angle
+        from `fairino.orientation_deg`, so the measure dialog can say so. Empty when the robot does not report a direction."""
+        read = getattr(robot, "read_tcp_rpy", None)
+        try:
+            now = read() if read is not None else None
+            want = (self.fairino_cfg() or {}).get("orientation_deg")
+        except Exception:                                                     # noqa: BLE001  the position was read; the direction is extra
+            return {}
+        if now is None or len(now) != 3:
+            return {}
+        out: dict[str, Any] = {"tcp_rpy_deg": [round(float(v), 3) for v in now]}
+        if want is not None and len(want) == 3:
+            from vhrs_agent import datum
+            r = datum.euler_to_matrix(*[float(v) for v in want]).T @ datum.euler_to_matrix(*[float(v) for v in now])
+            off = math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(r)) - 1.0) / 2.0))))
+            out.update(writing_rpy_deg=[float(v) for v in want], orientation_off_deg=round(off, 2),
+                       orientation_limit_deg=self.ORIENTATION_WARN_DEG, orientation_ok=bool(off <= self.ORIENTATION_WARN_DEG))
+        return out
+
     def _identify(self, mode: str) -> dict[str, Any]:
         robot = self.make_robot(mode, None)
         try:
             info = robot.connect()                                            # read-only identification, no motion, no enable
             return {"info": info.as_dict(), "healthy": robot.heartbeat(), "tcp_mm": [round(float(v), 2) for v in robot.read_tcp()],
-                    "joints_deg": robot.read_joints()}
+                    "joints_deg": robot.read_joints(), **self._pen_direction(robot)}
         except RobotError as exc:
             if exc.code in ROBOT_CONFIG_CODES:                                # it answered: the setup on the robot or in agent.json differs
                 raise ApiError(409, "ROBOT_CONFIG_MISMATCH", f"Robot có trả lời nhưng chưa khớp cấu hình ({exc.code}): {exc.message}",
