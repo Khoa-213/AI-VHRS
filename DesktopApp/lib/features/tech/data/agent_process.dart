@@ -393,12 +393,24 @@ class AgentLocalApi {
   /// operator taught them. The arm does not move; only at the workstation.
   Future<ToolReading> toolSetup() async => ToolReading.fromJson(await _send('POST', '/api/robot/tool-setup', body: const {}));
 
-  Future<({double x, double y, double z})> penTip(String mode) async {
+  Future<({double x, double y, double z})> penTip(String mode) async => (await penReading(mode)).tip;
+
+  /// The pen tip as [penTip], with how far the pen is turned from the writing direction (2026-12-08). [PenReading.offDeg] is
+  /// null when the robot reports no direction (sim, mock) or the agent is older.
+  Future<PenReading> penReading(String mode) async {
     final r = await _send('POST', '/api/robot/identify', body: {'mode': mode});
     final tcp = [for (final v in r['tcp_mm'] as List<dynamic>) (v as num).toDouble()];
-    return (x: tcp[0], y: tcp[1], z: tcp[2]);
+    return (
+      tip: (x: tcp[0], y: tcp[1], z: tcp[2]),
+      offDeg: (r['orientation_off_deg'] as num?)?.toDouble(),
+      limitDeg: (r['orientation_limit_deg'] as num?)?.toDouble(),
+    );
   }
 }
+
+/// One read of the pen: where its tip is (mm, robot frame) and the angle between the pen now and the writing direction
+/// of agent.json (degrees; [limitDeg] is the angle the agent flags from).
+typedef PenReading = ({({double x, double y, double z}) tip, double? offDeg, double? limitDeg});
 
 /// The local API of the agent this app runs, while it runs; null otherwise (another computer, stopped, tests).
 final agentLocalApiProvider = Provider<AgentLocalApi?>((ref) {

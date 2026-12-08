@@ -483,6 +483,11 @@ class FairinoRobot(RobotPort):
     def read_tcp(self) -> np.ndarray:
         return np.array(self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1][:3], dtype=np.float64)
 
+    def read_tcp_rpy(self) -> list[float] | None:
+        """Read only: rx, ry, rz of the pen (degrees, base frame) as the controller reports them now."""
+        pose = self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1]
+        return [float(v) for v in list(pose)[3:6]] if len(pose) >= 6 else None
+
     def read_joints(self) -> list[float] | None:
         try:
             return [float(v) for v in self._ok(self._call("GetActualJointPosDegree"), "GetActualJointPosDegree")[1]]

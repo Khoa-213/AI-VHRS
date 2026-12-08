@@ -115,15 +115,25 @@ class _Agent extends AgentLocalApi {
     return tool!;
   }
 
+  /// The angle from the writing direction the agent reports at each read (null = it reports none).
+  List<double?> offs = const [];
+
   @override
-  Future<Mm3> penTip(String mode) async {
+  Future<PenReading> penReading(String mode) async {
     modes.add(mode);
-    return tips[modes.length - 1];
+    final i = modes.length - 1;
+    return (tip: tips[i], offDeg: i < offs.length ? offs[i] : null, limitDeg: 3.0);
   }
 }
 
 const _fr3 = RobotStatus(robotId: 46, robotCode: 'FR3-01', state: RobotHealth.idle, headline: '', level: 1, connection: 'ONLINE', alerts: []);
 const _fr4 = RobotStatus(robotId: 47, robotCode: 'FR3-02', state: RobotHealth.idle, headline: '', level: 1, connection: 'ONLINE', alerts: []);
+
+/// Opens one of the Robot page's setup steps (tcp, limits, papers).
+Future<void> _openStep(WidgetTester tester, String step) async {
+  await tester.tap(find.byKey(ValueKey('step-$step')));
+  await tester.pumpAndSettle();
+}
 
 Future<GoRouter> _pump(
   WidgetTester tester,
@@ -280,7 +290,13 @@ void main() {
       expect(find.textContaining('left guide'), findsOneWidget);
       expect(find.widgetWithText(TechButton, 'Measure again'), findsOneWidget);
       expect(find.widgetWithText(TechButton, 'Measure'), findsNWidgets(2));
-      expect(find.widgetWithText(TechButton, 'Stop using'), findsOneWidget, reason: 'only a position in use can be stopped');
+      expect(find.byTooltip('More actions'), findsOneWidget, reason: 'only a position in use can be stopped');
+      expect(find.widgetWithText(TechButton, 'Compute from the CNC block'), findsOneWidget);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Compute from the CNC block')).style, CustomButtonStyle.outline,
+          reason: 'the CNC block is optional (owner 2026-12-08)');
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Measure again')).style, CustomButtonStyle.outline);
+      expect(find.text('3 · Paper positions'), findsOneWidget);
+      expect(find.text('Only on the computer wired to this robot'), findsNWidgets(2), reason: 'no agent here: TCP and limits closed');
       expect(find.text('No motion settings: a REAL run will be refused'), findsNothing);
     });
 
@@ -348,6 +364,26 @@ void main() {
       expect(motion, _motion);
       expect(find.byType(MeasurePaperDialog), findsNothing);
       expect(find.text('Paper position saved.'), findsOneWidget);
+    });
+
+    testWidgets('a corner read with the pen turned from the writing direction is flagged, and can still be saved', (tester) async {
+      final api = _Api();
+      final agent = _Agent(_a5)..offs = [0.4, 12.3, null, 2.9];
+      final dir = _agentDir(calibration: {'frame_transform': _motion});
+      await _pump(tester, '/tech/robot', api: api, agent: agent, agentDir: dir.path, size: const Size(1440, 1600));
+      await tester.tap(find.widgetWithText(TechButton, 'Measure again'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TechButton, 'Read P0'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('from the writing direction'), findsNothing);
+      for (var i = 1; i < 4; i++) {
+        await tester.tap(find.widgetWithText(TechButton, 'Read P$i'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('Pen turned 12.3° from the writing direction'), findsOneWidget);
+      expect(find.textContaining('without turning the wrist'), findsOneWidget);
+      final save = find.widgetWithText(TechButton, 'Save position');
+      expect(tester.widget<TechButton>(save).onPressed, isNotNull, reason: 'a warning, not a refusal');
     });
 
     testWidgets('0041: opened from a job, the four corners go with the job calibration, not to the position list', (tester) async {
@@ -461,7 +497,9 @@ void main() {
     testWidgets('stopping a position needs a reason of five characters', (tester) async {
       final api = _Api();
       await _pump(tester, '/tech/robot', api: api);
-      await tester.tap(find.widgetWithText(TechButton, 'Stop using'));
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stop using'));
       await tester.pumpAndSettle();
       final stop = find.descendant(of: find.byType(RetirePositionDialog), matching: find.widgetWithText(TechButton, 'Stop using'));
       await tester.enterText(find.byType(TextFormField), 'move');
@@ -505,8 +543,10 @@ void main() {
       final dir = _agentDir();
       final agent = _Agent([(x: 1.0, y: 2.0, z: -0.85)]);
       await _pump(tester, '/tech/robot', agent: agent, agentDir: dir.path);
+      expect(find.text('Workstation hard limits'), findsNothing, reason: 'the page opens on the paper positions');
+      await _openStep(tester, 'limits');
       expect(find.text('Workstation hard limits'), findsOneWidget);
-      expect(find.text('Not set'), findsOneWidget);
+      expect(find.text('Not set'), findsNWidgets(2), reason: 'on the step and on the card');
       final save = find.widgetWithText(TechButton, 'Save to this workstation');
       expect(tester.widget<TechButton>(save).onPressed, isNull);
 
@@ -526,12 +566,14 @@ void main() {
       await tester.pumpAndSettle();
       final now = readStationLimits(dir.path);
       expect((now.zFloorMm, now.maxPressMm), (-0.85, 1.5));
-      expect(find.text('Set'), findsOneWidget);
+      expect(find.text('Set'), findsNWidgets(2), reason: 'the step reads agent.json again after the save');
+      expect(find.text('Floor -0.85 · press 1.5 mm'), findsOneWidget);
       expect(find.textContaining('Saved in agent.json'), findsOneWidget);
     });
 
     testWidgets('a floor above the measured paper is flagged', (tester) async {
       await _pump(tester, '/tech/robot', agentDir: _agentDir().path);
+      await _openStep(tester, 'limits');
       await tester.enterText(find.byType(TextField).first, '3');
       await tester.pumpAndSettle();
       expect(find.textContaining('The floor is above the lowest point a plan reaches (0.00 mm'), findsOneWidget);
@@ -539,6 +581,7 @@ void main() {
 
     testWidgets('the floor is checked against the lowest corner minus the press, and a tight floor is flagged', (tester) async {
       await _pump(tester, '/tech/robot', agentDir: _agentDir().path);
+      await _openStep(tester, 'limits');
       await tester.enterText(find.byType(TextField).at(1), '0.32');
       await tester.enterText(find.byType(TextField).first, '-0.1');            // under the corner, above corner - press
       await tester.pumpAndSettle();
@@ -609,6 +652,8 @@ void main() {
       final agent = _Agent(const [], tool: reading);
       final api = _Api();
       await _pump(tester, '/tech/robot', agent: agent, api: api, agentDir: dir.path, size: const Size(1440, 2200));
+      expect(find.text('Slot 2 · 175.73 mm'), findsOneWidget, reason: 'the step shows what agent.json holds');
+      await _openStep(tester, 'tcp');
       expect(find.text('Pen TCP and pen direction'), findsOneWidget);
       expect(find.text('Not read yet'), findsOneWidget);
       final save = find.widgetWithText(TechButton, 'Save the TCP to this workstation');

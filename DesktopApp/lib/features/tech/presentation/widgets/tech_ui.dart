@@ -449,3 +449,53 @@ Text valueText(String s) => Text(
   textAlign: TextAlign.right,
   overflow: TextOverflow.ellipsis,
 );
+
+/// A long explanation folded behind a quiet "Guide" link (Robot page 2026-12-08): the steps stay short, the text is one tap away.
+class HelpToggle extends ConsumerStatefulWidget {
+  final String text;
+  final TextStyle? style;
+  const HelpToggle(this.text, {super.key, this.style});
+
+  @override
+  ConsumerState<HelpToggle> createState() => _HelpToggleState();
+}
+
+class _HelpToggleState extends ConsumerState<HelpToggle> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ref.watch(tProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _open,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _open = !_open),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 32),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(_open ? Icons.expand_less_rounded : Icons.info_outline_rounded, size: 16, color: AppColors.textSecondary),
+                  const SizedBox(width: 6),
+                  Text(t(_open ? 'dk.help.hide' : 'dk.help.show'),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 4),
+            child: Text(widget.text,
+                style: widget.style ?? const TextStyle(fontSize: 13, height: 1.45, color: AppColors.textSecondary)),
+          ),
+      ],
+    );
+  }
+}

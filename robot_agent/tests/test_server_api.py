@@ -757,3 +757,28 @@ def test_the_pen_tcp_is_read_again_from_agent_json_without_a_restart(tmp_path):
         with pytest.raises(Exception) as e:
             svc.fairino_cfg()
         assert e.value.code == "INVALID_CONFIG"
+
+
+def test_identify_reports_the_pen_direction_against_the_writing_direction(tmp_path):
+    """Owner 2026-12-08: a paper corner read with the pen turned away from the writing direction is flagged (read only, the
+    position is still returned); a robot that reports no direction answers as before."""
+    import dataclasses
+
+    class Turned(FakeReal):
+        rpy = [3.537, -3.195, 96.342]
+
+        def read_tcp_rpy(self):
+            return list(self.rpy)
+
+    svc, c, _ = make(tmp_path, modes=("sim", "real"),
+                     robot_factory=lambda mode: Turned(DEMO_START, speed_factor=None) if mode == "real" else SimRobot(DEMO_START, speed_factor=None))
+    svc.cfg = dataclasses.replace(svc.cfg, fairino={"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [3.537, -3.195, 96.342],
+                                                    "servo_cmd_period_s": 0.008})
+    r = c.post("/api/robot/identify", headers=auth(), json={"mode": "real"}).json()
+    assert len(r["tcp_mm"]) == 3 and r["orientation_off_deg"] == 0.0 and r["orientation_ok"] is True
+    assert r["writing_rpy_deg"] == [3.537, -3.195, 96.342] and r["orientation_limit_deg"] == 3.0
+    Turned.rpy = [3.537, -3.195, 106.342]                    # the wrist turned 10 degrees about the pen
+    r = c.post("/api/robot/identify", headers=auth(), json={"mode": "real"}).json()
+    assert len(r["tcp_mm"]) == 3 and abs(r["orientation_off_deg"] - 10.0) < 0.05 and r["orientation_ok"] is False
+    r = c.post("/api/robot/identify", headers=auth(), json={"mode": "sim"}).json()
+    assert len(r["tcp_mm"]) == 3 and "orientation_off_deg" not in r and "tcp_rpy_deg" not in r
