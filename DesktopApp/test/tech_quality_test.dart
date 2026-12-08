@@ -12,7 +12,7 @@ import 'package:ai_vhrs_mobile/features/tech/domain/job.dart';
 import 'package:ai_vhrs_mobile/features/tech/i18n/tech_strings.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_quality.dart';
 
-QualityEvaluation _result(int id, int photo, String verdict, {int page = 1}) => QualityEvaluation.fromJson({
+QualityEvaluation _result(int id, int photo, String verdict, {int page = 1, String? overlay}) => QualityEvaluation.fromJson({
       'id': id,
       'photo_id': photo,
       'job_id': 9,
@@ -20,7 +20,7 @@ QualityEvaluation _result(int id, int photo, String verdict, {int page = 1}) => 
       'method': 'chamfer-v1',
       'verdict': verdict,
       'metrics': {'coverage_pct': 91.5, 'chamfer_mm': 0.42, 'warnings': ['Ảnh hơi tối'], 'thresholds': {'source': 'default'}},
-      'overlay_url': null,
+      'overlay_url': overlay,
       'created_at': '2026-11-26T03:00:00Z',
       'advisory': 'Nét khớp phác thảo.',
     });
@@ -102,6 +102,22 @@ void main() {
     expect(find.text('Nét khớp phác thảo.'), findsOneWidget);
     expect(find.text('91.5 %'), findsOneWidget);
     expect(find.text('Ảnh hơi tối'), findsOneWidget);
+  });
+
+  testWidgets('the comparison picture opens large, with pan and zoom, and closes', (tester) async {
+    const t = T(Lang.en);
+    final api = _Api()..results.add(_result(1, 5, 'NEEDS_REVIEW', overlay: 'https://x/overlay.png'));
+    await _pump(tester, api);
+    await tester.tap(find.text(t('tq.history', {'n': 1})));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsNothing);
+    await tester.tap(find.byTooltip(t('dk.ref.zoom')));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.byTooltip(t('dk.ref.close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a refused evaluation says why under that photo', (tester) async {

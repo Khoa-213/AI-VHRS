@@ -40,7 +40,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   const mats = useMaterials({ paperId: order?.paperId ?? null, penId: order?.penId ?? null, inkId: order?.inkId ?? null })
   const staff = useAsync(() => (manager ? getStaffDirectory() : Promise.resolve([])), [manager])
   const payments = useAsync(() => (order && AFTER_QUOTE.includes(order.status) ? orderPayments(id) : Promise.resolve([])), [id, order?.status])
-  const jobs = useAsync(() => (order && ['CONFIRMED', 'AWAITING_ACCEPTANCE'].includes(order.status) ? orderJobs(id) : Promise.resolve([])), [id, order?.status])
+  // The technician moves a job on (scheduled, writing, done) while the order stays CONFIRMED: ask again during production.
+  const jobs = useAsync(() => (order && ['CONFIRMED', 'AWAITING_ACCEPTANCE'].includes(order.status) ? orderJobs(id) : Promise.resolve([])),
+    [id, order?.status, order?.production], order?.status === 'CONFIRMED' ? 20000 : undefined)
 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')

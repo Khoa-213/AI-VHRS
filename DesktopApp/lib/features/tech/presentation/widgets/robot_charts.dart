@@ -17,6 +17,9 @@ import 'tech_ui.dart';
 /// - line: strokes written per day;
 /// - donut: how the runs ended;
 /// - grouped bars: runs per day, finished next to not finished;
+/// - ring gauges: how much finished (commands, strokes of real runs, alerts dealt with);
+/// - horizontal bars: commands by kind (done / failed) and the five most frequent alerts;
+/// - stacked bars: alerts per day by level;
 /// - heatmap: today's strokes by hour and ten minutes.
 /// Drawn here, no chart package; the line, bars and heatmap show their numbers on hover.
 const chartDays = [7, 14, 30];
@@ -183,6 +186,24 @@ class _RobotChartsViewState extends ConsumerState<RobotChartsView> {
         children: [
           _RunsBars(days: d.daily),
           _AlertsPanel(data: d),
+        ],
+      ),
+      const SizedBox(height: _gap),
+      _Split(
+        flex: const [2, 3],
+        height: 320,
+        children: [
+          _Gauges(data: d),
+          _CommandsByKind(data: d),
+        ],
+      ),
+      const SizedBox(height: _gap),
+      _Split(
+        flex: const [3, 2],
+        height: 340,
+        children: [
+          _AlertsDayBars(days: d.daily),
+          _TopAlerts(data: d),
         ],
       ),
       const SizedBox(height: _gap),
@@ -880,10 +901,12 @@ class _ResultDonut extends ConsumerWidget {
         children: [
           _Head(t('dk.ch.result'), sub: t('dk.ch.period', {'n': data.days})),
           Expanded(
-            child: Row(
+            child: LayoutBuilder(
+              // the ring stays under ~42% of the width so the legend keeps room for its labels
+              builder: (context, c) => Row(
               children: [
-                AspectRatio(
-                  aspectRatio: 1,
+                SizedBox.square(
+                  dimension: math.min(c.maxHeight, c.maxWidth * 0.42),
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -917,7 +940,15 @@ class _ResultDonut extends ConsumerWidget {
                                 decoration: BoxDecoration(color: g.color, borderRadius: BorderRadius.circular(5)),
                               ),
                               const SizedBox(width: 10),
-                              Expanded(child: Text(t(g.key), style: const TextStyle(fontSize: 13))),
+                              Expanded(
+                                child: Text(
+                                  t(g.key),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
                               MonoText('$v', size: 13, weight: FontWeight.w500, color: AppColors.textSecondary),
                               const SizedBox(width: 12),
                               SizedBox(
@@ -935,6 +966,7 @@ class _ResultDonut extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ],
@@ -1128,6 +1160,384 @@ class _AlertsPanel extends ConsumerWidget {
                 ],
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Ring gauges: how much finished ─────────────────────────────────
+
+class _RingPainter extends CustomPainter {
+  final double frac;
+  final Color color;
+  _RingPainter(this.frac, this.color);
+
+  @override
+  void paint(Canvas c, Size s) {
+    const stroke = 12.0;
+    final r = math.min(s.width, s.height) / 2 - stroke / 2;
+    final rect = Rect.fromCircle(center: s.center(Offset.zero), radius: r);
+    c.drawCircle(rect.center, r, _stroke(AppColors.surfaceVariant, stroke));
+    if (frac <= 0) return;
+    c.drawArc(rect, -math.pi / 2, 2 * math.pi * frac.clamp(0, 1), false, _stroke(color, stroke));
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter o) => o.frac != frac || o.color != color;
+}
+
+class _Gauge extends StatelessWidget {
+  final String label;
+  final String of;
+  final int a;
+  final int b;
+  final Color color;
+  const _Gauge({required this.label, required this.of, required this.a, required this.b, required this.color});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(child: CustomPaint(painter: _RingPainter(b == 0 ? 0 : a / b, color))),
+                MonoText(b == 0 ? '–' : '${(a * 100 / b).round()}%', size: 20, weight: FontWeight.w700),
+              ],
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      // two lines kept for every label, so a label that wraps does not make its ring smaller than the others
+      SizedBox(
+        height: 34,
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, height: 1.35),
+        ),
+      ),
+      const SizedBox(height: 2),
+      Text(of, style: const TextStyle(fontSize: 12, color: AppColors.textTertiary)),
+    ],
+  );
+}
+
+/// Three ratios of the period (FE_API_GUIDE 7f.1 "Đồng hồ tròn"): commands done / all, strokes finished in real runs
+/// / planned, alerts dealt with / raised.
+class _Gauges extends ConsumerWidget {
+  final RobotCharts data;
+  const _Gauges({required this.data});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    final d = data;
+    Widget g(String key, int a, int b, Color color) => Expanded(
+      child: _Gauge(label: t(key), of: t('dk.ch.g.of', {'a': a, 'b': b}), a: a, b: b, color: color),
+    );
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Head(t('dk.ch.g.title'), sub: t('dk.ch.period', {'n': d.days})),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                g('dk.ch.g.cmds', d.commandsDone, d.commandsTotal, AppColors.success),
+                const SizedBox(width: 16),
+                g('dk.ch.g.strokes', d.strokesCompleted, d.strokesPlanned, AppColors.ink),
+                const SizedBox(width: 16),
+                g('dk.ch.g.alerts', d.alertsResolved, d.alertsTotal, AppColors.info),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Horizontal bars: commands by kind, top alerts ──────────────────
+
+/// One rounded bar on a light track: [parts] laid end to end, the whole scaled against [max].
+class _HBarPainter extends CustomPainter {
+  final List<(int, Color)> parts;
+  final int max;
+  _HBarPainter(this.parts, this.max);
+
+  @override
+  void paint(Canvas c, Size s) {
+    final track = RRect.fromRectAndRadius(Offset.zero & s, Radius.circular(s.height / 2));
+    c.drawRRect(track, Paint()..color = AppColors.surfaceVariant);
+    if (max <= 0) return;
+    c.save();
+    c.clipRRect(track);
+    var x = 0.0;
+    for (final (v, color) in parts) {
+      if (v <= 0) continue;
+      final w = s.width * v / max;
+      c.drawRect(Rect.fromLTWH(x, 0, w, s.height), Paint()..color = color);
+      x += w;
+    }
+    c.restore();
+  }
+
+  @override
+  bool shouldRepaint(_HBarPainter o) => o.max != max || o.parts != parts;
+}
+
+/// The command's name in the reader's language (`rb.kind.*`), the raw kind when there is none.
+String commandKindLabel(T t, String kind) {
+  final key = 'rb.kind.$kind';
+  final s = t(key);
+  return s == key ? kind : s;
+}
+
+/// Commands by kind, most failures first (the backend's order): done in green, failed in red, still waiting in grey.
+class _CommandsByKind extends ConsumerWidget {
+  final RobotCharts data;
+  const _CommandsByKind({required this.data});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    final d = data;
+    final kinds = d.commandsByKind;
+    final top = kinds.fold<int>(0, (a, k) => math.max(a, k.total));
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Head(
+            t('dk.ch.byKind'),
+            sub: t('dk.ch.period', {'n': d.days}),
+            tag: t('dk.ch.doneFailed', {'a': d.commandsDone, 'b': d.commandsFailed}),
+          ),
+          _Legend([(AppColors.success, t('dk.ch.s.cmdDone')), (AppColors.error, t('dk.ch.s.cmdFailed'))]),
+          const SizedBox(height: 8),
+          if (kinds.isEmpty) Text(t('dk.ch.none'), style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+          if (kinds.isNotEmpty)
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final k in kinds)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  commandKindLabel(t, k.kind),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                              Text(
+                                t('dk.ch.doneFailed', {'a': k.done, 'b': k.failed}),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: k.failed > 0 ? AppColors.error : AppColors.textSecondary,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 8,
+                            child: CustomPaint(
+                              painter: _HBarPainter([
+                                (k.done, AppColors.success),
+                                (k.failed, AppColors.error),
+                                (k.total - k.done - k.failed, AppColors.border),
+                              ], top),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The five alerts seen most often (backend order: most first, same count higher level first), coloured by level.
+class _TopAlerts extends ConsumerWidget {
+  final RobotCharts data;
+  const _TopAlerts({required this.data});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    final shown = data.topAlerts.take(5).toList();
+    final top = shown.fold<int>(0, (a, x) => math.max(a, x.count));
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Head(t('dk.ch.topAlerts'), sub: t('dk.ch.period', {'n': data.days})),
+          if (shown.isEmpty) Text(t('dk.ch.none'), style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+          if (shown.isNotEmpty)
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final a in shown)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(color: alertLevelColor(a.level), shape: BoxShape.circle),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  a.titleVi.isEmpty ? a.code : a.titleVi,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              MonoText('${a.count}', size: 13, weight: FontWeight.w600),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 6,
+                            child: CustomPaint(painter: _HBarPainter([(a.count, alertLevelColor(a.level))], top)),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Stacked bars: alerts per day by level ──────────────────────────
+
+/// One bar per day, its parts stacked bottom up in [colors] order; the day's total written above when the days are
+/// few enough to read it.
+class _StackedBarPainter extends CustomPainter {
+  final List<List<int>> values;
+  final List<Color> colors;
+  final String Function(int) label;
+  final int? hover;
+  _StackedBarPainter(this.values, this.colors, this.label, this.hover);
+
+  @override
+  void paint(Canvas c, Size s) {
+    final n = values.length;
+    final sums = [for (final v in values) v.fold<int>(0, (a, b) => a + b)];
+    final max = niceMax(sums.fold<int>(0, math.max));
+    final plot = _frame(c, s, max);
+    if (n == 0) return;
+    final slot = plot.width / n;
+    final bw = math.min(22.0, slot * 0.5);
+    if (hover != null) {
+      c.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(plot.left + slot * hover!, plot.top, slot, plot.height), const Radius.circular(8)),
+        Paint()..color = AppColors.paper,
+      );
+    }
+    for (var i = 0; i < n; i++) {
+      if (sums[i] <= 0) continue;
+      final x = plot.left + slot * (i + 0.5) - bw / 2;
+      final dim = hover != null && hover != i;
+      final last = values[i].lastIndexWhere((v) => v > 0);
+      var y = plot.bottom;
+      for (var k = 0; k < values[i].length; k++) {
+        final v = values[i][k];
+        if (v <= 0) continue;
+        final h = v / max * plot.height;
+        final r = Rect.fromLTWH(x, y - h, bw, h);
+        final round = Radius.circular(k == last ? bw / 2.5 : 0);
+        c.drawRRect(
+          RRect.fromRectAndCorners(r, topLeft: round, topRight: round),
+          Paint()..color = dim ? colors[k].withValues(alpha: 0.35) : colors[k],
+        );
+        y -= h;
+      }
+      if (n <= 14) {
+        _text(
+          c,
+          '${sums[i]}',
+          Offset(x + bw / 2, y - 9),
+          align: TextAlign.center,
+          style: _axisText.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
+        );
+      }
+    }
+    _xLabels(c, plot, n, label, bold: hover);
+  }
+
+  @override
+  bool shouldRepaint(_StackedBarPainter o) => o.hover != hover || o.values != values;
+}
+
+class _AlertsDayBars extends ConsumerWidget {
+  final List<ChartDay> days;
+  const _AlertsDayBars({required this.days});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    // the levels that occur in the period, low to high (level 1 is only a notice, it is shown when it happens)
+    final seen = {for (final d in days) ...d.alerts.keys.map(int.tryParse).whereType<int>()};
+    final levels = seen.isEmpty ? const [2, 3, 4] : (seen.toList()..sort());
+    final colors = [for (final l in levels) alertLevelColor(l)];
+    final values = [
+      for (final d in days) [for (final l in levels) d.alerts['$l'] ?? 0],
+    ];
+    final total = days.fold<int>(0, (a, d) => a + d.alertCount);
+    String level(int l) => '${t('dk.ch.col.level')} $l';
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Head(t('dk.ch.alertsDay'), tag: t('dk.ch.total', {'n': total})),
+          _Legend([for (var k = 0; k < levels.length; k++) (colors[k], level(levels[k]))]),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _HoverPlot(
+              n: days.length,
+              semantics: t('dk.ch.alertsDay'),
+              painter: (h) => _StackedBarPainter(values, colors, (i) => _dayLabel(t, days[i].date), h),
+              tip: (i) => _tipColumn([
+                _tipHead(_dayLabel(t, days[i].date, pattern: 'EEE dd/MM')),
+                for (var k = levels.length - 1; k >= 0; k--) _TipRow(level(levels[k]), '${values[i][k]}', color: colors[k]),
+              ]),
+            ),
+          ),
         ],
       ),
     );

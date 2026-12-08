@@ -95,9 +95,13 @@ def test_a_consented_order_photo_goes_on_the_home_page_and_leaves_when_the_custo
     assert copy[:4] == b"RIFF" and copy[8:12] == b"WEBP" and post["image_path"] != paths[0]
     shown = _public(client)[post["id"]]
     assert shown["title"] == "Thư tay viết bằng robot" and "order_id" not in shown and "source_photo_id" not in shown
-    # the order of this flow was sent without a sketch: nothing to hang but the photo
+    # the order of this flow was sent without a sketch of its own: the wall hangs its words in the template on the order's
+    # paper, pen and ink (what the customer sees under "what you sent"), as a JPEG beside the post's photo
     sketch_path = post["image_path"][:-len(".webp")] + ".sketch.jpg"
-    assert shown["sketch_url"] is None and store.read(sketch_path) is None
+    assert _sql("select current_sketch_revision_id from orders where id=:o", o=oid) is None
+    assert _sql("select count(*) from order_inputs where order_id=:o and kind='TEXT_CONTENT' and template_id is not null", o=oid) == 1
+    assert shown["sketch_url"] and shown["sketch_url"] != shown["image_url"]
+    assert store.read(sketch_path)[:3] == b"\xff\xd8\xff"
     assert next(c for c in _candidates(client, sh, oid) if c["photo_id"] == photos[0])["post_ids"] == [post["id"]]
     assert _sql("select (new_value->>'order_id')::bigint from audit_logs where action='SHOWCASE_CREATE' and entity_id=:p",
                 p=post["id"]) == oid

@@ -35,7 +35,10 @@ class StationLimitsCard extends ConsumerStatefulWidget {
   /// The `robot_agent` folder holding `agent.json`.
   final String dir;
   final int robotId;
-  const StationLimitsCard({super.key, required this.dir, required this.robotId});
+
+  /// Told after agent.json was written, so the Robot page can update its step status.
+  final VoidCallback? onSaved;
+  const StationLimitsCard({super.key, required this.dir, required this.robotId, this.onSaved});
 
   @override
   ConsumerState<StationLimitsCard> createState() => _StationLimitsCardState();
@@ -96,6 +99,7 @@ class _StationLimitsCardState extends ConsumerState<StationLimitsCard> {
         _now = readStationLimits(widget.dir);
         _notice = running ? '${t('dk.sl.saved')} ${t('dk.sl.restart')}' : t('dk.sl.saved');
       });
+      widget.onSaved?.call();
     } catch (e) {
       setState(() => _error = t('dk.sl.writeFailed', {'error': '$e'}));
     } finally {
@@ -148,7 +152,7 @@ class _StationLimitsCardState extends ConsumerState<StationLimitsCard> {
             ],
           ),
           const SizedBox(height: 12),
-          Text(t('dk.sl.help'), style: hint),
+          HelpToggle(t('dk.sl.help'), style: hint),
           if (!_now.configured) ...[const SizedBox(height: 6), Text(t('dk.sl.blocked'), style: warn)],
           const SizedBox(height: 16),
 

@@ -117,7 +117,7 @@ function Routes() {
   if (styleWriter) return <StyleWriter key={styleWriter[1]} id={Number(styleWriter[1])} />
   const account = /^\/account(?:\/([^/]+))?\/?$/.exec(path)
   if (account) {
-    const known: Section[] = ['orders', 'drafts', 'styles', 'preferences', 'profile']
+    const known: Section[] = ['orders', 'tracking', 'drafts', 'styles', 'preferences', 'profile']
     const section = known.find((s) => s === account[1]) ?? 'overview'
     return <Account section={section} />
   }

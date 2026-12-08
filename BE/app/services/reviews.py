@@ -24,6 +24,7 @@ Photos are private in storage: every list hands out signed links (PUBLIC_URL_TTL
 """
 from __future__ import annotations  # a method named `list` would otherwise shadow the builtin in later annotations
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -40,6 +41,8 @@ from app.models.review import Review, ReviewPhoto, ShowcasePost
 from app.repositories.orders import OrderRepository
 from app.services import audit, catalog_media, notifications
 from app.services.handwriting_image import sniff_mime
+
+log = logging.getLogger(__name__)
 
 EDIT_DAYS = 30
 MAX_COMMENT = 2000
@@ -443,12 +446,49 @@ class ShowcaseService:
         try:
             work = SketchWorkService(self.session, self.actor, self.storage)
             sent = work.sent_sketch(order)
-            if sent is None:
-                return False
-            self.storage.write(path, work.render(order, sent[1], 1, mark_code=False), "image/jpeg")
+            if sent is not None:
+                picture = work.render(order, sent[1], 1, mark_code=False)
+            else:
+                picture = self._typed_picture(order)
+                if picture is None:
+                    log.info("showcase post %s: order %s has no sketch and no typed words, the photo hangs", row.id, order.id)
+                    return False
+            self.storage.write(path, picture, "image/jpeg")
             return True
         except Exception:   # noqa: BLE001 (a missing or unreadable sketch must not stop the post)
+            log.warning("showcase post %s: could not draw what the customer sent (order %s)", row.id, order.id, exc_info=True)
             return False
+
+    def _typed_picture(self, order: Order) -> bytes | None:
+        """An order sent without a sketch of its own: what the customer sees under "what you sent" is the first page of
+        their words in the chosen template, on the order's paper with its pen and ink (the catalog's styled preview, the
+        same strokes the robot writes, no margin frame). JPEG; None when the order has no typed words in a template."""
+        from io import BytesIO
+
+        from PIL import Image
+
+        from app.api.v1 import catalog as catalog_api
+        from app.models.order import OrderInput, OrderInputKind
+        from app.repositories.catalog import CatalogRepository
+
+        inp = self.session.scalar(select(OrderInput).where(
+            OrderInput.order_id == order.id, OrderInput.kind == OrderInputKind.TEXT_CONTENT,
+            OrderInput.deleted_at.is_(None)).order_by(OrderInput.sort_order, OrderInput.id).limit(1))
+        if inp is None or inp.template_id is None or not (inp.text_content or "").strip():
+            return None
+        repo = CatalogRepository(self.session)
+        tpl = repo.template(inp.template_id)
+        if tpl is None:
+            return None
+        materials = (repo.paper(order.paper_type_id) if order.paper_type_id else None,
+                     repo.pen(order.pen_type_id) if order.pen_type_id else None,
+                     repo.ink(order.ink_color_id) if order.ink_color_id else None)
+        png = catalog_api._template_preview(
+            tpl, inp.text_content, size=float(inp.font_size_mm or 9), layout=inp.layout,
+            alignment=inp.alignment or "CENTER", materials=materials if any(materials) else None).body
+        out = BytesIO()
+        Image.open(BytesIO(png)).convert("RGB").save(out, "JPEG", quality=90)
+        return out.getvalue()
 
     def delete(self, post_id: int) -> None:
         row = self._get(post_id)

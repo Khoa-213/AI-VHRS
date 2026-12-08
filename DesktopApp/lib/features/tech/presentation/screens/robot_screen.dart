@@ -8,9 +8,12 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/widgets.dart';
 import '../../data/agent_process.dart';
 import '../../data/providers.dart';
+import '../../data/station_limits.dart';
+import '../../data/tool_setup.dart';
 import '../../domain/paper_position.dart';
 import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
+import '../widgets/block_paper_dialog.dart';
 import '../widgets/job_widgets.dart';
 import '../widgets/station_limits_card.dart';
 import '../widgets/tech_shell.dart';
@@ -21,6 +24,10 @@ import '../widgets/writing_area_dialog.dart';
 /// The technician's robots and the paper positions saved on them (migration 0036, owner request 2026-11-29: a menu of its
 /// own; 0037: by paper size). [robotId] / [paperSize] come from the job's Calibrate step: that robot is shown and the measure
 /// dialog opens for that size.
+///
+/// Owner 2026-12-08: the page is three steps in working order (pen TCP, hard limits, paper positions), shown one at a time
+/// under a strip that says where each one stands. The first two live in agent.json, so they are steps only for the robot of
+/// THIS computer.
 class RobotScreen extends ConsumerStatefulWidget {
   final int? robotId;
   final String? paperSize;
@@ -30,8 +37,11 @@ class RobotScreen extends ConsumerStatefulWidget {
   ConsumerState<RobotScreen> createState() => _RobotScreenState();
 }
 
+enum RobotStep { tcp, limits, papers }
+
 class _RobotScreenState extends ConsumerState<RobotScreen> {
   int? _picked;
+  RobotStep _step = RobotStep.papers;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +60,15 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
           ? JobFeedback(loading: mine.isLoading, error: mine.error, retry: () => ref.invalidate(myRobotsProvider))
           : EmptyCard(title: t('dk.robot.none'), body: t('dk.robot.noneBody'));
     } else {
+      // The hard limits and the TCP live in agent.json of the computer wired to the robot: steps for that robot only.
+      final wired = agentDir != null && selected == here;
+      final step = wired ? _step : RobotStep.papers;
+      final tool = wired ? readToolSetup(agentDir) : null;
+      final limits = wired ? readStationLimits(agentDir) : null;
+      final papers = ref.watch(paperPositionsProvider(selected!)).valueOrNull;
+      void saved() => setState(() {});                       // agent.json changed: read the step status again
+      Widget pane(RobotStep s, Widget child) => Visibility(visible: step == s, maintainState: true, child: child);
+
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -65,18 +84,29 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
             ]),
             const SizedBox(height: 16),
           ],
-          PaperPositionsCard(
-            key: ValueKey(selected),
-            robotId: selected!,
-            openSize: selected == widget.robotId || widget.robotId == null ? widget.paperSize : null,
+          RobotSteps(
+            step: step,
+            onPick: (s) => setState(() => _step = s),
+            tcp: tool == null ? null : _tcpStatus(t, tool),
+            limits: limits == null ? null : _limitsStatus(t, limits),
+            papers: _papersStatus(t, papers, tool?.setAt),
           ),
-          // The hard limits live in agent.json of the computer wired to the robot: shown for that robot only.
-          if (agentDir != null && selected == here) ...[
-            const SizedBox(height: 16),
-            ToolSetupCard(key: ValueKey('tcp$selected'), dir: agentDir, robotId: selected),
-            const SizedBox(height: 16),
-            StationLimitsCard(key: ValueKey('sl$selected'), dir: agentDir, robotId: selected),
+          const SizedBox(height: 16),
+          if (wired) ...[
+            pane(RobotStep.tcp,
+                ToolSetupCard(key: ValueKey('tcp$selected'), dir: agentDir, robotId: selected, onSaved: saved)),
+            pane(RobotStep.limits,
+                StationLimitsCard(key: ValueKey('sl$selected'), dir: agentDir, robotId: selected, onSaved: saved)),
           ],
+          pane(
+            RobotStep.papers,
+            PaperPositionsCard(
+              key: ValueKey(selected),
+              robotId: selected,
+              openSize: selected == widget.robotId || widget.robotId == null ? widget.paperSize : null,
+              tcpSetAt: tool?.setAt,
+            ),
+          ),
         ],
       );
     }
@@ -87,11 +117,130 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
         TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: () {
           ref.invalidate(myRobotsProvider);
           if (selected != null) ref.invalidate(paperPositionsProvider(selected));
+          setState(() {});
         }),
       ],
       body: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 880), child: body),
+      ),
+    );
+  }
+
+  static StepStatus _tcpStatus(T t, ToolSetup s) => s.toolId == null || s.tcpOffsetMm == null
+      ? StepStatus(t('dk.robot.tcpUnset'), AppColors.warning)
+      : StepStatus(t('dk.robot.tcpSet'), AppColors.success,
+          hint: t('dk.robot.tcpHint', {'tool': s.toolId, 'len': s.tcpOffsetMm!.toStringAsFixed(2)}));
+
+  static StepStatus _limitsStatus(T t, StationLimits s) => s.configured
+      ? StepStatus(t('dk.sl.set'), AppColors.success,
+          hint: t('dk.robot.limitsHint', {'floor': _short(s.zFloorMm!), 'press': _short(s.maxPressMm!)}))
+      : StepStatus(t('dk.sl.unset'), AppColors.warning);
+
+  /// Up to two decimals without trailing zeros: -0.85, 1.5, 2.
+  static String _short(double v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+
+  static StepStatus? _papersStatus(T t, RobotPapers? data, DateTime? tcpSetAt) {
+    if (data == null) return null;
+    final measured = data.sizes.where((p) => data.activeFor(p.size) != null).length;
+    final stale = data.sizes.where((p) => measuredWithOldTcp(data.activeFor(p.size), tcpSetAt)).length;
+    final missing = data.sizes.length - measured;
+    final hint = t('dk.robot.papersHint', {'n': measured, 'm': data.sizes.length});
+    if (stale > 0) return StepStatus(t('dk.robot.papersStale', {'n': stale}), AppColors.warning, hint: hint);
+    if (missing > 0) return StepStatus(t('dk.robot.papersMissing', {'n': missing}), AppColors.warning, hint: hint);
+    return StepStatus(t('dk.robot.papersAll'), AppColors.success, hint: hint);
+  }
+}
+
+/// A position in use that was touched before the pen TCP was last saved on this workstation (owner 2026-12-08 (A)).
+bool measuredWithOldTcp(PaperPosition? p, DateTime? tcpSetAt) =>
+    p != null && tcpSetAt != null && p.createdAt != null && p.createdAt!.isBefore(tcpSetAt);
+
+/// Where one setup step stands: a coloured pill and a short line of numbers.
+class StepStatus {
+  final String label;
+  final Color color;
+  final String? hint;
+  const StepStatus(this.label, this.color, {this.hint});
+}
+
+/// The three steps as one segmented strip, in the style of the job list filter: the chosen one is a white tile on the grey
+/// track. [tcp] / [limits] null: this computer is not wired to the robot, so those steps are shown but cannot be opened.
+class RobotSteps extends ConsumerWidget {
+  final RobotStep step;
+  final ValueChanged<RobotStep> onPick;
+  final StepStatus? tcp;
+  final StepStatus? limits;
+  final StepStatus? papers;
+  const RobotSteps({super.key, required this.step, required this.onPick, this.tcp, this.limits, this.papers});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    Widget tile(RobotStep s, String title, StepStatus? status, {required bool open}) {
+      final on = s == step;
+      final content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(title,
+              style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: open ? AppColors.textPrimary : AppColors.textSecondary)),
+          const SizedBox(height: 4),
+          Text(
+            open ? (status?.hint ?? ' ') : t('dk.robot.otherMachine'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, height: 1.35, color: AppColors.textSecondary),
+          ),
+          if (open && status != null) ...[const SizedBox(height: 8), StatusPill(status.label, status.color)],
+        ],
+      );
+      return Semantics(
+        button: open,
+        selected: on,
+        enabled: open,
+        child: MouseRegion(
+          cursor: open ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          child: GestureDetector(
+            key: ValueKey('step-${s.name}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: open ? () => onPick(s) : null,
+            child: AnimatedContainer(
+              duration: AppTheme.motionFast,
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              decoration: BoxDecoration(
+                color: on ? AppColors.surface : Colors.transparent,
+                borderRadius: BorderRadius.circular(6),
+                border: on ? Border.all(color: AppColors.border) : null,
+              ),
+              child: content,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final tiles = [
+      tile(RobotStep.tcp, t('dk.robot.step.tcp'), tcp, open: tcp != null),
+      tile(RobotStep.limits, t('dk.robot.step.limits'), limits, open: limits != null),
+      tile(RobotStep.papers, t('dk.robot.step.papers'), papers, open: true),
+    ];
+    return Semantics(
+      container: true,
+      label: t('dk.robot.steps'),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(TechRadius.control)),
+        child: LayoutBuilder(
+          builder: (context, c) => c.maxWidth < 560
+              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: tiles)
+              : IntrinsicHeight(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final w in tiles) Expanded(child: w)]),
+                ),
+        ),
       ),
     );
   }
@@ -101,7 +250,11 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
 class PaperPositionsCard extends ConsumerStatefulWidget {
   final int robotId;
   final String? openSize;
-  const PaperPositionsCard({super.key, required this.robotId, this.openSize});
+
+  /// When the pen TCP was last saved on this workstation: positions touched before it are flagged (null: not this robot's
+  /// computer, or never saved here).
+  final DateTime? tcpSetAt;
+  const PaperPositionsCard({super.key, required this.robotId, this.openSize, this.tcpSetAt});
 
   @override
   ConsumerState<PaperPositionsCard> createState() => _PaperPositionsCardState();
@@ -120,6 +273,15 @@ class _PaperPositionsCardState extends ConsumerState<PaperPositionsCard> {
     if (saved == true && mounted) {
       ref.invalidate(paperPositionsProvider(widget.robotId));
       setState(() => _notice = ref.read(tProvider)('dk.pp.saved'));
+    }
+  }
+
+  /// 2026-12-08: every size at once from the 3-socket CNC block.
+  Future<void> _fromBlock(RobotPapers data) async {
+    final n = await showDialog<int>(context: context, barrierDismissible: false, builder: (_) => BlockPaperDialog(data: data));
+    if ((n ?? 0) > 0 && mounted) {
+      ref.invalidate(paperPositionsProvider(widget.robotId));
+      setState(() => _notice = ref.read(tProvider)('dk.blk.saved', {'n': n}));
     }
   }
 
@@ -157,16 +319,32 @@ class _PaperPositionsCardState extends ConsumerState<PaperPositionsCard> {
       if (paper != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _measure(data, paper) : null);
     }
 
+    final head = Text(data == null ? t('dk.pp.title') : '${t('dk.pp.title')} · ${data.robotCode}',
+        style: Theme.of(context).textTheme.headlineSmall);
+    // 2026-12-08: the CNC block is optional, a quicker way to measure every size at once, so it is a secondary button
+    final block = data == null
+        ? null
+        : Tooltip(
+            message: t('dk.blk.optional'),
+            child: TechButton(t('dk.blk.button'),
+                small: true, icon: Icons.view_in_ar_outlined, style: CustomButtonStyle.outline, onPressed: () => _fromBlock(data)),
+          );
+
     return TechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CardHead(
-            data == null ? t('dk.pp.title') : '${t('dk.pp.title')} · ${data.robotCode}',
-            tag: data == null ? null : '${data.sizes.where((p) => data.activeFor(p.size) != null).length}/${data.sizes.length}',
+          LayoutBuilder(
+            builder: (context, c) => c.maxWidth < 520 || block == null
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    head,
+                    if (block != null) ...[const SizedBox(height: 12), block],
+                  ])
+                : Row(children: [Expanded(child: head), const SizedBox(width: 16), block]),
           ),
-          Text(t('dk.pp.help'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.45)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
+          HelpToggle(t('dk.pp.help')),
+          const SizedBox(height: 8),
           if (_notice != null)
             Semantics(
               liveRegion: true,
@@ -182,6 +360,7 @@ class _PaperPositionsCardState extends ConsumerState<PaperPositionsCard> {
               _PaperRow(
                 paper: p,
                 position: data.activeFor(p.size),
+                oldTcp: measuredWithOldTcp(data.activeFor(p.size), widget.tcpSetAt),
                 entered: data.papersOf(p.size),
                 onMeasure: () => _measure(data, p),
                 onRetire: (pos) => _retire(p, pos),
@@ -223,9 +402,12 @@ List<String> writingAreaLines(T t, WritingArea a, double? sheetHeightMm) => [
       if (a.anyAssumed) t('dk.pp.a.assumed'),
     ];
 
+/// One sheet as a row: name and size on the left, where its position stands and its papers' writing areas in the middle, the
+/// actions on the right. The button that needs doing (not measured, or measured with the old TCP) is the dark one.
 class _PaperRow extends ConsumerWidget {
   final PaperKind paper;
   final PaperPosition? position;
+  final bool oldTcp;
   final List<PaperOnRobot> entered;
   final VoidCallback onMeasure;
   final void Function(PaperPosition) onRetire;
@@ -236,6 +418,7 @@ class _PaperRow extends ConsumerWidget {
       required this.onMeasure,
       required this.onRetire,
       required this.onArea,
+      this.oldTcp = false,
       this.entered = const []});
 
   @override
@@ -243,78 +426,75 @@ class _PaperRow extends ConsumerWidget {
     final t = ref.watch(tProvider);
     final pos = position;
     const num = mmText;
+    const small = TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary);
     final when = pos?.createdAt == null ? '' : jobStamp(t, pos!.createdAt!);
     final info = pos == null
         ? null
         : pos.measuredByName == null
             ? t('dk.pp.whenNoBy', {'when': when, 'n': pos.points.length})
             : t('dk.pp.when', {'when': when, 'who': pos.measuredByName, 'n': pos.points.length});
+    final (pill, colour) = pos == null
+        ? (t('dk.pp.notMeasured'), AppColors.textSecondary)
+        : oldTcp
+            ? (t('dk.pp.oldTcp'), AppColors.warning)
+            : (t('dk.pp.measured'), AppColors.success);
+    final todo = pos == null || oldTcp;
 
-    final buttons = Wrap(spacing: 8, runSpacing: 8, children: [
+    final buttons = Row(mainAxisSize: MainAxisSize.min, children: [
       TechButton(pos == null ? t('dk.pp.add') : t('dk.pp.again'),
-          small: true, style: pos == null ? CustomButtonStyle.primary : CustomButtonStyle.outline, onPressed: onMeasure),
-      if (pos != null) TechButton(t('dk.pp.retire'), small: true, style: CustomButtonStyle.text, onPressed: () => onRetire(pos)),
+          small: true, style: todo ? CustomButtonStyle.primary : CustomButtonStyle.outline, onPressed: onMeasure),
+      if (pos != null)
+        PopupMenuButton<String>(
+          tooltip: t('dk.pp.more'),
+          icon: const Icon(Icons.more_horiz_rounded, color: AppColors.textSecondary),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TechRadius.control)),
+          color: AppColors.surface,
+          onSelected: (_) => onRetire(pos),
+          itemBuilder: (_) => [PopupMenuItem(value: 'retire', child: Text(t('dk.pp.retire')))],
+        ),
     ]);
 
-    final text = Column(
+    final name = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 10,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(sheetName(t, paper.size), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-            StatusPill(pos == null ? t('dk.pp.notMeasured') : t('dk.pp.measured'),
-                pos == null ? AppColors.textSecondary : AppColors.success),
-          ],
-        ),
-        const SizedBox(height: 4),
+        Text(sheetName(t, paper.size), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 2),
         Text(
             paper.custom && paper.standardSize != null
                 ? '${t('dk.pp.size', {'w': num(paper.widthMm), 'h': num(paper.heightMm)})} · ${t('dk.pp.inSize', {'size': paper.standardSize})}'
                 : t('dk.pp.size', {'w': num(paper.widthMm), 'h': num(paper.heightMm)}),
-            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-        const SizedBox(height: 2),
-        Text(
-          paper.papers.isEmpty ? t('dk.pp.noPaperOfSize') : t('dk.pp.usedBy', {'list': paper.papers.map(t.tn).join(', ')}),
-          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-        ),
-        if (info != null) ...[
-          const SizedBox(height: 2),
-          Text(info, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-        ],
-        if (pos != null && !pos.hasMotion) ...[
-          const SizedBox(height: 2),
-          Text(t('dk.pp.noMotion'), style: const TextStyle(fontSize: 13, color: AppColors.warning)),
-        ],
-        if (pos?.note case final String note when note.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(t('dk.cal.savedNote', {'note': note}), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-        ],
-        // 0040: what each paper of this sheet asks of the pen, and where to enter it
+            style: small),
+      ],
+    );
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          StatusPill(pill, colour),
+          if (info != null) Text(info, style: small),
+        ]),
+        const SizedBox(height: 4),
+        Text(paper.papers.isEmpty ? t('dk.pp.noPaperOfSize') : t('dk.pp.usedBy', {'list': paper.papers.map(t.tn).join(', ')}),
+            style: small),
+        if (pos != null && !pos.hasMotion)
+          Text(t('dk.pp.noMotion'), style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.warning)),
+        if (pos?.note case final String note when note.isNotEmpty) Text(t('dk.cal.savedNote', {'note': note}), style: small),
+        // 0040: what each paper of this sheet asks of the pen, with the link to enter it
         for (final p in entered)
-          Container(
+          Padding(
             key: ValueKey('area-${p.id}'),
-            margin: const EdgeInsets.only(top: 10),
-            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceVariant,
-              borderRadius: BorderRadius.circular(TechRadius.control),
-            ),
+            padding: const EdgeInsets.only(top: 6),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t.tn(p.name), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text(t.tn(p.name), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.4)),
                   for (final line in writingAreaLines(t, p.area, paper.heightMm))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(line,
-                          style: TextStyle(
-                              fontSize: 12.5,
-                              height: 1.4,
-                              color: line == t('dk.pp.a.assumed') ? AppColors.warning : AppColors.textSecondary)),
-                    ),
+                    Text(line,
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            color: line == t('dk.pp.a.assumed') ? AppColors.warning : AppColors.textSecondary)),
                 ]),
               ),
               const SizedBox(width: 8),
@@ -328,9 +508,21 @@ class _PaperRow extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(vertical: 14),
       decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.divider))),
       child: LayoutBuilder(
-        builder: (context, c) => c.maxWidth < 520
-            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [text, const SizedBox(height: 10), buttons])
-            : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: text), const SizedBox(width: 16), buttons]),
+        builder: (context, c) => c.maxWidth < 560
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                name,
+                const SizedBox(height: 8),
+                details,
+                const SizedBox(height: 10),
+                buttons,
+              ])
+            : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: 130, child: name),
+                const SizedBox(width: 16),
+                Expanded(child: details),
+                const SizedBox(width: 16),
+                buttons,
+              ]),
       ),
     );
   }
@@ -367,6 +559,9 @@ class MeasurePaperDialog extends ConsumerStatefulWidget {
 
 class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
   final List<Mm3?> _points = [null, null, null, null];
+  // 2026-12-08: how far the pen was turned from the writing direction at each read (null = the robot did not say)
+  final List<double?> _off = [null, null, null, null];
+  double _offLimit = 3;
   final _note = TextEditingController();
   int? _reading;
   bool _saving = false;
@@ -392,8 +587,14 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
       _checkRun++;                                         // an answer for the old corners no longer counts
     });
     try {
-      final p = await api.penTip(mode);
-      if (mounted) setState(() => _points[i] = p);
+      final r = await api.penReading(mode);
+      if (mounted) {
+        setState(() {
+          _points[i] = r.tip;
+          _off[i] = r.offDeg;
+          _offLimit = r.limitDeg ?? _offLimit;
+        });
+      }
     } on AgentApiError catch (e) {
       if (mounted) setState(() => _error = '${e.code}: ${e.message}');
     } finally {
@@ -507,6 +708,11 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
                               Text(t('dk.pp.m.empty'), style: small)
                             else
                               MonoText('${mm(_points[i]!.x)}, ${mm(_points[i]!.y)}, ${mm(_points[i]!.z)}', size: 13),
+                            if (_points[i] != null && _off[i] != null && _off[i]! > _offLimit)
+                              Text(
+                                t('dk.pp.m.tilt', {'d': _off[i]!.toStringAsFixed(1), 'limit': _offLimit.toStringAsFixed(0)}),
+                                style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.warning),
+                              ),
                             if (_check != null && i < _check!.corners.length)
                               Text(
                                 _check!.suspect == 'P$i'
@@ -543,6 +749,13 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
                         'h': widget.paper.heightMm ?? '?',
                       })}\n${span.fits ? t('dk.pp.m.fits') : t('dk.pp.m.noFit', {'tol': widget.data.toleranceMm.toStringAsFixed(0)})}',
                   style: TextStyle(fontSize: 13, height: 1.45, color: span.fits ? AppColors.success : AppColors.error),
+                ),
+              ],
+              if (_off.any((d) => d != null && d > _offLimit)) ...[
+                const SizedBox(height: 6),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(t('dk.pp.m.tiltHelp'), style: const TextStyle(fontSize: 13, height: 1.45, color: AppColors.warning)),
                 ),
               ],
               if (_checking) ...[const SizedBox(height: 6), Text(t('dk.pp.m.checking'), style: small)],
