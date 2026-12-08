@@ -70,11 +70,55 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
     }
   }
 
-  Future<void> _save(ToolReading r, double ruler) async {
+  /// Owner 2026-12-08 (A): positions touched with the old TCP put the new pen tip somewhere else, so they are taken out of use
+  /// (each job then measures its sheet again). Returns the sizes that could not be retired.
+  Future<List<String>> _retire(List<PaperPosition> rows) async {
+    final t = ref.read(tProvider);
+    final api = ref.read(techApiProvider);
+    final at = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
+    final failed = <String>[];
+    for (final p in rows) {
+      try {
+        await api.retirePaperPosition(p.id, t('dk.tcp.retireReason', {'at': at}));
+      } catch (_) {
+        failed.add(p.paperSize);
+      }
+    }
+    ref.invalidate(paperPositionsProvider(widget.robotId));
+    return failed;
+  }
+
+  Future<void> _retireStale(List<PaperPosition> stale) async {
+    final t = ref.read(tProvider);
+    final sizes = stale.map((p) => p.paperSize).toSet().join(', ');
+    if (!await confirmAction(context, t, t('dk.tcp.retireAsk', {'sizes': sizes}))) return;
+    if (!mounted) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+      _notice = null;
+    });
+    final failed = await _retire(stale);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (failed.isEmpty) {
+        _notice = t('dk.tcp.retired', {'sizes': sizes});
+      } else {
+        _error = t('dk.tcp.retireFailed', {'sizes': failed.toSet().join(', ')});
+      }
+    });
+  }
+
+  Future<void> _save(ToolReading r, double ruler, List<PaperPosition> active) async {
     final t = ref.read(tProvider);
     final ori = _useOrientation ? r.orientationDeg : null;
+    final changes = toolSetupChanges(_now, r, ruler, ori);
+    final retire = changes ? active : const <PaperPosition>[];
+    final sizes = retire.map((p) => p.paperSize).toSet().join(', ');
     final ask = t('dk.tcp.ask', {'tool': r.activeToolId, 'len': ruler.toStringAsFixed(2)}) +
-        (ori == null ? '' : ' ${t('dk.tcp.askOri', {'ori': _deg(ori)})}');
+        (ori == null ? '' : ' ${t('dk.tcp.askOri', {'ori': _deg(ori)})}') +
+        (retire.isEmpty ? '' : ' ${t('dk.tcp.askRetire', {'sizes': sizes})}');
     if (!await confirmAction(context, t, ask)) return;
     if (!mounted) return;
     setState(() {
@@ -84,10 +128,18 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
     });
     try {
       writeToolSetup(widget.dir, toolId: r.activeToolId, tcpOffsetMm: ruler, reading: r, orientationDeg: ori);
-      final running = ref.read(agentControllerProvider).phase == AgentPhase.running;
+      setState(() => _now = readToolSetup(widget.dir));
+      // after agent.json: the new TCP is what counts; a position the backend did not take out stays listed below (measured
+      // before the TCP was saved), with a button to try again, and the agent refuses a job calibrated before it either way
+      final failed = retire.isEmpty ? const <String>[] : await _retire(retire);
+      if (!mounted) return;
       setState(() {
-        _now = readToolSetup(widget.dir);
-        _notice = running ? '${t('dk.tcp.saved')} ${t('dk.tcp.restart')}' : t('dk.tcp.saved');
+        _notice = [
+          t('dk.tcp.saved'),
+          if (retire.isNotEmpty && failed.isEmpty) t('dk.tcp.retired', {'sizes': sizes}),
+          t('dk.tcp.restart'),
+        ].join(' ');
+        if (failed.isNotEmpty) _error = t('dk.tcp.retireFailed', {'sizes': failed.toSet().join(', ')});
       });
     } catch (e) {
       setState(() => _error = t('dk.sl.writeFailed', {'error': '$e'}));
@@ -111,10 +163,11 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
     final canSave = r != null && ruler != null && problem == null && !_saving && !_reading;
 
     // Paper positions in use on this robot measured before the TCP was last set here: they were touched with the old TCP.
+    final active = [for (final p in papers?.positions ?? const <PaperPosition>[]) if (p.isActive) p];
     final stale = <PaperPosition>[
       if (_now.setAt != null)
-        for (final p in papers?.positions ?? const <PaperPosition>[])
-          if (p.isActive && p.createdAt != null && p.createdAt!.isBefore(_now.setAt!)) p,
+        for (final p in active)
+          if (p.createdAt != null && p.createdAt!.isBefore(_now.setAt!)) p,
     ];
 
     final toolOk = r != null && _now.toolId == r.activeToolId;
@@ -240,6 +293,16 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
           if (stale.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(t('dk.tcp.stale', {'sizes': stale.map((p) => p.paperSize).toSet().join(', ')}), style: warn),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TechButton(
+                t('dk.tcp.retireStale'),
+                small: true,
+                style: CustomButtonStyle.outline,
+                onPressed: _saving || _reading ? null : () => _retireStale(stale),
+              ),
+            ),
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
@@ -254,7 +317,8 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
             alignment: Alignment.centerLeft,
             child: TechButton(
               _saving ? t('td.flow.working') : t('dk.tcp.save'),
-              onPressed: canSave ? () => _save(r, ruler) : null,
+              // the positions must be known before a save that may take them out of use
+              onPressed: canSave && papers != null ? () => _save(r, ruler, active) : null,
             ),
           ),
           const SizedBox(height: 6),

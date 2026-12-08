@@ -382,6 +382,28 @@ void main() {
       await tester.tap(find.text(t('rb.kind.RUN')), warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(robot.sent, isEmpty);
+      // owner 2026-12-08: written again from stroke 1 only through its own button, on a new sheet, after a confirm
+      await tester.ensureVisible(find.text(t('dk.ctl.rewrite')));
+      await tester.tap(find.text(t('dk.ctl.rewrite')));
+      await tester.pumpAndSettle();
+      expect(find.text(t('dk.ctl.rewriteAsk')), findsOneWidget);
+      expect(robot.sent, isEmpty, reason: 'nothing before the confirm');
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect((robot.sent.single.$1, robot.sent.single.$2['restart']), (CommandKind.run, true));
+      expect(robot.sent.single.$2.containsKey('resume_from'), isFalse);
+      // the app was opened again: the agent's refusal offers the same button
+      final again = await _pumpControl(tester, status: JobStatus.writing, commands: [
+        _command(CommandKind.run, CommandStatus.failed, result: {'details': {'completed': 34}}, errorCode: 'JOB_ALREADY_WRITTEN'),
+        _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'}),
+      ]);
+      expect(find.text(t('dk.ctl.rewriteHelp')), findsOneWidget);
+      await tester.ensureVisible(find.text(t('dk.ctl.rewrite')));
+      await tester.tap(find.text(t('dk.ctl.rewrite')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(again.sent.single.$2['restart'], isTrue);
       // A run that was stopped is not "written".
       await _pumpControl(tester, status: JobStatus.writing, commands: [_command(CommandKind.run, CommandStatus.done, result: {'state': 'STOPPED'})]);
       expect(find.text(t('dk.ctl.backToFinish')), findsNothing);

@@ -15,9 +15,13 @@ class ToolSetup {
   final double? tcpOffsetMm;
   final List<double>? orientationDeg;
 
+  /// The controller's tool offset (x, y, z mm, rx, ry, rz deg) when the app last saved: the agent refuses a different one
+  /// (`TCP_CHANGED_ON_CONTROLLER`, owner 2026-12-08), so a TCP taught again on the controller has to be saved here too.
+  final List<double>? toolOffset;
+
   /// When the desktop app last wrote them (null: typed by hand in agent.json, or never).
   final DateTime? setAt;
-  const ToolSetup({this.toolId, this.tcpOffsetMm, this.orientationDeg, this.setAt});
+  const ToolSetup({this.toolId, this.tcpOffsetMm, this.orientationDeg, this.toolOffset, this.setAt});
 }
 
 /// What the agent read from the controller (`POST /api/robot/tool-setup`, read only, the arm does not move).
@@ -28,7 +32,11 @@ class ToolReading {
   /// rx, ry, rz of the TCP pose now.
   final List<double> orientationDeg;
   final double toleranceMm;
-  const ToolReading({required this.activeToolId, required this.flangeToTcpMm, required this.orientationDeg, this.toleranceMm = 1.0});
+
+  /// The TCP in the flange frame (x, y, z mm, rx, ry, rz deg), worked out by the agent from the TCP and flange poses.
+  final List<double>? toolOffset;
+  const ToolReading(
+      {required this.activeToolId, required this.flangeToTcpMm, required this.orientationDeg, this.toleranceMm = 1.0, this.toolOffset});
 
   factory ToolReading.fromJson(Map<String, dynamic> j) {
     final r = j['robot'] as Map<String, dynamic>;
@@ -38,6 +46,7 @@ class ToolReading {
       flangeToTcpMm: (r['flange_to_tcp_mm'] as num).toDouble(),
       orientationDeg: pose.length >= 6 ? pose.sublist(3, 6) : const [],
       toleranceMm: (j['tolerance_mm'] as num?)?.toDouble() ?? 1.0,
+      toolOffset: _six(r['tool_offset_mm_deg']),
     );
   }
 }
@@ -49,6 +58,9 @@ Map<String, dynamic> _decode(String text) =>
 
 double? _num(Object? v) => v is num && v.isFinite ? v.toDouble() : null;
 
+List<double>? _six(Object? o) =>
+    o is List && o.length == 6 && o.every((v) => _num(v) != null) ? [for (final v in o) _num(v)!] : null;
+
 /// What `agent.json` in [dir] holds now (an empty value when the file has none or cannot be read).
 ToolSetup readToolSetup(String dir) {
   try {
@@ -59,7 +71,12 @@ ToolSetup readToolSetup(String dir) {
     if (f is! Map) return ToolSetup(setAt: at);
     final o = f['orientation_deg'];
     final ori = o is List && o.length == 3 && o.every((v) => _num(v) != null) ? [for (final v in o) _num(v)!] : null;
-    return ToolSetup(toolId: (f['tool_id'] as num?)?.toInt(), tcpOffsetMm: _num(f['tcp_offset_mm']), orientationDeg: ori, setAt: at);
+    return ToolSetup(
+        toolId: (f['tool_id'] as num?)?.toInt(),
+        tcpOffsetMm: _num(f['tcp_offset_mm']),
+        orientationDeg: ori,
+        toolOffset: _six(f['tool_offset_mm_deg']),
+        setAt: at);
   } catch (_) {
     return const ToolSetup();
   }
@@ -99,6 +116,22 @@ double orientationDiffDeg(List<double> a, List<double> b) {
   return math.acos(c) * 180 / math.pi;
 }
 
+/// Whether saving [reading] with [rulerMm] and [orientationDeg] changes where the pen tip is for the agent (owner 2026-12-08, A):
+/// another slot, another length, another writing direction, or another tool offset on the controller (or none saved yet). The
+/// saved paper positions are then taken out of use, because they were touched with the old TCP.
+bool toolSetupChanges(ToolSetup before, ToolReading reading, double rulerMm, List<double>? orientationDeg) {
+  if (before.toolId != reading.activeToolId) return true;
+  if (before.tcpOffsetMm == null || (before.tcpOffsetMm! - rulerMm).abs() > 0.005) return true;
+  if (orientationDeg != null && (before.orientationDeg == null || orientationDiffDeg(before.orientationDeg!, orientationDeg) > 0.01)) {
+    return true;
+  }
+  final a = before.toolOffset, b = reading.toolOffset;
+  if (b == null) return false;                               // an agent too old to report it: the slot and length decide
+  if (a == null) return true;
+  final d = math.sqrt([for (var i = 0; i < 3; i++) (a[i] - b[i]) * (a[i] - b[i])].reduce((x, y) => x + y));
+  return d > 0.5 || orientationDiffDeg(a.sublist(3), b.sublist(3)) > 0.5;
+}
+
 /// Writes the slot the controller uses, the ruler length and (when [orientationDeg] is given) the pen direction into the
 /// `fairino` block of `agent.json` in [dir], keeping every other setting as it is. The previous file is kept as
 /// `agent.json.bak`; the new one is written beside it first and then moved over. The running agent uses the new values only
@@ -119,12 +152,14 @@ void writeToolSetup(String dir,
   fairino['tool_id'] = toolId;
   fairino['tcp_offset_mm'] = tcpOffsetMm;
   if (orientationDeg != null) fairino['orientation_deg'] = orientationDeg;
+  if (reading.toolOffset != null) fairino['tool_offset_mm_deg'] = reading.toolOffset;
   final at = (now ?? DateTime.now()).toUtc().toIso8601String();
   j['_tool_setup'] = {
     'set_at': at,
     'tool_id': toolId,
     'ruler_mm': tcpOffsetMm,
     'controller_flange_to_tcp_mm': reading.flangeToTcpMm,
+    'controller_tool_offset_mm_deg': reading.toolOffset,
     'orientation_from_robot': orientationDeg != null,
     'note': 'Entered in the desktop app after the TCP was taught on the controller; previous file in agent.json.bak. '
         'Paper positions measured before $at must be measured again.',

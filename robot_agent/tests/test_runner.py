@@ -255,10 +255,15 @@ def test_restart_writes_the_whole_job_again_only_when_asked_by_name(tmp_path):
     assert res.state == "DONE" and res.completed_strokes == 3
     starts = [e for e in events(tmp_path) if e["kind"] == "run_start"]
     assert starts[-1]["start_stroke"] == 0 and starts[-1]["restart"] is True
-    r3, _ = runner(tmp_path)
+    r3, robot3 = runner(tmp_path)
     with pytest.raises(RunRefused) as e:
-        run(r3, restart=True)                                            # written already: a restart does not open it again
-    assert e.value.code == "JOB_ALREADY_WRITTEN"
+        run(r3)                                                          # written already: never again without asking for a new sheet
+    assert e.value.code == "JOB_ALREADY_WRITTEN" and robot3.commands == []
+    # owner 2026-12-08: after every stroke was written, a NEW sheet asked for by name writes the whole job again
+    res = run(r3, restart=True)
+    assert res.state == "DONE" and res.completed_strokes == 3
+    starts = [e for e in events(tmp_path) if e["kind"] == "run_start"]
+    assert starts[-1]["start_stroke"] == 0 and starts[-1]["restart"] is True
 
 
 def test_restart_after_an_unknown_outcome_needs_no_paper_check(tmp_path):
