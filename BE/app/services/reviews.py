@@ -426,22 +426,62 @@ class ShowcaseService:
         audit.record(self.session, actor_id=self.actor.id, action="SHOWCASE_CREATE", entity_type="showcase_post",
                      entity_id=row.id, new={"title": row.title, "is_visible": row.is_visible, "order_id": order.id,
                                             "photo_id": photo.id}, ip=self.ip)
+        self.draw_sketch(row, order)
         return row
+
+    def draw_sketch(self, row: ShowcasePost, order: Order | None = None) -> bool:
+        """Draws and keeps the picture of what the customer sent (page 1 of the order's working sketch, in its paper, pen and
+        ink, with the AI mark but without the order code). False when there is nothing to draw or it fails: the home page
+        then hangs the QC photo, so a post is never refused for it."""
+        path = sketch_path(row)
+        if path is None or self.storage is None:
+            return False
+        order = order or self.session.get(Order, row.order_id)
+        if order is None:
+            return False
+        from app.services.sketch_work import SketchWorkService
+        try:
+            work = SketchWorkService(self.session, self.actor, self.storage)
+            sent = work.sent_sketch(order)
+            if sent is None:
+                return False
+            self.storage.write(path, work.render(order, sent[1], 1, mark_code=False), "image/jpeg")
+            return True
+        except Exception:   # noqa: BLE001 (a missing or unreadable sketch must not stop the post)
+            return False
 
     def delete(self, post_id: int) -> None:
         row = self._get(post_id)
-        path, title = row.image_url, row.title
+        path, sketch, title = row.image_url, sketch_path(row), row.title
         self.session.delete(row)
         self.session.flush()
         if self.storage is not None:
             self.storage.delete(path)
+            if sketch:
+                self.storage.delete(sketch)
         audit.record(self.session, actor_id=self.actor.id, action="SHOWCASE_DELETE", entity_type="showcase_post",
                      entity_id=post_id, old={"title": title}, ip=self.ip)
 
 
-def showcase_out(row: ShowcasePost, urls: dict[str, str], *, staff: bool) -> dict[str, Any]:
+def sketch_path(row: ShowcasePost) -> str | None:
+    """Where the picture of what the customer sent is kept for a post made from an order (owner 2026-12-08: the home page
+    hangs that picture, the order's working sketch drawn in its paper, pen and ink, and keeps the QC photo as the
+    close-up). Beside the post's own copy of the photo, so no column is needed; None for a post the workshop uploaded."""
+    if not row.order_id or not row.image_url.endswith(".webp"):
+        return None
+    return row.image_url[: -len(".webp")] + ".sketch.jpg"
+
+
+def sketch_paths(rows: list[ShowcasePost]) -> dict[int, str]:
+    """Post id -> storage path of its sketch picture (it may not be drawn yet: signing leaves a missing file out)."""
+    return {r.id: p for r in rows if (p := sketch_path(r))}
+
+
+def showcase_out(row: ShowcasePost, urls: dict[str, str], *, staff: bool, sketches: dict[int, str] | None = None) -> dict[str, Any]:
+    sketch = (sketches or {}).get(row.id)
     out = {"id": row.id, "image_url": urls.get(row.image_url), "title": row.title, "description": row.description,
-           "order_type": row.order_type, "sort_order": row.sort_order, "created_at": row.created_at}
+           "order_type": row.order_type, "sort_order": row.sort_order, "created_at": row.created_at,
+           "sketch_url": urls.get(sketch) if sketch else None}
     if staff:
         out.update({"image_path": row.image_url, "is_visible": row.is_visible, "posted_by": row.posted_by,
                     "updated_at": row.updated_at, "order_id": row.order_id, "source_photo_id": row.source_photo_id})
@@ -457,8 +497,9 @@ def public_showcase(session: Session, storage: ObjectStorage | None, *, order_ty
         q = q.where(ShowcasePost.order_type == order_type)
     rows = list(session.scalars(q.order_by(ShowcasePost.sort_order, ShowcasePost.created_at.desc(), ShowcasePost.id.desc())
                                 .limit(limit)))
-    urls = sign_all(storage, [r.image_url for r in rows])
-    return [showcase_out(r, urls, staff=False) for r in rows if r.image_url in urls]
+    sketches = sketch_paths(rows)
+    urls = sign_all(storage, [r.image_url for r in rows] + list(sketches.values()))
+    return [showcase_out(r, urls, staff=False, sketches=sketches) for r in rows if r.image_url in urls]
 
 
 def hide_order_posts(session: Session, order_id: int) -> list[int]:

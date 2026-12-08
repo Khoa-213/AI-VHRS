@@ -66,12 +66,12 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
   }
 
   // Removing strokes of a version is saved as edits of that version (`POST .../edit`, op delete), so its OT-1 regions
-  // stay: a faithful restoration cannot be finalized without them (FAITHFUL_NEEDS_REGIONS). Anything drawn in the
-  // editor has no place in a region, so that is saved as an upload, as before.
+  // stay: a faithful restoration cannot be finalized without them (FAITHFUL_NEEDS_REGIONS). Any other change is saved
+  // whole, naming the version it started from: the backend keeps the regions and marks what was drawn as redrawn.
   const saveEdit = async (ed: Editing, pages: EditorPage[]) => {
     const removed = ed.base ? removedOnly(ed.base.pages, pages) : null
     if (!ed.base || !removed) {
-      await uploadTrajectory(order.id, trajectoryFromPages(pages), note)
+      await uploadTrajectory(order.id, trajectoryFromPages(pages), note, ed.base?.version)
       return
     }
     const why = (note.trim() || t('wk.editNoteRemove')).slice(0, 300)

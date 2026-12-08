@@ -165,3 +165,72 @@ def apply_edits(pages: list[Page], regions: list[RegionDraft], edits: list[dict]
             regions = replace_region(pages, regions, target, new, rep)
         applied.append(e)
     return regions, applied, skipped
+
+
+DRAWN_JOIN_MM = 3.0             # strokes drawn one after the other this close together are one redrawn region
+
+
+def carry_over(doc: dict, pages: list[Page], old: list, actor_id: int) -> list[RegionDraft] | None:
+    """Regions of a version the Staff changed in the editor: `doc` / `old` are the document and region rows of the version
+    they opened, `pages` what they saved. A stroke with exactly the same points keeps its word; a word that lost strokes is
+    no longer ORIGINAL; everything else was drawn by the Staff and is RESTORED ("redrawn by Staff from the image"), so
+    the customer is told. None when no stroke the system traced from the customer's ink is left (measured: it has a
+    confidence): such a sketch is a hand drawing, and gets no regions."""
+    def key(points) -> tuple:
+        return tuple((round(float(x), 2), round(float(y), 2)) for x, y in points)
+
+    rows = {(r.page_no, r.region_no): r for r in old}
+    kept: dict[tuple, list] = {}                                  # points -> the words of the strokes that had them
+    for page_no, p in enumerate(doc["pages"], start=1):
+        word_of = {sid: (page_no, n, w) for n, w in enumerate(p["words"], start=1) for sid in w["stroke_ids"]}
+        for st in p["strokes"]:
+            kept.setdefault(key(st["points"]), []).append(word_of.get(st["id"]))
+
+    runs: list[list] = []                                         # [page_no, start, end, word | None] in saved order
+    from_ink = False
+    for page_no, page in enumerate(pages, start=1):
+        for i, s in enumerate(page.strokes):
+            found = kept.get(key(s.points))
+            drawn = not found
+            word = None if drawn else found.pop(0)
+            if word and word[2].get("label"):
+                from_ink = from_ink or word[2].get("confidence") is not None
+            elif not drawn:
+                continue                                          # a kept stroke that was in no region stays in none
+            last = runs[-1] if runs and runs[-1][0] == page_no and runs[-1][2] == i else None
+            if last and ((word and last[3] and last[3][:2] == word[:2])
+                         or (drawn and last[3] is None and _gap(bbox_of(page.strokes[last[1]:i]), bbox_of([s])) <= DRAWN_JOIN_MM)):
+                last[2] = i + 1
+            else:
+                runs.append([page_no, i, i + 1, word])
+    if not from_ink:
+        return None
+
+    next_no = {n: max((w.get("region_no") or i for i, w in enumerate(p["words"], start=1)), default=0)
+               for n, p in enumerate(doc["pages"], start=1)}
+    used: set[tuple[int, int]] = set()
+    out = []
+    for page_no, start, end, word in runs:
+        w = word[2] if word else None
+        region_no = (w.get("region_no") or word[1]) if w and word[0] == page_no else None
+        if region_no is None or (page_no, region_no) in used:
+            next_no[page_no] = next_no.get(page_no, 0) + 1
+            region_no = next_no[page_no]
+        used.add((page_no, region_no))
+        box = bbox_of(pages[page_no - 1].strokes[start:end])
+        if w is None:
+            out.append(RegionDraft(page_no, region_no, start, end, box, "RESTORED", None, source="STAFF", edited_by=actor_id))
+            continue
+        row = rows.get((word[0], w.get("region_no") or word[1]))
+        cut = end - start < len(w["stroke_ids"])
+        out.append(RegionDraft(
+            page_no, region_no, start, end, box, "RESTORED" if cut and w["label"] == "ORIGINAL" else w["label"],
+            w.get("confidence"), text=w.get("text"), source="STAFF" if cut or row is None else row.source,
+            edited_by=actor_id if cut or row is None else row.edited_by, note=row.note if row else None,
+            metrics=row.metrics if row else None))
+    return out
+
+
+def _gap(a: tuple, b: tuple) -> float:
+    """Distance between two boxes (x0, y0, x1, y1); 0 when they touch or overlap."""
+    return max(a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3], 0.0)

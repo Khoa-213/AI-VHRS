@@ -2,11 +2,9 @@ import { useState } from 'react'
 import { navigate, useSearch } from '../../router/router'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
-import { useLocale, useT } from '../../i18n'
-import { adminRobots, adminTemplates, createRobot, createTemplate, deleteTemplate, patchRobot, patchTemplate, PEN_CATEGORIES, priceVersions, savePrice, TEMPLATE_KINDS, templateFonts, type AdminRobot, type FontOption, type PenCategory, type PriceList } from '../../services/manage'
-import { orderErrorKey } from '../../services/orders'
-import { fmt } from '../../utils/format'
-import { ErrorLine, decOnly, intOnly, useRun } from './catalogKit'
+import { useT } from '../../i18n'
+import { adminRobots, adminTemplates, createRobot, createTemplate, deleteTemplate, patchRobot, patchTemplate, PEN_CATEGORIES, TEMPLATE_KINDS, templateFonts, type AdminRobot, type FontOption, type PenCategory } from '../../services/manage'
+import { ErrorLine, useRun } from './catalogKit'
 import Materials from './Materials'
 import Stock from './Stock'
 import StyleReview from './StyleReview'
@@ -14,7 +12,7 @@ import StyleReview from './StyleReview'
 const TABS = ['materials', 'stock', 'templates', 'styles', 'robots'] as const
 type Tab = (typeof TABS)[number]
 
-/** Manager only: the catalog the customer chooses from, its stock, the writing templates, the robots and the price list. */
+/** Manager only: the catalog the customer chooses from, its stock, the writing templates, and the robots. */
 export default function Catalog() {
   const t = useT()
   // The tab is in the address (`?tab=stock&item=PAPER:3`), so other screens can open the stock of one item.
@@ -153,109 +151,6 @@ function Robots() {
           </li>
         ))}
       </ul>
-    </section>
-  )
-}
-
-// ---------- price list ----------
-
-const FIELDS: { key: keyof PriceList; api: string; label: string; money?: boolean }[] = [
-  { key: 'uOt1', api: 'u_ot1', label: 'mg.p.uOt1', money: true },
-  { key: 'uOt2', api: 'u_ot2', label: 'mg.p.uOt2', money: true },
-  { key: 'uOt3', api: 'u_ot3', label: 'mg.p.uOt3', money: true },
-  { key: 'wMin', api: 'w_min', label: 'mg.p.wMin', money: true },
-  { key: 'sOt1', api: 's_ot1', label: 'mg.p.sOt1', money: true },
-  { key: 'sOt2', api: 's_ot2', label: 'mg.p.sOt2', money: true },
-  { key: 'sOt3', api: 's_ot3', label: 'mg.p.sOt3', money: true },
-  { key: 'kSimple', api: 'k_simple', label: 'mg.p.kSimple' },
-  { key: 'kMedium', api: 'k_medium', label: 'mg.p.kMedium' },
-  { key: 'kComplex', api: 'k_complex', label: 'mg.p.kComplex' },
-  { key: 'minDepositPct', api: 'p_min_pct', label: 'mg.p.minDeposit' },
-  { key: 'adjustThresholdPct', api: 'adjust_threshold_pct', label: 'mg.p.threshold' },
-  { key: 'canvasMmPerChar', api: 'canvas_mm_per_char', label: 'mg.p.canvas' },
-]
-
-export function PricingPanel() {
-  const t = useT()
-  const locale = useLocale()
-  const list = useAsync(priceVersions, [], undefined, { cache: 'mgr-price-versions' })
-  const [edit, setEdit] = useState<Record<string, string>>({})
-  const [note, setNote] = useState('')
-  const { busy, err, run } = useRun(() => {
-    setEdit({})
-    setNote('')
-    void list.reload()
-  })
-  const [tiers, setTiers] = useState<{ minQty: string; pct: string }[] | null>(null)
-  const versions = list.data ?? []
-  const cur = versions.find((v) => v.active) ?? versions[0]
-  if (!cur) {
-    // Loading, failed, or no version yet: say which, never an empty box.
-    return (
-      <section className="wk-block">
-        {list.error ? <ErrorLine err={orderErrorKey(list.error)} />
-          : list.loading ? <p className="sd-sub" role="status">{t('co.loading')}</p>
-          : <p className="sd-sub">{t('mg.p.none')}</p>}
-      </section>
-    )
-  }
-
-  const shownTiers = tiers ?? cur.tiers.map((x) => ({ minQty: String(x.minQty), pct: String(x.pct) }))
-  const changes: Record<string, unknown> = {}
-  for (const f of FIELDS) {
-    const v = edit[f.key]
-    if (v !== undefined && v !== '' && Number(v) !== cur[f.key]) changes[f.api] = Number(v)
-  }
-  if (tiers) changes.discount_tiers = tiers.filter((x) => x.minQty && x.pct).map((x) => ({ min_qty: Number(x.minQty), pct: Number(x.pct) }))
-  if (note.trim()) changes.note = note.trim()
-  const hasChange = Object.keys(changes).some((k) => k !== 'note')
-
-  return (
-    <section className="wk-block">
-      <ErrorLine err={err} />
-      <p className="sd-sub">{t('mg.priceLede', { v: cur.version })}</p>
-      <div className="wk-form mg-price">
-        {FIELDS.map((f) => (
-          <label key={f.key} className="vh-label">
-            {t(f.label)}
-            <input
-              className="vh-input"
-              inputMode="decimal"
-              value={edit[f.key] ?? String(cur[f.key])}
-              onChange={(e) => setEdit({ ...edit, [f.key]: f.money ? intOnly(e.target.value) : decOnly(e.target.value) })}
-            />
-          </label>
-        ))}
-      </div>
-      <div className="vh-stack" style={{ gap: 8 }}>
-        <span className="vh-label">{t('mg.p.tiers')}</span>
-        {shownTiers.map((x, i) => (
-          <div key={i} className="wk-form">
-            <label className="vh-label">{t('mg.p.tierQty')}<input className="vh-input" inputMode="numeric" value={x.minQty} onChange={(e) => setTiers(shownTiers.map((y, j) => (j === i ? { ...y, minQty: intOnly(e.target.value) } : y)))} /></label>
-            <label className="vh-label">{t('mg.p.tierPct')}<input className="vh-input" inputMode="decimal" value={x.pct} onChange={(e) => setTiers(shownTiers.map((y, j) => (j === i ? { ...y, pct: decOnly(e.target.value) } : y)))} /></label>
-            <button className="vh-btn vh-btn--ghost vh-btn--sm" onClick={() => setTiers(shownTiers.filter((_, j) => j !== i))}>{t('co.remove')}</button>
-          </div>
-        ))}
-        <button className="vh-btn vh-btn--ghost vh-btn--sm wk-self" onClick={() => setTiers([...shownTiers, { minQty: '', pct: '' }])}>{t('mg.p.addTier')}</button>
-      </div>
-      <label className="vh-label">
-        {t('mg.p.note')}
-        <input className="vh-input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      </label>
-      <button className="vh-btn vh-btn--primary vh-btn--md wk-self" disabled={busy || !hasChange} onClick={() => void run(() => savePrice(changes))}>{t('mg.p.save')}</button>
-      <p className="sd-sub">{t('mg.p.saveHint')}</p>
-
-      <details className="wk-lines">
-        <summary>{t('mg.p.history')}</summary>
-        <dl className="wk-rows">
-          {versions.map((v) => (
-            <div key={v.version}>
-              <dt>v{v.version}{v.active ? ` · ${t('mg.active')}` : ''} · {new Date(v.createdAt).toLocaleDateString(locale)}</dt>
-              <dd>{v.note ?? '–'} · {t('mg.p.minDeposit')} {v.minDepositPct}% · {t('mg.p.threshold')} {v.adjustThresholdPct}% · {fmt(v.uOt3)}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
     </section>
   )
 }

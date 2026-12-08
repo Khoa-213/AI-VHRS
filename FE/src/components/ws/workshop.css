@@ -202,7 +202,6 @@
 .ws .mg-color{width:44px;height:36px;padding:0;border:none;background:none;cursor:pointer}
 .ws .mg-reason{flex:1 1 180px;height:36px}
 .ws .mg-cats{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
-.ws .mg-price .vh-label{flex:1 1 150px}
 .ws .co-ink-dot{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px}
 /* shared controls from the app, in the workshop look */
 .ws .vh-btn{border-radius:23px;font-family:inherit}
@@ -508,3 +507,13 @@ body:has(.ws){background:#ebe9e4}
 .sv-dialog::backdrop{background:rgba(0,0,0,.5)}
 .ws .sv-try{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:#fff}
 .ws .sv-try b{font-size:13px}
+/* Schedule: the order being booked, opened over the page with "View details" (owner 2026-12-08). */
+.sd-brief{container-type:inline-size;padding:0;border:0;border-radius:22px;background:var(--surface,#fff);color:inherit;width:min(1040px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 24px);overflow:auto;box-shadow:0 24px 64px rgba(0,0,0,.28)}
+.sd-brief::backdrop{background:rgba(10,12,18,.5)}
+.sd-brief-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;background:inherit;border-bottom:1px solid var(--line,rgba(0,0,0,.08))}
+.sd-brief-head h2{margin:0;font-size:20px}
+.sd-brief-x{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--field,transparent);color:var(--ink);cursor:pointer}
+.sd-brief-x:hover{background:var(--tray-hover,var(--line))}
+.sd-brief-x:focus-visible{outline:2px solid var(--staff-focus,currentColor);outline-offset:2px}
+.sd-brief > .wk-top,.sd-brief > p{margin:0;padding:18px 22px 22px}
+.ws .wk-list .sd-search{margin:12px 0 4px}

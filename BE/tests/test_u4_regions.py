@@ -203,3 +203,17 @@ def test_an_assisted_order_may_use_a_hand_uploaded_trajectory(client, cust, staf
     r = client.post(f"{W}/orders/{oid}/sketches", headers=sh, json={"trajectory": _detail(client, sh, oid, 1)["trajectory"]})
     assert r.status_code == 201, r.text
     assert client.post(f"{W}/orders/{oid}/sketches/{r.json()['version']}/finalize", headers=sh).status_code == 200
+
+
+def test_a_faithful_order_is_finalized_on_a_version_the_staff_drew_on(client, cust, staff, wcat, store):
+    sh, _ = staff
+    oid, v1 = _ot1(client, cust, staff, wcat, store)                       # FAITHFUL by default
+    drawn = _detail(client, sh, oid, 1)["trajectory"]
+    drawn["pages"][0]["strokes"].append({"kind": "manual", "points": [[5, 5], [12, 5]]})
+    r = client.post(f"{W}/orders/{oid}/sketches", headers=sh, json={"trajectory": drawn, "base_version": 1})
+    assert r.status_code == 201, r.text
+    version = r.json()["version"]
+    added = [x for x in _detail(client, sh, oid, version)["regions"] if x["source"] == "STAFF"]
+    assert [x["label"] for x in added] == ["RESTORED"]                     # the customer is told what was redrawn
+    ok = client.post(f"{W}/orders/{oid}/sketches/{version}/finalize", headers=sh)
+    assert ok.status_code == 200, ok.text

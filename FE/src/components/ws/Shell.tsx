@@ -1,4 +1,4 @@
-import { ArrowLeft, ChartBar, ChatCircleText, List, X, Money, Truck, CalendarCheck, ClipboardText, House, Package, Receipt, Robot, Scroll, SealCheck, SignOut, SquaresFour, Users } from '@phosphor-icons/react'
+import { ArrowLeft, ChartBar, ChatCircleText, Images, List, X, Money, Truck, CalendarCheck, ClipboardText, House, Package, Receipt, Robot, Scroll, SealCheck, SignOut, SquaresFour, Users } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import { useT } from '../../i18n'
@@ -27,7 +27,7 @@ import './staff-queue.css'
 import './manager-ui.css'
 
 export type Area = 'staff' | 'manager' | 'admin'
-export type RailKey = 'dashboard' | 'fulfillment' | 'review' | 'approvals' | 'schedule' | 'catalog' | 'pricing' | 'accounts' | 'audit' | 'refunds' | 'reports' | 'robots' | 'reviews'
+export type RailKey = 'dashboard' | 'fulfillment' | 'review' | 'approvals' | 'schedule' | 'catalog' | 'pricing' | 'accounts' | 'audit' | 'refunds' | 'reports' | 'robots' | 'reviews' | 'showcase'
 
 interface Item {
   key: RailKey
@@ -156,6 +156,7 @@ export default function Shell({
         { key: 'schedule', to: '/staff/schedule', label: t('rail.schedule'), icon: icon(CalendarCheck), count: c.schedule },
         { key: 'robots', to: '/staff/robots', label: t('mgr.nav.robots'), icon: icon(Robot), count: c.alerts },
         { key: 'reviews', to: '/staff/reviews', label: t('mgr.nav.reviews'), icon: icon(ChatCircleText) },
+        { key: 'showcase', to: '/staff/showcase', label: t('scm.nav'), icon: icon(Images) },
         { key: 'catalog', to: '/staff/catalog', label: t('rail.catalog'), icon: icon(Package) },
         { key: 'pricing', to: '/staff/pricing', label: t('rail.pricing'), icon: icon(Receipt) },
       ]
@@ -164,6 +165,7 @@ export default function Shell({
         { key: 'review', to: '/staff/review', label: t('rail.review'), icon: icon(ClipboardText), count: c.intake },
         { key: 'fulfillment', to: '/staff/fulfillment', label: t('sp.title'), icon: icon(Truck) },
         { key: 'refunds', to: '/staff/refunds', label: t('rf.pageTitle'), icon: icon(Money), count: c.refunds },
+        { key: 'showcase', to: '/staff/showcase', label: t('scm.nav'), icon: icon(Images) },
       ]
 
   const name = user?.name ?? ''

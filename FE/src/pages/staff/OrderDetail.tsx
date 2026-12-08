@@ -1,13 +1,12 @@
 import { ChatCircleDots } from '@phosphor-icons/react'
 import { useState } from 'react'
 import type { Job } from '../../services/async'
-import OrderPreview from '../../components/ui/OrderPreview'
 import { STATUS_COLOR } from '../../constants/orderStatus'
 import { useAsync } from '../../hooks/useAsync'
 import { useMaterials } from '../../hooks/useMaterials'
 import { useLocale, useT } from '../../i18n'
 import { Link } from '../../router/router'
-import { orderErrorKey, errText, photoIssues } from '../../services/orders'
+import { orderErrorKey, errText } from '../../services/orders'
 import {
   REJECT_REASONS, acceptOrder, assignStaff, getStaffDirectory, getWork, orderJobs, orderPayments, rejectOrder, requestInfo,
   type RejectReason,
@@ -16,6 +15,7 @@ import { openChat } from '../../store/chatDock'
 import { useUser } from '../../store/store'
 import { fmt } from '../../utils/format'
 import ChangeRequests from './ChangeRequests'
+import OrderContent from './OrderContent'
 import { isManagerRole } from './RequireStaff'
 import FulfillmentPanel, { FULFILLMENT_STATES } from './FulfillmentPanel'
 import OrderExits from './OrderExits'
@@ -93,11 +93,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   const canDecide = order.status === 'SUBMITTED' && !manager && (mine || unassigned)
   // The intake panel below assigns an unclaimed new order; this block moves any other order to a different Staff.
   const canAssign = manager && !(unassigned && order.status === 'SUBMITTED') && ['SUBMITTED', 'NEED_INFO', 'ACCEPTED', ...AFTER_QUOTE.filter((status) => status !== 'COMPLETED')].includes(order.status)
-  const inputs = order.inputs
-  // Photos the quality check warns about, with why (photo numbers as the customer saw them: the order of upload).
-  const warned = inputs.filter((i) => i.kind === 'ORIGINAL_IMAGE').map((i, n) => ({ n: n + 1, issues: photoIssues(i) })).filter((w) => w.issues.length > 0)
-  const canvas = inputs.find((i) => i.kind === 'CANVAS')
-  const text = inputs.find((i) => i.kind === 'TEXT_CONTENT')
 
   const rows: [string, string][] = [
     [t('ov.type'), t(`ot.${order.type}`)],
@@ -146,19 +141,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       {/* What the customer sent on the left; the facts, the decision and the chat in a column on the right
           (owner 2026-12-06: read the order, decide beside it). Everything about later stages stays full width below. */}
       <div className="wk-top">
-      <section className="wk-block wk-content" aria-label={t('wk.content')}>
-        <h3>{t('wk.content')}</h3>
-        <OrderPreview order={order} inkColor={mats.ink?.hex} viewer="workshop" />
-        {text?.text && <p className="wk-text">{text.text}</p>}
-        {warned.length > 0 && (
-          <div className="wk-warn" role="status">
-            <span>{t('wk.qualityWarn')}</span>
-            {warned.map((w) => <span key={w.n} style={{ display: 'block' }}>{t('wk.qualityPhoto', { n: w.n, why: w.issues.map((code) => t(`co.quality.short.${code}`)).join(', ') })}</span>)}
-          </div>
-        )}
-        {!!order.warnings.length && order.warnings.map((w) => <p key={w} className="wk-warn">{w}</p>)}
-        {canvas?.canvas && <p className="sd-sub">{t('co.strokes', { n: canvas.canvas.strokes.length })}</p>}
-      </section>
+      <OrderContent order={order} inkColor={mats.ink?.hex} />
 
         <div className="wk-side">
       <section className="wk-block wk-specs" aria-label={t('or.details')}>

@@ -1040,7 +1040,7 @@ Lỗi: `409 ORDER_NOT_COMPLETED`, `409 REVIEW_EXISTS` (đã có: dùng PUT), `42
 3. Đăng: `POST /workshop/showcase/from-photo {photo_id, title, description?, order_type? (mặc định loại của đơn), is_visible?, sort_order?}` → 201, cùng dạng `GET /workshop/showcase` và có thêm `order_id`, `source_photo_id`. BE **chép** ảnh sang kho showcase (WebP, cạnh dài ≤ 1600 px, bỏ EXIF), nên bài không mất ảnh khi ảnh khách tự xoá sau 90 ngày.
 4. Sửa / ẩn / xoá: như mục 7o (`PATCH`, `DELETE`). Bật hiện lại bài của đơn mà khách đã rút đồng ý → `409 SHOWCASE_CONSENT_REQUIRED`.
 
-`GET /catalog/showcase` không đổi dạng (không lộ đơn, khách, mã đơn); BE không bao giờ trả bài của đơn khách chưa đồng ý. Lỗi: `404 PHOTO_NOT_FOUND`, `409 SHOWCASE_CONSENT_REQUIRED`, `409 PHOTO_NOT_SHOWABLE` (ảnh chưa QC đạt hoặc đơn chưa nghiệm thu), `409 PHOTO_FILE_GONE`, `409 SHOWCASE_CONSENT_NOT_AVAILABLE` (khách: đơn chưa có ảnh).
+`GET /catalog/showcase` (và `GET /workshop/showcase`) có thêm `sketch_url` (2026-12-08, không migration): bài làm từ ảnh của một đơn trả link ký (hạn 1 giờ) tới ảnh **nội dung khách gửi**: trang 1 phác thảo của khách (`orders.current_sketch_revision_id`), vẽ trên giấy, bút, mực của đơn, có dấu AI nhưng không có mã đơn (giống ảnh "Nội dung khách gửi" ở trang đơn, không phải bản phác thảo cuối cho robot). BE vẽ khi đăng bài và lưu cạnh ảnh của bài (`<ảnh>.sketch.jpg`, không cần cột mới); bài đăng trước đó được vẽ khi Staff mở `GET /workshop/showcase`; xoá bài xoá cả ảnh này. Null khi bài do xưởng tự tải lên, đơn gửi không kèm phác thảo, hoặc chưa vẽ được. Trang chủ treo `sketch_url` lên băng ảnh, còn `image_url` (ảnh QC) là bản thực tế mở bằng nút trong khung chi tiết. Ngoài ra không đổi dạng (không lộ đơn, khách, mã đơn); BE không bao giờ trả bài của đơn khách chưa đồng ý. Lỗi: `404 PHOTO_NOT_FOUND`, `409 SHOWCASE_CONSENT_REQUIRED`, `409 PHOTO_NOT_SHOWABLE` (ảnh chưa QC đạt hoặc đơn chưa nghiệm thu), `409 PHOTO_FILE_GONE`, `409 SHOWCASE_CONSENT_NOT_AVAILABLE` (khách: đơn chưa có ảnh).
 
 ## 7p. Xác thực sản phẩm bằng mã / QR (U8, không cần đăng nhập)
 
@@ -1611,6 +1611,8 @@ Phần dưới là bản 0036 gốc; chỗ nào nói "loại giấy" thì nay hi
 
 **Chất lượng ảnh**
 - `quality_result` của ảnh gốc (trong `OrderOut.inputs[]`) thêm `issues: string[]`: lý do của cảnh báo, theo đúng các ngưỡng cũ. Giá trị: `BLURRY` (mờ), `TOO_DARK` (tối), `TOO_BRIGHT` (quá sáng / loá), `LOW_CONTRAST` (mực nhạt so với giấy), `NO_WRITING` (không tìm thấy nét chữ). Rỗng khi `is_quality_warning = false`.
+- (2026-12-08) `POST /workshop/orders/{id}/sketches` nhận thêm `base_version` (phiên bản đang mở trong trình sửa). Đơn OT-1: vùng của bản đó được giữ, nét vẽ thêm là `RESTORED`, nên đơn FAITHFUL vẫn chốt được. Không gửi (tải tệp, trang trắng) thì như cũ.
+- (2026-12-08) `quality_result.chars_min / chars_max / chars_estimate` của ảnh gốc được tính từ nét phục dựng, `method` = `stroke-length-v2` (hoặc `opencv-heuristic-v1` khi không dò được nét). Vẫn là ước lượng, hình dạng dữ liệu không đổi.
 - Ảnh phân tích trước ngày này không có `issues`: web coi là cảnh báo chung. Xoay hoặc cắt ảnh làm máy chủ phân tích lại và ghi `issues`.
 - Cảnh báo không chặn gửi đơn (BR-04, không đổi). Web hiện lý do và cách chụp lại ngay trên từng ảnh, và trong khung chat khi dùng trợ lý AI. Trợ lý cũng nhận `issues` trong `get_order`.
 

@@ -260,3 +260,10 @@
 .ov-loupe-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ov-desk--armed .opv-img{cursor:zoom-in}
 @media (hover:none){.ov-loupe-btn{display:none}}
+
+/* May the workshop show photos of this piece on the home page (7o-2): under the product photos, saved on each click. */
+.ov-showcase{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:14px 16px;border:1px solid var(--fx-1);border-radius:14px}
+.ov-showcase .ov-consent>span{display:flex;flex-direction:column;gap:2px}
+.ov-showcase-label{color:var(--t1);font-weight:600;cursor:pointer}
+.ov-showcase-help{font-size:13px;color:var(--t3)}
+.ov-showcase-note{margin:0 0 0 32px;font-size:13px;color:var(--t2)}

@@ -168,7 +168,7 @@ export default function SketchEditor({ initial, tracked = false, backdrop, paper
     else if (!bgUrl) bgNote = t('wk.bgNone')
   }
   const strokeCount = pages.reduce((n, p) => n + p.strokes.length, 0)
-  // Drawn strokes, a new or removed page or a new paper size make the save an upload, which has no regions.
+  // Drawn strokes, a new or removed page or a new paper size are saved whole; what was drawn is recorded as redrawn.
   const asUpload = tracked && (pages.length !== initial.length
     || pages.some((p, i) => p.size !== initial[i]?.size || p.strokes.some((s) => !s.id)))
 

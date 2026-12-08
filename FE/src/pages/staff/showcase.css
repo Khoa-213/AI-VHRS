@@ -1,0 +1,31 @@
+/* Home page showcase, Staff and Manager (`ShowcaseManager.tsx`). Theme tokens only, so dark follows `staff-theme.css`. */
+.ws .scm{display:flex;flex-direction:column;gap:16px;min-width:0}
+.ws .scm .chip.ico::before{display:none}
+.ws .scm .chip svg{flex:none}
+.ws .scm-ok{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;font-weight:600;color:var(--good)}
+.ws .scm-empty{display:flex;flex-direction:column;gap:6px;padding:20px;border:1px dashed var(--line-strong);border-radius:14px;background:var(--field);color:var(--ink2);font-size:14px}
+.ws .scm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.ws .scm-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden;min-width:0}
+.ws .scm-card.off .scm-pic img{opacity:.5;filter:grayscale(.6)}
+.ws .scm-pic{display:grid;place-items:center;aspect-ratio:4/3;background:var(--field)}
+.ws .scm-pic img{width:100%;height:100%;object-fit:contain}
+.ws .scm-body{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px}
+.ws .scm-body p{margin:0}
+.ws .scm-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;width:100%}
+.ws .scm-title{font-size:15px;overflow-wrap:anywhere}
+.ws .scm-desc{font-size:13px;color:var(--ink2);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ws .scm-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.ws .scm-danger{color:var(--danger)}
+.ws .scm-dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);padding:0;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--ink)}
+.ws .scm-dialog::backdrop{background:rgba(0,0,0,.45)}
+.ws .scm-form{display:flex;flex-direction:column;gap:12px;padding:22px 24px}
+.ws .scm-form h2{margin:0;font-size:18px}
+.ws .scm-form p{margin:0}
+.ws .scm-form-pic{display:block;width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:var(--field)}
+.ws .scm-form .vh-label{display:flex;flex-direction:column;gap:6px}
+.ws .scm-textarea{height:auto;min-height:84px;padding-top:10px;resize:vertical}
+.ws .scm-form-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 20px}
+.ws .scm-form-row .vh-label{flex:0 1 200px}
+.ws .scm-check{display:flex;align-items:center;gap:8px;margin-top:30px;font-size:14px;font-weight:600}
+.ws .scm-check input{width:18px;height:18px}
+.ws .scm-form .scm-actions{justify-content:flex-end}

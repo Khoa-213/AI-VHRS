@@ -1,0 +1,1032 @@
+Table accounts {
+  id bigint [pk, not null]
+  role_id smallint [not null]
+  email character_varying [not null]
+  password_hash character_varying [not null]
+  full_name character_varying [not null]
+  phone character_varying
+  phone_verified_at timestamp_with_time_zone
+  status public_account_status [not null]
+  failed_login_count smallint [not null]
+  locked_until timestamp_with_time_zone
+  addresses jsonb [not null]
+  created_by bigint
+  last_login_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  must_change_password boolean [not null]
+}
+Table ai_chat_consents {
+  id bigint [pk, not null]
+  account_id bigint [not null]
+  policy_version character_varying [not null]
+  accepted_at timestamp_with_time_zone [not null]
+  withdrawn_at timestamp_with_time_zone
+}
+Table ai_messages {
+  id bigint [pk, not null]
+  session_id bigint [not null]
+  role character_varying [not null]
+  content text [not null]
+  status character_varying [not null]
+  provider character_varying
+  model character_varying
+  model_calls smallint [not null]
+  input_tokens integer
+  output_tokens integer
+  cost_usd numeric
+  latency_ms integer
+  input_sha256 character
+  attempts jsonb
+  created_at timestamp_with_time_zone [not null]
+  client_ref character_varying
+}
+Table ai_proposals {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  session_id bigint [not null]
+  message_id bigint [not null]
+  parent_proposal_id bigint
+  status character_varying [not null]
+  base_state_hash character [not null]
+  before_state jsonb [not null]
+  after_state jsonb [not null]
+  changes jsonb [not null]
+  estimate jsonb
+  sketch_revision_id bigint
+  sketch_revision_ids bigint__ [not null]
+  created_at timestamp_with_time_zone [not null]
+  decided_at timestamp_with_time_zone
+}
+Table ai_sessions {
+  id bigint [pk, not null]
+  draft_id bigint
+  customer_id bigint [not null]
+  provider character_varying
+  model character_varying
+  consented_at timestamp_with_time_zone [not null]
+  created_at timestamp_with_time_zone [not null]
+  last_message_at timestamp_with_time_zone
+  order_id bigint
+  flags jsonb [not null]
+  title character_varying
+  deleted_at timestamp_with_time_zone
+  deleted_reason character_varying
+}
+Table ai_tool_calls {
+  id bigint [pk, not null]
+  message_id bigint [not null]
+  name character_varying [not null]
+  args jsonb [not null]
+  result jsonb
+  ok boolean [not null]
+  revision_id bigint
+  duration_ms integer
+  created_at timestamp_with_time_zone [not null]
+  sketch_revision_id bigint
+}
+Table alembic_version {
+  version_num character_varying [pk, not null]
+}
+Table alert_catalog {
+  code character_varying [pk, not null]
+  level smallint [not null]
+  title_vi text [not null]
+  action_vi text [not null]
+  estop_advised boolean [not null]
+  notify_roles text__ [not null]
+  send_email boolean [not null]
+  threshold jsonb
+  is_active boolean [not null]
+  updated_by bigint
+  updated_at timestamp_with_time_zone [not null]
+}
+Table audit_logs {
+  id bigint [pk, not null]
+  actor_id bigint
+  action character_varying [not null]
+  entity_type character_varying
+  entity_id bigint
+  old_value jsonb
+  new_value jsonb
+  reason text
+  policy_version character_varying
+  ip_address inet
+  created_at timestamp_with_time_zone [not null]
+}
+Table auth_sessions {
+  id uuid [pk, not null]
+  account_id bigint [not null]
+  created_at timestamp_with_time_zone [not null]
+  expires_at timestamp_with_time_zone [not null]
+  revoked_at timestamp_with_time_zone
+  ip_address inet
+  user_agent character_varying
+}
+Table calibrations {
+  id bigint [pk, not null]
+  job_id bigint [not null]
+  robot_id bigint [not null]
+  technician_id bigint [not null]
+  paper_type_id bigint
+  pen_type_id bigint
+  force_zero_offset numeric
+  probe_points jsonb [not null]
+  frame_transform jsonb
+  height_map jsonb
+  force_curve jsonb
+  is_valid boolean [not null]
+  created_at timestamp_with_time_zone [not null]
+}
+Table handwriting_style_pages {
+  id bigint [pk, not null]
+  style_id bigint [not null]
+  page_no smallint [not null]
+  file_url text [not null]
+  mime_type character_varying [not null]
+  read_result jsonb [not null]
+  uploaded_at timestamp_with_time_zone [not null]
+}
+Table handwriting_styles {
+  id bigint [pk, not null]
+  owner_id bigint [not null]
+  source_order_id bigint
+  name character_varying [not null]
+  glyph_set_uri text
+  coverage_pct numeric
+  status public_style_status [not null]
+  right_to_use_confirmed boolean [not null]
+  keep_consent boolean [not null]
+  approved_by bigint
+  approved_at timestamp_with_time_zone
+  delete_after timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  sheet_version character_varying
+  review_note text
+  rejected_samples jsonb [not null]
+  submitted_at timestamp_with_time_zone
+}
+Table htr_readings {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  input_id bigint
+  source_key character [not null]
+  status character_varying [not null]
+  provider character_varying
+  model character_varying
+  transcript text
+  input_tokens integer
+  output_tokens integer
+  attempts jsonb [not null]
+  consent_by bigint
+  consent_text text [not null]
+  created_at timestamp_with_time_zone [not null]
+}
+Table incidents {
+  id bigint [pk, not null]
+  job_id bigint
+  robot_id bigint
+  reported_by bigint [not null]
+  type public_incident_type [not null]
+  description text [not null]
+  photo_urls text__ [not null]
+  robot_status_after public_robot_status
+  resolved_by bigint
+  resolved_at timestamp_with_time_zone
+  resolution_note text
+  created_at timestamp_with_time_zone [not null]
+}
+Table ink_colors {
+  id bigint [pk, not null]
+  pen_type_id bigint [not null]
+  name character_varying [not null]
+  hex_code character
+  unit_price numeric [not null]
+  stock_qty integer [not null]
+  is_active boolean [not null]
+  specs jsonb [not null]
+  image_path text
+  image_updated_at timestamp_with_time_zone
+  min_qty integer [not null]
+}
+Table job_events {
+  id bigint [pk, not null]
+  job_id bigint [not null]
+  event_type public_job_event_type [not null]
+  actor_id bigint
+  incident_id bigint
+  stroke_index integer
+  force_summary jsonb
+  payload jsonb
+  occurred_at timestamp_with_time_zone [not null]
+}
+Table material_profiles {
+  id bigint [pk, not null]
+  paper_type_id bigint [not null]
+  pen_type_id bigint [not null]
+  ink_color_id bigint [not null]
+  robot_id bigint
+  line_width_mm numeric
+  darkness numeric
+  bleed_mm numeric
+  v_max_mm_s numeric
+  status character_varying [not null]
+  method text
+  evidence_uri text
+  note text
+  measured_by bigint
+  measured_at timestamp_with_time_zone
+  verified_by bigint
+  verified_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+}
+Table messages {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  sender_id bigint [not null]
+  body text
+  attachments jsonb [not null]
+  read_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  kind character_varying [not null]
+}
+Table notifications {
+  id bigint [pk, not null]
+  account_id bigint [not null]
+  order_id bigint
+  type public_notification_type [not null]
+  msg_code character_varying
+  title character_varying [not null]
+  body text [not null]
+  channel public_notification_channel [not null]
+  is_read boolean [not null]
+  read_at timestamp_with_time_zone
+  sent_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+}
+Table order_inputs {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  kind public_order_input_kind [not null]
+  sort_order smallint [not null]
+  file_url text
+  mime_type character_varying
+  file_size_bytes bigint
+  rotation_deg smallint
+  crop_box jsonb
+  quality_result jsonb
+  is_quality_warning boolean [not null]
+  text_content text
+  template_id bigint
+  handwriting_style_id bigint
+  font_size_mm numeric
+  alignment character_varying
+  layout jsonb
+  canvas_data jsonb
+  deleted_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+}
+Table orders {
+  id bigint [pk, not null]
+  code character_varying [not null]
+  customer_id bigint [not null]
+  order_type public_order_type [not null]
+  order_status public_order_status [not null]
+  production_status public_production_status [not null]
+  paper_type_id bigint
+  pen_type_id bigint
+  ink_color_id bigint
+  workshop_suggest_materials boolean [not null]
+  quantity integer [not null]
+  char_count integer
+  complexity public_complexity_level
+  estimated_price_min numeric
+  estimated_price_max numeric
+  total_amount numeric
+  deposit_pct numeric
+  deposit_amount numeric
+  customer_note text
+  terms_accepted_at timestamp_with_time_zone
+  assigned_staff_id bigint
+  assigned_by bigint
+  reject_reason public_reject_reason
+  reject_note text
+  info_request_note text
+  privacy_policy_version character_varying
+  privacy_accepted_at timestamp_with_time_zone
+  privacy_declined_at timestamp_with_time_zone
+  keep_stroke_set boolean [not null]
+  eta date
+  eta_postponed_days integer [not null]
+  free_rewrite_used boolean [not null]
+  delivery_method public_delivery_method
+  delivery_address jsonb
+  pickup_slot_start timestamp_with_time_zone
+  pickup_slot_end timestamp_with_time_zone
+  last_saved_at timestamp_with_time_zone [not null]
+  submitted_at timestamp_with_time_zone
+  confirmed_at timestamp_with_time_zone
+  accepted_product_at timestamp_with_time_zone
+  received_confirmed_at timestamp_with_time_zone
+  completed_at timestamp_with_time_zone
+  cancelled_at timestamp_with_time_zone
+  cancel_reason text
+  inputs_purged_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  awaiting_acceptance_at timestamp_with_time_zone
+  acceptance_reminded_at timestamp_with_time_zone
+  shipping_carrier public_carrier
+  shipping_service_code character_varying
+  shipping_eta timestamp_with_time_zone
+  restoration_mode character_varying
+  physical_watermark boolean [not null]
+  current_sketch_revision_id bigint
+}
+Table paper_pen_compats {
+  paper_type_id bigint [pk, not null]
+  pen_type_id bigint [pk, not null]
+  is_compatible boolean [not null]
+  note character_varying
+  updated_by bigint
+  updated_at timestamp_with_time_zone [not null]
+}
+Table paper_positions {
+  id bigint [pk, not null]
+  robot_id bigint [not null]
+  paper_type_id bigint
+  probe_points jsonb [not null]
+  frame_transform jsonb
+  note text
+  is_active boolean [not null]
+  measured_by bigint
+  created_at timestamp_with_time_zone [not null]
+  retired_by bigint
+  retired_at timestamp_with_time_zone
+  paper_size public_paper_size [not null]
+  measured_points jsonb
+  sheet character_varying [not null]
+}
+Table paper_types {
+  id bigint [pk, not null]
+  code character_varying [not null]
+  name character_varying [not null]
+  gsm smallint [not null]
+  surface public_paper_surface [not null]
+  size public_paper_size [not null]
+  unit_price numeric [not null]
+  stock_qty integer [not null]
+  is_active boolean [not null]
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  specs jsonb [not null]
+  image_path text
+  image_updated_at timestamp_with_time_zone
+  min_qty integer [not null]
+  face_path text
+  face_updated_at timestamp_with_time_zone
+  sheet_width_mm numeric
+  sheet_height_mm numeric
+  orientation public_paper_orientation [not null]
+}
+Table payments {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  type public_payment_type [not null]
+  amount numeric [not null]
+  deposit_pct numeric
+  gateway public_payment_gateway [not null]
+  gateway_txn_id character_varying
+  status public_payment_status [not null]
+  refund_of_id bigint
+  refund_reason text
+  confirmed_by bigint
+  confirmed_at timestamp_with_time_zone
+  invoice_url text
+  gateway_payload jsonb
+  paid_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+}
+Table pen_types {
+  id bigint [pk, not null]
+  code character_varying [not null]
+  name character_varying [not null]
+  category public_pen_category [not null]
+  stroke_width_mm numeric [not null]
+  f_target_n numeric [not null]
+  f_min_n numeric [not null]
+  f_max_n numeric [not null]
+  f_hard_n numeric [not null]
+  v_max_mm_s numeric [not null]
+  surcharge numeric [not null]
+  stock_qty integer [not null]
+  is_active boolean [not null]
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  specs jsonb [not null]
+  image_path text
+  image_updated_at timestamp_with_time_zone
+  min_qty integer [not null]
+}
+Table phone_otps {
+  id bigint [pk, not null]
+  account_id bigint [not null]
+  phone character_varying [not null]
+  otp_hash character_varying [not null]
+  expires_at timestamp_with_time_zone [not null]
+  attempt_count smallint [not null]
+  max_attempts smallint [not null]
+  used_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+}
+Table pricing_configs {
+  id bigint [pk, not null]
+  version integer [not null]
+  is_active boolean [not null]
+  u_ot1 numeric [not null]
+  u_ot2 numeric [not null]
+  u_ot3 numeric [not null]
+  w_min numeric [not null]
+  s_ot1 numeric [not null]
+  s_ot2 numeric [not null]
+  s_ot3 numeric [not null]
+  k_simple numeric [not null]
+  k_medium numeric [not null]
+  k_complex numeric [not null]
+  discount_tiers jsonb [not null]
+  p_min_pct numeric [not null]
+  adjust_threshold_pct numeric [not null]
+  canvas_mm_per_char numeric [not null]
+  note text
+  created_by bigint
+  created_at timestamp_with_time_zone [not null]
+}
+Table product_certificates {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  code character_varying [not null]
+  created_at timestamp_with_time_zone [not null]
+}
+Table product_photos {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  job_id bigint [not null]
+  uploaded_by bigint [not null]
+  kind public_photo_kind [not null]
+  url text [not null]
+  overlay_url text
+  qc_result public_qc_result
+  qc_note text
+  deleted_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+}
+Table production_jobs {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  sketch_id bigint [not null]
+  robot_id bigint
+  technician_id bigint [not null]
+  scheduled_by bigint [not null]
+  status public_job_status [not null]
+  is_rewrite boolean [not null]
+  slot_start timestamp_with_time_zone [not null]
+  slot_end timestamp_with_time_zone [not null]
+  estimated_duration_min integer [not null]
+  package_uri text
+  package_hash character
+  packaged_at timestamp_with_time_zone
+  downloaded_at timestamp_with_time_zone
+  simulation_passed boolean
+  simulation_report jsonb
+  progress_pct numeric
+  started_at timestamp_with_time_zone
+  finished_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  snapshot_id bigint
+}
+Table production_snapshots {
+  id bigint [pk, not null]
+  package_id uuid [not null]
+  order_id bigint [not null]
+  sketch_id bigint [not null]
+  quotation_id bigint
+  payment_id bigint
+  schema_version character_varying [not null]
+  payload text [not null]
+  payload_sha256 character [not null]
+  signature text [not null]
+  key_id character_varying [not null]
+  created_by bigint
+  created_at timestamp_with_time_zone [not null]
+  revoked_at timestamp_with_time_zone
+  revoked_reason text
+}
+Table quality_evaluations {
+  id bigint [pk, not null]
+  photo_id bigint [not null]
+  job_id bigint [not null]
+  order_id bigint [not null]
+  sketch_id bigint
+  page_no smallint [not null]
+  method character_varying [not null]
+  verdict character_varying [not null]
+  metrics jsonb [not null]
+  overlay_path text
+  created_by bigint [not null]
+  created_at timestamp_with_time_zone [not null]
+}
+Table quotations {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  version integer [not null]
+  sketch_id bigint [not null]
+  pricing_config_id bigint [not null]
+  created_by bigint [not null]
+  status public_quotation_status [not null]
+  line_items jsonb [not null]
+  chosen_option smallint
+  char_count integer [not null]
+  quantity integer [not null]
+  complexity public_complexity_level [not null]
+  computed_total numeric [not null]
+  adjusted_total numeric
+  adjustment_pct numeric
+  WHEN text
+  ELSE round
+  adjustment_reason text
+  adjustment_status public_adjustment_status [not null]
+  approved_by bigint
+  approved_at timestamp_with_time_zone
+  final_total numeric
+  min_deposit_pct numeric [not null]
+  price_snapshot jsonb [not null]
+  eta date
+  file_url text
+  sent_at timestamp_with_time_zone
+  valid_until timestamp_with_time_zone
+  customer_responded_at timestamp_with_time_zone
+  customer_note text
+  created_at timestamp_with_time_zone [not null]
+  revision_reason text
+}
+Table review_photos {
+  id bigint [pk, not null]
+  review_id bigint [not null]
+  url text [not null]
+  sort_order smallint [not null]
+  created_at timestamp_with_time_zone [not null]
+}
+Table reviews {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  customer_id bigint [not null]
+  rating smallint [not null]
+  comment text
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  hidden_at timestamp_with_time_zone
+}
+Table robot_agents {
+  id bigint [pk, not null]
+  robot_id bigint [not null]
+  key_hash character [not null]
+  key_prefix character_varying [not null]
+  created_by bigint [not null]
+  created_at timestamp_with_time_zone [not null]
+  revoked_at timestamp_with_time_zone
+  last_seen_at timestamp_with_time_zone
+  kind character_varying [not null]
+  account_id bigint
+  instance_id character_varying
+  expires_at timestamp_with_time_zone
+  auth_session_id uuid
+}
+Table robot_alerts {
+  id bigint [pk, not null]
+  robot_id bigint [not null]
+  job_id bigint
+  run_id bigint
+  code character_varying [not null]
+  level smallint [not null]
+  title_vi text [not null]
+  action_vi text [not null]
+  estop_advised boolean [not null]
+  details jsonb
+  occurrences integer [not null]
+  raised_at timestamp_with_time_zone [not null]
+  last_raised_at timestamp_with_time_zone [not null]
+  emailed_at timestamp_with_time_zone
+  acknowledged_by bigint
+  acknowledged_at timestamp_with_time_zone
+  resolved_by bigint
+  resolved_at timestamp_with_time_zone
+  resolution_note text
+}
+Table robot_commands {
+  id uuid [pk, not null]
+  robot_id bigint [not null]
+  job_id bigint
+  kind character_varying [not null]
+  params jsonb [not null]
+  status character_varying [not null]
+  result jsonb
+  error_code character_varying
+  error_message text
+  idempotency_key character_varying
+  created_by bigint [not null]
+  created_at timestamp_with_time_zone [not null]
+  expires_at timestamp_with_time_zone [not null]
+  delivered_at timestamp_with_time_zone
+  finished_at timestamp_with_time_zone
+}
+Table robot_runs {
+  id bigint [pk, not null]
+  run_id character_varying [not null]
+  job_id bigint [not null]
+  robot_id bigint [not null]
+  mode character_varying [not null]
+  dry_run boolean [not null]
+  started_at timestamp_with_time_zone [not null]
+  ended_at timestamp_with_time_zone
+  result character_varying
+  completed_strokes integer [not null]
+  total_strokes integer [not null]
+  plan_digest character_varying
+  authorized_by bigint
+  authorized_at timestamp_with_time_zone
+  agent_version character_varying
+  robot_info jsonb
+  summary jsonb
+  created_by bigint [not null]
+}
+Table robots {
+  id bigint [pk, not null]
+  code character_varying [not null]
+  robot_type character_varying [not null]
+  station character_varying
+  status public_robot_status [not null]
+  is_simulated boolean [not null]
+  supported_pen_categories public_pen_category__
+  note text
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  controller_version character_varying
+  firmware_version character_varying
+  sdk_version character_varying
+  agent_version character_varying
+  connection_state character_varying [not null]
+  last_seen_at timestamp_with_time_zone
+  last_mode character_varying
+}
+Table roles {
+  id smallint [pk, not null]
+  code character_varying [not null]
+  name character_varying [not null]
+  description text
+}
+Table shipments {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  carrier public_carrier [not null]
+  service_code character_varying
+  waybill_code character_varying
+  fee numeric [not null]
+  is_fallback_fee boolean [not null]
+  package_type character_varying
+  weight_g integer
+  to_address jsonb [not null]
+  status public_shipment_status [not null]
+  carrier_status_raw character_varying
+  label_url text
+  created_by bigint
+  picked_up_at timestamp_with_time_zone
+  delivered_at timestamp_with_time_zone
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+}
+Table showcase_posts {
+  id bigint [pk, not null]
+  image_url text [not null]
+  title character_varying [not null]
+  description text
+  order_type public_order_type
+  posted_by bigint [not null]
+  is_visible boolean [not null]
+  sort_order integer [not null]
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+}
+Table sketch_approvals {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  quotation_id bigint [not null]
+  sketch_id bigint [not null]
+  sketch_version integer [not null]
+  sketch_content_hash character
+  image_paths text__ [not null]
+  customer_id bigint [not null]
+  chosen_option integer [not null]
+  total numeric [not null]
+  ip character_varying
+  approved_at timestamp_with_time_zone [not null]
+}
+Table sketch_regions {
+  id bigint [pk, not null]
+  sketch_id bigint [not null]
+  page_no integer [not null]
+  region_no integer [not null]
+  x0 numeric [not null]
+  y0 numeric [not null]
+  x1 numeric [not null]
+  y1 numeric [not null]
+  stroke_start integer [not null]
+  stroke_end integer [not null]
+  label character_varying [not null]
+  confidence numeric
+  metrics jsonb
+  text text
+  source character_varying [not null]
+  note text
+  edited_by bigint
+  created_at timestamp_with_time_zone [not null]
+}
+Table sketch_revisions {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  parent_id bigint
+  seq integer [not null]
+  author character_varying [not null]
+  actor_id bigint
+  tool_name character_varying
+  provider character_varying
+  model character_varying
+  note character_varying
+  operation jsonb
+  geometry_uri text [not null]
+  geometry_hash character [not null]
+  inputs_hash character
+  metrics jsonb
+  validation jsonb
+  created_at timestamp_with_time_zone [not null]
+  inputs_snapshot jsonb
+}
+Table sketches {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  version integer [not null]
+  created_by bigint [not null]
+  trajectory_uri text [not null]
+  preview_url text
+  similarity_score numeric
+  suggested_complexity public_complexity_level
+  estimated_writing_sec integer
+  total_stroke_mm numeric
+  pen_lift_count integer
+  approach_note text
+  content_hash character
+  is_final boolean [not null]
+  created_at timestamp_with_time_zone [not null]
+  image_urls text__ [not null]
+  render_profile_id bigint
+  watermark jsonb
+  source_revision_id bigint
+  document_uri text
+  geometry_hash character_varying
+}
+Table status_histories {
+  id bigint [pk, not null]
+  order_id bigint [not null]
+  job_id bigint
+  state_type public_state_type [not null]
+  from_status character_varying
+  to_status character_varying
+  old_eta date
+  new_eta date
+  reason text
+  actor_id bigint
+  created_at timestamp_with_time_zone [not null]
+}
+Table stock_movements {
+  id bigint [pk, not null]
+  kind character_varying [not null]
+  item_kind character_varying [not null]
+  item_id bigint [not null]
+  quantity integer [not null]
+  stock_after integer [not null]
+  shortfall integer [not null]
+  job_id bigint
+  receipt_id bigint
+  actor_id bigint
+  reason text
+  created_at timestamp_with_time_zone [not null]
+}
+Table stock_receipts {
+  id bigint [pk, not null]
+  code character_varying
+  supplier character_varying
+  received_on date [not null]
+  note text
+  client_ref character_varying
+  created_by bigint
+  created_at timestamp_with_time_zone [not null]
+}
+Table studio_drafts {
+  id bigint [pk, not null]
+  customer_id bigint [not null]
+  mode character_varying [not null]
+  status character_varying [not null]
+  title character_varying
+  current_revision_id bigint
+  order_id bigint
+  flags jsonb [not null]
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+  submitted_at timestamp_with_time_zone
+}
+Table studio_revisions {
+  id bigint [pk, not null]
+  draft_id bigint [not null]
+  parent_id bigint
+  seq integer [not null]
+  content jsonb [not null]
+  author character_varying [not null]
+  tool_name character_varying
+  note character_varying
+  created_at timestamp_with_time_zone [not null]
+}
+Table system_settings {
+  key character_varying [pk, not null]
+  value jsonb [not null]
+  description text
+  updated_by bigint
+  updated_at timestamp_with_time_zone [not null]
+}
+Table technician_robots {
+  robot_id bigint [pk, not null]
+  technician_id bigint [not null]
+  assigned_by bigint
+  assigned_at timestamp_with_time_zone [not null]
+}
+Table templates {
+  id bigint [pk, not null]
+  code character_varying [not null]
+  name character_varying [not null]
+  kind public_template_kind [not null]
+  font_uri text [not null]
+  preview_url text
+  is_active boolean [not null]
+  created_by bigint
+  created_at timestamp_with_time_zone [not null]
+  updated_at timestamp_with_time_zone [not null]
+}
+Ref: accounts.created_by > accounts.id
+Ref: accounts.role_id > roles.id
+Ref: ai_chat_consents.account_id > accounts.id
+Ref: ai_messages.session_id > ai_sessions.id
+Ref: ai_proposals.message_id > ai_messages.id
+Ref: ai_proposals.order_id > orders.id
+Ref: ai_proposals.parent_proposal_id > ai_proposals.id
+Ref: ai_proposals.session_id > ai_sessions.id
+Ref: ai_proposals.sketch_revision_id > sketch_revisions.id
+Ref: ai_sessions.customer_id > accounts.id
+Ref: ai_sessions.draft_id > studio_drafts.id
+Ref: ai_sessions.order_id > orders.id
+Ref: ai_tool_calls.message_id > ai_messages.id
+Ref: ai_tool_calls.revision_id > studio_revisions.id
+Ref: ai_tool_calls.sketch_revision_id > sketch_revisions.id
+Ref: alert_catalog.updated_by > accounts.id
+Ref: audit_logs.actor_id > accounts.id
+Ref: auth_sessions.account_id > accounts.id
+Ref: calibrations.job_id > production_jobs.id
+Ref: calibrations.paper_type_id > paper_types.id
+Ref: calibrations.pen_type_id > pen_types.id
+Ref: calibrations.robot_id > robots.id
+Ref: calibrations.technician_id > accounts.id
+Ref: handwriting_style_pages.style_id > handwriting_styles.id
+Ref: handwriting_styles.approved_by > accounts.id
+Ref: handwriting_styles.owner_id > accounts.id
+Ref: handwriting_styles.source_order_id > orders.id
+Ref: htr_readings.consent_by > accounts.id
+Ref: htr_readings.input_id > order_inputs.id
+Ref: htr_readings.order_id > orders.id
+Ref: incidents.job_id > production_jobs.id
+Ref: incidents.reported_by > accounts.id
+Ref: incidents.resolved_by > accounts.id
+Ref: incidents.robot_id > robots.id
+Ref: ink_colors.pen_type_id > pen_types.id
+Ref: job_events.actor_id > accounts.id
+Ref: job_events.incident_id > incidents.id
+Ref: job_events.job_id > production_jobs.id
+Ref: material_profiles.ink_color_id > ink_colors.id
+Ref: material_profiles.measured_by > accounts.id
+Ref: material_profiles.paper_type_id > paper_types.id
+Ref: material_profiles.pen_type_id > pen_types.id
+Ref: material_profiles.robot_id > robots.id
+Ref: material_profiles.verified_by > accounts.id
+Ref: messages.order_id > orders.id
+Ref: messages.sender_id > accounts.id
+Ref: notifications.account_id > accounts.id
+Ref: notifications.order_id > orders.id
+Ref: order_inputs.handwriting_style_id > handwriting_styles.id
+Ref: order_inputs.order_id > orders.id
+Ref: order_inputs.template_id > templates.id
+Ref: orders.current_sketch_revision_id > sketch_revisions.id
+Ref: orders.assigned_by > accounts.id
+Ref: orders.assigned_staff_id > accounts.id
+Ref: orders.customer_id > accounts.id
+Ref: orders.paper_type_id > paper_types.id
+Ref: orders.pen_type_id > pen_types.id
+Ref: paper_pen_compats.paper_type_id > paper_types.id
+Ref: paper_pen_compats.pen_type_id > pen_types.id
+Ref: paper_pen_compats.updated_by > accounts.id
+Ref: paper_positions.measured_by > accounts.id
+Ref: paper_positions.paper_type_id > paper_types.id
+Ref: paper_positions.retired_by > accounts.id
+Ref: paper_positions.robot_id > robots.id
+Ref: payments.confirmed_by > accounts.id
+Ref: payments.order_id > orders.id
+Ref: payments.refund_of_id > payments.id
+Ref: phone_otps.account_id > accounts.id
+Ref: pricing_configs.created_by > accounts.id
+Ref: product_certificates.order_id > orders.id
+Ref: product_photos.job_id > production_jobs.id
+Ref: product_photos.order_id > orders.id
+Ref: product_photos.uploaded_by > accounts.id
+Ref: production_jobs.order_id > orders.id
+Ref: production_jobs.robot_id > robots.id
+Ref: production_jobs.scheduled_by > accounts.id
+Ref: production_jobs.sketch_id > sketches.id
+Ref: production_jobs.snapshot_id > production_snapshots.id
+Ref: production_jobs.technician_id > accounts.id
+Ref: production_snapshots.created_by > accounts.id
+Ref: production_snapshots.order_id > orders.id
+Ref: production_snapshots.payment_id > payments.id
+Ref: production_snapshots.quotation_id > quotations.id
+Ref: production_snapshots.sketch_id > sketches.id
+Ref: quality_evaluations.created_by > accounts.id
+Ref: quality_evaluations.job_id > production_jobs.id
+Ref: quality_evaluations.order_id > orders.id
+Ref: quality_evaluations.photo_id > product_photos.id
+Ref: quality_evaluations.sketch_id > sketches.id
+Ref: quotations.approved_by > accounts.id
+Ref: quotations.created_by > accounts.id
+Ref: quotations.order_id > orders.id
+Ref: quotations.pricing_config_id > pricing_configs.id
+Ref: quotations.sketch_id > sketches.id
+Ref: review_photos.review_id > reviews.id
+Ref: reviews.customer_id > accounts.id
+Ref: reviews.order_id > orders.id
+Ref: robot_agents.account_id > accounts.id
+Ref: robot_agents.created_by > accounts.id
+Ref: robot_agents.robot_id > robots.id
+Ref: robot_alerts.acknowledged_by > accounts.id
+Ref: robot_alerts.code > alert_catalog.code
+Ref: robot_alerts.job_id > production_jobs.id
+Ref: robot_alerts.resolved_by > accounts.id
+Ref: robot_alerts.robot_id > robots.id
+Ref: robot_alerts.run_id > robot_runs.id
+Ref: robot_commands.created_by > accounts.id
+Ref: robot_commands.job_id > production_jobs.id
+Ref: robot_commands.robot_id > robots.id
+Ref: robot_runs.authorized_by > accounts.id
+Ref: robot_runs.created_by > accounts.id
+Ref: robot_runs.job_id > production_jobs.id
+Ref: robot_runs.robot_id > robots.id
+Ref: shipments.created_by > accounts.id
+Ref: shipments.order_id > orders.id
+Ref: showcase_posts.posted_by > accounts.id
+Ref: sketch_approvals.customer_id > accounts.id
+Ref: sketch_approvals.order_id > orders.id
+Ref: sketch_approvals.quotation_id > quotations.id
+Ref: sketch_approvals.sketch_id > sketches.id
+Ref: sketch_regions.edited_by > accounts.id
+Ref: sketch_regions.sketch_id > sketches.id
+Ref: sketch_revisions.actor_id > accounts.id
+Ref: sketch_revisions.order_id > orders.id
+Ref: sketch_revisions.parent_id > sketch_revisions.id
+Ref: sketches.source_revision_id > sketch_revisions.id
+Ref: sketches.created_by > accounts.id
+Ref: sketches.order_id > orders.id
+Ref: sketches.render_profile_id > material_profiles.id
+Ref: status_histories.job_id > production_jobs.id
+Ref: status_histories.actor_id > accounts.id
+Ref: status_histories.order_id > orders.id
+Ref: stock_movements.actor_id > accounts.id
+Ref: stock_movements.job_id > production_jobs.id
+Ref: stock_movements.receipt_id > stock_receipts.id
+Ref: stock_receipts.created_by > accounts.id
+Ref: studio_drafts.current_revision_id > studio_revisions.id
+Ref: studio_drafts.customer_id > accounts.id
+Ref: studio_drafts.order_id > orders.id
+Ref: studio_revisions.draft_id > studio_drafts.id
+Ref: studio_revisions.parent_id > studio_revisions.id
+Ref: system_settings.updated_by > accounts.id
+Ref: technician_robots.assigned_by > accounts.id
+Ref: technician_robots.robot_id > robots.id
+Ref: technician_robots.technician_id > accounts.id
+Ref: templates.created_by > accounts.id

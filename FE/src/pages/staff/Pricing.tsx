@@ -1,6 +1,6 @@
 import Shell from '../../components/ws/Shell'
 import { useT } from '../../i18n'
-import { PricingPanel } from './Catalog'
+import PricingPanel from './PricingPanel'
 
 /** Manager only: the versioned price list. A change makes the next version and applies it at once. */
 export default function Pricing() {
