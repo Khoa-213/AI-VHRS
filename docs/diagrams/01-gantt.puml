@@ -1,0 +1,15 @@
+@startgantt
+printscale weekly
+Project starts 2026-09-17
+[It1: FR3 writes a stored template line (WF-03)] starts 2026-09-17 and ends 2026-10-07
+[It2: Customer orders, Staff accepts, Manager schedules (WF-01, WF-02)] starts 2026-10-08 and ends 2026-10-28
+[It3: Quotation, deposit and delivery of an order (WF-01, WF-02)] starts 2026-10-29 and ends 2026-11-18
+[It4: Photo to strokes, supervised run with force module (WF-01, WF-03)] starts 2026-11-19 and ends 2026-12-02
+[It5: Acceptance: one Copy-Restore and one Template order (WF-01, WF-02)] starts 2026-12-03 and ends 2026-12-09
+[Demo 1: WF-03 template line] happens 2026-10-07
+[Demo 2: WF-01/02 accept and schedule] happens 2026-10-28
+[Demo 3: WF-01/02 quotation, deposit, delivery] happens 2026-11-18
+[Demo 4: WF-01/03 photo order, supervised run] happens 2026-12-02
+[Defence 10/12: acceptance orders (demo list)] happens 2026-12-10
+[Reports 1-7, code tag, IoT record, test report (09/12)] happens 2026-12-09
+@endgantt
