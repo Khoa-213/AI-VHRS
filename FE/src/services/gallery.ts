@@ -8,9 +8,10 @@ import { api } from './api'
  * the consent is taken back. The answer names no order, customer or order code, and the wall shows nothing else: no
  * sample drawn from the catalog, no picture kept from an earlier visit (a post that was hidden must not stay on screen).
  *
- * What hangs on the wall (owner 2026-12-08): for a post made from an order, the order's approved sketch (`sketch_url`, drawn
- * by the backend from the strokes the robot wrote); the QC photo of the written piece (`image_url`) is the close-up the
- * detail card opens on request (`photo`). A post the workshop uploaded itself, or an order without a sketch, hangs its photo.
+ * What hangs on the wall (owner 2026-12-08): for a post made from an order, what the customer sent (`sketch_url`: page 1 of
+ * the customer's sketch drawn by the backend in the order's paper, pen and ink, the "what the customer sent" picture of the
+ * order page, without the order code); the QC photo of the written piece (`image_url`) is the real piece the detail card
+ * opens on request (`photo`). A post the workshop uploaded itself, or an order sent without a sketch, hangs its photo.
  *
  * The wall never waits for the pictures: the frames hang as soon as the list answered and each picture drops in when it
  * arrives, in the order of the wall. A picture is read as a file (a same-origin address the 3D walk can use as a

@@ -139,9 +139,9 @@ try {
   await wait(`!!document.querySelector('.lp-root')`, 'landing page')
 
   const LABELS = {
-    en: { type: 'Order type', ot: 'Template writing', posted: 'Posted', note: 'Drawn from the strokes the robot wrote.', zoom: 'See the close-up photo', back: 'Back to the sketch', date: '2026' },
-    vi: { type: 'Loại đơn', ot: 'Viết theo mẫu', posted: 'Ngày đăng', note: 'Vẽ từ chính các nét robot đã viết.', zoom: 'Xem ảnh chụp cận cảnh', back: 'Xem lại bản phác thảo', date: '2026' },
-    ja: { type: '注文の種類', ot: null, posted: '掲載日', note: 'ロボットが書いた線から描いたものです。', zoom: '近接写真を見る', back: 'スケッチに戻る', date: '2026年12月5日' },
+    en: { type: 'Order type', ot: 'Template writing', posted: 'Posted', note: 'What the customer sent, drawn on the order', zoom: 'See the real piece', back: 'Back to what the customer sent', date: '2026' },
+    vi: { type: 'Loại đơn', ot: 'Viết theo mẫu', posted: 'Ngày đăng', note: 'Nội dung khách gửi, vẽ trên giấy', zoom: 'Xem bản thực tế', back: 'Xem lại bản khách gửi', date: '2026' },
+    ja: { type: '注文の種類', ot: null, posted: '掲載日', note: 'お客様が送った内容を', zoom: '実物の写真を見る', back: 'お客様の原稿に戻る', date: '2026年12月5日' },
   }
   for (const [lang, theme] of [['en', 'dark'], ['vi', 'light'], ['ja', 'dark'], ['en', 'light']]) {
     await prefs(lang, theme)
@@ -171,7 +171,7 @@ try {
     assert.ok(!/lp\.gw\.|ot\.OT|Paper|Writing style/.test(card), `no raw key or sample fact: ${card}`)
     await shot(`gallery-detail-${lang}-${theme}.png`)
 
-    // 3. The wall hangs the order's sketch; the QC photo is only asked for when the close-up is opened.
+    // 3. The wall hangs what the customer sent; the QC photo (the real piece) is only asked for when it is opened.
     assert.ok(log.some((l) => l.includes('/sketches/88/final.png')), 'the sketch is hung')
     assert.ok(!log.some((l) => l.includes('/showcase/11.webp')), 'the QC photo of a piece with a sketch is not fetched for the wall')
     const zoom = `[...document.querySelectorAll('.gd-zoom')].find(b => b.textContent.trim() === ${JSON.stringify(L.zoom)})`

@@ -95,11 +95,9 @@ def test_a_consented_order_photo_goes_on_the_home_page_and_leaves_when_the_custo
     assert copy[:4] == b"RIFF" and copy[8:12] == b"WEBP" and post["image_path"] != paths[0]
     shown = _public(client)[post["id"]]
     assert shown["title"] == "Thư tay viết bằng robot" and "order_id" not in shown and "source_photo_id" not in shown
-    # the home page hangs the order's approved sketch (drawn from the robot's strokes); the QC photo is the close-up
-    final = _sql("select preview_url from sketches where order_id=:o and is_final and preview_url is not null", o=oid)
-    assert final, "the written order has an approved sketch with a preview"
-    assert shown["sketch_url"] and shown["sketch_url"] != shown["image_url"]
-    assert next(p for p in client.get(S, headers=sh).json() if p["id"] == post["id"])["sketch_url"]
+    # the order of this flow was sent without a sketch: nothing to hang but the photo
+    sketch_path = post["image_path"][:-len(".webp")] + ".sketch.jpg"
+    assert shown["sketch_url"] is None and store.read(sketch_path) is None
     assert next(c for c in _candidates(client, sh, oid) if c["photo_id"] == photos[0])["post_ids"] == [post["id"]]
     assert _sql("select (new_value->>'order_id')::bigint from audit_logs where action='SHOWCASE_CREATE' and entity_id=:p",
                 p=post["id"]) == oid
@@ -130,7 +128,7 @@ def test_a_consented_order_photo_goes_on_the_home_page_and_leaves_when_the_custo
     assert any(p["id"] == post["id"] and p["order_id"] == oid for p in client.get(S, headers=sh).json())
 
     assert client.delete(f"{S}/{post['id']}", headers=sh).status_code == 204
-    assert store.read(post["image_path"]) is None
+    assert store.read(post["image_path"]) is None and store.read(sketch_path) is None
     assert _sql("select count(*) from audit_logs where action='ORDER_SHOWCASE_CONSENT' and entity_id=:o", o=oid) == 3
 
 
@@ -162,3 +160,40 @@ def test_a_customer_can_always_say_no_even_when_the_photos_are_gone_for_a_rewrit
     assert _err(_consent(client, cust, oid, True, expect=409)) == "SHOWCASE_CONSENT_NOT_AVAILABLE"
     assert _consent(client, cust, oid, False).json()["showcase_consent"] is False            # a "no" is always heard
     assert _err(_consent(client, cust, oid, False, expect=409)) == "SHOWCASE_CONSENT_NOT_AVAILABLE"   # nothing left to take back
+
+
+def test_the_home_page_hangs_what_the_customer_sent_and_the_qc_photo_is_the_close_up(
+        client, cust, staff, mgr, wcat, robot, tech, store, monkeypatch):
+    """Owner 2026-12-08: the picture on the wall is the customer's sketch drawn in the order's paper, pen and ink (the
+    "what the customer sent" picture, without the order code); the QC photo stays the close-up."""
+    from app.services import sketch_work
+    drawn: list[tuple[int, bool]] = []                              # (order, with the order code); other posts too
+
+    def sent(self, order):                                          # as if the order was sent with a sketch
+        return (None, {"pages": []})
+
+    def render(self, order, doc, page, materials=None, *, mark_code=True):
+        drawn.append((order.id, mark_code))
+        return b"\xff\xd8\xff\xe0 sketch of " + str(order.id).encode()
+
+    oid, photos, _ = _photo_order(client, cust, staff, mgr, wcat, robot, tech, store)
+    _consent(client, cust, oid, True)
+    assert client.post(f"{O}/{oid}/accept", headers=cust).status_code == 200
+    monkeypatch.setattr(sketch_work.SketchWorkService, "sent_sketch", sent)
+    monkeypatch.setattr(sketch_work.SketchWorkService, "render", render)
+    sh = staff[0]
+    post = client.post(f"{S}/from-photo", headers=sh, json={"photo_id": photos[1], "title": "Nét khách gửi"}).json()
+    path = post["image_path"][:-len(".webp")] + ".sketch.jpg"
+    assert store.read(path).startswith(b"\xff\xd8\xff") and drawn == [(oid, False)]     # never the order code
+    shown = _public(client)[post["id"]]
+    assert shown["sketch_url"] and shown["sketch_url"] != shown["image_url"]
+
+    store.delete(path)                                              # lost, or a post from before: drawn again by the list
+    assert _public(client)[post["id"]]["sketch_url"] is None
+    assert next(p for p in client.get(S, headers=sh).json() if p["id"] == post["id"])["sketch_url"]
+    assert _public(client)[post["id"]]["sketch_url"] and drawn.count((oid, False)) == 2
+    client.get(S, headers=sh)
+    assert drawn.count((oid, False)) == 2 and all(not code for _, code in drawn)   # kept: not drawn on every list
+
+    assert client.delete(f"{S}/{post['id']}", headers=sh).status_code == 204
+    assert store.read(path) is None
