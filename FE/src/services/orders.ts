@@ -751,17 +751,30 @@ export interface ProductPhotos {
   acceptanceDueAt: string | null
   canAccept: boolean
   canRewrite: boolean
+  /** May the workshop show photos of this piece on the home page: null = not answered (= no). */
+  showcaseConsent: boolean | null
 }
 
 export async function getProductPhotos(id: number): Promise<ProductPhotos> {
   const r = await api<{
     photos: { id: number; kind: PhotoKind; url: string | null }[]
     sketch_preview_url: string | null; acceptance_due_at: string | null; can_accept: boolean; can_request_rewrite: boolean
+    showcase_consent?: boolean | null
   }>(`/orders/${id}/product-photos`)
   return {
     photos: r.photos.map((p) => ({ id: p.id, kind: p.kind, url: p.url })),
     sketchUrl: r.sketch_preview_url, acceptanceDueAt: r.acceptance_due_at, canAccept: r.can_accept, canRewrite: r.can_request_rewrite,
+    showcaseConsent: r.showcase_consent ?? null,
   }
+}
+
+/**
+ * `PUT /orders/{id}/showcase-consent` (`BE/docs/FE_API_GUIDE.md` 7o-2): yes or no to photos of this piece on the home page,
+ * from `AWAITING_ACCEPTANCE` on, changeable at any time. A no hides every post of the order at once (`hiddenPosts`).
+ */
+export async function setShowcaseConsent(id: number, allow: boolean): Promise<{ consent: boolean | null; hiddenPosts: number }> {
+  const r = await api<{ showcase_consent: boolean | null; hidden_post_ids: number[] }>(`/orders/${id}/showcase-consent`, { method: 'PUT', body: { allow } })
+  return { consent: r.showcase_consent, hiddenPosts: r.hidden_post_ids?.length ?? 0 }
 }
 
 export const acceptProduct = async (id: number): Promise<Order> =>
@@ -1091,6 +1104,12 @@ const ERROR_KEYS: Record<string, string> = {
   QC_NOTE_REQUIRED: 'err.qcNote',
   PHOTO_REMOVED: 'err.photoRemoved',
   PHOTO_NOT_FOUND: 'err.photoGone',
+  // Showcase of real orders on the home page (7o, 7o-2)
+  SHOWCASE_CONSENT_NOT_AVAILABLE: 'err.showcaseNotAvailable',
+  SHOWCASE_CONSENT_REQUIRED: 'err.showcaseConsentRequired',
+  PHOTO_NOT_SHOWABLE: 'err.photoNotShowable',
+  PHOTO_FILE_GONE: 'err.photoFileGone',
+  SHOWCASE_NOT_FOUND: 'err.showcaseNotFound',
   REWRITE_LIMIT_REACHED: 'err.rewriteLimit',
   ACCEPTANCE_CLOSED: 'err.acceptanceClosed',
   DOWNLOAD_FAILED: 'err.downloadFailed',

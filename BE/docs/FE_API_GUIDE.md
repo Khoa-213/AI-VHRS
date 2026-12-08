@@ -1040,7 +1040,7 @@ Lỗi: `409 ORDER_NOT_COMPLETED`, `409 REVIEW_EXISTS` (đã có: dùng PUT), `42
 3. Đăng: `POST /workshop/showcase/from-photo {photo_id, title, description?, order_type? (mặc định loại của đơn), is_visible?, sort_order?}` → 201, cùng dạng `GET /workshop/showcase` và có thêm `order_id`, `source_photo_id`. BE **chép** ảnh sang kho showcase (WebP, cạnh dài ≤ 1600 px, bỏ EXIF), nên bài không mất ảnh khi ảnh khách tự xoá sau 90 ngày.
 4. Sửa / ẩn / xoá: như mục 7o (`PATCH`, `DELETE`). Bật hiện lại bài của đơn mà khách đã rút đồng ý → `409 SHOWCASE_CONSENT_REQUIRED`.
 
-`GET /catalog/showcase` không đổi dạng (không lộ đơn, khách, mã đơn); BE không bao giờ trả bài của đơn khách chưa đồng ý. Lỗi: `404 PHOTO_NOT_FOUND`, `409 SHOWCASE_CONSENT_REQUIRED`, `409 PHOTO_NOT_SHOWABLE` (ảnh chưa QC đạt hoặc đơn chưa nghiệm thu), `409 PHOTO_FILE_GONE`, `409 SHOWCASE_CONSENT_NOT_AVAILABLE` (khách: đơn chưa có ảnh).
+`GET /catalog/showcase` (và `GET /workshop/showcase`) có thêm `sketch_url` (2026-12-08, không migration): bài làm từ ảnh của một đơn trả link ký (hạn 1 giờ) tới ảnh xem trước của bản phác thảo đã chốt (`sketches.is_final`, `preview_url`) của đơn đó, null khi bài do xưởng tự tải lên hoặc đơn không có phác thảo chốt. Trang chủ treo `sketch_url` lên băng ảnh, còn `image_url` (ảnh QC) là ảnh cận cảnh mở bằng nút trong khung chi tiết. Ngoài ra không đổi dạng (không lộ đơn, khách, mã đơn); BE không bao giờ trả bài của đơn khách chưa đồng ý. Lỗi: `404 PHOTO_NOT_FOUND`, `409 SHOWCASE_CONSENT_REQUIRED`, `409 PHOTO_NOT_SHOWABLE` (ảnh chưa QC đạt hoặc đơn chưa nghiệm thu), `409 PHOTO_FILE_GONE`, `409 SHOWCASE_CONSENT_NOT_AVAILABLE` (khách: đơn chưa có ảnh).
 
 ## 7p. Xác thực sản phẩm bằng mã / QR (U8, không cần đăng nhập)
 

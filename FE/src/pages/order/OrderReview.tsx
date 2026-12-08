@@ -23,6 +23,7 @@ import StrayMoney from './StrayMoney'
 import PrivacyDialog from './PrivacyDialog'
 import FulfillmentStatus from './FulfillmentStatus'
 import ReviewPanel from './ReviewPanel'
+import ShowcaseConsent from './ShowcaseConsent'
 import SheetDesk from './SheetDesk'
 import { PenCard } from '../create-order/PenShelf'
 import { InkCard } from '../create-order/InkShelf'
@@ -213,6 +214,7 @@ export default function OrderReview({ id }: { id: string | null }) {
               <div className="vh-stack" style={{ gap: 6 }}>
                 <span className="vh-label">{t('ov.productPhotos')}</span>
                 <ProductViewer photos={productPhotos} />
+                {product.data && <ShowcaseConsent orderId={order.id} value={product.data.showcaseConsent} />}
                 {status === 'AWAITING_ACCEPTANCE' && product.data?.sketchUrl && (
                   <div className="vh-stack ov-compare" style={{ gap: 6 }}>
                     <span className="vh-label">{t('ov.compareSketch')}</span>
