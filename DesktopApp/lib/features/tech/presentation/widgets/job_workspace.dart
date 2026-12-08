@@ -9,6 +9,7 @@ import '../../i18n/tech_strings.dart';
 import 'job_sections.dart';
 import 'job_setup.dart';
 import 'tech_ui.dart';
+import 'zoomable.dart';
 
 // The job page as three parts (design "v2: bước + công việc + sketch, vật tư, hướng dẫn", 2026-11-27): the step rail on the
 // left, the work of the selected step in the middle, and the reference column (final sketch, materials, instructions)
@@ -288,7 +289,7 @@ class JobSketchCard extends ConsumerWidget {
     final url = r?.previewUrl;
     Widget picture;
     if (url != null) {
-      picture = _Zoomable(
+      picture = Zoomable(
         label: t('dk.ref.zoom'),
         close: t('dk.ref.close'),
         child: (fit) => Image.network(
@@ -405,7 +406,7 @@ class _OriginalThumb extends ConsumerWidget {
     final bytes = q.valueOrNull;
     final Widget picture;
     if (bytes != null) {
-      picture = _Zoomable(
+      picture = Zoomable(
         label: t('dk.ref.zoom'),
         close: t('dk.ref.close'),
         child: (fit) => Image.memory(bytes, fit: fit, semanticLabel: label),
@@ -657,60 +658,4 @@ class _MaterialRow extends StatelessWidget {
       );
     });
   }
-}
-
-/// A picture that opens full size (pan and zoom) in a dialog.
-class _Zoomable extends StatelessWidget {
-  final String label, close;
-  final Widget Function(BoxFit fit) child;
-  const _Zoomable({required this.label, required this.close, required this.child});
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-        message: label,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(TechRadius.inner),
-          onTap: () => showDialog<void>(
-            context: context,
-            builder: (ctx) => Dialog(
-              insetPadding: const EdgeInsets.all(32),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: InteractiveViewer(maxScale: 6, child: Center(child: child(BoxFit.contain))),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: IconButton.filledTonal(
-                      tooltip: close,
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          child: Container(
-            height: 280,
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              border: Border.all(color: AppColors.border),
-              borderRadius: BorderRadius.circular(TechRadius.inner),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              children: [
-                Positioned.fill(child: child(BoxFit.contain)),
-                const Positioned(
-                  right: 8,
-                  bottom: 8,
-                  child: Icon(Icons.zoom_in_rounded, size: 20, color: AppColors.secondaryLight),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
 }
