@@ -684,7 +684,7 @@ void main() {
     RobotCommand cmd(CommandKind k, DateTime at) =>
         RobotCommand(id: '$k', robotId: 46, jobId: 276, kind: k, params: const {}, status: CommandStatus.done, createdAt: at, expiresAt: at);
     final none = jobSteps(_detail(282), verified: false);
-    expect(none.map((s) => s.key), ['package', 'robot', 'prepare', 'calibrate', 'load', 'real', 'preflight', 'simulate', 'dryRun', 'write', 'finish', 'photos']);
+    expect(none.map((s) => s.key), ['package', 'robot', 'prepare', 'calibrate', 'load', 'preflight', 'real', 'simulate', 'dryRun', 'write', 'finish', 'photos']);
     expect(none.firstWhere((s) => s.key == 'robot').done, isFalse);
     expect(none.firstWhere((s) => s.key == 'prepare').why, 'tw.why.download');
 

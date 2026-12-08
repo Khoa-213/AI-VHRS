@@ -346,10 +346,13 @@ void main() {
       expect(find.text(t('rb.agentState')), findsNothing);
       expect(find.text(t('rb.tcp')), findsNothing);
       expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 7})), findsOneWidget); // LOAD, and the simulation recorded earlier
-      // Turn REAL on sits right after LOAD; no agent for this robot on this computer, so it shows the workstation command
-      // and does not hold up PREFLIGHT.
+      // Turn REAL on sits after PREFLIGHT (owner 2026-12-08): it waits, without its action, until the check is done.
       expect(find.text(t('tw.step.real')), findsOneWidget);
-      expect(find.text(realEnableCommand(276)), findsOneWidget);
+      expect(find.text(realEnableCommand(276)), findsNothing);
+      expect(
+        tester.getTopLeft(find.text(t('rb.kind.PREFLIGHT'))).dy,
+        lessThan(tester.getTopLeft(find.text(t('tw.step.real'))).dy),
+      );
       // LOAD is done: it can be run again with a small button; PREFLIGHT is the step to do now; the ones after wait.
       expect(find.text(t('dk.ctl.redo')), findsOneWidget);
       expect(find.text(t('rb.do.PREFLIGHT', {'mode': 'REAL'})), findsOneWidget);
@@ -361,6 +364,12 @@ void main() {
       expect(codeTop, lessThan(tester.getTopLeft(find.text('3D https://x/viewer')).dy));
       expect(tester.getTopLeft(find.text(t('dk.ref.sketch'))).dy, lessThan(tester.getTopLeft(find.text(t('rb.prepare'))).dy));
       expect(tester.takeException(), isNull);
+      // Once the check is done the REAL step opens; no agent for this robot on this computer, so it shows the workstation command.
+      await _pumpControl(tester, commands: [
+        _command(CommandKind.load, CommandStatus.done, result: {'pages': 1, 'strokes': 34}),
+        _command(CommandKind.preflight, CommandStatus.done, result: {'ok': true, 'moves': 5}),
+      ]);
+      expect(find.text(realEnableCommand(276)), findsOneWidget);
     });
 
     testWidgets('when the robot has written the job, a button leads back to the job to confirm Writing done', (tester) async {

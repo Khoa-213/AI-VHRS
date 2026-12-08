@@ -36,7 +36,7 @@ String commandError(RobotCommand c, T t) {
 }
 
 /// Robot control through the backend (FE `RobotConsole.tsx`): the app sends commands, the Robot
-/// Agent on the workstation pulls and runs them on the real arm. Order of a job: LOAD, turn REAL on, PREFLIGHT,
+/// Agent on the workstation pulls and runs them on the real arm. Order of a job: LOAD, PREFLIGHT, turn REAL on,
 /// record the simulation, mount the pen, DRY_RUN (pen up), start writing, RUN, then PAUSE, RESUME, STOP. A
 /// software Stop never replaces the physical E-Stop.
 class RobotControlScreen extends ConsumerStatefulWidget {
@@ -627,7 +627,20 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
               }
             : null,
       ),
-      // Turn REAL on right after LOAD (owner 2026-11-30): the agent only takes it for a loaded job, and Dry run / Run need it.
+      _Prep(
+        title: t('rb.kind.PREFLIGHT'),
+        help: t('rb.help.PREFLIGHT'),
+        done: pre?['ok'] == true,
+        failed: (pre != null && pre['ok'] != true) || failed(preflight),
+        result: pre != null
+            ? (pre['ok'] == true
+                ? resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode}))
+                : resultText('${pre['code']}: ${pre['message']}', bad: true))
+            : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
+        label: t('rb.do.PREFLIGHT', {'mode': _mode}),
+        onRun: preflightEnabled ? () => _exec(CommandKind.preflight, params: {'mode': _mode}) : null,
+      ),
+      // Turn REAL on after the check (owner 2026-12-08; it still only needs a loaded job): Dry run / Run need it, the check does not.
       _Prep(
         title: t('tw.step.real'),
         help: t('dk.ws.desc.real'),
@@ -643,19 +656,6 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 onChanged: (on) => setState(() => _realOn = on),
                 onWaived: (w) => setState(() => _dryWaived = w),
               ),
-      ),
-      _Prep(
-        title: t('rb.kind.PREFLIGHT'),
-        help: t('rb.help.PREFLIGHT'),
-        done: pre?['ok'] == true,
-        failed: (pre != null && pre['ok'] != true) || failed(preflight),
-        result: pre != null
-            ? (pre['ok'] == true
-                ? resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode}))
-                : resultText('${pre['code']}: ${pre['message']}', bad: true))
-            : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
-        label: t('rb.do.PREFLIGHT', {'mode': _mode}),
-        onRun: preflightEnabled ? () => _exec(CommandKind.preflight, params: {'mode': _mode}) : null,
       ),
       _Prep(
         title: t('rb.recordSim'),
