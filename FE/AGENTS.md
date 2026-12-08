@@ -216,6 +216,10 @@ no order history, drafts or cart there. A new user-owned feature gets a section 
 The avatar in the top bar opens `/account`; sign out lives in the account navigation.
 Every role but the customer (Staff, Manager, Admin, Technician) sees `/account` under its workspace top bar only (`AccountFrame` in `Account.tsx` renders `components/ws/WorkspaceHeader.tsx`, no sidebar; the account keeps its own navigation), never the site's top bar. `Shell` and `AdminFrame` use the same `WorkspaceHeader`. Customers keep the site frame.
 
+## Order tracking (2026-12-08)
+
+**Account > Order tracking** (`/account/tracking`, `pages/account/TrackingSection.tsx`, `tracking.css`, `tk.*`; owner approved the design 2026-12-08) sits right under Order history with a count. It lists the orders not yet in the customer's hands (`TRACKED` = the `action` and `workshop` groups, one call of up to 100) as cards (code, type, status with the group's dot, one hint line), and opens the chosen one (`?o=<id>`, else the first; on a phone a tapped card scrolls to the detail): status (the latest waybill's state in red when it is `FAILED` / `RETURNED`), when (the carrier's ETA worded as an estimate, not an appointment, or the pick-up slot), Message the workshop (`openChat`) and View order, a five-step bar (`tk.step.*`, its own mapping `TRACK_STEP`, each reached step with the day of the first move into it), what comes next (`tk.next.<status>`; a failed delivery shows the carrier's reason and Message the workshop: there is no customer "deliver again" call, do not invent one), the journey (`GET /orders/{id}/tracking`, `services/tracking.ts`, `BE/docs/FE_API_GUIDE.md` 7z-24: order moves as `os.*`, carrier reports as `sp.status.*` with the waybill and a carrier tag), the waybill card (`customerShipments`: code, copy, the carrier's tracking link through `webLink`, address) or the pick-up card, and what is in the order. Both calls are asked again every 30 s. Check: `node scripts/check-tracking-browser.mjs` after building.
+
 ## Phone number: verification and reminders
 
 The account's phone number must be verified before "forgot password by SMS" works (`BE/docs/FE_API_GUIDE.md` 3.2).

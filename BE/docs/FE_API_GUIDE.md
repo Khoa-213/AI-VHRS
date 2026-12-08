@@ -1957,6 +1957,20 @@ Chủ dự án: giấy A5 148 × 210 đổi số đo thành 130 × 170 thì đơ
 
 **Form giấy trên web (gợi ý, đã làm)**: nhập số đo rộng × cao trước, tờ nào cũng được (tối thiểu 30 mm mỗi cạnh, nằm trong A4); khổ và chiều tự chọn theo số đo (khổ nhỏ nhất chứa được tờ, mỗi cạnh dư tối đa 10 mm) và vẫn sửa được. BE không đổi: vẫn nhận `size` + `orientation` + số đo như 7z-16.
 
+### 7z-24. Trang theo dõi đơn của khách: hành trình đơn và vận đơn (2026-12-08, không đổi DB, chỉ thêm route)
+
+`GET /orders/{id}/tracking` (khách, chủ đơn; đơn của người khác `404 ORDER_NOT_FOUND`, Staff `403`). Trả:
+
+```json
+{"order_id": 12, "order_status": "DELIVERING",
+ "events": [{"at": "2026-12-08T08:00:00Z", "kind": "SHIPMENT", "status": "FAILED", "waybill_code": "L8KW07TZ", "carrier": "GHN", "reason": "Khách không nghe máy"},
+            {"at": "2026-12-08T05:00:00Z", "kind": "ORDER", "status": "DELIVERING", "waybill_code": null, "carrier": null, "reason": null}]}
+```
+
+- `events` mới nhất trước. `ORDER`: mỗi lần đơn đổi trạng thái (lấy từ `status_histories` do trigger ghi; bỏ `DRAFT`), `status` là mã trạng thái đơn. `SHIPMENT`: vận đơn được tạo (`CREATED`), mỗi báo cáo của hãng (`PICKED_UP`, `DELIVERING`, `DELIVERED`, `FAILED`, `RETURNED`) và vận đơn bị huỷ (`CANCELLED`), kèm `waybill_code` và `carrier`.
+- Không lộ ai làm, ghi chú nội bộ hay lý do huỷ của xưởng: `reason` chỉ là lý do của hãng khi `FAILED` / `RETURNED`, còn lại `null`.
+- Web: **Tài khoản > Theo dõi đơn hàng** (`/account/tracking`, ngay dưới Lịch sử đơn hàng): đơn chưa đến tay khách (nhóm chờ khách và đang ở xưởng), đơn chọn bằng `?o=<id>`, thanh 5 bước, việc tiếp theo, hành trình, thẻ vận đơn (`GET /orders/{id}/shipment`) hoặc giờ hẹn nhận tại xưởng. Hỏi lại mỗi 30 giây.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
