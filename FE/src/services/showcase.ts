@@ -27,7 +27,7 @@ export interface ShowcaseCandidate {
 export interface ShowcasePost {
   id: number
   imageUrl: string | null
-  /** The order's approved sketch, which the home page hangs; `imageUrl` (the QC photo) is then its close-up. */
+  /** What the customer sent (their sketch in the order's paper, pen and ink), which the home page hangs; `imageUrl` (the QC photo) is then the real piece. */
   sketchUrl: string | null
   title: string
   description: string | null

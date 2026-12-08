@@ -132,8 +132,9 @@ class ShowcaseOut(BaseModel):
     sort_order: int
     created_at: datetime
     sketch_url: str | None = Field(default=None, description=(
-        "Bài lấy từ đơn: ảnh phác thảo đã duyệt của đơn (vẽ từ chính các nét robot viết), hạn như `image_url`; "
-        "`image_url` là ảnh chụp QC (cận cảnh). Null với bài Staff tự tải lên hoặc đơn không có phác thảo."))
+        "Bài lấy từ đơn: ảnh nội dung khách gửi (trang 1 phác thảo của khách, vẽ trên giấy, bút, mực của đơn, có dấu AI, "
+        "không có mã đơn), hạn như `image_url`; `image_url` là ảnh chụp QC (cận cảnh). Null với bài Staff tự tải lên, "
+        "đơn gửi không kèm phác thảo, hoặc ảnh chưa vẽ được."))
 
 
 class ShowcaseStaffOut(ShowcaseOut):
@@ -238,8 +239,12 @@ ShowSvc = Annotated[rv.ShowcaseService, Depends(_showcase_svc)]
 
 
 def _staff_out(svc: rv.ShowcaseService, rows: list) -> list[dict[str, Any]]:
-    sketches = rv.sketch_paths(svc.session, rows)
+    sketches = rv.sketch_paths(rows)
     urls = rv.sign_all(svc.storage, [r.image_url for r in rows] + list(sketches.values()), 600)
+    # a post made before its sketch picture was kept (or whose drawing failed) gets it now, once
+    late = [r for r in rows if r.id in sketches and sketches[r.id] not in urls and svc.draw_sketch(r)]
+    if late:
+        urls.update(rv.sign_all(svc.storage, [sketches[r.id] for r in late], 600))
     return [rv.showcase_out(r, urls, staff=True, sketches=sketches) for r in rows]
 
 

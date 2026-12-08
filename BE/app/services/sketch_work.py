@@ -386,7 +386,10 @@ class SketchWorkService:
         rev = self._current(order)
         return rev, load_geometry(self._store(), rev)
 
-    def render(self, order: Order, doc: dict[str, Any], page: int, materials: dict[str, Any] | None = None) -> bytes:
+    def render(self, order: Order, doc: dict[str, Any], page: int, materials: dict[str, Any] | None = None,
+               *, mark_code: bool = True) -> bytes:
+        """One page drawn in the order's paper, pen and ink, with the AI mark. `mark_code=False` leaves the order code out
+        of the mark (the home page showcase names no order)."""
         pages = geo.to_pages(doc)
         if not 1 <= page <= len(pages):
             raise AppError(404, "PAGE_NOT_FOUND", f"Phác thảo có {len(pages)} trang.")
@@ -400,7 +403,7 @@ class SketchWorkService:
         if profile is not None and (profile.status not in material_profiles.USABLE or not profile.line_width_mm):
             profile = None
         img = render_image.render_jpeg(pages[page - 1], **paper_look.render_args(paper, pen, ink, profile))
-        return watermark.apply_bytes(img, order.code, fmt="jpg")
+        return watermark.apply_bytes(img, order.code if mark_code else None, fmt="jpg")
 
 
 def _describe(report: dict[str, Any]) -> str:
