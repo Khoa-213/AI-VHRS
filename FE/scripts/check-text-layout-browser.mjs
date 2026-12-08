@@ -100,7 +100,12 @@ async function answer(method, url, path, postData) {
     if (id === 30 || (id === 20 && state.failLive)) return [{ error: { code: 'UNSUPPORTED_CHARS', message: 'x' } }, 422]
     return picture('GET', url)
   }
-  if (preview && method === 'POST') { state.previews.push({ id: Number(preview[1]), ...body }); return picture('POST', url, postData) }
+  if (preview && method === 'POST') {
+    state.previews.push({ id: Number(preview[1]), ...body })
+    // As the backend: a part taller than the sheet can hold cannot be written (2026-12-08).
+    if ((body.layout?.spans ?? []).some((x) => (x.size_mm ?? 0) >= 90)) return [{ error: { code: 'FONT_TOO_LARGE', message: 'Cỡ chữ quá lớn so với khổ giấy.', details: null } }, 422]
+    return picture('POST', url, postData)
+  }
   if (path === '/pricing/estimate') return [{ chars_min: 10, chars_max: 10, price_min: '10000', price_max: '12000', min_deposit_pct: '50', basis: 'CHARS', materials_priced: false }]
   if (path.includes('notifications')) return [{ items: [], total: 0, unread_count: 0 }]
   if (path.includes('conversations')) return [path.endsWith('unread-count') ? { unread_count: 0 } : { items: [], total: 0 }]
@@ -276,44 +281,67 @@ try {
 
   // ---- the toolbar: select words in the box, then a style; the box itself never shows a style
   const select = (from, to) => evaluate(`(() => { const el = document.querySelector('textarea'); el.focus(); el.setSelectionRange(${from}, ${to}) })()`)
-  const tool = (i) => `document.querySelectorAll('.co-fmt-row .co-fmt-btn')[${i}]`     // italic, underline, double, strike, apply height, clear
+  const tool = (i) => `document.querySelectorAll('.co-fmt-row .co-fmt-tog')[${i}]`     // italic, underline, double, strike
+  const clearTool = `document.querySelector('.co-fmt-row .co-fmt-clear')`
+  // Word-like letter height box: type a height and press Enter (no Apply button any more)
+  const setHeight = async (mm) => {
+    await type(`document.querySelector('.co-fmt-size input')`, String(mm))
+    await evaluate(`document.querySelector('.co-fmt-size input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`)
+  }
   const spansSaved = (want, label) => until(() => JSON.stringify(lastPut().layout.spans ?? []) === JSON.stringify(want), label)
-  assert.equal(await evaluate(`document.querySelectorAll('.co-fmt-row .co-fmt-btn').length`), 6)
-  n = state.puts.length
+  assert.equal(await evaluate(`document.querySelectorAll('.co-fmt-row .co-fmt-tog').length`), 4)
+  assert.equal(await evaluate(`document.querySelectorAll('.co-fmt-row button').length`), 6, 'four styles, the height list and the eraser: no Apply button')
+  assert.ok(await evaluate(`!!${clearTool} && !${clearTool}.classList.contains('co-fmt-tog')`), 'clear formatting does not look like a style button')
+  // Nothing selected: the tools act on the whole text (owner 2026-12-08)
   await select(2, 2)
-  await evaluate(`${tool(1)}.click()`)
-  await wait(`!!document.querySelector('.co-fmt-note')`, 'a note asks for a selection')
-  await sleep(1200)
-  assert.equal(state.puts.length, n, 'nothing is saved without a selection')
+  assert.ok(await evaluate(`document.querySelector('.co-fmt-scope')?.innerText.includes('whole text')`), 'the toolbar says it acts on the whole text')
+  const all = [...('Ôi ' + WORDS).normalize('NFC')].length
+  await setHeight(12)
+  await spansSaved([{ start: 0, end: 3, size_mm: 12 }, { start: 3, end: 7, size_mm: 12, italic: true }, { start: 7, end: all, size_mm: 12 }], 'a height with nothing selected goes to the whole text')
+  await select(2, 2)
+  await evaluate(`document.querySelector('.co-fmt-size-open').click()`)
+  await wait(`!!document.querySelector('.co-fmt-size-menu')`, 'the height list opens')
+  await evaluate(`document.querySelector('.co-fmt-size-menu li button').click()`)   // "Default"
+  await spansSaved([{ start: 3, end: 7, italic: true }], 'Default takes the height off again')
   await select(0, 5)                                                        // "Ôi Mẹ": overlaps the italic part [3, 7)
   await evaluate(`${tool(1)}.click()`)
+  await wait(`${tool(1)}.getAttribute('aria-pressed') === 'true'`, 'underline stays pressed on its words')
   await spansSaved([{ start: 0, end: 3, underline: 'single' }, { start: 3, end: 5, italic: true, underline: 'single' }, { start: 5, end: 7, italic: true }], 'underline over part of an italic part splits it')
   await select(8, 12)
-  await type(`document.querySelector('.co-fmt-size input')`, '2')
-  await evaluate(`${tool(4)}.click()`)
+  await setHeight(2)
   await wait(`document.querySelector('.co-fmt-note')?.innerText.includes('4')`, 'a letter height out of range is refused')
-  await type(`document.querySelector('.co-fmt-size input')`, '14')
-  await evaluate(`${tool(4)}.click()`)
+  await setHeight(14)
   await until(() => (lastPut().layout.spans ?? []).some((x) => x.start === 8 && x.end === 12 && x.size_mm === 14), 'a letter height of its own')
   await select(8, 12)
   await evaluate(`${tool(2)}.click()`)                                      // double underline on the same words
   await evaluate(`${tool(3)}.click()`)                                      // and strikethrough
   await until(() => (lastPut().layout.spans ?? []).some((x) => x.start === 8 && x.size_mm === 14 && x.underline === 'double' && x.strike === true), 'styles add up on the same words')
-  assert.equal(await evaluate(`document.querySelectorAll('.co-fmt-list li').length`), 4)
+  await wait(`[0, 1, 2, 3].map((i) => document.querySelectorAll('.co-fmt-row .co-fmt-tog')[i].getAttribute('aria-pressed')).join() === 'false,false,true,true'`, 'only the styles of the selection are pressed')
+  assert.equal(await evaluate(`document.querySelector('.co-fmt-size input').value`), '14', 'the height box shows the height of the selection')
+  assert.ok(await evaluate(`!document.querySelector('.co-fmt-list')`), 'no list of formatted parts under the toolbar (owner 2026-12-08)')
   assert.equal(await evaluate(`document.querySelector('textarea').value`), 'Ôi ' + WORDS, 'the box keeps the plain words')
   await until(() => lastView()?.layout?.spans?.length === 4, 'the preview is asked with the styles')
   await shot('layout-styles-1440.png', '.co-root')
   await select(0, 5)
   await evaluate(`${tool(1)}.click()`)                                      // underline again: taken off
   await until(() => !(lastPut().layout.spans ?? []).some((x) => x.underline === 'single'), 'the same style again takes it off')
-  await evaluate(`document.querySelector('.co-fmt-list li .co-fmt-part').click()`)   // a part in the list selects its words
-  assert.deepEqual(await evaluate(`[document.querySelector('textarea').selectionStart, document.querySelector('textarea').selectionEnd]`), [3, 7])
-  await evaluate(`document.querySelector('.co-fmt-list li .co-fmt-x').click()`)      // the cross removes that part
-  await until(() => (lastPut().layout.spans ?? []).length === 1 && lastPut().layout.spans[0].start === 8, 'the cross removes one part')
+  await select(3, 7)
+  await wait(`${tool(0)}.getAttribute('aria-pressed') === 'true'`, 'italic is pressed on italic words')
+  await evaluate(`${tool(0)}.click()`)                                      // italic again: taken off those words
+  await until(() => (lastPut().layout.spans ?? []).length === 1 && lastPut().layout.spans[0].start === 8, 'a pressed style takes its part off')
+  // A letter height the sheet cannot hold: said at once, the last picture stays, no silent fall back to the plain sample
+  // (2026-12-08: 90 mm on A5 showed the default size as if the height did nothing).
+  const cardsBefore = state.cards.length
   await select(8, 12)
-  await evaluate(`${tool(5)}.click()`)                                      // clear formatting
+  await setHeight(90)
+  await wait(`document.querySelector('.co-preview-problem')?.innerText.includes('too tall to fit the A4 sheet')`, 'a letter height too large for the sheet is said')
+  assert.ok(await evaluate(`!!document.querySelector('.co-live-img') && document.querySelector('.co-preview-stale')?.innerText.includes('last setting that fits')`), 'the last picture that fits stays, and says so')
+  assert.equal(state.cards.length, cardsBefore, 'no fall back to the plain sample picture')
+  await shot('layout-too-large-1440.png', '.co-root')
+  await select(8, 12)
+  await evaluate(`${clearTool}.click()`)                                   // clear formatting
+  await wait(`!document.querySelector('.co-preview-problem')`, 'the notice goes once the words fit again')
   await until(() => lastPut().layout.spans === undefined, 'clearing leaves no spans in the layout')
-  assert.equal(await evaluate(`document.querySelectorAll('.co-fmt-list li').length`), 0)
 
   // ---- settings of single paragraphs (made by the assistant) are carried by the backend: text first with keep_layout
   state.input.layout = { ...state.input.layout, paragraphs: [{ index: 0, alignment: 'LEFT' }] }

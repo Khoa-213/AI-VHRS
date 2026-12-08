@@ -141,7 +141,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       {/* What the customer sent on the left; the facts, the decision and the chat in a column on the right
           (owner 2026-12-06: read the order, decide beside it). Everything about later stages stays full width below. */}
       <div className="wk-top">
-      <OrderContent order={order} inkColor={mats.ink?.hex} />
+      <OrderContent order={order} inkColor={mats.ink?.hex} paper={mats.paper} penMm={mats.pen?.strokeWidthMm} />
 
         <div className="wk-side">
       <section className="wk-block wk-specs" aria-label={t('or.details')}>

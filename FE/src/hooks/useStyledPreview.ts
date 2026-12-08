@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ApiError } from '../services/api'
 import { fetchStyledPreview, templatePreviewUrl, type Alignment, type PreviewMaterials, type SheetSize, type TextLayout } from '../services/orders'
 
 /**
@@ -7,41 +8,57 @@ import { fetchStyledPreview, templatePreviewUrl, type Alignment, type PreviewMat
  * again) and sheet size. With a paper, pen or ink chosen the backend draws it on that paper, in that pen and ink, as the
  * order's sketch. Falls back to the picture without materials (a material that was withdrawn), then to the plain preview,
  * so the picture never disappears.
+ *
+ * Words or a layout the backend cannot write (a letter height too large for the sheet, a letter the template lacks, a bad
+ * layout) are not hidden behind the plain preview (2026-12-08: a 90 mm part on A5 showed the default size, as if the
+ * height did nothing): `problem` carries the error and the last picture that could be drawn stays.
  */
+const LAYOUT_ERRORS = new Set(['FONT_TOO_LARGE', 'UNSUPPORTED_CHARS', 'INVALID_LAYOUT'])
+const layoutError = (e: unknown): e is ApiError => e instanceof ApiError && LAYOUT_ERRORS.has(e.code)
+
 export function useStyledPreview(
   templateId: number | null, text: string, alignment: Alignment | null, fontSizeMm: number | null,
   layoutJson: string | null = null, paperSize: SheetSize = 'A5',
   paperId: number | null = null, penId: number | null = null, inkId: number | null = null,
 ) {
   const [src, setSrc] = useState<string | null>(null)
+  const [problem, setProblem] = useState<ApiError | null>(null)
+  const shown = useRef<string | null>(null)                  // the object URL on screen, revoked when it is replaced
+  const show = (next: string | null) => {
+    if (shown.current && shown.current !== next) URL.revokeObjectURL(shown.current)
+    shown.current = next?.startsWith('blob:') ? next : null
+    setSrc(next)
+  }
 
   useEffect(() => {
     if (templateId === null || !text.trim()) {
-      setSrc(null)
+      show(null)
+      setProblem(null)
       return
     }
     const ctl = new AbortController()
-    let made: string | null = null
     const layout = layoutJson ? (JSON.parse(layoutJson) as TextLayout) : null
     const materials: PreviewMaterials | null = paperId || penId || inkId ? { paperId, penId, inkId } : null
     const draw = (m: PreviewMaterials | null) => fetchStyledPreview(templateId, text, alignment, fontSizeMm, ctl.signal, layout, paperSize, m)
     draw(materials)
       .catch((e: unknown) => {
-        if (!materials || ctl.signal.aborted) throw e
+        if (!materials || ctl.signal.aborted || layoutError(e)) throw e
         return draw(null)
       })
       .then((blob) => {
-        made = URL.createObjectURL(blob)
-        setSrc(made)
+        show(URL.createObjectURL(blob))
+        setProblem(null)
       })
-      .catch(() => {
-        if (!ctl.signal.aborted) setSrc(templatePreviewUrl(templateId, text))
+      .catch((e: unknown) => {
+        if (ctl.signal.aborted) return
+        if (layoutError(e)) { setProblem(e); return }          // keeps the last picture that could be drawn
+        setProblem(null)
+        show(templatePreviewUrl(templateId, text))
       })
-    return () => {
-      ctl.abort()
-      if (made) URL.revokeObjectURL(made)
-    }
+    return () => { ctl.abort() }
   }, [templateId, text, alignment, fontSizeMm, layoutJson, paperSize, paperId, penId, inkId])
 
-  return src
+  useEffect(() => () => { if (shown.current) URL.revokeObjectURL(shown.current) }, [])
+
+  return { src, problem }
 }
