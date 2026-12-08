@@ -309,12 +309,16 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final stopEnabled = online && !_controlBusy && busy;
     // Written already: Run stays off, so the whole job is not written a second time by mistake.
     final goEnabled = !locked && !busy && loaded != null && writing && authValid && !simStale && !robotDone;
+    // owner 2026-12-08: a job written to the last stroke can be written again from stroke 1 on a NEW sheet (a bad copy, or the
+    // next copy of the order), only through the restart button and its confirm; Run itself stays off
+    final rewriteEnabled = !locked && !busy && loaded != null && writing && authValid && !simStale;
     // owner 2026-11-30: after a stop in the middle the agent accepts only two places to go on from; two buttons say them
     // instead of a number to type (the field stays under Advanced)
     final runRefused = runCmd?.status == CommandStatus.failed ? runCmd : null;
     final allowed = (runRefused?.result?['details'] as Map?)?['allowed'];
     final partial = runRefused?.errorCode == 'PARTIAL_JOB_EXISTS' && allowed is List && allowed.length == 2 ? allowed : null;
     final unknownOutcome = runRefused?.errorCode == 'OUTCOME_UNKNOWN';
+    final alreadyWritten = runRefused?.errorCode == 'JOB_ALREADY_WRITTEN';
     final planChanged = runRefused?.errorCode == 'PLAN_CHANGED';
     void goFrom(int? from, {bool confirmUnknown = false, String? ask}) => _exec(
           CommandKind.run,
@@ -327,7 +331,13 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     // owner 2026-12-03: write the whole job again from stroke 1 on a NEW sheet; the agent takes it only as `restart`
     final restartButton = TechButton(t('dk.ctl.restart'), small: true, style: CustomButtonStyle.outline,
         onPressed: () => _exec(CommandKind.run, params: _modeParams({'restart': true}), confirm: t('dk.ctl.restartAsk')));
-    final Widget? resumeChoice = !goEnabled
+    final rewriteButton = TechButton(t('dk.ctl.rewrite'), small: true, style: CustomButtonStyle.outline,
+        onPressed: rewriteEnabled
+            ? () => _exec(CommandKind.run, params: _modeParams({'restart': true}), confirm: t('dk.ctl.rewriteAsk'))
+            : null);
+    final Widget? resumeChoice = alreadyWritten && !robotDone && rewriteEnabled
+        ? rewriteButton
+        : !goEnabled
         ? null
         : partial != null
             ? Wrap(spacing: 8, runSpacing: 8, children: [
@@ -407,7 +417,14 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             runRow,
             const SizedBox(height: 8),
-            Text(t(partial != null ? 'dk.ctl.resumeHelp' : planChanged ? 'dk.ctl.planChangedHelp' : 'dk.ctl.unknownHelp'),
+            Text(
+                t(alreadyWritten && !robotDone
+                    ? 'dk.ctl.rewriteHelp'
+                    : partial != null
+                        ? 'dk.ctl.resumeHelp'
+                        : planChanged
+                            ? 'dk.ctl.planChangedHelp'
+                            : 'dk.ctl.unknownHelp'),
                 style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
             const SizedBox(height: 6),
             resumeChoice,
@@ -780,10 +797,12 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 const SizedBox(height: 6),
                 Text(t('dk.ctl.doneBody'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
                 const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TechButton(t('dk.ctl.backToFinish'), icon: Icons.arrow_back_rounded, onPressed: () => context.go(jobPath(j.id))),
-                ),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  TechButton(t('dk.ctl.backToFinish'), icon: Icons.arrow_back_rounded, onPressed: () => context.go(jobPath(j.id))),
+                  rewriteButton,
+                ]),
+                const SizedBox(height: 6),
+                Text(t('dk.ctl.rewriteHelp'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
               ],
             ),
           );

@@ -653,7 +653,8 @@ def test_the_tool_setup_card_reads_the_controller_tcp_and_compares_it_with_agent
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["robot"]["active_tool_id"] == 2 and body["configured"]["tcp_offset_mm"] == 175.73
-    assert body["checks"] == {"tool_matches": True, "length_diff_mm": 4.39, "length_matches": False, "orientation_diff_deg": 0.0}
+    assert body["checks"] == {"tool_matches": True, "length_diff_mm": 4.39, "length_matches": False, "orientation_diff_deg": 0.0,
+                             "tool_offset_matches": None}
     assert body["tolerance_mm"] == 1.0 and not svc._busy
 
     svc.robot_factory = lambda mode: _InspectRobot(tool=3, length=175.9, rpy=(0.37, -2.108, -26.69))
@@ -693,3 +694,66 @@ def test_from_file_remembers_where_agent_json_is(tmp_path):
     f = tmp_path / "agent.json"
     f.write_text(json.dumps({"backend_url": "https://be.test"}), encoding="utf-8")
     assert ServerConfig.from_file(f).config_path == f
+
+
+# ---------------------------------------------------------------- B: calibrated with the old TCP (2026-12-08)
+def test_real_refuses_a_job_calibrated_before_the_tcp_was_last_saved(tmp_path):
+    f = tmp_path / "agent.json"
+    svc, c, be = make(tmp_path, modes=("mock", "sim", "real"))
+    svc.cfg.config_path = f
+    be.calibration = {**be.calibration, "created_at": "2026-12-07T08:00:00Z"}
+    assert c.post("/api/jobs/12/load", headers=auth()).status_code == 200
+    ctx = svc.jobs[12]
+    assert ctx.calibrated_at == "2026-12-07T08:00:00Z"
+    svc.require_calibration_after_tcp(ctx)                       # no agent.json: nothing saved by the card, nothing to compare
+    f.write_text(json.dumps({"_tool_setup": {"set_at": "2026-12-07T07:59:00.000Z"}}), encoding="utf-8")
+    svc.require_calibration_after_tcp(ctx)                       # calibrated after the TCP was saved
+    f.write_text(json.dumps({"_tool_setup": {"set_at": "2026-12-08T01:00:00.000Z"}}), encoding="utf-8")
+    for call in (lambda: svc.require_calibration_after_tcp(ctx), lambda: svc._runner(ctx, "real", None, "tech-token"),
+                 lambda: svc.do_align(ctx, "real", None)):
+        with pytest.raises(Exception) as e:
+            call()
+        assert getattr(e.value, "code", None) in ("CALIBRATION_BEFORE_TCP_CHANGE", "REAL_NOT_ENABLED_ON_SITE")
+    with pytest.raises(Exception) as e:
+        svc._runner(ctx, "real", None, "tech-token")
+    assert e.value.code == "CALIBRATION_BEFORE_TCP_CHANGE" and e.value.details["calibrated_at"].startswith("2026-12-07T08:00")
+    r = c.post("/api/jobs/12/preflight", headers=auth(), json={"mode": "sim"})
+    assert r.status_code == 200                                  # SIM never touches the paper: not refused
+
+
+def test_the_tool_setup_card_compares_the_saved_controller_offset(tmp_path):
+    class _Offset(_InspectRobot):
+        def read_tool_setup(self):
+            return {**super().read_tool_setup(), "tool_offset_mm_deg": [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]}
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"), robot_factory=lambda mode: _Offset())
+    base = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [0.37, -2.108, -36.69], "servo_cmd_period_s": 0.008}
+    svc.cfg.fairino = base
+    assert c.post("/api/robot/tool-setup", headers=auth()).json()["checks"]["tool_offset_matches"] is None
+    svc.cfg.fairino = {**base, "tool_offset_mm_deg": [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]}
+    assert c.post("/api/robot/tool-setup", headers=auth()).json()["checks"]["tool_offset_matches"] is True
+    svc.cfg.fairino = {**base, "tool_offset_mm_deg": [0.0, 0.0, 179.62, 0.0, 0.0, 0.0]}
+    assert c.post("/api/robot/tool-setup", headers=auth()).json()["checks"]["tool_offset_matches"] is False
+
+
+def test_the_pen_tcp_is_read_again_from_agent_json_without_a_restart(tmp_path):
+    # owner 2026-12-08: a TCP saved in the desktop card applies at the next connection; ip and motion stay as read at start
+    f = tmp_path / "agent.json"
+    svc, _, _ = make(tmp_path, modes=("mock", "sim", "real"))
+    svc.cfg.fairino = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [0.37, -2.108, -36.69], "servo_cmd_period_s": 0.008,
+                       "tcp_offset_mm": 175.73}
+    assert svc.fairino_cfg()["tcp_offset_mm"] == 175.73                     # no agent.json known: the values read at start
+    svc.cfg.config_path = f
+    f.write_text(json.dumps({"fairino": {"ip": "10.0.0.9", "tool_id": 3, "tcp_offset_mm": 174.0, "orientation_deg": [3.54, -3.19, 96.34],
+                                         "tool_offset_mm_deg": [1, 2, 174, 0, 0, 0]}}), encoding="utf-8")
+    c = svc.fairino_cfg()
+    assert (c["ip"], c["tool_id"], c["tcp_offset_mm"], c["orientation_deg"]) == ("192.168.58.2", 3, 174.0, [3.54, -3.19, 96.34])
+    assert c["tool_offset_mm_deg"] == [1, 2, 174, 0, 0, 0] and c["servo_cmd_period_s"] == 0.008
+    assert svc.cfg.fairino["tcp_offset_mm"] == 175.73                       # the start values are not changed in place
+    svc.robot_factory = None                                                # the real factory builds its config from it
+    robot = svc.make_robot("real", None)
+    assert robot.cfg.tool_id == 3 and robot.cfg.tcp_offset_mm == 174.0 and robot.cfg.orientation_deg == (3.54, -3.19, 96.34)
+    for broken in ("{not json", json.dumps({"robot_id": 46})):
+        f.write_text(broken, encoding="utf-8")
+        with pytest.raises(Exception) as e:
+            svc.fairino_cfg()
+        assert e.value.code == "INVALID_CONFIG"
