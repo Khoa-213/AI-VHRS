@@ -187,11 +187,16 @@ def test_acknowledge_resolve_and_who_may_close_a_red_alert(client, cust, staff, 
     assert ack["acknowledged_by"] == tech[1] and ack["resolved_at"] is None
     res = client.post(f"{T}/alerts/{orange['id']}/resolve", headers=tech[0], json={"note": "Giấy bị cong, đã kẹp lại"})
     assert res.status_code == 200 and res.json()["resolved_at"]
-    no = client.post(f"{T}/alerts/{red['id']}/resolve", headers=tech[0], json={"note": "đã xong"})
-    assert no.status_code == 403 and _err(no) == "RED_ALERT_NEEDS_MANAGER"
-    assert client.post(f"{T}/alerts/{red['id']}/resolve", headers=tech[0], json={"note": "x"}).status_code in (403, 422)
-    yes = client.post(f"{M}/alerts/{red['id']}/resolve", headers=mgr, json={"note": "Đã kiểm tra robot, an toàn"})
-    assert yes.status_code == 200 and yes.json()["resolved_by"] and yes.json()["acknowledged_at"]
+    assert client.post(f"{T}/alerts/{red['id']}/resolve", headers=tech[0], json={"note": "x"}).status_code == 422
+    # owner 2026-12-08: the technician clears the E-Stop alert; every Manager is told, in the app and by e-mail
+    ConsoleMailer.outbox.clear()
+    yes = client.post(f"{T}/alerts/{red['id']}/resolve", headers=tech[0], json={"note": "Đã nhả E-Stop, robot đứng yên"})
+    assert yes.status_code == 200 and yes.json()["resolved_by"] == tech[1] and yes.json()["acknowledged_at"]
+    note = next(n for n in client.get(f"{API}/me/notifications", headers=mgr).json()["items"]
+                if "cảnh báo đỏ" in n["title"])
+    assert "TRACKING_ERROR" in note["body"] and "Đã nhả E-Stop" in note["body"]
+    time.sleep(0.3)
+    assert any("cảnh báo đỏ" in subject for _, subject, _ in ConsoleMailer.outbox)
     open_now = client.get(f"{T}/alerts", headers=tech[0]).json()
     assert open_now["total"] == 0
     assert client.get(f"{T}/alerts", headers=tech[0], params={"open": "false"}).json()["total"] == 2

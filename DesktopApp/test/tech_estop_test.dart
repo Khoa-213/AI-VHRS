@@ -153,7 +153,7 @@ void main() {
     await tester.pump();
     expect(api.acked, [1, 2]);
     expect(find.text('I pressed the E-Stop'), findsNothing);
-    expect(find.text('FR3-01: E-Stop acknowledged at 13:24 23/10. Waiting for a Manager to close the alert.'), findsOneWidget);
+    expect(find.text('FR3-01: E-Stop acknowledged at 13:24 23/10. Check the robot is safe, then close the alert from the bell.'), findsOneWidget);
     await _leave(tester);
   });
 
@@ -219,13 +219,14 @@ void main() {
     await _leave(tester);
   });
 
-  testWidgets('the bell lists alerts; red ones close only by a Manager, others need a note', (tester) async {
+  testWidgets('the bell lists alerts; the technician closes any of them with a note, red ones tell the Managers', (tester) async {
     await _pump(tester, [_alert(1, ack: DateTime.utc(2026)), _alert(2, estop: false, level: 3)], _RobotApi(), behind: const AlertBell());
     await tester.tap(find.byType(AlertBell));
     await tester.pumpAndSettle();
     expect(find.text('Lỗi an toàn 1'), findsOneWidget);
     expect(find.text('Lỗi an toàn 2'), findsOneWidget);
-    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.text('Check the robot is standing still and safe before you close it. Managers are notified with your note.'), findsOneWidget);
     await _leave(tester);
   });
 }

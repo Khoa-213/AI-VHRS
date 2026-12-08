@@ -134,7 +134,7 @@ class RobotApi {
   Future<RobotAlert> ackAlert(int id) async =>
       RobotAlert.fromJson(await _client.post<Map<String, dynamic>>('${ApiConstants.technicianAlerts}/$id/ack'));
 
-  /// Levels 1 to 3 only; a red (level 4) alert is closed by a Manager.
+  /// Any level. Closing a red (level 4) alert notifies every Manager with the note (owner 2026-12-08).
   Future<RobotAlert> resolveAlert(int id, String note) async => RobotAlert.fromJson(await _client
       .post<Map<String, dynamic>>('${ApiConstants.technicianAlerts}/$id/resolve', data: {'note': note}));
 }
