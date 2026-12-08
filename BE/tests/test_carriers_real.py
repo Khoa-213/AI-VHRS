@@ -400,6 +400,22 @@ def test_ghn_locations_read_the_v3_master_data():
     assert exc.value.status == 503 and exc.value.code == "LOCATIONS_UNAVAILABLE"
 
 
+def test_a_refused_ghn_master_data_call_is_logged_without_the_token(caplog):
+    page = "<html><body>Access denied</body></html>"
+    src = _ghn_locations(lambda request: httpx.Response(403, text=page, headers={"content-type": "text/html"}))
+    with caplog.at_level("WARNING", logger="app.integrations.locations"), pytest.raises(AppError):
+        src.provinces()
+    text = caplog.text
+    assert "HTTP 403" in text and "text/html" in text and "Access denied" in text and "TOK" not in text
+    caplog.clear()
+
+    def boom(request):
+        raise httpx.ConnectError("connection refused")
+    with caplog.at_level("WARNING", logger="app.integrations.locations"), pytest.raises(AppError):
+        _ghn_locations(boom).provinces()
+    assert "ConnectError" in caplog.text and "TOK" not in caplog.text
+
+
 def test_the_catalogue_caches_and_survives_a_carrier_outage():
     calls: list = []
     clock = [0.0]

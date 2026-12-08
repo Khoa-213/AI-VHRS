@@ -346,9 +346,10 @@ void main() {
       expect(find.text(t('rb.agentState')), findsNothing);
       expect(find.text(t('rb.tcp')), findsNothing);
       expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 7})), findsOneWidget); // LOAD, and the simulation recorded earlier
-      // Turn REAL on sits after PREFLIGHT (owner 2026-12-08): it waits, without its action, until the check is done.
+      // Turn REAL on sits after PREFLIGHT (owner 2026-12-08) but does not wait for it: going to the ready pose needs REAL,
+      // and the REAL check refuses until the arm is there. No agent for this robot here, so it shows the workstation command.
       expect(find.text(t('tw.step.real')), findsOneWidget);
-      expect(find.text(realEnableCommand(276)), findsNothing);
+      expect(find.text(realEnableCommand(276)), findsOneWidget);
       expect(
         tester.getTopLeft(find.text(t('rb.kind.PREFLIGHT'))).dy,
         lessThan(tester.getTopLeft(find.text(t('tw.step.real'))).dy),
@@ -364,12 +365,14 @@ void main() {
       expect(codeTop, lessThan(tester.getTopLeft(find.text('3D https://x/viewer')).dy));
       expect(tester.getTopLeft(find.text(t('dk.ref.sketch'))).dy, lessThan(tester.getTopLeft(find.text(t('rb.prepare'))).dy));
       expect(tester.takeException(), isNull);
-      // Once the check is done the REAL step opens; no agent for this robot on this computer, so it shows the workstation command.
+      // A check refused for the arm's pose leaves REAL reachable, and before the job is loaded REAL has nothing to switch.
       await _pumpControl(tester, commands: [
         _command(CommandKind.load, CommandStatus.done, result: {'pages': 1, 'strokes': 34}),
-        _command(CommandKind.preflight, CommandStatus.done, result: {'ok': true, 'moves': 5}),
+        _command(CommandKind.preflight, CommandStatus.done, result: {'ok': false, 'code': 'START_ORIENTATION_MISMATCH', 'message': 'x'}),
       ]);
       expect(find.text(realEnableCommand(276)), findsOneWidget);
+      await _pumpControl(tester);
+      expect(find.text(realEnableCommand(276)), findsNothing);
     });
 
     testWidgets('when the robot has written the job, a button leads back to the job to confirm Writing done', (tester) async {

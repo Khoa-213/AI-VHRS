@@ -640,7 +640,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         label: t('rb.do.PREFLIGHT', {'mode': _mode}),
         onRun: preflightEnabled ? () => _exec(CommandKind.preflight, params: {'mode': _mode}) : null,
       ),
-      // Turn REAL on after the check (owner 2026-12-08; it still only needs a loaded job): Dry run / Run need it, the check does not.
+      // Turn REAL on is listed after the check (owner 2026-12-08), but its switch works as soon as the job is loaded: "Về điểm
+      // chờ" needs REAL, and the REAL check fails until the arm stands at the ready pose.
       _Prep(
         title: t('tw.step.real'),
         help: t('dk.ws.desc.real'),
@@ -1012,7 +1013,9 @@ class _PrepRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = state == _PrepState.active;
-    final later = state == _PrepState.later;
+    // A step with its own widget (the REAL switch) never waits greyed: moving the arm to the ready pose needs REAL on, and
+    // the check before writing refuses until the arm is there (START_ORIENTATION_MISMATCH), so REAL must be reachable first.
+    final later = state == _PrepState.later && step.action == null;
     final Color ring = step.done ? AppColors.ink : (step.failed ? AppColors.error : (active ? AppColors.ink : AppColors.border));
     final marker = Container(
       width: 28,

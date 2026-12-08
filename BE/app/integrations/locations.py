@@ -11,6 +11,7 @@ A unit's `code` is GHN's own id written as text; its `name` is the canonical nam
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+
+log = logging.getLogger(__name__)
 
 CACHE_TTL_SECONDS = 24 * 3600
 _STALE_OK_SECONDS = 7 * 24 * 3600          # when GHN is down an older answer is still better than no address form at all
@@ -67,13 +70,21 @@ class GhnLocations:
         self._base, self._transport = base_url.rstrip("/") + "/v3/master-data", transport
 
     def _get(self, path: str, params: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+        url = self._base + path
         try:
             with httpx.Client(transport=self._transport, timeout=15.0) as http:
-                r = http.get(self._base + path, headers=self._headers, params=dict(params))
-            data = r.json()
-        except (httpx.HTTPError, ValueError) as exc:
+                r = http.get(url, headers=self._headers, params=dict(params))
+        except httpx.HTTPError as exc:
+            log.warning("GHN master-data %s: no answer (%s: %s)", url, type(exc).__name__, exc)
             raise AppError(503, "LOCATIONS_UNAVAILABLE", "Chưa tải được danh sách địa chỉ, vui lòng thử lại.") from exc
+        try:
+            data = r.json()
+        except ValueError:
+            data = None
         if r.status_code >= 400 or not isinstance(data, dict) or data.get("code") != 200:
+            # What GHN said, so the logs show why (wrong token/shop, a block page in front of GHN...). Never the token itself.
+            log.warning("GHN master-data %s: HTTP %s, content-type %r, body %r", url, r.status_code,
+                        r.headers.get("content-type"), r.text[:300])
             raise AppError(503, "LOCATIONS_UNAVAILABLE", "Chưa tải được danh sách địa chỉ, vui lòng thử lại.")
         rows = data.get("data")
         return rows if isinstance(rows, list) else None                  # GHN answers 200 + null for an unknown province
