@@ -198,7 +198,11 @@ export async function fetchStyledPreview(
       ...(fontSizeMm && fontSizeMm >= 4 && fontSizeMm <= 100 ? { font_size_mm: fontSizeMm } : {}),
     }),
   })
-  if (!res.ok) throw new Error(`preview ${res.status}`)
+  if (!res.ok) {
+    // The backend's own code (FONT_TOO_LARGE, UNSUPPORTED_CHARS, INVALID_LAYOUT) says what the customer has to change.
+    const body = await res.json().catch(() => null) as { error?: { code?: string; message?: string; details?: unknown } } | null
+    throw new ApiError(res.status, body?.error?.code ?? `HTTP_${res.status}`, body?.error?.message ?? `preview ${res.status}`, body?.error?.details)
+  }
   return res.blob()
 }
 
