@@ -150,6 +150,8 @@ class FairinoConfig:
     linear_settle_s: float = 0.03             # ...and has stood still this long (was a fixed 0.1 s per MoveL: ~50 s of a 34-stroke job)
     # owner 2026-11-30, "viết liền nét": blend radius (mm) of the MoveLs of one writing stroke; 0 = off (stop at every MoveL)
     linear_blend_mm: float = 0.0
+    # owner 2026-12-08, less time between strokes: acceleration of the pen-up moves only (retract, travel); None = linear_accel_mm_s2
+    linear_air_accel_mm_s2: float | None = None
     # 2026-12-07: a read-only connection for the desktop "TCP and pen direction" card: it skips the tool-slot and pen-length
     # checks (so a TCP just re-taught on the controller can be read and compared) and refuses every motion.
     inspect_only: bool = False
@@ -339,7 +341,7 @@ class FairinoRobot(RobotPort):
 
     # ---- RobotPort
     def connect(self) -> RobotInfo:
-        from vhrs_agent.linear_motion import MAX_BLEND_MM, MAX_MERGE_TOL_MM, SETTLE_S_RANGE
+        from vhrs_agent.linear_motion import MAX_AIR_ACCEL_MM_S2, MAX_BLEND_MM, MAX_MERGE_TOL_MM, SETTLE_S_RANGE
         if self.cfg.motion_method not in ("servo", "movel"):
             raise RobotError("INVALID_CONFIG", "motion_method phải là servo hoặc movel.")
         if self.cfg.motion_method == "movel" and (
@@ -348,6 +350,8 @@ class FairinoRobot(RobotPort):
                 or not 0 < self.cfg.linear_max_segment_mm <= 12  # 12 mm: owner 2026-11-27, one MoveL per 10.3 mm plunge
                 or not 0 <= self.cfg.linear_merge_tol_mm <= MAX_MERGE_TOL_MM
                 or not 0 <= self.cfg.linear_blend_mm <= MAX_BLEND_MM
+                or not (self.cfg.linear_air_accel_mm_s2 is None
+                        or self.cfg.linear_accel_mm_s2 <= self.cfg.linear_air_accel_mm_s2 <= MAX_AIR_ACCEL_MM_S2)
                 or not SETTLE_S_RANGE[0] <= self.cfg.linear_settle_s <= SETTLE_S_RANGE[1]):
             raise RobotError("INVALID_CONFIG", "MoveL cần giới hạn tốc độ, gia tốc, độ dài đoạn, dung sai gộp và thời gian đứng yên hợp lệ.")
         if self.cfg.servo_cmd_period_s is None or self.cfg.servo_cmd_period_s <= 0:

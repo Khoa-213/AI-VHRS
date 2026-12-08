@@ -24,6 +24,23 @@ MAX_BLEND_MM = 0.5          # the most a corner may be rounded; a written line i
 BLEND_LOOKAHEAD = 6         # MoveLs queued ahead of the arm: few, so a stop or a fault leaves little queued (StopMotion clears it)
 BLEND_OFF_PATH_MM = 1.0     # the arm further than this from the planned chords during a blended stroke = stop
 SETTLE_S_RANGE = (0.02, 0.1)
+POLL_S = 0.005             # pause between two looks at the arm while a MoveL runs (owner 2026-12-08, faster writing: was 0.02, paid once or twice per MoveL)
+# Air acceleration (owner 2026-12-08, less time between strokes): the moves between two strokes are a few mm long, so they never
+# reach the travel speed and their time is set by the acceleration alone (2 * sqrt(length / acceleration)). `linear_air_accel_mm_s2`
+# is used ONLY for moves that go away from or over the paper (the retract, the pen-up travel with the fast part of the plunge joined
+# to it); the writing and the last, slow part of the plunge onto the paper keep `linear_accel_mm_s2`. OFF unless the station sets it.
+AIR_KINDS = frozenset({"travel", "retract"})
+MAX_AIR_ACCEL_MM_S2 = 500.0  # our own ceiling for a first step above 100, not a FAIRINO figure; raising it is the owner's decision
+
+
+def accel_for(robot):
+    """The MoveL acceleration of the move the runner has just named (`move_kind`); the writing acceleration when in doubt."""
+    air = getattr(robot.cfg, "linear_air_accel_mm_s2", None)
+    if air is not None and getattr(robot, "move_kind", "") in AIR_KINDS:
+        return float(air)
+    return float(robot.cfg.linear_accel_mm_s2)
+
+
 PRE_MOVE_DEADLINE_S = 2.0   # between segments the robot stands still: a slow answer from the controller is not a reason to abandon the pen mid-page
 
 
@@ -146,6 +163,7 @@ class LinearExecutor:
             for start, target, speed in moves:
                 ctl.checkpoint()
                 actual = robot._read_aligned_pose()
+                accel = accel_for(robot)
                 if np.linalg.norm(actual[:3] - start) > .5:
                     raise RobotError("START_POSITION_MISMATCH", "TCP lệch đầu đoạn MoveL quá 0.5 mm.")
                 if not robot.heartbeat(deadline=PRE_MOVE_DEADLINE_S):
@@ -171,8 +189,7 @@ class LinearExecutor:
                 sent = time.perf_counter()
                 if last_return is not None:
                     gap_s.append(sent - last_return)                 # dead time between segments: checks, inverse kinematics, state reads
-                robot._send_linear(payload(robot._pose(target), joints, robot.cfg.tool_id, speed,
-                                           robot.cfg.linear_accel_mm_s2))
+                robot._send_linear(payload(robot._pose(target), joints, robot.cfg.tool_id, speed, accel))
                 end_pose = self.wait(start, target, speed, previous_packet, ctl, on_tcp)
                 last_return = time.perf_counter()
                 if end_pose is not None:
@@ -271,7 +288,7 @@ class LinearExecutor:
             a_pts = np.array([m[0] for m in plan])
             b_pts = np.array([m[1] for m in plan])
             total_len = float(np.sum(lengths))
-            accel = robot.cfg.linear_accel_mm_s2
+            accel = accel_for(robot)
             ideal = sum(L / m[2] for L, m in zip(lengths, plan))
             # never less time than the same stroke would get stop-and-go (each chord from rest to rest), plus the usual margin
             timeout = SEGMENT_TIMEOUT_BASE_S + 3 * sum(L / m[2] + m[2] / max(accel, 1e-6) for L, m in zip(lengths, plan))
@@ -353,7 +370,7 @@ class LinearExecutor:
                         break
                 else:
                     anchor, stable_at = None, None
-                time.sleep(.02)
+                time.sleep(POLL_S)
             total = time.perf_counter() - t_begin
             robot.motion_stats = {"segments": len(plan), "blended": True, "blend_mm": blend, "path_mm": round(total_len, 2),
                                   "wall_s": round(total, 2), "ideal_s_at_commanded_speed": round(ideal, 2),
@@ -435,7 +452,7 @@ class LinearExecutor:
                     return pose
             else:
                 anchor, stable_at = None, None
-            time.sleep(.02)
+            time.sleep(POLL_S)
 
 
 ALIGN_MAX_DISTANCE_MM = 1000.0    # effectively no distance limit: from wherever the pen is (above the paper) to the start; the operator watches with the E-Stop
