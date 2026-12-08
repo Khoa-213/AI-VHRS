@@ -197,7 +197,7 @@ def tech_ack(alert_id: int, svc: TechSvc) -> AlertOut:
 
 
 @technician_router.post("/alerts/{alert_id}/resolve", response_model=AlertOut,
-                        summary="Đóng cảnh báo mức 1..3 kèm ghi chú. Mức 4 (đỏ) chỉ Manager đóng được")
+                        summary="Đóng cảnh báo kèm ghi chú. Mức 4 (đỏ, E-Stop): kỹ thuật viên tự đóng được, mọi Manager nhận thông báo + email")
 def tech_resolve(alert_id: int, body: AlertResolveIn, svc: TechSvc) -> AlertOut:
     return _alert_out(svc, [svc.resolve(alert_id, body.note)])[0]
 

@@ -278,7 +278,7 @@ class _HazardStripes extends CustomPainter {
 }
 
 /// A thin steady red band above every page while a red or E-Stop alert stays open after being
-/// acknowledged, until a Manager closes it.
+/// acknowledged, until it is closed (by the technician from the bell, or by a Manager).
 class EstopBand extends ConsumerWidget {
   const EstopBand({super.key});
 

@@ -179,6 +179,12 @@ CATALOG: dict[str, _T] = {
                       lambda p: f"Đơn {p['code']} đã huỷ, job sản xuất của bạn cho đơn này cũng được huỷ."),
     "JOB_SAFETY_STOP": ("SYSTEM", None, False, False, lambda p: f"Robot dừng an toàn: đơn {p['code']}",
                         lambda p: f"Job của đơn {p['code']} dừng vì {_EVENT.get(str(p.get('event')), str(p.get('event')))}."),
+    "RED_ALERT_CLEARED_BY_TECH": ("SYSTEM", None, True, False,
+                                  lambda p: f"Kỹ thuật viên đã tự đóng cảnh báo đỏ: robot {p.get('robot')}",
+                                  lambda p: f"{p.get('tech')} đã đóng cảnh báo đỏ {p.get('alert_code')} ({p.get('title')}) của robot "
+                                            f"{p.get('robot')} lúc {moment(p.get('at'))}"
+                                            + (f", job của đơn {p['code']}" if p.get('code') else "")
+                                            + f". Ghi chú: {p.get('note')}. Robot được phép chạy lại; kiểm tra lại khi cần."),
     "REVIEW_POSTED": ("SYSTEM", None, False, False, lambda p: f"Khách đánh giá đơn {p['code']}",
                       lambda p: f"Khách đã đánh giá đơn {p['code']}: {p.get('rating')}/5 sao."),
     "ORDER_ASSIGNED": ("ORDER_STATUS_CHANGED", None, False, False, lambda p: f"Bạn được giao đơn {p['code']}",

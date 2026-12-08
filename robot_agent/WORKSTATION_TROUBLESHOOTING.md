@@ -141,7 +141,7 @@ Cột "Ai": **VH** = người vận hành tại máy, **QL** = Manager trên web
 | `SERVER_VALIDATION_REQUIRED` | Lần viết REAL cần máy chủ tự kiểm quỹ đạo và đạt. `details.server_validation` là `NOT_RUN` (hiệu chuẩn thiếu `frame_transform`) hoặc `FAIL` | Gửi hiệu chuẩn có khối `frame_transform`, ghi lại mô phỏng | VH |
 | `PAPER_POSITION_MISSING` | Bấm "Dùng toạ độ đã lưu" nhưng loại giấy của đơn chưa được đo trên robot của job (hoặc toạ độ đã bị ngừng dùng) | Đo và lưu toạ độ của giấy đó (mục 4.6), hoặc hiệu chuẩn riêng cho job | VH |
 | `SIMULATION_STALE`, `SIMULATION_REQUIRED`, `SIMULATION_FAILED` | Mô phỏng chưa có, không đạt, hoặc cũ hơn hiệu chuẩn | Ghi lại mô phỏng sau hiệu chuẩn | VH |
-| `RED_ALERT_OPEN` | Robot còn cảnh báo mức 4 chưa đóng | QL kiểm robot rồi đóng cảnh báo trên web | QL |
+| `RED_ALERT_OPEN` | Robot còn cảnh báo mức 4 chưa đóng | Kiểm robot đứng yên, an toàn rồi đóng cảnh báo ở chuông (kèm ghi chú); QL nhận thông báo | KTV (hoặc QL) |
 | `ROBOT_UNAVAILABLE` | Robot đang `MAINTENANCE` / `BROKEN` | QL đổi trạng thái | QL |
 | `ROBOT_BUSY` | Máy chủ còn giữ một lần chạy mở của robot này | Mục 4.2 | VH, QL |
 | `JOB_STATE_CONFLICT` | Job chưa ở đúng bước (ví dụ gửi RUN khi chưa "Bắt đầu viết") | Làm đúng thứ tự bước | VH |
