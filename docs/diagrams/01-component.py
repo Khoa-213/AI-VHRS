@@ -92,7 +92,7 @@ comp(290, 372, 340, 76, "Services", "orders, quotations, payments, sketches, sch
 comp(660, 372, 210, 76, "Domain rules", "pure functions: quotation, payment,\nrefund, eta, job, delivery rules", fc=FILL2, size=9.5)
 comp(60, 500, 330, 76, "Repositories", "SQLAlchemy 2 sessions and queries; models", fc=FILL2, size=9.5)
 comp(410, 500, 220, 76, "AI engines", "stroke_ai (OpenCV, numpy), ai/htr, ai/assistant", fc=FILL2, size=9.5)
-comp(650, 500, 220, 180, "Integration adapters", "payOS / VNPay / MoMo / mock,\nGHN / mock, SMTP, SMS,\nGoogle and Firebase token checks,\nSupabase Storage client", fc=FILL2, size=9.5)
+comp(650, 500, 220, 180, "Integration adapters", "payOS (VietQR) / mock,\nGHN / mock, SMTP, SMS,\nGoogle and Firebase token checks,\nSupabase Storage client", fc=FILL2, size=9.5)
 
 # dependencies inside the backend (UML dependency: dashed open arrow)
 cv.arrow([(460, 348), (460, 372)], ls="--", lw=0.9); cv.text(466, 361, "uses", size=7, ha="left")
@@ -113,7 +113,7 @@ ext = [("Fairino FR3 robot", "arm, Fairino SDK on TCP/IP", 150),
        ("ESP32 gripper", "serial line (USB)", 195)]
 node_ext(EX, 128, 210, 40, "Fairino FR3 robot", "Fairino SDK over TCP/IP")
 node_ext(EX, 190, 210, 40, "ESP32 gripper controller", "serial line")
-node_ext(EX, 330, 210, 44, "Payment gateways", "payOS, VNPay, MoMo")
+node_ext(EX, 330, 210, 44, "Payment gateways", "payOS (VietQR)")
 node_ext(EX, 400, 210, 44, "GHN carrier", "shipping fee, waybill, tracking")
 node_ext(EX, 470, 210, 44, "SMTP mail server", "notification and reset mail")
 node_ext(EX, 540, 210, 44, "SMS provider", "SpeedSMS (mock by default)")
@@ -149,7 +149,7 @@ link([(520, 576), (520, 890), (1100, 890)], "HTTPS REST, sync; timeout 30 s (ass
 
 cv.text(40, 950, "Notes", size=8.5, weight="bold", ha="left")
 cv.text(40, 968, "Server push: SSE stream GET /me/notifications/stream (async, process-local).  Robot commands: rows of table robot_commands, delivered when the agent polls (async).", size=7.6, ha="left")
-cv.text(40, 984, "Background jobs run inside the API process (no external queue). Webhooks of payOS, VNPay, MoMo and GHN enter through the REST API layer (/api/v1/webhooks/...).", size=7.6, ha="left")
+cv.text(40, 984, "Background jobs run inside the API process (no external queue). Webhooks of payOS and GHN enter through the REST API layer (/api/v1/webhooks/...).", size=7.6, ha="left")
 cv.text(40, 1000, "Socket = required interface, ball = provided interface. Dashed arrow = dependency inside the Backend API. I-1 = /api/v1 (user API), I-2 = /api/v1/agent (robot agent API).", size=7.6, ha="left")
 cv.save(os.path.join(HERE, "01-component.png"))
 open(os.path.join(HERE, "01-component.puml"), "w").write("\n".join(PUML + ["@enduml"]))

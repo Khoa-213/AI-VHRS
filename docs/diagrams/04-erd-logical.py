@@ -59,8 +59,10 @@ SPECS = {
     ("quality_evaluations", 1, 2, ["id", "photo_id", "job_id", "order_id", "sketch_id", "method", "verdict"]),
     ("stock_movements", 2, 2, ["id", "kind", "item_kind", "item_id", "quantity", "job_id", "receipt_id"]),
     ("stock_receipts", 3, 2, ["id", "code", "supplier", "received_on", "client_ref"]),
-    ("material_profiles", 3, 0, ["id", "paper_type_id", "pen_type_id", "ink_color_id", "robot_id", "line_width_mm", "v_max_mm_s", "status"]),
+    ("material_profiles", 4, 1, ["id", "paper_type_id", "pen_type_id", "ink_color_id", "robot_id", "line_width_mm", "v_max_mm_s", "status"]),
     ("paper_positions", 3, 1, ["id", "robot_id", "paper_type_id", "paper_size", "sheet", "is_active"]),
+    ("robots", 3, 0, ["id", "code", "robot_type", "status"]),
+    ("paper_types", 4, 0, ["id", "code", "name", "size"]),
  ], {"production_jobs.order_id": "orders (Figure 5)", "production_jobs.sketch_id": "sketches (Figure 7)", "production_jobs.robot_id": "robots (Figure 9)",
      "production_jobs.snapshot_id": "production_snapshots (Figure 7)", "production_jobs.technician_id": "accounts (Figure 4)",
      "calibrations.paper_type_id": "paper_types (Figure 6)", "material_profiles.paper_type_id": "paper_types (Figure 6)", "material_profiles.robot_id": "robots (Figure 9)",
@@ -81,6 +83,8 @@ SPECS = {
     ("reviews", 0, 1, ["id", "order_id", "customer_id", "rating", "comment", "hidden_at"]),
     ("review_photos", 1, 1, ["id", "review_id", "url", "sort_order"]),
     ("showcase_posts", 2, 1, ["id", "image_url", "title", "order_type", "posted_by", "is_visible"]),
+    ("orders", 1, 0, ["id", "code", "customer_id", "order_status"]),
+    ("accounts", 2, 0, ["id", "email", "full_name", "status"]),
  ], {"reviews.customer_id": "accounts (Figure 4)", "showcase_posts.posted_by": "accounts (Figure 4)", "shipments.created_by": "accounts (Figure 4)"}),
  "04h-erd-ai": ("Logical ERD 8 of 8 - Sketch versions and the AI assistant (AI-03)", [
     ("sketch_regions", 0, 0, ["id", "sketch_id", "page_no", "region_no", "label", "confidence", "text", "source"]),
@@ -119,6 +123,7 @@ for _i, _v in enumerate(SPECS.values()):
             HOME.setdefault(_t[0], 4 + _i)
 HOME['orders'] = 5
 HOME['sketches'] = 11
+HOME['robots'] = 9
 
 
 
@@ -137,6 +142,12 @@ def footer(d, shown):
     if len(out) > 4:
         out = out[:3] + ["+ %d more notes: see section 2.2" % (len(out) - 3)]
     return [o if len(o) <= 70 else o[:67] + "..." for o in out]
+
+# Tables repeated only so that a table whose parents live in another figure is not left alone:
+# only the listed child tables are drawn to the repeated table; the other keys are listed under the figure.
+STUB = {"04e-erd-production": {"robots": {"material_profiles", "paper_positions"}, "paper_types": {"material_profiles", "paper_positions"}},
+        "04g-erd-delivery-review": {"orders": {"shipments"}, "accounts": {"showcase_posts"}}}
+
 
 def build(fname, title, tabs, notes, over=None):
     over = over or {}
@@ -201,6 +212,8 @@ def build(fname, title, tabs, notes, over=None):
     for (name, col, row, cols) in tabs:
         d = S[name]
         for f in d["fk"]:
+            if f["ref"] in STUB.get(fname, {}) and name not in STUB[fname][f["ref"]]:
+                continue
             if f["ref"] in names and len(f["cols"]) == 1 and f["cols"][0] in cols or (f["ref"] in names and name != f["ref"] and f["cols"][0] in cols):
                 rels.append((name, f))
     # allocate attach offsets per (box, side)
@@ -277,11 +290,13 @@ def build(fname, title, tabs, notes, over=None):
     ext = []
     for (name, col, row, cols) in tabs:
         for f in S[name]["fk"]:
-            if f["ref"] not in names and f["cols"][0] in cols:
+            if (f["ref"] not in names or (f["ref"] in STUB.get(fname, {}) and name not in STUB[fname][f["ref"]])) and f["cols"][0] in cols:
                 ext.append("%s.%s -> %s (Figure %d)" % (name, f["cols"][0], f["ref"], HOME[f["ref"]]))
     y = H - 124
     import textwrap
     leg = "Legend: PK primary key, FK foreign key, UQ unique column, * mandatory (NOT NULL) column. Notes under a table: composite or partial UNIQUE and named CHECK constraints (the other checks are in section 2.2). Columns shown: keys, status and business columns; all columns are in schema.dbml. Crow's foot: the foot is the FK side."
+    if fname in STUB:
+        leg += " " + ", ".join(STUB[fname]) + " belong to other figures and are repeated here with a few columns so that their child tables are connected."
     for k, l in enumerate(textwrap.wrap(leg, int(W / 5.6))):
         cv.text(30, y + 13 * k, l, size=7.2, ha="left")
     y += 13 * (k + 1) - 13

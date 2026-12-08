@@ -65,7 +65,7 @@ cls("s_sch", C1, 456, WS, "SchedulingService", "«service»", ("jobs: JobReposit
 cls("s_snap", C1, 592, WS, "SnapshotService", "«service»", (),
     ["issue(order, actor_id)", "try_issue(order)", "check(snap, order_id, sketch_id, ...)", "revoke(snap, reason, actor_id)"])
 cls("s_pay", C1, 718, WS, "PaymentService", "«service»", ("payments: PaymentRepository",),
-    ["start_deposit(order_id, gateway)", "handle_payos_webhook(body)", "handle_vnpay_ipn(params)", "handle_momo_ipn(body)", "_settle(payment, ...)"])
+    ["start_deposit(order_id, gateway)", "handle_payos_webhook(body)", "_settle(payment, ...)"])
 cls("s_eta", C1, 858, WS, "EtaService", "«service»", (), ["estimate(order, start)", "set_initial(order, quoted)", "apply(order, proposed, reason)"])
 cls("s_rl", C1, 952, WS, "RobotLinkService", "«service»", ("hub: RobotHub",),
     ["create_command(robot_id, job_id, kind, params, ...)", "sync(robot_id, agent_id, status, frames, ...)", "finish_command(robot_id, command_id, ok, ...)"])

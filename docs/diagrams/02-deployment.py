@@ -72,7 +72,7 @@ node(720, 810, 190, 80, "«device»", "ESP32 gripper controller", "USB serial")
 
 # ---- external services ----------------------------------------------------------------------------------------------
 EX = 1030
-ext = [("Payment gateways", "payOS, VNPay, MoMo", 545),
+ext = [("Payment gateways", "payOS (VietQR)", 545),
        ("GHN", "carrier", 615),
        ("SMTP mail server", "notification mail", 685),
        ("Google and Firebase", "ID token check, phone proof", 755),
