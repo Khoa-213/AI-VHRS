@@ -1,0 +1,26 @@
+sequenceDiagram
+  participant st as Technical Staff
+  participant ps as PhotoAiService
+  participant ht as htr module
+  participant gm as Gemini
+  participant an as Anthropic Claude
+  participant db as PostgreSQL
+  st->>ps: auto(order, photo)
+  ps->>ht: page_jpeg(photo)
+  ps->>ps: photo_check.check(page)
+  ps->>ht: read_page(readers)
+  alt daily cap reached
+  ht-->>ps: error: AI limit
+  else within the cap
+  ht->>gm: read page (timeout 90 s)
+  alt Gemini answers
+  gm-->>ht: text
+  else Gemini fails or times out
+  ht->>an: read page (timeout 90 s)
+  an-->>ht: text
+  end
+  end
+  ht-->>ps: reading
+  ps->>db: insert HtrReading, audit AI_PHOTO_CHECK
+  ps->>ps: photo_gate.agreed(reading)
+  ps-->>st: result and agreement
