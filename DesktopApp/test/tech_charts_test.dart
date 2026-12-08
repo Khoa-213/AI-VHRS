@@ -45,13 +45,28 @@ Map<String, dynamic> _charts() {
   };
 }
 
+/// A technician with nothing logged yet: every number 0, every list empty.
+Map<String, dynamic> _empty() => {
+  'scope': 'MINE', 'robot_id': null, 'days': 7, 'tz': 'Asia/Ho_Chi_Minh', 'since': '2026-12-01T00:00:00+07:00',
+  'today': '2026-12-07', 'slot_minutes': 10, 'now_slot': 0,
+  'runs': {'total': 0, 'done': 0, 'by_result': {}},
+  'strokes': {'written': 0, 'completed': 0, 'planned': 0},
+  'commands': {'total': 0, 'done': 0, 'failed': 0, 'by_kind': []},
+  'alerts': {'total': 0, 'open': 0, 'resolved': 0, 'by_level': {}, 'top_codes': [], 'items': []},
+  'daily': [for (var d = 1; d <= 7; d++) {'date': '2026-12-0$d', 'runs': {}, 'strokes': 0, 'alerts': {}}],
+  'today_slots': {'strokes': List<int>.filled(144, 0), 'commands_done': List<int>.filled(144, 0),
+    'commands_failed': List<int>.filled(144, 0)},
+};
+
 class _RobotApi implements RobotApi {
   final calls = <({int days, int? robotId})>[];
+  final bool empty;
+  _RobotApi({this.empty = false});
 
   @override
   Future<RobotCharts> charts({int days = 7, int? robotId}) async {
     calls.add((days: days, robotId: robotId));
-    return RobotCharts.fromJson(_charts());
+    return RobotCharts.fromJson(empty ? _empty() : _charts());
   }
 
   @override
@@ -64,13 +79,14 @@ class _RobotApi implements RobotApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<_RobotApi> _pump(WidgetTester tester, {String lang = 'en', bool charts = true}) async {
-  tester.view.physicalSize = const Size(1440, 3200);
+Future<_RobotApi> _pump(WidgetTester tester,
+    {String lang = 'en', bool charts = true, bool empty = false, Size size = const Size(1440, 3200)}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues({'aivhrs-lang': lang});
   final prefs = await SharedPreferences.getInstance();
-  final api = _RobotApi();
+  final api = _RobotApi(empty: empty);
   await tester.pumpWidget(ProviderScope(
     overrides: [
       prefsProvider.overrideWithValue(prefs),
@@ -172,6 +188,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('07/12'), findsWidgets);
     expect(find.text('Level 4'), findsNWidgets(2));           // legend + tooltip
+  });
+
+  testWidgets('nothing logged yet: every chart stays calm, no division by zero', (tester) async {
+    await _pump(tester, empty: true);
+    expect(tester.takeException(), isNull);
+    expect(find.text('–'), findsNWidgets(6));                  // the donut's 3 shares and the 3 gauges
+    expect(find.text('Nothing in this period.'), findsNWidgets(3)); // latest alerts, commands by kind, top alerts
+  });
+
+  testWidgets('a narrow window stacks the charts without overflow, also in Vietnamese', (tester) async {
+    for (final lang in ['en', 'vi']) {
+      await _pump(tester, lang: lang, size: const Size(820, 5200));
+      expect(tester.takeException(), isNull, reason: lang);
+    }
   });
 
   testWidgets('list and charts switch on the robot log', (tester) async {
