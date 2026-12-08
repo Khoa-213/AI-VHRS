@@ -571,6 +571,8 @@ export interface Quotation {
     approachNote: string | null
     estimatedWritingSec: number | null
     similarity: number | null
+    /** Restoration only: parts redrawn, uncertain or guessed compared with the customer's photo. */
+    redrawnParts: number
   } | null
 }
 
@@ -583,7 +585,7 @@ interface RawQuotation {
   pdf_url: string | null; note: string
   sketch: {
     id?: number | null; version: number; image_urls?: string[]; preview_urls: string[]; approach_note: string | null
-    estimated_writing_sec: number | null; similarity_score: string | null
+    estimated_writing_sec: number | null; similarity_score: string | null; region_counts?: Record<string, number>
   } | null
 }
 
@@ -599,6 +601,7 @@ export async function getQuotation(id: number): Promise<Quotation> {
     sketch: q.sketch && {
       id: q.sketch.id ?? null, version: q.sketch.version, imageUrls: q.sketch.image_urls?.length ? q.sketch.image_urls : q.sketch.preview_urls, approachNote: q.sketch.approach_note,
       estimatedWritingSec: q.sketch.estimated_writing_sec, similarity: num(q.sketch.similarity_score),
+      redrawnParts: (q.sketch.region_counts?.RESTORED ?? 0) + (q.sketch.region_counts?.INFERRED ?? 0),
     },
   }
 }

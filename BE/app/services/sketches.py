@@ -182,13 +182,24 @@ class SketchService:
 
     # ---- manual / edited trajectory ----
     def create_manual(self, order_id: int, trajectory: dict[str, Any], approach_note: str | None,
-                      complexity: str | None) -> Sketch:
+                      complexity: str | None, base_version: int | None = None) -> Sketch:
+        """`base_version`: the version the Staff opened in the editor. On an OT-1 order its regions are carried over and
+        what they drew is marked as redrawn (`rg.carry_over`); without it (a file upload, a blank page) there are none."""
         order = self._editable_order(order_id)
         pages = tj.parse(trajectory)
         v_max, _ = self._pen(order)
+        eng = {"name": "manual-edit", "version": engine.ENGINE_VERSION}
+        regions = None
+        if base_version is not None:
+            base = self._get(order, base_version)
+            eng["from_version"] = base.version
+            complexity = complexity or (base.suggested_complexity.value if base.suggested_complexity else None)
+            old = self.regions_of(base)
+            if order.order_type == OrderType.OT1_COPY_RESTORE and old:
+                physical_mark.strip(pages)                   # added again on save; never part of a region
+                regions = rg.carry_over(self.document_of(base), pages, old, self.actor.id)
         metrics = tj.compute_metrics(pages, v_max)
-        return self._persist(order, pages, {"name": "manual-edit", "version": engine.ENGINE_VERSION}, metrics, None,
-                             complexity, approach_note)
+        return self._persist(order, pages, eng, metrics, None, complexity, approach_note, regions)
 
     # ---- read / update ----
     def _get(self, order: Order, version: int) -> Sketch:
@@ -467,9 +478,8 @@ class SketchService:
             # SD-02: a hand-uploaded trajectory has no regions at all, so the check above passed whatever it contained and the
             # customer was shown no uncertain part. Without regions nothing says which strokes come from the customer's ink.
             raise AppError(409, "FAITHFUL_NEEDS_REGIONS",
-                           "Khách chọn phục dựng trung thành, nhưng phác thảo này không có thông tin vùng (bản tải tay) nên không "
-                           "chứng minh được nét nào lấy từ ảnh của khách. Hãy dùng bản AI sinh rồi chỉnh trên đó, hoặc hỏi khách "
-                           "chuyển sang chế độ hỗ trợ.")
+                           "Phác thảo này không còn nét nào lấy từ ảnh của khách (vẽ mới hoặc tải tệp lên), nên không chốt được "
+                           "cho đơn phục dựng. Hãy mở một bản do hệ thống sinh rồi chỉnh trên đó.")
         if not row.is_final:
             self.sketches.clear_final(order.id)             # unique index allows only one final per order
             row.is_final = True

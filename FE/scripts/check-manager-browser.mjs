@@ -49,6 +49,17 @@ const work = [1, 2, 3].map((i) => ({ id: 100 + i, code: `VHRS-T${i}`, order_type
 const review = (id, hidden) => ({ id, order_id: 104, order_code: 'VHRS-T4', customer_name: 'Nguyễn V. A.', rating: hidden ? 1 : 5, comment: hidden ? 'Nội dung vi phạm' : 'Chữ đẹp, giao nhanh.', photos: [], hidden, hidden_at: hidden ? now : null, created_at: now, updated_at: now, editable_until: now })
 let meRole = 'MANAGER'
 
+// Two orders waiting to be scheduled, each with its own words and its own paper, pen and ink: the schedule must show the
+// one that is open, never the one before it (owner 2026-12-08).
+const toBook = {
+  201: { paper: 11, pen: 21, ink: 31, text: 'Chúc mừng sinh nhật mẹ' },
+  202: { paper: 12, pen: 22, ink: 32, text: 'Cảm ơn thầy cô' },
+}
+const bookOrder = (id) => ({ id, code: `VHRS-B${id}`, customer_name: 'Khách thử', assigned_staff_id: 3, order_type: 'OT3_TEMPLATE', order_status: 'CONFIRMED', quantity: 2, char_count: toBook[id].text.length, paper_type_id: toBook[id].paper, pen_type_id: toBook[id].pen, ink_color_id: toBook[id].ink, note: null, warnings: [], inputs: [{ id: id * 10, kind: 'TEXT_CONTENT', sort_order: 0, text_content: toBook[id].text, template_id: null, font_size_mm: null, alignment: null }], created_at: now, submitted_at: now })
+const catalogPapers = [{ id: 11, code: 'PAP-A4-001', name: 'Giấy dó A4', gsm: 90, surface: 'MATTE', size: 'A4', unit_price: '5000' }, { id: 12, code: 'PAP-A5-001', name: 'Giấy kem A5', gsm: 120, surface: 'MATTE', size: 'A5', unit_price: '4000' }]
+const catalogPens = [{ id: 21, code: 'PEN-GEL-001', name: 'Bút gel 0.5', category: 'GEL', stroke_width_mm: '0.5', surcharge: '0' }, { id: 22, code: 'PEN-FTN-001', name: 'Bút máy 0.8', category: 'FOUNTAIN', stroke_width_mm: '0.8', surcharge: '0' }]
+const catalogInks = { 21: [{ id: 31, pen_type_id: 21, name: 'Mực đen', hex_code: '#111111', unit_price: '0' }], 22: [{ id: 32, pen_type_id: 22, name: 'Mực xanh', hex_code: '#1d4ed8', unit_price: '0' }] }
+
 function answer(method, path, search) {
   if (path === '/me') return { id: 4, email: 'manager@example.test', full_name: 'Manager Thử', role: meRole, status: 'ACTIVE', addresses: [], created_at: now }
   if (path === '/manager/dashboard') return {
@@ -102,10 +113,16 @@ function answer(method, path, search) {
   if (/^\/manager\/incidents\/\d+\/resolve$/.test(path)) return {}
   if (path === '/manager/reviews') return page(search.get('hidden') === 'true' ? [review(9, true)] : [review(8, false), review(9, true)], { page_size: 20 })
   if (/^\/manager\/reviews\/\d+\/(hide|unhide)$/.test(path)) return review(8, path.endsWith('hide') && !path.endsWith('unhide'))
+  if (/^\/workshop\/orders\/20[12]$/.test(path)) return bookOrder(Number(path.split('/').pop()))
+  if (/^\/workshop\/orders\/20[12]\/jobs$/.test(path)) return []
+  if (/^\/workshop\/orders\/20[12]\/customer-sketch$/.test(path)) return null
+  if (path === '/catalog/papers') return catalogPapers
+  if (path === '/catalog/pens') return catalogPens
+  if (/^\/catalog\/pens\/\d+\/inks$/.test(path)) return catalogInks[path.split('/')[3]] ?? []
   if (path === '/workshop/orders') return { items: work, total: work.length, page: 1, page_size: 100 }
   if (path === '/manager/staff') return [{ id: 3, full_name: 'Nhân viên A', email: 'a@example.test', open_orders: 3 }, { id: 6, full_name: 'Nhân viên B', email: 'b@example.test', open_orders: 0 }]
   if (path === '/manager/quotations/pending-approval') return page([{ id: 9, order_id: 101, version: 2, sketch_id: 1, status: 'DRAFT', adjustment_status: 'PENDING_MANAGER', line_items: [], options: [], chosen_option: null, char_count: 40, quantity: 1, complexity: 'SIMPLE', computed_total: '100000', adjusted_total: '130000', adjustment_pct: '30', adjustment_reason: 'Giấy đặc biệt', final_total: '130000', min_deposit_pct: '50', eta: null, sent_at: null, valid_until: null, customer_note: null, created_at: now }])
-  if (path === '/manager/schedule/queue') return page([])
+  if (path === '/manager/schedule/queue') return page([201, 202].map((id) => ({ order_id: id, code: `VHRS-B${id}`, customer_name: id === 202 ? 'Đặng Hoàng Anh' : 'Khách thử', order_type: 'OT3_TEMPLATE', quantity: 2, eta: today, production_status: 'PENDING_SCHEDULE', confirmed_at: now, duration_min: 21 })))
   if (path === '/manager/schedule/config') return { working_hours: { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00', utc_offset_min: 420 }, eta_buffer_days: 2, lead_min: 30, slot_step_min: 15 }
   if (path === '/workshop/refunds') return { refunds: [], orphans: [] }
   if (/^\/manager\/(papers|pens|inks|compatibility|templates|styles|robots|technicians|pricing-config\/versions)$/.test(path)) return []
@@ -181,6 +198,8 @@ try {
   }
   await command('Page.enable'); await command('Runtime.enable')
   await command('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
+  // The export checks really download their fixture files: keep them out of the person's Downloads folder.
+  await command('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch })
   const asRole = (role) => command('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('aivhrs-auth',JSON.stringify({access:'test-only',refresh:'test-only'}));localStorage.setItem('aivhrs-user',JSON.stringify({id:4,name:'Manager Thử',role:'staff',apiRole:'${role}'}));if(!localStorage.getItem('aivhrs-lang'))localStorage.setItem('aivhrs-lang','en');` })
   let script = (await asRole('MANAGER')).identifier
   const evaluate = async (expression) => { const r = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value }
@@ -194,6 +213,50 @@ try {
   }
   const setInput = (selector, value) => evaluate(`(()=>{const i=document.querySelector(${JSON.stringify(selector)});const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,${JSON.stringify(value)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`)
 
+  // The order being booked is read over the schedule (owner 2026-12-08): "View details" on the title row, only once an
+  // order is open, opens a popup with what the customer sent and its paper, pen and ink; it follows the order that is open.
+  await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false })
+  await go('/staff/schedule', '.wk-list')
+  assert.equal(await evaluate(`!!document.querySelector('.sd-brief-open')`), false, 'No "View details" before an order is picked')
+  for (const [id, other] of [[201, 202], [202, 201]]) {
+    const want = { paper: catalogPapers.find((p) => p.id === toBook[id].paper), pen: catalogPens.find((p) => p.id === toBook[id].pen), ink: catalogInks[toBook[id].pen][0] }
+    const not = { paper: catalogPapers.find((p) => p.id === toBook[other].paper), pen: catalogPens.find((p) => p.id === toBook[other].pen), ink: catalogInks[toBook[other].pen][0] }
+    // Picked in the queue, as the Manager does: the page is not loaded again.
+    await wait(`!!document.querySelector('.wk-list a[href="/staff/schedule/${id}"]')`, `Order ${id} in the queue`)
+    await evaluate(`document.querySelector('.wk-list a[href="/staff/schedule/${id}"]').click()`)
+    await wait(`location.pathname==='/staff/schedule/${id}'`, `Order ${id} opened in place`)
+    assert.equal(await evaluate(`document.querySelectorAll('.sd-brief, .wk-order .wk-specs').length`), 0, `Details of order ${id} stay closed until asked for`)
+    await wait(`!!document.querySelector('.hd .staff-page-actions .sd-brief-open')`, `"View details" on the title row for ${id}`)
+    await evaluate(`document.querySelector('.sd-brief-open').click()`)
+    await wait(`document.querySelector('dialog.sd-brief[open] .wk-specs')?.innerText.includes(${JSON.stringify(want.ink.name)})`, `Popup of order ${id}`)
+    assert.equal(await evaluate(`document.querySelectorAll('dialog.sd-brief').length`), 1, `One popup for ${id}`)
+    assert.ok((await evaluate(`document.querySelector('.sd-brief-head h2').textContent`)).includes(`VHRS-B${id}`), `The popup names order ${id}`)
+    const specs = await evaluate(`document.querySelector('.sd-brief .wk-specs').innerText`)
+    const content = await evaluate(`document.querySelector('.sd-brief .wk-content').innerText`)
+    for (const v of [want.paper.name, `${want.paper.gsm} gsm`, want.paper.size, want.pen.name, `${Number(want.pen.stroke_width_mm)} mm`, want.ink.name]) assert.ok(specs.includes(v), `Order ${id} shows ${v}`)
+    for (const v of [not.paper.name, not.pen.name, not.ink.name]) assert.ok(!specs.includes(v), `Order ${id} does not show order ${other}'s ${v}`)
+    assert.ok(content.includes(toBook[id].text) && !content.includes(toBook[other].text), `Order ${id} shows its own words`)
+    assert.equal(await evaluate(`document.querySelector('.sd-brief .wk-link')?.getAttribute('href')`), `/staff/review/${id}`, 'The full order is one link away')
+    await shot(`schedule-order-${id}`)
+    // Closed with its button (the first order) or with Escape (the second).
+    if (id === 201) await evaluate(`document.querySelector('.sd-brief-x').click()`)
+    else await evaluate(`document.querySelector('dialog.sd-brief').dispatchEvent(new Event('cancel')),document.querySelector('dialog.sd-brief').close()`)
+    await wait(`!document.querySelector('dialog.sd-brief')`, `Popup of ${id} closed`)
+  }
+
+  // The queue has a search box (owner 2026-12-08): code or customer, every word typed, Vietnamese marks optional.
+  const typeSearch = async (v) => { await evaluate(`(()=>{const i=document.querySelector('.wk-list .sd-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(v)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`); await sleep(50) }
+  const listed = () => evaluate(`[...document.querySelectorAll('.wk-list a.wk-item b')].map((b)=>b.textContent)`)
+  await typeSearch('dang hoang')
+  assert.deepEqual(await listed(), ['VHRS-B202'], 'Customer found without the marks')
+  await typeSearch('b201')
+  assert.deepEqual(await listed(), ['VHRS-B201'], 'Order found by its code, any case')
+  await typeSearch('zzz')
+  assert.deepEqual(await listed(), [], 'Nothing matches')
+  assert.ok((await evaluate(`document.querySelector('.wk-list [role=status]')?.textContent||''`)).includes('zzz'), 'The list says nothing matches')
+  await evaluate(`document.querySelector('.wk-list .sd-search .ol-clear').click()`)
+  await wait(`document.querySelectorAll('.wk-list a.wk-item').length===2`, 'Clearing the search shows the whole queue')
+  await shot('schedule-search')
   const routes = [
     ['/staff', '.staff-kpis'],
     ['/staff/reports', '.mgr-table'],

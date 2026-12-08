@@ -1594,6 +1594,8 @@ Phần dưới là bản 0036 gốc; chỗ nào nói "loại giấy" thì nay hi
 
 **Chất lượng ảnh**
 - `quality_result` của ảnh gốc (trong `OrderOut.inputs[]`) thêm `issues: string[]`: lý do của cảnh báo, theo đúng các ngưỡng cũ. Giá trị: `BLURRY` (mờ), `TOO_DARK` (tối), `TOO_BRIGHT` (quá sáng / loá), `LOW_CONTRAST` (mực nhạt so với giấy), `NO_WRITING` (không tìm thấy nét chữ). Rỗng khi `is_quality_warning = false`.
+- (2026-12-08) `POST /workshop/orders/{id}/sketches` nhận thêm `base_version` (phiên bản đang mở trong trình sửa). Đơn OT-1: vùng của bản đó được giữ, nét vẽ thêm là `RESTORED`, nên đơn FAITHFUL vẫn chốt được. Không gửi (tải tệp, trang trắng) thì như cũ.
+- (2026-12-08) `quality_result.chars_min / chars_max / chars_estimate` của ảnh gốc được tính từ nét phục dựng, `method` = `stroke-length-v2` (hoặc `opencv-heuristic-v1` khi không dò được nét). Vẫn là ước lượng, hình dạng dữ liệu không đổi.
 - Ảnh phân tích trước ngày này không có `issues`: web coi là cảnh báo chung. Xoay hoặc cắt ảnh làm máy chủ phân tích lại và ghi `issues`.
 - Cảnh báo không chặn gửi đơn (BR-04, không đổi). Web hiện lý do và cách chụp lại ngay trên từng ảnh, và trong khung chat khi dùng trợ lý AI. Trợ lý cũng nhận `issues` trong `get_order`.
 

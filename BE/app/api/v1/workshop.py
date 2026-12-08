@@ -199,7 +199,7 @@ def generate_sketch(order_id: int, body: SketchGenerateIn, svc: Sketches) -> Ske
              summary="UC-25 Lưu quỹ đạo đã chỉnh sửa / vẽ tay thành phiên bản mới")
 def create_manual_sketch(order_id: int, body: SketchManualIn, svc: Sketches) -> SketchOut:
     row = svc.create_manual(order_id, body.trajectory, body.approach_note,
-                            body.suggested_complexity.value if body.suggested_complexity else None)
+                            body.suggested_complexity.value if body.suggested_complexity else None, body.base_version)
     return sketch_out(row, svc.preview_urls(row), None, svc)
 
 

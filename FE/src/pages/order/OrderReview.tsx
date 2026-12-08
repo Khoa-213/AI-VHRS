@@ -231,6 +231,7 @@ export default function OrderReview({ id }: { id: string | null }) {
               <div className="vh-stack" style={{ gap: 6 }}>
                 <span className="vh-label">{t('ov.sketch', { v: quotation.sketch.version })}</span>
                 {quotation.sketch.approachNote && <p className="or-copy">{quotation.sketch.approachNote}</p>}
+                {quotation.sketch.redrawnParts > 0 && <p className="or-copy">{t('ov.redrawn', { n: quotation.sketch.redrawnParts })}</p>}
                 {quotation.sketch.estimatedWritingSec !== null && (
                   <p className="or-copy">{t('ov.writingTime', { min: Math.max(1, Math.round(quotation.sketch.estimatedWritingSec / 60)) })}</p>
                 )}
