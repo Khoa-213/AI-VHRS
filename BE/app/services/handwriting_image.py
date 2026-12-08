@@ -1,7 +1,8 @@
 """Image quality check and character-count estimate for uploaded originals (FR-33, FR-10, UC-08).
 
 Classic computer vision only (OpenCV): no OCR and no ML model, so the count is an ESTIMATE meant
-for the instant price range (BR-08). The official quote is made by Staff after the sketch.
+for the instant price range (BR-08). The count comes from the traced strokes (`char_estimate`); the ink-blob count here only
+says whether there is writing at all, and stands in when the photo cannot be traced. The official quote is made by Staff after the sketch.
 The constants below are starting assumptions, NOT validated on a Vietnamese handwriting test set;
 they must be benchmarked (NFR-02 test set) and tuned before relying on the numbers.
 """
@@ -57,6 +58,7 @@ class ImageAnalysis:
     # caller's decision (OT-1 original, Admin setting `ot1_photo_gate`): see `as_quality_result(enforce=...)`.
     gate_issues: tuple[str, ...] = ()
     gate_signals: dict[str, float] = field(default_factory=dict)
+    chars_method: str = "opencv-heuristic-v1"          # how chars_* were counted
 
     def as_quality_result(self, *, enforce: bool = False) -> dict[str, Any]:
         d = asdict(self)
@@ -64,7 +66,7 @@ class ImageAnalysis:
         d["gate_issues"] = list(self.gate_issues)
         d["blocking"] = list(self.gate_issues) if enforce else []     # what stops the order (empty = usable)
         d["analysed"] = True
-        d["method"] = "opencv-heuristic-v1"
+        d["method"] = d.pop("chars_method")
         d["gate_method"] = "photo-gate-v1"
         return d
 
@@ -132,6 +134,8 @@ def _estimate_chars(gray: np.ndarray) -> tuple[int, int, int]:
 
 
 def analyze_image(data: bytes, *, rotation_deg: int = 0, crop_box: dict[str, Any] | None = None) -> ImageAnalysis:
+    from app.services import char_estimate               # here: the recovery it runs imports this module
+
     img = image_guard.decode(data, cv2.IMREAD_GRAYSCALE)
     if img is None:
         raise AppError(422, "INVALID_IMAGE", "Không đọc được ảnh. Vui lòng tải lại file jpg/png.")
@@ -160,10 +164,14 @@ def analyze_image(data: bytes, *, rotation_deg: int = 0, crop_box: dict[str, Any
         gate = ("NO_WRITING",)
     signals = {"short_side_px": short_side, "sharpness_norm": round(sharp_norm, 1), "direction_balance": round(direction, 3),
                "repeat_share": round(repeat, 3)}
+    method = "opencv-heuristic-v1"
+    traced = char_estimate.from_photo(data, rotation_deg=rotation_deg, crop_box=crop_box) if est else None
+    if traced:                                             # `issues` and `gate` above keep the limits they were measured with
+        (low, high, est), method = traced, char_estimate.METHOD
     return ImageAnalysis(width=int(img.shape[1]), height=int(img.shape[0]), sharpness=round(sharpness, 1),
                          brightness=round(brightness, 1), contrast=round(contrast, 1), warning=bool(issues),
                          chars_min=low, chars_max=high, chars_estimate=est, issues=issues, gate_issues=gate,
-                         gate_signals=signals)
+                         gate_signals=signals, chars_method=method)
 
 
 def _sharpness_at_pen_scale(gray: np.ndarray, contrast: float) -> float:

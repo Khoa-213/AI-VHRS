@@ -71,6 +71,8 @@ class SketchManualIn(BaseModel):
                                                    '"strokes":[{"kind":"manual","points":[[x_mm,y_mm],...]}]}]}')
     approach_note: str | None = Field(default=None, max_length=2000)
     suggested_complexity: ComplexityLevel | None = None
+    base_version: int | None = Field(default=None, ge=1, description=(
+        "The version opened in the editor. OT-1: its strokes keep their regions and new ones are marked RESTORED."))
 
 
 class SketchPatchIn(BaseModel):
