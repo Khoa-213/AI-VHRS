@@ -21,7 +21,10 @@ class ToolSetupCard extends ConsumerStatefulWidget {
   /// The `robot_agent` folder holding `agent.json`.
   final String dir;
   final int robotId;
-  const ToolSetupCard({super.key, required this.dir, required this.robotId});
+
+  /// Told after agent.json was written, so the Robot page can update its step status.
+  final VoidCallback? onSaved;
+  const ToolSetupCard({super.key, required this.dir, required this.robotId, this.onSaved});
 
   @override
   ConsumerState<ToolSetupCard> createState() => _ToolSetupCardState();
@@ -129,6 +132,7 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
     try {
       writeToolSetup(widget.dir, toolId: r.activeToolId, tcpOffsetMm: ruler, reading: r, orientationDeg: ori);
       setState(() => _now = readToolSetup(widget.dir));
+      widget.onSaved?.call();
       // after agent.json: the new TCP is what counts; a position the backend did not take out stays listed below (measured
       // before the TCP was saved), with a button to try again, and the agent refuses a job calibrated before it either way
       final failed = retire.isEmpty ? const <String>[] : await _retire(retire);
@@ -204,7 +208,7 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
             ],
           ),
           const SizedBox(height: 12),
-          Text(t('dk.tcp.help'), style: hint),
+          HelpToggle(t('dk.tcp.help'), style: hint),
           const SizedBox(height: 12),
           Text(
             t('dk.tcp.current', {'tool': _now.toolId ?? '—', 'len': mm(_now.tcpOffsetMm), 'ori': _now.orientationDeg == null ? '—' : _deg(_now.orientationDeg!)}),
