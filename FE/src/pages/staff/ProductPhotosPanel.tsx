@@ -10,7 +10,8 @@ import './staff-extras.css'
 export default function ProductPhotosPanel({ order }: { order: WorkOrder }) {
   const t = useT()
   const locale = useLocale()
-  const q = useAsync(() => orderProductPhotos(order.id), [order.id, order.status])
+  // The technician adds the photos while the order stays CONFIRMED: ask again during production.
+  const q = useAsync(() => orderProductPhotos(order.id), [order.id, order.status], order.status === 'CONFIRMED' ? 20000 : undefined)
   const [broken, setBroken] = useState<Set<number>>(new Set())
   const photos = q.data ?? []
   const reload = () => { setBroken(new Set()); void q.reload() }

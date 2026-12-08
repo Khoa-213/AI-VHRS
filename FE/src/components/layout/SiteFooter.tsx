@@ -8,8 +8,8 @@ import './site-footer.css'
 const CONTACT_EMAIL = 'Seventeengfa97@gmail.com'
 const CONTACT_PHONE = '0900 000 000'
 const YEAR = new Date().getFullYear()
-/** The methods checkout offers (VietQR is the main one) and the card brands behind the gateways. */
-const PAY_LOGOS = ['VietQR', 'VNPay', 'MoMo', 'VISA', 'Mastercard', 'JCB']
+/** The methods the workshop takes (owner 2026-12-08: VietQR, the main one, and MoMo only). */
+const PAY_LOGOS = ['VietQR', 'MoMo']
 
 /** Shared customer footer with contact details and useful links. */
 export default function SiteFooter({ framed = false }: { framed?: boolean }) {

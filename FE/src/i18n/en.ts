@@ -3158,7 +3158,7 @@ export const en = {
   "acct.p.savedShort": "Saved",
   "pay.testOnly": "Test environment only. Real payments use VietQR.",
   "ft.payment": "Payment",
-  "ft.paymentNote": "VietQR is the main method. VNPay and MoMo are for testing only.",
+  "ft.paymentNote": "VietQR is the main method. MoMo is for testing only.",
   "nt.bell": "Notifications",
   "nt.bellCount": "Notifications, {n} unread",
   "nt.title": "Notifications",
