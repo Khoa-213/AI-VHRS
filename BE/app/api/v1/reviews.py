@@ -131,6 +131,9 @@ class ShowcaseOut(BaseModel):
     order_type: OrderType | None
     sort_order: int
     created_at: datetime
+    sketch_url: str | None = Field(default=None, description=(
+        "Bài lấy từ đơn: ảnh phác thảo đã duyệt của đơn (vẽ từ chính các nét robot viết), hạn như `image_url`; "
+        "`image_url` là ảnh chụp QC (cận cảnh). Null với bài Staff tự tải lên hoặc đơn không có phác thảo."))
 
 
 class ShowcaseStaffOut(ShowcaseOut):
@@ -235,8 +238,9 @@ ShowSvc = Annotated[rv.ShowcaseService, Depends(_showcase_svc)]
 
 
 def _staff_out(svc: rv.ShowcaseService, rows: list) -> list[dict[str, Any]]:
-    urls = rv.sign_all(svc.storage, [r.image_url for r in rows], 600)
-    return [rv.showcase_out(r, urls, staff=True) for r in rows]
+    sketches = rv.sketch_paths(svc.session, rows)
+    urls = rv.sign_all(svc.storage, [r.image_url for r in rows] + list(sketches.values()), 600)
+    return [rv.showcase_out(r, urls, staff=True, sketches=sketches) for r in rows]
 
 
 @showcase_router.post("/upload-url", response_model=UploadOut, status_code=status.HTTP_201_CREATED, responses=_ERR,

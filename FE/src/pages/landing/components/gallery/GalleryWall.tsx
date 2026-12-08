@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { useT, useTn } from '../../../../i18n'
+import { useT } from '../../../../i18n'
 import { startGallery, useGallery, type GalleryPiece } from '../../../../services/gallery'
 import GalleryDetail from './GalleryDetail'
 import './gallery.css'
@@ -74,7 +74,6 @@ function geometry(width: number): Geometry {
 
 export default function GalleryWall() {
   const t = useT()
-  const tn = useTn()
   const root = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const { pieces, failed } = useGallery()
@@ -235,7 +234,6 @@ export default function GalleryWall() {
   }
 
   if (failed) return null
-  const nameOf = (p: GalleryPiece) => (p.source === 'sample' ? tn(p.title) : p.title)
   const lines = t('lp.gw.title').split('\n')
 
   return (
@@ -273,8 +271,7 @@ export default function GalleryWall() {
                   disabled={!p?.image}
                   tabIndex={repeat ? -1 : 0}
                   aria-hidden={repeat || undefined}
-                  aria-label={p ? t('lp.gw.frameAria', { name: nameOf(p) }) : undefined}
-                  style={{ background: p?.tone || undefined }}
+                  aria-label={p ? t('lp.gw.frameAria', { name: p.title }) : undefined}
                   onPointerEnter={() => p && setHot(i)}
                   onPointerLeave={() => setHot((v) => (v === i ? null : v))}
                   onFocus={() => p && setHot(i)}
@@ -287,7 +284,7 @@ export default function GalleryWall() {
                   // A placard under the picture, as in a museum: a stem from the card, its number, its name.
                   <span className="gw-label" aria-hidden="true">
                     <span className="gw-label-no">{String(c.index + 1).padStart(2, '0')}</span>
-                    <span className="gw-label-name">{nameOf(p)}</span>
+                    <span className="gw-label-name">{p.title}</span>
                   </span>
                 )}
               </div>

@@ -37,6 +37,7 @@ from app.models.account import Account
 from app.models.ops import JobStatus, ProductionJob, ProductPhoto, QcResult
 from app.models.order import Order, OrderStatus, OrderType
 from app.models.review import Review, ReviewPhoto, ShowcasePost
+from app.models.sketch import Sketch
 from app.repositories.orders import OrderRepository
 from app.services import audit, catalog_media, notifications
 from app.services.handwriting_image import sniff_mime
@@ -439,9 +440,22 @@ class ShowcaseService:
                      entity_id=post_id, old={"title": title}, ip=self.ip)
 
 
-def showcase_out(row: ShowcasePost, urls: dict[str, str], *, staff: bool) -> dict[str, Any]:
+def sketch_paths(session: Session, rows: list[ShowcasePost]) -> dict[int, str]:
+    """Order id -> storage path of the order's approved (final) sketch preview, for the posts made from an order. That
+    picture is drawn from the strokes the robot wrote; the home page hangs it and keeps the QC photo as the close-up."""
+    ids = {r.order_id for r in rows if r.order_id}
+    if not ids:
+        return {}
+    found = session.execute(select(Sketch.order_id, Sketch.preview_url)
+                            .where(Sketch.order_id.in_(ids), Sketch.is_final.is_(True), Sketch.preview_url.is_not(None)))
+    return {oid: path for oid, path in found}
+
+
+def showcase_out(row: ShowcasePost, urls: dict[str, str], *, staff: bool, sketches: dict[int, str] | None = None) -> dict[str, Any]:
+    sketch = (sketches or {}).get(row.order_id) if row.order_id else None
     out = {"id": row.id, "image_url": urls.get(row.image_url), "title": row.title, "description": row.description,
-           "order_type": row.order_type, "sort_order": row.sort_order, "created_at": row.created_at}
+           "order_type": row.order_type, "sort_order": row.sort_order, "created_at": row.created_at,
+           "sketch_url": urls.get(sketch) if sketch else None}
     if staff:
         out.update({"image_path": row.image_url, "is_visible": row.is_visible, "posted_by": row.posted_by,
                     "updated_at": row.updated_at, "order_id": row.order_id, "source_photo_id": row.source_photo_id})
@@ -457,8 +471,9 @@ def public_showcase(session: Session, storage: ObjectStorage | None, *, order_ty
         q = q.where(ShowcasePost.order_type == order_type)
     rows = list(session.scalars(q.order_by(ShowcasePost.sort_order, ShowcasePost.created_at.desc(), ShowcasePost.id.desc())
                                 .limit(limit)))
-    urls = sign_all(storage, [r.image_url for r in rows])
-    return [showcase_out(r, urls, staff=False) for r in rows if r.image_url in urls]
+    sketches = sketch_paths(session, rows)
+    urls = sign_all(storage, [r.image_url for r in rows] + list(sketches.values()))
+    return [showcase_out(r, urls, staff=False, sketches=sketches) for r in rows if r.image_url in urls]
 
 
 def hide_order_posts(session: Session, order_id: int) -> list[int]:

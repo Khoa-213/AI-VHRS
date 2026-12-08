@@ -95,6 +95,11 @@ def test_a_consented_order_photo_goes_on_the_home_page_and_leaves_when_the_custo
     assert copy[:4] == b"RIFF" and copy[8:12] == b"WEBP" and post["image_path"] != paths[0]
     shown = _public(client)[post["id"]]
     assert shown["title"] == "Thư tay viết bằng robot" and "order_id" not in shown and "source_photo_id" not in shown
+    # the home page hangs the order's approved sketch (drawn from the robot's strokes); the QC photo is the close-up
+    final = _sql("select preview_url from sketches where order_id=:o and is_final and preview_url is not null", o=oid)
+    assert final, "the written order has an approved sketch with a preview"
+    assert shown["sketch_url"] and shown["sketch_url"] != shown["image_url"]
+    assert next(p for p in client.get(S, headers=sh).json() if p["id"] == post["id"])["sketch_url"]
     assert next(c for c in _candidates(client, sh, oid) if c["photo_id"] == photos[0])["post_ids"] == [post["id"]]
     assert _sql("select (new_value->>'order_id')::bigint from audit_logs where action='SHOWCASE_CREATE' and entity_id=:p",
                 p=post["id"]) == oid

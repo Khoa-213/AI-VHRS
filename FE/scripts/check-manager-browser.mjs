@@ -279,7 +279,7 @@ try {
       await go(route, ready)
       assert.equal(await evaluate(`document.documentElement.getAttribute('data-theme')`), theme, 'Shared appearance preference')
       assert.ok(await evaluate(`!!document.querySelector('.staff-sidebar .staff-nav a.on[aria-current=page]')`), `Active sidebar item on ${route}`)
-      assert.equal(await evaluate(`document.querySelectorAll('.staff-sidebar .staff-nav a').length`), 11, 'Manager destinations in the sidebar')
+      assert.equal(await evaluate(`document.querySelectorAll('.staff-sidebar .staff-nav a').length`), 12, 'Manager destinations in the sidebar (Home page photos added 2026-12-08)')
       if (route !== '/staff') assert.equal(await evaluate(`document.querySelector('.staff-back')?.getAttribute('href')`), '/staff', `Back link on ${route}`)
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'), `No horizontal overflow: ${route} ${theme} ${lang} ${width}`)
       assert.equal(await evaluate(`/\\b(mgr|adm|err|os|js|rb|td)\\.[a-zA-Z]+\\.?[A-Za-z0-9_]*\\b/.test(document.querySelector('.ws-manager .main2').innerText.replace(/[\\w.-]+@[\\w.-]+/g,''))`), false, `No raw translation keys: ${route} ${lang}`)
@@ -516,7 +516,7 @@ try {
   }
   await go('/staff', '.ws-staff .hd h1')
   assert.equal(await evaluate(`!!document.querySelector('.ws-manager')`), false, 'Staff keeps the Staff frame')
-  assert.equal(await evaluate(`document.querySelectorAll('.staff-sidebar .staff-nav a').length`), 4, 'Staff keeps its four destinations')
+  assert.equal(await evaluate(`document.querySelectorAll('.staff-sidebar .staff-nav a').length`), 5, 'Staff keeps its five destinations')
 
   assert.deepEqual(errors, [])
   console.log('PASS: Manager in the Staff frame, 10 screens × light/dark × vi/ja/en × 1440/768/360 (no overflow, no raw keys, active sidebar item, back links, drawer); dashboard from /manager/dashboard; reports reload, translated 422, Excel/PDF export; robots ack, red close with note, job detail/compliance/events/quality, incident close, catalogue rules; reviews hide with reason and filters; Staff blocked from Manager screens. API fixtures only.')
