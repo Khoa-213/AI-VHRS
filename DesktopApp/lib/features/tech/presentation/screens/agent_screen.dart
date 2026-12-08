@@ -340,10 +340,12 @@ class AgentPasswordDialogState extends ConsumerState<AgentPasswordDialog> {
             Text(t('dk.agent.pw.wrong'), style: const TextStyle(color: AppColors.error)),
           ],
           const SizedBox(height: 12),
-          TextField(
+          // the shared field: it has the eye button that shows the password while typing
+          CustomTextField(
             controller: _c,
             obscureText: true,
             autofocus: true,
+            textInputAction: TextInputAction.done,
             onSubmitted: (v) => Navigator.of(context).pop(v),
           ),
         ],
