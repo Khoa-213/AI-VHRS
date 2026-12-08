@@ -3143,7 +3143,7 @@ export const vi: Record<Key, string> = {
   "acct.p.savedShort": "Đã lưu",
   "pay.testOnly": "Chỉ dùng trong môi trường thử nghiệm. Thanh toán thật dùng VietQR.",
   "ft.payment": "Thanh toán",
-  "ft.paymentNote": "VietQR là phương thức chính. VNPay và MoMo chỉ dùng để thử nghiệm.",
+  "ft.paymentNote": "VietQR là phương thức chính. MoMo chỉ dùng để thử nghiệm.",
   "nt.bell": "Thông báo",
   "nt.bellCount": "Thông báo, {n} chưa đọc",
   "nt.title": "Thông báo",

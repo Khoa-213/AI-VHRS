@@ -3142,7 +3142,7 @@ export const ja: Record<Key, string> = {
   "acct.p.savedShort": "保存しました",
   "pay.testOnly": "テスト環境専用です。実際のお支払いはVietQRをご利用ください。",
   "ft.payment": "お支払い",
-  "ft.paymentNote": "メインの支払い方法はVietQRです。VNPayとMoMoはテスト専用です。",
+  "ft.paymentNote": "メインの支払い方法はVietQRです。MoMoはテスト専用です。",
   "nt.bell": "通知",
   "nt.bellCount": "通知、未読{n}件",
   "nt.title": "通知",
