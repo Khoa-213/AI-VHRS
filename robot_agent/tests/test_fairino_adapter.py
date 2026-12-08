@@ -205,7 +205,9 @@ def test_movel_segment_limit_is_12_mm(seg, ok):
 
 @pytest.mark.parametrize("field,value,ok", [("linear_merge_tol_mm", 0.1, True), ("linear_merge_tol_mm", 0.11, False),
                                              ("linear_merge_tol_mm", -0.01, False), ("linear_settle_s", 0.02, True),
-                                             ("linear_settle_s", 0.01, False), ("linear_settle_s", 0.2, False)])
+                                             ("linear_settle_s", 0.01, False), ("linear_settle_s", 0.2, False),
+                                             ("linear_air_accel_mm_s2", 400.0, True), ("linear_air_accel_mm_s2", 500.1, False),
+                                             ("linear_air_accel_mm_s2", 99.0, False)])
 def test_movel_merge_tolerance_and_settle_time_have_bounds(field, value, ok):
     rpc = FakeRPC()
     robot = make(rpc, motion_method="movel", speed_cap_mm_s=40.0, linear_accel_mm_s2=100.0, **{field: value})

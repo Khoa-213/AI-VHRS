@@ -342,3 +342,27 @@ def test_align_refuses_only_a_joint_flip_and_reports_the_joints(arig):
         robot.align_to(np.array([310., 0., 40.]), Control())
     assert err.value.code == "JOINT_BRANCH_CHANGE" and err.value.details["max_delta_deg"] == 150 and wire.calls == []
     robot.disconnect()
+
+
+@pytest.mark.parametrize("kind,expected", [("travel", 300.0), ("retract", 300.0), ("write", 20.0), ("plunge", 20.0), ("", 20.0)])
+def test_air_acceleration_is_only_for_pen_up_moves(rig, kind, expected):
+    """Owner 2026-12-08: the retract and the pen-up travel may accelerate harder; the writing and the plunge onto the paper never do."""
+    import dataclasses
+    robot, rpc, wire, clock = rig
+    robot.cfg = dataclasses.replace(robot.cfg, linear_air_accel_mm_s2=300.0)
+    sent, real = [], robot._send_linear
+    robot._send_linear = lambda values: (sent.append(values[-2]), real(values))[1]
+    robot.move_kind = kind
+    start = np.array(rpc.tcp_pose[:3], float)
+    robot.execute(np.array([start, start + [3.0, 0, 0]]), np.array([10.0, 10.0]), Control(), lambda p, t: None)
+    assert sent == [expected]
+
+
+def test_without_an_air_acceleration_every_move_keeps_the_writing_one(rig):
+    robot, rpc, wire, clock = rig
+    sent, real = [], robot._send_linear
+    robot._send_linear = lambda values: (sent.append(values[-2]), real(values))[1]
+    robot.move_kind = "travel"
+    start = np.array(rpc.tcp_pose[:3], float)
+    robot.execute(np.array([start, start + [3.0, 0, 0]]), np.array([10.0, 10.0]), Control(), lambda p, t: None)
+    assert sent == [robot.cfg.linear_accel_mm_s2]
