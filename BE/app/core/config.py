@@ -109,6 +109,13 @@ class Settings(BaseSettings):
     ghn_shop_id: str | None = None
     # The pick-up address is the shop's own address registered with GHN (Developer Portal / `shop` API): nothing to set here.
     ghn_base_url: str = "https://dev-online-gateway.ghn.vn/shiip/public-api"
+
+    @field_validator("ghn_base_url", mode="before")
+    @classmethod
+    def _ghn_base_url(cls, v):
+        # A GHN_BASE_URL left blank on the host (Render, 2026-12-08) means "the default", not "no address": a blank one
+        # made every GHN call go to "/v3/..." and fail, so the address pickers and the quotes were down.
+        return v.strip() if isinstance(v, str) and v.strip() else "https://dev-online-gateway.ghn.vn/shiip/public-api"
     # ---- e-mail (alerts to staff). Without SMTP_HOST the console mailer only logs. Credentials belong in BE/.env, never in git.
     smtp_host: str | None = None
     smtp_port: int = 587

@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import queue
 import threading
 import time
 import uuid
@@ -285,6 +286,8 @@ class JobRunner:
         self.info = None
         self.run_id = ""
         self._stop_lock = threading.Lock()
+        self._bg: queue.Queue = queue.Queue()        # PROGRESS events waiting to be sent to the backend, in order
+        self._bg_thread: threading.Thread | None = None
 
     # ---- helpers
     def _emit(self, **kw: Any) -> None:
@@ -296,12 +299,46 @@ class JobRunner:
     def _event(self, kind: str, **payload: Any) -> None:
         if self.log:
             self.log.write("event", type=kind, **payload)
-        if self.bridge is not None:
+        if self.bridge is None:
+            return
+        job_id = self.snap.job_id
+        if kind == "PROGRESS":
+            # owner 2026-12-08, less time between strokes: the arm used to stand still above the paper for the whole round trip
+            # to the backend after EVERY stroke (median 0.14 s, 26 s of a 152-stroke job). What is on the paper is already in
+            # progress.json before the next stroke; the backend only shows it, so it is sent from a thread, in the same order.
+            self._bg.put((job_id, kind, payload))
+            if self._bg_thread is None or not self._bg_thread.is_alive():
+                self._bg_thread = threading.Thread(target=self._send_queued, daemon=True)
+                self._bg_thread.start()
+            return
+        self._drain_events()                               # a pause, a stop or a fault never overtakes the progress before it
+        self._send_event(job_id, kind, payload)
+
+    def _send_event(self, job_id: Any, kind: str, payload: dict[str, Any]) -> None:
+        try:
+            self.bridge.event(job_id, kind, **payload)
+        except Exception as exc:                           # the run must not depend on the network
+            if self.log:
+                self.log.write("bridge_error", type=kind, error=str(exc))
+
+    def _send_queued(self) -> None:
+        while True:
+            job_id, kind, payload = self._bg.get()
             try:
-                self.bridge.event(self.snap.job_id, kind, **payload)
-            except Exception as exc:                       # the run must not depend on the network
-                if self.log:
-                    self.log.write("bridge_error", type=kind, error=str(exc))
+                self._send_event(job_id, kind, payload)
+            finally:
+                self._bg.task_done()
+
+    def _drain_events(self, timeout_s: float = 5.0) -> None:
+        """Wait (bounded) until every queued PROGRESS event has been sent. Only called with the arm already stopped or paused,
+        or after the run's last move."""
+        end = time.monotonic() + timeout_s
+        with self._bg.all_tasks_done:
+            while self._bg.unfinished_tasks:
+                left = end - time.monotonic()
+                if left <= 0:
+                    break
+                self._bg.all_tasks_done.wait(left)
 
     # ---- stop / pause controls (called from the viewer or CLI threads)
     def pause(self) -> None:
@@ -564,6 +601,7 @@ class JobRunner:
                 raise
             finally:
                 self.ops.stop_heartbeat()
+                self._drain_events()                              # the last strokes' progress reaches the backend before the run is closed
             result.duration_s = round(time.monotonic() - t0, 2)
             tm = self._times
             result.writing_s, result.pen_up_s = round(tm["writing_s"], 2), round(tm["pen_up_s"], 2)
