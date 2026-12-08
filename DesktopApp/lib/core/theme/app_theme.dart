@@ -280,11 +280,14 @@ class AppTheme {
         side: BorderSide(color: border),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         shape: pill,
+        checkmarkColor: onAccent,
+        // A chosen chip is filled with the accent: its words take the colour that reads on it.
         labelStyle: TextStyle(
           fontFamily: fontFamily,
           fontSize: 13,
           fontWeight: FontWeight.w500,
-          color: textPrimary,
+          color: WidgetStateColor.resolveWith(
+              (s) => s.contains(WidgetState.selected) ? onAccent : textPrimary),
         ),
       ),
       sliderTheme: SliderThemeData(
