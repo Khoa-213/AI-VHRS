@@ -1,0 +1,23 @@
+@startuml
+!include style.iuml
+title Figure 11. production_status
+[*] --> NOT_STARTED
+NOT_STARTED --> PENDING_SCHEDULE : deposit paid [BR-10, BR-17]
+PENDING_SCHEDULE --> SCHEDULED : schedule job [robot available (BR-18)]
+SCHEDULED --> PENDING_SCHEDULE : unschedule [BR-18]
+SCHEDULED --> PREPARING : prepare robot [BR-19]
+PREPARING --> WRITING : start run [calibrated, simulation passed (BR-19)]
+WRITING --> PAUSED : pause
+PAUSED --> WRITING : resume
+WRITING --> WRITTEN : run finished
+WRITING --> FAILED : fault or E-Stop [BR-20]
+PREPARING --> FAILED : incident
+PAUSED --> FAILED : incident
+FAILED --> PENDING_SCHEDULE : reschedule
+WRITTEN --> PHOTO_UPLOADED : photos uploaded [2 photos, QC passed (BR-21)]
+WRITTEN --> REWRITE_REQUIRED : needs rewrite
+PHOTO_UPLOADED --> FINISHED : product accepted [BR-13]
+PHOTO_UPLOADED --> REWRITE_REQUIRED : rewrite [free rewrite left (BR-13)]
+REWRITE_REQUIRED --> PENDING_SCHEDULE : reschedule [BR-18]
+FINISHED --> [*]
+@enduml

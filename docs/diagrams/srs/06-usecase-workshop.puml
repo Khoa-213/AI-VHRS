@@ -1,0 +1,37 @@
+@startuml
+!include style.iuml
+left to right direction
+title Figure 6
+actor "Staff" as Staff
+actor "Manager" as Manager
+actor "Payment gateway" as Paymentgateway <<external system>>
+actor "Carrier" as Carrier <<external system>>
+actor "Email service" as Emailservice <<external system>>
+rectangle "AI-VHRS" {
+  usecase "UC-24\nReview order" as UC24
+  usecase "UC-25\nPrepare sketch" as UC25
+  usecase "UC-26\nCreate quotation" as UC26
+  usecase "UC-27\nMessage customer" as UC27
+  usecase "UC-28\nConfirm payment and refund" as UC28
+  usecase "UC-29\nArrange delivery" as UC29
+  usecase "UC-30\nUpdate ETA" as UC30
+  usecase "UC-47\nAssign Staff" as UC47
+  usecase "UC-41\nSchedule production" as UC41
+  usecase "UC-44\nConfigure pricing and approve price changes" as UC44
+}
+Staff -- UC24
+Staff -- UC25
+Staff -- UC26
+Staff -- UC27
+Staff -- UC28
+Staff -- UC29
+Staff -- UC30
+Manager -- UC47
+Manager -- UC41
+Manager -- UC44
+Manager -- UC27
+Paymentgateway -- UC28
+Carrier -- UC29
+Emailservice -- UC24
+Emailservice -- UC26
+@enduml

@@ -1,0 +1,27 @@
+@startuml
+!include style.iuml
+left to right direction
+title Figure 8
+actor "Technical Staff" as TechnicalStaff
+actor "Fairino FR3 robot" as FairinoFRrobot <<external system>>
+rectangle "AI-VHRS" {
+  usecase "UC-31\nView assigned jobs" as UC31
+  usecase "UC-32\nDownload job" as UC32
+  usecase "UC-33\nPrepare and calibrate robot" as UC33
+  usecase "UC-34\nSimulate job" as UC34
+  usecase "UC-35\nExecute writing" as UC35
+  usecase "UC-38\nUpload product photos and QC" as UC38
+  usecase "UC-36\nMonitor and stop writing" as UC36
+  usecase "UC-37\nReport incident" as UC37
+}
+TechnicalStaff -- UC31
+TechnicalStaff -- UC32
+TechnicalStaff -- UC33
+TechnicalStaff -- UC34
+TechnicalStaff -- UC35
+TechnicalStaff -- UC38
+FairinoFRrobot -- UC33
+FairinoFRrobot -- UC35
+UC36 ..> UC35 : <<extend>>
+UC37 ..> UC35 : <<extend>>
+@enduml

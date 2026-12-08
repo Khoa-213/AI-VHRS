@@ -1,0 +1,30 @@
+@startuml
+!include style.iuml
+title Figure 10. Order.order_status
+[*] --> DRAFT
+DRAFT --> SUBMITTED : submit [complete (BR-07)]
+SUBMITTED --> ACCEPTED : accept
+SUBMITTED --> REJECTED : reject [not acceptable (BR-04, BR-23)]
+SUBMITTED --> NEED_INFO : ask for information
+NEED_INFO --> SUBMITTED : provide information
+ACCEPTED --> QUOTED : send quotation [policy accepted (BR-22, BR-25)]
+QUOTED --> ACCEPTED : request change
+ACCEPTED --> AWAITING_PRIVACY : send quotation [policy not accepted (BR-25)]
+AWAITING_PRIVACY --> QUOTED : accept policy
+QUOTED --> AWAITING_DEPOSIT : approve quotation [within 7 days (BR-08)]
+AWAITING_DEPOSIT --> CONFIRMED : deposit paid [within 3 days (BR-10)]
+CONFIRMED --> AWAITING_ACCEPTANCE : photos uploaded [2 photos, QC passed (BR-17, BR-21)]
+AWAITING_ACCEPTANCE --> CONFIRMED : ask for rewrite [first rewrite (BR-13)]
+AWAITING_ACCEPTANCE --> AWAITING_FINAL_PAYMENT : accept, or time out [7 days (BR-13)]
+AWAITING_FINAL_PAYMENT --> READY_TO_DELIVER : balance paid [BR-11]
+READY_TO_DELIVER --> DELIVERING : create shipment [fully paid (BR-12, BR-17)]
+DELIVERING --> READY_TO_DELIVER : delivery failed
+DELIVERING --> COMPLETED : delivered
+READY_TO_DELIVER --> COMPLETED : hand over [pickup, fully paid (BR-17)]
+CONFIRMED --> CANCELLED : cancel [writing not started (BR-14, BR-16)]
+AWAITING_DEPOSIT --> CANCELLED : time out [deposit not paid in 3 days (BR-10)]
+READY_TO_DELIVER --> CANCELLED : close order
+REJECTED --> [*]
+CANCELLED --> [*]
+COMPLETED --> [*]
+@enduml

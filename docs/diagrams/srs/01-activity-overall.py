@@ -1,0 +1,57 @@
+"""Source of Figure 1 (overall business flow). Run: python3 01-activity-overall.py"""
+from swim import render
+lanes = ['Customer', 'System', 'Staff', 'Manager', 'Technical Staff']
+C, Y, S, M, T = range(5)
+N = {
+ 's0': ('start', C, 0, 0, ''),
+ 'mA': ('merge', C, 0, 0.6, ''),
+ 'a1': ('action', C, 0, 1, 'Create and submit order: type, input, materials'),
+ 'd1': ('decision', Y, 0, 2, 'Order valid? (BR-04, BR-07)'),
+ 'y1': ('action', Y, 0, 3, 'Set SUBMITTED, notify Staff'),
+ 'c1': ('action', C, 0, 4, 'Provide extra information'),
+ 's1': ('decision', S, 0, 4, 'Order acceptable? (BR-04, BR-23)'),
+ 'er': ('end', M, -0.3, 4, 'Rejected'),
+ 'mS': ('merge', S, 0, 5, ''),
+ 's2': ('action', S, 0, 5.9, 'AI sketch, create quote'),
+ 'd2': ('decision', S, 0, 7, 'Change above 15%? (BR-09)'),
+ 'm1': ('action', M, 0, 7, 'Review the change'),
+ 'dm': ('decision', M, 0, 8.1, 'Manager decision (BR-09)'),
+ 'mS3': ('merge', S, 0, 8.1, ''),
+ 's3': ('action', S, 0, 9.3, 'Send quotation'),
+ 'c2': ('action', C, 0, 10.3, 'Accept privacy policy, review quote'),
+ 'd3': ('decision', C, 0, 11.3, 'Customer decision (BR-08)'),
+ 'a3': ('action', C, 0, 12.5, 'Pay deposit'),
+ 'd4': ('decision', Y, 0, 12.5, 'Deposit paid in time? (BR-10)'),
+ 'ex': ('end', S, 0, 12.5, 'Order CANCELLED'),
+ 'y2': ('action', Y, 0, 13.6, 'Set CONFIRMED, compute ETA'),
+ 'mM': ('merge', M, 0, 13.6, ''),
+ 'm2': ('action', M, 0, 15.2, 'Schedule job'),
+ 't1': ('action', T, 0, 16.2, 'Run job, photos and QC'),
+ 'd5': ('decision', C, 0, 17.2, 'Customer accepts? (BR-13)'),
+ 'c3': ('action', C, 0, 18.4, 'Pay balance and shipping'),
+ 's4': ('action', S, 0, 19.4, 'Ship or hand over'),
+ 'e1': ('end', S, 0, 20.4, 'COMPLETED'),
+}
+E = [
+ ('s0','mA',''), ('mA','a1',''), ('a1','d1',''), ('d1','y1','[valid]'),
+ ('d1','mA','[not valid]', [(C,1.05,2),(C,1.05,0.6)]),
+ ('y1','s1',''),
+ ('s1','c1','[needs information]'),
+ ('c1','mA','', [(C,-1.05,4),(C,-1.05,0.6)]),
+ ('s1','er','[rejected]'),
+ ('s1','mS','[accepted]'),
+ ('mS','s2',''), ('s2','d2',''),
+ ('d2','m1','[above 15%]'), ('m1','dm',''),
+ ('dm','mS','[change rejected]', [(M,1.05,8.1),(M,1.05,5)]),
+ ('d2','mS3','[15% or less]'), ('dm','mS3','[change approved]'),
+ ('mS3','s3',''),
+ ('s3','c2',''), ('c2','d3',''),
+ ('d3','mS','[asks for change]', [(Y,1.05,11.3),(Y,1.05,5)]),
+ ('d3','a3','[approves]'), ('a3','d4',''),
+ ('d4','ex','[not paid in 3 days]'), ('d4','y2','[paid in time]'),
+ ('y2','mM',''), ('mM','m2',''), ('m2','t1',''), ('t1','d5',''),
+ ('d5','mM','[asks for rewrite]', [(S,1.05,17.2),(S,1.05,13.6)]),
+ ('d5','c3','[accepts or 7 days pass]'), ('c3','s4',''), ('s4','e1',''),
+]
+if __name__ == '__main__':
+    render('01-activity-overall.png', lanes, N, E, rows=21, rowh=0.86)

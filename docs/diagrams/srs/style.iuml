@@ -1,0 +1,3 @@
+' Shared PlantUML style: font and colours only.
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11

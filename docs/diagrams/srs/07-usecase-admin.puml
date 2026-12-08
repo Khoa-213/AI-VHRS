@@ -1,0 +1,25 @@
+@startuml
+!include style.iuml
+left to right direction
+title Figure 7
+actor "Manager" as Manager
+actor "Admin" as Admin
+rectangle "AI-VHRS" {
+  usecase "UC-40\nManage robots" as UC40
+  usecase "UC-42\nManage materials and compatibility" as UC42
+  usecase "UC-43\nManage templates and styles" as UC43
+  usecase "UC-45\nView dashboard and reports" as UC45
+  usecase "UC-48\nManage accounts and roles" as UC48
+  usecase "UC-49\nConfigure integrations" as UC49
+  usecase "UC-50\nSet system parameters" as UC50
+  usecase "UC-51\nView audit log" as UC51
+}
+Manager -- UC40
+Manager -- UC42
+Manager -- UC43
+Manager -- UC45
+Admin -- UC48
+Admin -- UC49
+Admin -- UC50
+Admin -- UC51
+@enduml

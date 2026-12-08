@@ -1,0 +1,24 @@
+@startuml
+!include style.iuml
+title Figure 12. Desktop app
+state "UI-29 Technician sign-in" as UI29
+state "UI-30 Overview" as UI30
+state "UI-31 Job list" as UI31
+state "UI-32 Job detail and download" as UI32
+state "UI-33 Run, monitor and stop" as UI33
+state "UI-34 Photos and QC" as UI34
+state "UI-35 Robot station" as UI35
+state "UI-36 Robot history" as UI36
+state "UI-37 Settings" as UI37
+[*] --> UI29 : open application
+UI29 --> UI30 : signed in [Technical Staff]
+UI30 --> UI31 : jobs
+UI31 --> UI32 : open job
+UI32 --> UI33 : prepare and run
+UI33 --> UI32 : finished or stopped
+UI32 --> UI34 : add photos [job WRITTEN]
+UI30 --> UI35 : robot
+UI30 --> UI36 : history
+UI30 --> UI37 : settings
+UI34 --> UI31 : done
+@enduml

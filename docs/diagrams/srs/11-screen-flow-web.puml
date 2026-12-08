@@ -1,0 +1,64 @@
+@startuml
+!include style.iuml
+title Figure 11. Website
+state "UI-01 Home and services" as UI01
+state "UI-02 Sign in or register" as UI02 <<dialog>>
+state "UI-03 Reset password" as UI03
+state "UI-04 Create order" as UI04
+state "UI-05 Draw canvas" as UI05
+state "UI-06 Order review and submit" as UI06
+state "UI-07 Privacy policy" as UI07 <<dialog>>
+state "UI-08 Deposit payment" as UI08
+state "UI-09 Payment result" as UI09
+state "UI-10 Delivery options" as UI10
+state "UI-11 Final payment" as UI11
+state "UI-12 My account" as UI12
+state "UI-13 Staff dashboard" as UI13
+state "UI-14 Order review workbench" as UI14
+state "UI-15 Fulfillment workbench" as UI15
+state "UI-16 Refunds" as UI16
+state "UI-17 Manager dashboard" as UI17
+state "UI-18 Production schedule" as UI18
+state "UI-19 Robots" as UI19
+state "UI-20 Catalog" as UI20
+state "UI-21 Pricing" as UI21
+state "UI-22 Approvals" as UI22
+state "UI-23 Reports" as UI23
+state "UI-28 Customer reviews" as UI28
+state "UI-24 Admin dashboard" as UI24
+state "UI-25 Accounts" as UI25
+state "UI-26 Audit log" as UI26
+state "UI-27 System settings" as UI27
+[*] --> UI01 : open application
+UI01 --> UI02 : sign in [guest]
+UI01 --> UI04 : create order
+UI02 --> UI03 : forgot password
+UI04 --> UI05 : draw
+UI05 --> UI04 : done
+UI04 --> UI06 : continue
+UI06 --> UI07 : read policy
+UI07 --> UI06 : accept
+UI06 --> UI12 : submit
+UI12 --> UI06 : open quotation
+UI06 --> UI08 : approve quotation
+UI09 --> UI12 : back to orders
+UI12 --> UI10 : pay balance
+UI10 --> UI11 : continue
+UI02 --> UI13 : [Staff]
+UI02 --> UI17 : [Manager]
+UI02 --> UI24 : [Admin]
+UI13 --> UI14 : open order
+UI13 --> UI15 : open fulfillment
+UI13 --> UI16 : refunds
+UI17 --> UI14 : open order [read only]
+UI17 --> UI18 : schedule
+UI17 --> UI19 : robots
+UI17 --> UI20 : catalog
+UI17 --> UI21 : pricing
+UI17 --> UI22 : approvals
+UI17 --> UI23 : reports
+UI17 --> UI28 : reviews
+UI24 --> UI25 : accounts
+UI24 --> UI26 : audit log
+UI24 --> UI27 : settings
+@enduml
