@@ -17,9 +17,10 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import unicodedata
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -50,6 +51,9 @@ class Advice:
     readable: bool | None = None
     transcript: str = ""
     source: str = "manual"                  # "vlm" when it came from the model
+    # where each line of writing lies, as (x0, y0, x1, y1) in fractions of the photo the model saw; empty = not asked
+    # or not answered. Only used to drop straight strokes outside every line (recovery_v2.TEXT_LINES)
+    text_lines: tuple[tuple[float, float, float, float], ...] = ()
 
     @property
     def coloured_paper(self) -> bool:
@@ -63,7 +67,7 @@ class Advice:
         """For the engine record: the answers and how many accents the transcript holds, never the customer's words."""
         return {"source": self.source, "paper_style": self.paper_style, "blur_level": self.blur_level,
                 "has_ruled_lines": self.has_ruled_lines, "readable": self.readable,
-                "expected_marks": expected_marks(self.transcript)}
+                "expected_marks": expected_marks(self.transcript), "text_lines": len(self.text_lines)}
 
 
 def parse(answer: object) -> Advice | None:
@@ -120,10 +124,60 @@ def advise(bgr: np.ndarray) -> Advice | None:
                                      headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=settings.ot1_advisor_timeout_seconds) as resp:   # noqa: S310 (scheme checked)
             data = json.loads(resp.read(2_000_000).decode("utf-8"))
-        return parse(data["message"]["content"])
+        advice = parse(data["message"]["content"])
+        if advice is not None and settings.ot1_advisor_boxes:
+            advice = replace(advice, text_lines=_text_lines(bgr, url, settings))
+        return advice
     except Exception as exc:                                # not running, timeout, another answer: go on without advice
         log.warning("OT-1 advisor gave no advice: %s", type(exc).__name__)
         return None
+
+
+LINES_PROMPT = ('Outline the position of each line of handwritten text and output all the coordinates in JSON format: '
+                '[{"bbox_2d":[x1,y1,x2,y2],"label":"the text"}].')
+LINES_SIDE = 1344         # the photo for that question: sides are multiples of 28, the model's own grid, so that the
+LINES_GRID = 28           # pixel coordinates it answers in are those of the picture sent
+LINES_MAX = 200
+_BOX = re.compile(r'"bbox_2d"\s*:\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]')
+
+
+def parse_lines(answer: str, width: int, height: int) -> tuple[tuple[float, float, float, float], ...]:
+    """The boxes of the model's answer, as fractions of the picture it saw. A box off the picture, empty, or covering
+    most of the page (the small model's "one box for everything") is dropped."""
+    out = []
+    for m in list(_BOX.finditer(answer or ""))[:LINES_MAX]:
+        x0, y0, x1, y1 = (float(v) for v in m.groups())
+        x0, x1 = sorted((min(max(x0, 0.0), width) / width, min(max(x1, 0.0), width) / width))
+        y0, y1 = sorted((min(max(y0, 0.0), height) / height, min(max(y1, 0.0), height) / height))
+        if x1 - x0 < 0.005 or y1 - y0 < 0.003 or (x1 - x0) * (y1 - y0) > 0.4:
+            continue
+        out.append((round(x0, 4), round(y0, 4), round(x1, 4), round(y1, 4)))
+    return tuple(out)
+
+
+def _text_lines(bgr: np.ndarray, url: str, settings) -> tuple[tuple[float, float, float, float], ...]:
+    """Second question: where the lines of writing are. () on any failure: recovery then drops nothing."""
+    try:
+        h, w = bgr.shape[:2]
+        scale = min(1.0, LINES_SIDE / float(max(h, w)))
+        gw = max(LINES_GRID, int(round(w * scale / LINES_GRID)) * LINES_GRID)
+        gh = max(LINES_GRID, int(round(h * scale / LINES_GRID)) * LINES_GRID)
+        ok, buf = cv2.imencode(".jpg", cv2.resize(bgr, (gw, gh), interpolation=cv2.INTER_AREA),
+                               [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            return ()
+        payload = {"model": settings.ot1_advisor_model, "stream": False,
+                   "options": {"temperature": 0.0, "num_ctx": 8192, "num_predict": 3000},
+                   "messages": [{"role": "user", "content": LINES_PROMPT,
+                                 "images": [base64.b64encode(buf.tobytes()).decode("ascii")]}]}
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=settings.ot1_advisor_timeout_seconds) as resp:   # noqa: S310 (scheme checked)
+            data = json.loads(resp.read(2_000_000).decode("utf-8"))
+        return parse_lines(data["message"]["content"], gw, gh)
+    except Exception as exc:
+        log.warning("OT-1 advisor gave no text lines: %s", type(exc).__name__)
+        return ()
 
 
 _MARKS = {0x0300, 0x0301, 0x0303, 0x0309, 0x0323,           # huyền, sắc, ngã, hỏi, nặng

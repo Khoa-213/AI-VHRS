@@ -54,6 +54,9 @@ DOT_DARK = 0.75          # ... but a round piece (at most DOT_ROUND times longer
 DOT_ROUND = 1.6          # pixels or more) whose darkest pixel reaches this share of the pen's darkness is a written dot
 DOT_MIN_PX = 4
 DOT_LINE = 0.65          # ... on a page whose ruling, at its dark end, is under this share of the pen's darkness
+STRAY_CURVE = True        # the curved ends of found lines, by lightness and thinness (see remove_ruling)
+STRAY_CURVE_DEG = 20.0    # ... within this many degrees of the lines' direction
+STRAY_CURVE_SAG = 0.12    # ... sagging by at most this share of its length
 STRAY_RUN = 0.5          # a straight run of ink this share of a line's least length, that light, is ruling too
 LINE_ON = 0.9            # "along a line": this share of the piece on the continuation of found lines
 CROSS_PENS = 8.0         # ... or a small piece (at most this many pens across) where a found row and column cross: the '+'
@@ -365,5 +368,38 @@ def remove_ruling(ink: np.ndarray, flat: np.ndarray) -> tuple[np.ndarray, Ruling
                     stretch = _halo(stretch, horizontal, pen) & rest & ((dark < floor).astype(np.uint8) * 255)
                     extra |= stretch
                     rest = rest & ~stretch
+    if STRAY_CURVE and rest.any() and ((hb | vb) & ~bridge).any():
+        # the CURVED ends of the lines (a notebook page bending into its spine, 2026-12-09: the straight middle of every
+        # line was found, its bent left end and the fanned lines at the top were not, and came out as strokes). With a
+        # ruling clearly lighter than the pen: ink that is light like the ruling, away from the dark core of any pen
+        # stroke (a stroke's own rim is light too), in a thin piece at least a short line long and lying within
+        # STRAY_CURVE_DEG of the lines' direction
+        gone = ((hb | vb) & ~bridge) > 0
+        # the pen's darkness from the dark end of what is left: here the lines still in it pull the median down
+        line_dark, pen_dark = float(np.median(dark[gone])), float(np.percentile(dark[rest > 0], 75))
+        if pen_dark - line_dark > LIGHT_LINE:
+            cut = line_dark + LIGHT_SPLIT * (pen_dark - line_dark)
+            core = ((rest > 0) & (dark >= cut)).astype(np.uint8) * 255
+            cand = rest & ~cv2.dilate(core, np.ones((5, 5), np.uint8))
+            cand = cv2.morphologyEx(cand, cv2.MORPH_CLOSE, np.ones((3, GAP_PX), np.uint8)) & rest
+            n3, lab3, st3, _ = cv2.connectedComponentsWithStats(cand, connectivity=8)
+            limit = max(4.0, MAX_THICK_PENS * pen) + 2
+            drop3 = np.zeros(n3, bool)
+            for i in range(1, n3):
+                if max(st3[i, cv2.CC_STAT_WIDTH], st3[i, cv2.CC_STAT_HEIGHT]) < MIN_RUN_PX:
+                    continue
+                ys, xs = np.nonzero(lab3[st3[i, 1]:st3[i, 1] + st3[i, 3], st3[i, 0]:st3[i, 0] + st3[i, 2]] == i)
+                (_, _), (rw, rh), ra = cv2.minAreaRect(np.column_stack([xs, ys]).astype(np.float32))
+                long_, short = max(rw, rh), min(rw, rh)
+                tilt = (ra if rw >= rh else ra + 90.0) % 180.0          # of the long side, 0 = horizontal
+                off_h = min(abs(tilt - base) % 180.0, 180.0 - abs(tilt - base) % 180.0)
+                along = off_h <= STRAY_CURVE_DEG or (nv and abs(off_h - 90.0) <= STRAY_CURVE_DEG)
+                drop3[i] = along and long_ >= MIN_RUN_PX and short <= max(limit, STRAY_CURVE_SAG * long_) \
+                    and len(xs) <= limit * long_
+            if drop3.any():
+                curve = (drop3[lab3] * 255).astype(np.uint8)
+                curve = cv2.dilate(curve, np.ones((5, 5), np.uint8)) & rest & ~core     # with its rim, never pen-dark ink
+                extra |= curve
+                rest = rest & ~curve
     removed = ((hb | vb) & ~bridge) | extra
     return rest | bridge, Ruling(removed, bridge, nh, nv, base)
