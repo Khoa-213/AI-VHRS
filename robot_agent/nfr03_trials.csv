@@ -1,0 +1,3 @@
+trial,log,video_stop_s,pen_lifted,note
+1,runs/job6390/run-20261208-215411-j6390-96aa41.jsonl,0.033,no,"E-Stop khi đang viết nét 4; video 60 fps xem chậm 1/8: robot dừng cùng lúc nhấn nút, ghi cận trên 2 khung (<= 0,033 s)"
+2,runs/job6390/run-20261208-222635-j6390-7d3d5b.jsonl,0.033,no,"E-Stop khi đang viết nét 0; video 60 fps xem chậm 1/8: robot dừng cùng lúc nhấn nút, ghi cận trên 2 khung (<= 0,033 s)"
