@@ -177,15 +177,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   // ---------- saving: one queue, so changes reach the server in the order they were made ----------
 
-  const { enqueue: enqueueNow, idle, pending } = useSaveQueue()
   // A save waits for the drawing of the sketch under way: the backend keeps the order locked for all of it (over a minute
   // for a restoration) and would refuse the save after 20 s (409 RESOURCE_BUSY), which left the next steps stuck.
-  const enqueue = useCallback(function <T>(job: () => PromiseLike<T>): PromiseLike<T> {
-    return enqueueNow(async () => {
-      await sketchDrawn(orderRef.current?.id)
-      return job()
-    })
-  }, [enqueueNow])
+  const { enqueue, idle, pending } = useSaveQueue(() => sketchDrawn(orderRef.current?.id))
   const creating = useRef<PromiseLike<Order> | null>(null)
   const loaded = useRef(false)
   const lastSaved = useRef<string>('')
