@@ -901,10 +901,12 @@ class _ResultDonut extends ConsumerWidget {
         children: [
           _Head(t('dk.ch.result'), sub: t('dk.ch.period', {'n': data.days})),
           Expanded(
-            child: Row(
+            child: LayoutBuilder(
+              // the ring stays under ~42% of the width so the legend keeps room for its labels
+              builder: (context, c) => Row(
               children: [
-                AspectRatio(
-                  aspectRatio: 1,
+                SizedBox.square(
+                  dimension: math.min(c.maxHeight, c.maxWidth * 0.42),
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -938,7 +940,15 @@ class _ResultDonut extends ConsumerWidget {
                                 decoration: BoxDecoration(color: g.color, borderRadius: BorderRadius.circular(5)),
                               ),
                               const SizedBox(width: 10),
-                              Expanded(child: Text(t(g.key), style: const TextStyle(fontSize: 13))),
+                              Expanded(
+                                child: Text(
+                                  t(g.key),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
                               MonoText('$v', size: 13, weight: FontWeight.w500, color: AppColors.textSecondary),
                               const SizedBox(width: 12),
                               SizedBox(
@@ -956,6 +966,7 @@ class _ResultDonut extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ],
@@ -1202,12 +1213,16 @@ class _Gauge extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 10),
-      Text(
-        label,
-        textAlign: TextAlign.center,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+      // two lines kept for every label, so a label that wraps does not make its ring smaller than the others
+      SizedBox(
+        height: 34,
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, height: 1.35),
+        ),
       ),
       const SizedBox(height: 2),
       Text(of, style: const TextStyle(fontSize: 12, color: AppColors.textTertiary)),

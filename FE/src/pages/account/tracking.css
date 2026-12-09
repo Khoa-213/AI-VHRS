@@ -1,0 +1,93 @@
+/* Account > Order tracking (owner 2026-12-08). Same rules as the rest of the account: black and white, one colour mark
+   per group (ink pulses for "waits for you", grey for "with the workshop"), red only for a delivery that went wrong,
+   no icons or gradients on the cards, motion only on interaction. */
+.tk{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;margin-top:8px}
+.tk-list{flex:1 1 240px;max-width:320px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.tk-list ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.tk-card{--g:var(--g-workshop);display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:16px;border:1px solid var(--line-strong);
+  background:transparent;color:var(--t1);text-decoration:none;transition:border-color .15s ease,transform .15s ease}
+.tk-card--action{--g:var(--g-action)}
+.tk-card:hover{border-color:var(--t3)}
+.tk-card.on{border:2px solid var(--t1);padding:13px 15px}
+.tk-card:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
+.tk-card-top{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--t3)}
+.tk-card-top .vh-mono{font-weight:700;color:var(--t1)}
+.tk-card-state{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+.tk-card-state i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--g)}
+.tk-card--action .tk-card-state i{animation:ac-dot 1.8s ease-out infinite}
+.tk-card-hint{font-size:13px;color:var(--t3);line-height:1.45}
+.tk-note{margin:4px 4px 0;font-size:13px;color:var(--t4);line-height:1.5}
+
+.tk-detail{flex:999 1 480px;min-width:0;border:1px solid var(--line-strong);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:24px}
+.tk-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-start}
+.tk-head-text{display:flex;flex-direction:column;gap:6px;min-width:0}
+.tk-sub{font-size:13px;color:var(--t3)}
+.tk-head h3{margin:0;font-size:28px;letter-spacing:-.02em;color:var(--t1);line-height:1.2}
+.tk-head h3.bad{color:var(--danger)}
+.tk-head p{margin:0;font-size:15px;color:var(--t2);line-height:1.5}
+.tk-actions,.tk-next-act{display:flex;flex-wrap:wrap;gap:8px}
+
+.tk-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--line-strong);
+  background:transparent;color:var(--t1);font:inherit;font-weight:700;font-size:14px;text-decoration:none;cursor:pointer;white-space:nowrap;transition:border-color .15s ease,background .15s ease}
+.tk-btn:hover{border-color:var(--t2)}
+.tk-btn:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
+.tk-btn--solid{background:var(--t1);border-color:var(--t1);color:var(--bg,#fff)}
+.tk-btn--solid:hover{opacity:.88;border-color:var(--t1)}
+.tk-btn--sm{min-height:34px;padding:0 14px;font-size:13px}
+
+.tk-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.tk-steps li{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tk-bar{height:6px;border-radius:6px;background:var(--line-strong)}
+.tk-steps li.past .tk-bar{background:var(--t1)}
+.tk-steps li.now .tk-bar{background:var(--t1);opacity:.45}
+.tk-steps li.now.bad .tk-bar{background:var(--danger);opacity:1}
+.tk-step-name{font-size:13px;font-weight:600;color:var(--t4);line-height:1.3}
+.tk-steps li.past .tk-step-name,.tk-steps li.now .tk-step-name{color:var(--t1)}
+.tk-steps li.now .tk-step-name{font-weight:800}
+.tk-step-day{font-size:12px;color:var(--t4);min-height:1em}
+
+.tk-next{display:flex;flex-direction:column;gap:6px;padding:16px 18px;border-radius:14px;background:var(--tray)}
+.tk-next strong{font-size:15px;color:var(--t1)}
+.tk-next span{font-size:14px;line-height:1.55;color:var(--t2)}
+.tk-next .tk-next-act{margin-top:4px}
+.tk-next--bad{background:color-mix(in srgb,var(--danger) 8%,transparent);border:1px solid color-mix(in srgb,var(--danger) 35%,transparent)}
+.tk-next--bad strong{color:var(--danger)}
+
+.tk-cols{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.tk-journey{flex:3 1 320px;min-width:0}
+.tk-journey h4{margin:0 0 14px;font-size:17px;color:var(--t1)}
+.tk-journey ol{list-style:none;margin:0;padding:0}
+.tk-ev{display:grid;grid-template-columns:92px 14px minmax(0,1fr);column-gap:12px;position:relative}
+.tk-ev-time{font-size:12px;color:var(--t3);padding-top:1px;line-height:1.4}
+.tk-ev-dot{width:12px;height:12px;margin-top:3px;border-radius:50%;box-sizing:border-box;border:2px solid var(--t1);background:transparent;position:relative;z-index:1}
+.tk-ev:not(:last-child)::after{content:'';position:absolute;left:calc(92px + 12px + 5px);top:19px;bottom:3px;width:2px;background:var(--line-strong)}
+.tk-ev.first .tk-ev-dot{background:var(--t1)}
+.tk-ev.bad .tk-ev-dot{border-color:var(--danger)}
+.tk-ev.first.bad .tk-ev-dot{background:var(--danger)}
+.tk-ev-body{display:flex;flex-direction:column;gap:3px;padding-bottom:20px;min-width:0}
+.tk-ev-title{font-size:14px;font-weight:600;color:var(--t1)}
+.tk-ev.first .tk-ev-title{font-weight:800}
+.tk-ev.bad .tk-ev-title{color:var(--danger)}
+.tk-tag{align-self:flex-start;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--t3);border:1px solid var(--line-strong);border-radius:999px;padding:2px 8px}
+.tk-muted{font-size:13px;color:var(--t3);line-height:1.5;overflow-wrap:anywhere}
+
+.tk-side{flex:2 1 220px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.tk-box{display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:16px;border:1px solid var(--line-strong);font-size:14px;color:var(--t2)}
+.tk-box--soft{background:var(--tray);border-color:transparent}
+.tk-box-h{font-size:13px;font-weight:700;color:var(--t3)}
+.tk-box b{color:var(--t1)}
+.tk-row{display:flex;justify-content:space-between;gap:8px}
+.tk-row b{text-align:right;overflow-wrap:anywhere}
+.tk-row--sum{border-top:1px solid var(--line-strong);padding-top:10px}
+.tk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+@media (max-width:640px){
+  .tk-detail{padding:18px}
+  .tk-steps{grid-template-columns:repeat(5,minmax(52px,1fr));overflow-x:auto}
+  .tk-ev{grid-template-columns:76px 14px minmax(0,1fr)}
+  .tk-ev:not(:last-child)::after{left:calc(76px + 12px + 5px)}
+}
+@media (prefers-reduced-motion:reduce){
+  .tk-card--action .tk-card-state i{animation:none}
+  .tk-card,.tk-btn{transition:none}
+}

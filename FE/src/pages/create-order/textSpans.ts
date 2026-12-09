@@ -32,7 +32,7 @@ export const MAX_SPANS = 200
 export type StyleChange =
   | { toggle: 'italic' | 'strike' }
   | { underline: Underline }
-  | { size: number }
+  | { size: number | null }
   | { clear: true }
 
 const points = (s: string): string[] => [...s.normalize('NFC')]
@@ -132,6 +132,8 @@ export function applyStyle(spans: Span[], n: number, from: number, to: number, c
     } else if ('underline' in change) {
       if (range.every((x) => x.underline === change.underline)) delete c.underline
       else c.underline = change.underline
+    } else if (change.size === null) {
+      delete c.size_mm
     } else {
       c.size_mm = change.size
     }
@@ -139,6 +141,31 @@ export function applyStyle(spans: Span[], n: number, from: number, to: number, c
   }
   const out = collapse(chars)
   return out.length > MAX_SPANS ? null : out
+}
+
+/** What the characters `[from, to)` share, for the toolbar's pressed buttons and its letter height box. */
+export interface RangeStyle {
+  italic: boolean
+  strike: boolean
+  underline: Underline | null
+  /** The letter height every character has; null when none has one of its own; 'mixed' otherwise. */
+  size: number | null | 'mixed'
+}
+
+export function rangeStyle(spans: Span[], n: number, from: number, to: number): RangeStyle {
+  const a = Math.max(0, Math.min(from, to))
+  const b = Math.min(n, Math.max(from, to))
+  const range = expand(spans, n).slice(a, b)
+  if (!range.length) return { italic: false, strike: false, underline: null, size: null }
+  const first = range[0]
+  const sizes = new Set(range.map((c) => c.size_mm))
+  const only = sizes.size === 1 ? [...sizes][0] : 'mixed'
+  return {
+    italic: range.every((c) => c.italic),
+    strike: range.every((c) => c.strike),
+    underline: first.underline && range.every((c) => c.underline === first.underline) ? first.underline : null,
+    size: only === undefined ? null : (only as number | 'mixed'),
+  }
 }
 
 /**

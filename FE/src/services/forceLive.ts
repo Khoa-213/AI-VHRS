@@ -1,7 +1,7 @@
 import { API_BASE, getTokens, refreshTokens } from './api'
 
 /**
- * Live pen force of a robot (`BE/docs/FE_API_GUIDE.md` 7z-25). The Robot Agent relays the Hall signal to the backend, the
+ * Live pen force of a robot (`BE/docs/FE_API_GUIDE.md` 7z-26). The Robot Agent relays the Hall signal to the backend, the
  * backend turns it into newtons with the robot's active calibration, and this follows it over a WebSocket.
  *
  * Display only: nothing here can stop or start a robot. A force that is not known is `null` with a reason in `state`;

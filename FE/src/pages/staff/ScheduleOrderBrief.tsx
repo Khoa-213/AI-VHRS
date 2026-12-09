@@ -58,7 +58,7 @@ export default function ScheduleOrderBrief({ id, code, onClose }: { id: number; 
 
   return frame(
     <div className="wk-top">
-      <OrderContent order={order} inkColor={ink?.hex} />
+      <OrderContent order={order} inkColor={ink?.hex} paper={paper} penMm={pen?.strokeWidthMm} />
       <div className="wk-side">
         <section className="wk-block wk-specs" aria-label={t('or.details')}>
           <h3>{t('or.details')}</h3>

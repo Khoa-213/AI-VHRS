@@ -1,6 +1,7 @@
 import OrderPreview from '../../components/ui/OrderPreview'
 import { useT } from '../../i18n'
 import { photoIssues } from '../../services/orders'
+import type { Paper } from '../../services/orders'
 import type { getWork } from '../../services/workshop'
 
 type WorkOrder = Awaited<ReturnType<typeof getWork>>
@@ -8,7 +9,7 @@ type WorkOrder = Awaited<ReturnType<typeof getWork>>
 /** What the customer sent: the preview in the order's ink, the typed words, the photo-quality and system warnings and the
  *  stroke count of a drawing. One block for the order detail (`OrderDetail.tsx`) and the schedule (`ScheduleOrderBrief.tsx`),
  *  so both always show the same thing. */
-export default function OrderContent({ order, inkColor }: { order: WorkOrder; inkColor?: string | null }) {
+export default function OrderContent({ order, inkColor, paper, penMm }: { order: WorkOrder; inkColor?: string | null; paper?: Paper | null; penMm?: number | null }) {
   const t = useT()
   const inputs = order.inputs
   // Photos the quality check warns about, with why (photo numbers as the customer saw them: the order of upload).
@@ -19,7 +20,7 @@ export default function OrderContent({ order, inkColor }: { order: WorkOrder; in
   return (
     <section className="wk-block wk-content" aria-label={t('wk.content')}>
       <h3>{t('wk.content')}</h3>
-      <OrderPreview order={order} inkColor={inkColor ?? undefined} viewer="workshop" />
+      <OrderPreview order={order} inkColor={inkColor ?? undefined} paperTone={paper?.toneHex} paperFace={paper?.faceUrl} penMm={penMm} viewer="workshop" />
       {text?.text && <p className="wk-text">{text.text}</p>}
       {warned.length > 0 && (
         <div className="wk-warn" role="status">

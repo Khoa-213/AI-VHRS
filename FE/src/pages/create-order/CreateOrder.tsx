@@ -708,7 +708,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   // Paragraph settings only fit the text they were stored with; the styles of parts are the form's own, cut to the text drawn.
   const previewLayout = JSON.stringify(layoutWithPlace(withSpans(storedText?.text === dPreview ? storedText.layout : null, spans, dPreview.slice(0, 2000)), dPlaceView))
   // With materials chosen the picture is drawn on that paper, in that pen and ink, as the order's sketch (BE 7z-15).
-  const previewSrc = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
+  const { src: previewSrc, problem: previewProblem } = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
   useEffect(() => {
     if (loading) return
     let live = true
@@ -1141,6 +1141,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             <span>{t('co.fmt.selectionSteps')}</span>
                           </p>
                           {!!text.trim() && <TextStyleBar box={box} text={text} spans={spans} onChange={setSpans} />}
+                          {previewProblem && <p className="lg-error co-preview-problem" role="alert">{previewProblem.code === 'FONT_TOO_LARGE' ? t('co.place.tooLarge', { size: sheet }) : errText(t, orderErrorKey(previewProblem))}</p>}
                           {!text.trim() && (
                             <div className="co-try">
                               <span>{t('co.try')}</span>
@@ -1251,6 +1252,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           )}
                         </div>
                         {previewSrc && <span className="co-sub-hint">{t('co.place.sheet', { size: sheet })}</span>}
+                        {previewSrc && previewProblem && <span className="co-sub-hint co-preview-stale" role="status">{t('co.place.lastGood')}</span>}
                         <PaperPhoto paper={paper} />
 
                         <label className="co-cell">
@@ -1344,7 +1346,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   {mode === 'draw' && (
                     <div className="co-sheet">
                       <div className="co-sheet-thumb">
-                        {order && canvas?.canvas ? <OrderPreview order={{ ...order, inputs: [canvas] }} /> : <span className="vh-mono">{t('co.blank')}</span>}
+                        {order && canvas?.canvas ? <OrderPreview order={{ ...order, inputs: [canvas] }} inkColor={ink?.hex} paperTone={paper?.toneHex} paperFace={paper?.faceUrl} penMm={pen?.strokeWidthMm} /> : <span className="vh-mono">{t('co.blank')}</span>}
                       </div>
                       <div className="co-sheet-text">
                         <span className="co-sheet-title">{t(strokes > 0 ? 'co.drawReady' : 'co.drawNone')}</span>
@@ -1594,7 +1596,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   ) : mode === 'text' && styleId ? (
                     quick?.strokes.length ? <StyleStrokes data={quick} className="co-own-quick" /> : <span className="co-hint">{t('co.src.railEmpty')}</span>
                   ) : order && order.inputs.length ? (
-                    <OrderPreview order={order} inkColor={ink?.hex} />
+                    <OrderPreview order={order} inkColor={ink?.hex} paperTone={paper?.toneHex} paperFace={paper?.faceUrl} penMm={pen?.strokeWidthMm} />
                   ) : (
                     <span className="co-hint">{t('co.previewEmpty')}</span>
                   )}

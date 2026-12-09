@@ -1040,7 +1040,7 @@ Lỗi: `409 ORDER_NOT_COMPLETED`, `409 REVIEW_EXISTS` (đã có: dùng PUT), `42
 3. Đăng: `POST /workshop/showcase/from-photo {photo_id, title, description?, order_type? (mặc định loại của đơn), is_visible?, sort_order?}` → 201, cùng dạng `GET /workshop/showcase` và có thêm `order_id`, `source_photo_id`. BE **chép** ảnh sang kho showcase (WebP, cạnh dài ≤ 1600 px, bỏ EXIF), nên bài không mất ảnh khi ảnh khách tự xoá sau 90 ngày.
 4. Sửa / ẩn / xoá: như mục 7o (`PATCH`, `DELETE`). Bật hiện lại bài của đơn mà khách đã rút đồng ý → `409 SHOWCASE_CONSENT_REQUIRED`.
 
-`GET /catalog/showcase` (và `GET /workshop/showcase`) có thêm `sketch_url` (2026-12-08, không migration): bài làm từ ảnh của một đơn trả link ký (hạn 1 giờ) tới ảnh **nội dung khách gửi**: trang 1 phác thảo của khách (`orders.current_sketch_revision_id`), vẽ trên giấy, bút, mực của đơn, có dấu AI nhưng không có mã đơn (giống ảnh "Nội dung khách gửi" ở trang đơn, không phải bản phác thảo cuối cho robot). BE vẽ khi đăng bài và lưu cạnh ảnh của bài (`<ảnh>.sketch.jpg`, không cần cột mới); bài đăng trước đó được vẽ khi Staff mở `GET /workshop/showcase`; xoá bài xoá cả ảnh này. Null khi bài do xưởng tự tải lên, đơn gửi không kèm phác thảo, hoặc chưa vẽ được. Trang chủ treo `sketch_url` lên băng ảnh, còn `image_url` (ảnh QC) là bản thực tế mở bằng nút trong khung chi tiết. Ngoài ra không đổi dạng (không lộ đơn, khách, mã đơn); BE không bao giờ trả bài của đơn khách chưa đồng ý. Lỗi: `404 PHOTO_NOT_FOUND`, `409 SHOWCASE_CONSENT_REQUIRED`, `409 PHOTO_NOT_SHOWABLE` (ảnh chưa QC đạt hoặc đơn chưa nghiệm thu), `409 PHOTO_FILE_GONE`, `409 SHOWCASE_CONSENT_NOT_AVAILABLE` (khách: đơn chưa có ảnh).
+`GET /catalog/showcase` (và `GET /workshop/showcase`) có thêm `sketch_url` (2026-12-08, không migration): bài làm từ ảnh của một đơn trả link ký (hạn 1 giờ) tới ảnh **nội dung khách gửi**: trang 1 phác thảo của khách (`orders.current_sketch_revision_id`), vẽ trên giấy, bút, mực của đơn, có dấu AI nhưng không có mã đơn (giống ảnh "Nội dung khách gửi" ở trang đơn, không phải bản phác thảo cuối cho robot). Đơn gửi không kèm phác thảo: trang 1 chữ khách gõ theo mẫu chữ của đơn, vẽ trên giấy / bút / mực của đơn (như `POST /catalog/templates/{id}/preview` có vật tư, cũng là ảnh trang đơn hiện lúc đó). BE vẽ khi đăng bài và lưu cạnh ảnh của bài (`<ảnh>.sketch.jpg`, không cần cột mới); bài đăng trước đó được vẽ khi Staff mở `GET /workshop/showcase`; xoá bài xoá cả ảnh này. Null khi bài do xưởng tự tải lên, đơn gửi không kèm phác thảo, hoặc chưa vẽ được. Trang chủ treo `sketch_url` lên băng ảnh, còn `image_url` (ảnh QC) là bản thực tế mở bằng nút trong khung chi tiết. Ngoài ra không đổi dạng (không lộ đơn, khách, mã đơn); BE không bao giờ trả bài của đơn khách chưa đồng ý. Lỗi: `404 PHOTO_NOT_FOUND`, `409 SHOWCASE_CONSENT_REQUIRED`, `409 PHOTO_NOT_SHOWABLE` (ảnh chưa QC đạt hoặc đơn chưa nghiệm thu), `409 PHOTO_FILE_GONE`, `409 SHOWCASE_CONSENT_NOT_AVAILABLE` (khách: đơn chưa có ảnh).
 
 ## 7p. Xác thực sản phẩm bằng mã / QR (U8, không cần đăng nhập)
 
@@ -1957,7 +1957,21 @@ Chủ dự án: giấy A5 148 × 210 đổi số đo thành 130 × 170 thì đơ
 
 **Form giấy trên web (gợi ý, đã làm)**: nhập số đo rộng × cao trước, tờ nào cũng được (tối thiểu 30 mm mỗi cạnh, nằm trong A4); khổ và chiều tự chọn theo số đo (khổ nhỏ nhất chứa được tờ, mỗi cạnh dư tối đa 10 mm) và vẫn sửa được. BE không đổi: vẫn nhận `size` + `orientation` + số đo như 7z-16.
 
-### 7z-24. Cảm biến lực Hall của gripper: hồ sơ hiệu chuẩn theo robot, cảnh báo FORCE_HIGH (2026-12-09, migration 0045)
+### 7z-24. Trang theo dõi đơn của khách: hành trình đơn và vận đơn (2026-12-08, không đổi DB, chỉ thêm route)
+
+`GET /orders/{id}/tracking` (khách, chủ đơn; đơn của người khác `404 ORDER_NOT_FOUND`, Staff `403`). Trả:
+
+```json
+{"order_id": 12, "order_status": "DELIVERING",
+ "events": [{"at": "2026-12-08T08:00:00Z", "kind": "SHIPMENT", "status": "FAILED", "waybill_code": "L8KW07TZ", "carrier": "GHN", "reason": "Khách không nghe máy"},
+            {"at": "2026-12-08T05:00:00Z", "kind": "ORDER", "status": "DELIVERING", "waybill_code": null, "carrier": null, "reason": null}]}
+```
+
+- `events` mới nhất trước. `ORDER`: mỗi lần đơn đổi trạng thái (lấy từ `status_histories` do trigger ghi; bỏ `DRAFT`), `status` là mã trạng thái đơn. `SHIPMENT`: vận đơn được tạo (`CREATED`), mỗi báo cáo của hãng (`PICKED_UP`, `DELIVERING`, `DELIVERED`, `FAILED`, `RETURNED`) và vận đơn bị huỷ (`CANCELLED`), kèm `waybill_code` và `carrier`.
+- Không lộ ai làm, ghi chú nội bộ hay lý do huỷ của xưởng: `reason` chỉ là lý do của hãng khi `FAILED` / `RETURNED`, còn lại `null`.
+- Web: **Tài khoản > Theo dõi đơn hàng** (`/account/tracking`, ngay dưới Lịch sử đơn hàng): đơn chưa đến tay khách (nhóm chờ khách và đang ở xưởng), đơn chọn bằng `?o=<id>`, thanh 5 bước, việc tiếp theo, hành trình, thẻ vận đơn (`GET /orders/{id}/shipment`) hoặc giờ hẹn nhận tại xưởng. Hỏi lại mỗi 30 giây.
+
+### 7z-25. Cảm biến lực Hall của gripper: hồ sơ hiệu chuẩn theo robot, cảnh báo FORCE_HIGH (2026-12-09, migration 0045)
 
 Chi tiết: `docs/FORCE_MONITORING.md`. Lực được đo và tính ở máy trạm; BE chỉ lưu vết.
 
@@ -1969,7 +1983,7 @@ Chi tiết: `docs/FORCE_MONITORING.md`. Lực được đo và tính ở máy tr
 - `robot_runs.summary` (đã có trong `RunOut.summary`) có thêm khi máy trạm dùng cảm biến: `f_min, f_std, f_median, out_of_band_s, invalid_samples, coverage_pct, over_force_count, force_high_count, contact_lost_count, sensor_lost_count, dropped_frames, stop_request_s`, `force_data` (`OK` | `INSUFFICIENT_DATA` | `NO_SENSOR` | `NOT_WRITING`), `force_source` (`ESP32_SERIAL` | `SIMULATED`), `gripper {device_id, firmware, calibration, calibration_version, stats}`, `force_limits`. Khi `force_data` khác `OK` thì không có số lực: hiện "không đủ dữ liệu", không hiện 0. `force_source = SIMULATED` phải có nhãn mô phỏng.
 - Sự kiện job `FORCE_SUMMARY` không đổi (5 khoá).
 
-### 7z-25. Lực đầu bút trực tiếp qua WebSocket (2026-12-09, không đổi DB)
+### 7z-26. Lực đầu bút trực tiếp qua WebSocket (2026-12-09, không đổi DB)
 
 Robot Agent chuyển tín hiệu Hall lên BE; BE đổi ra Newton bằng hồ sơ hiệu chuẩn đang dùng và phát cho người xem. Chỉ để hiển thị. Bảng đầy đủ: `docs/FORCE_MONITORING.md`, mục "Kênh trực tiếp qua BE".
 

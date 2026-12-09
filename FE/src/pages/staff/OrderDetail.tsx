@@ -40,7 +40,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   const mats = useMaterials({ paperId: order?.paperId ?? null, penId: order?.penId ?? null, inkId: order?.inkId ?? null })
   const staff = useAsync(() => (manager ? getStaffDirectory() : Promise.resolve([])), [manager])
   const payments = useAsync(() => (order && AFTER_QUOTE.includes(order.status) ? orderPayments(id) : Promise.resolve([])), [id, order?.status])
-  const jobs = useAsync(() => (order && ['CONFIRMED', 'AWAITING_ACCEPTANCE'].includes(order.status) ? orderJobs(id) : Promise.resolve([])), [id, order?.status])
+  // The technician moves a job on (scheduled, writing, done) while the order stays CONFIRMED: ask again during production.
+  const jobs = useAsync(() => (order && ['CONFIRMED', 'AWAITING_ACCEPTANCE'].includes(order.status) ? orderJobs(id) : Promise.resolve([])),
+    [id, order?.status, order?.production], order?.status === 'CONFIRMED' ? 20000 : undefined)
 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -141,7 +143,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       {/* What the customer sent on the left; the facts, the decision and the chat in a column on the right
           (owner 2026-12-06: read the order, decide beside it). Everything about later stages stays full width below. */}
       <div className="wk-top">
-      <OrderContent order={order} inkColor={mats.ink?.hex} />
+      <OrderContent order={order} inkColor={mats.ink?.hex} paper={mats.paper} penMm={mats.pen?.strokeWidthMm} />
 
         <div className="wk-side">
       <section className="wk-block wk-specs" aria-label={t('or.details')}>

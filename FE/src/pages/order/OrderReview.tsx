@@ -33,6 +33,7 @@ import './order.css'
 const HAS_PAYMENTS = ['AWAITING_DEPOSIT', 'CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING', 'COMPLETED', 'CANCELLED']
 
 const HAS_QUOTE = ['QUOTED', 'AWAITING_DEPOSIT', 'CONFIRMED']
+const DELIVERY_MOVING = ['READY_TO_DELIVER', 'DELIVERING']
 // The acceptance step is closed on the server (auto-accepted, rewrite already asked), so the page must catch up.
 const RELOAD_ON = ['STATE_CONFLICT', 'ACCEPTANCE_CLOSED', 'ORDER_NOT_AWAITING_ACCEPTANCE', 'REWRITE_LIMIT_REACHED', 'SKETCH_VERSION_STALE']
 
@@ -42,7 +43,8 @@ export default function OrderReview({ id }: { id: string | null }) {
   const language = useLang()
   const orderId = Number(id)
   // Statuses that move on their own (the workshop works, the payment lands) are checked every 20 seconds.
-  const q = useAsync(() => getOrder(orderId), [orderId], (o) => (o && WAITING.includes(o.status) ? 20000 : undefined))
+  // Also while the workshop or the carrier moves a delivery on (ready, on its way, delivered): the customer does nothing there.
+  const q = useAsync(() => getOrder(orderId), [orderId], (o) => (o && (WAITING.includes(o.status) || DELIVERY_MOVING.includes(o.status)) ? 20000 : undefined))
   const order = q.data
   // A notification (status moved, quotation sent, refund sent...) means the order may have changed: ask again.
   useOnNotification(useCallback((n) => { if (n.orderId === orderId) void q.reload() }, [orderId, q.reload]))
@@ -225,7 +227,7 @@ export default function OrderReview({ id }: { id: string | null }) {
             ) : (
               <SheetDesk value={money(order) === '–' ? null : money(order)}
                 postmark={order.submittedAt ? new Date(order.submittedAt).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }) : null}>
-                <OrderPreview order={order} sketchUrls={quotation?.sketch?.imageUrls} inkColor={ink?.hex} viewer="customer" />
+                <OrderPreview order={order} sketchUrls={quotation?.sketch?.imageUrls} inkColor={ink?.hex} paperTone={paper?.toneHex} paperFace={paper?.faceUrl} penMm={pen?.strokeWidthMm} viewer="customer" />
               </SheetDesk>
             )}
 
