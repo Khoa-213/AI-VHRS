@@ -476,6 +476,18 @@ void main() {
       expect(find.text('job 276 step calibrate'), findsOneWidget);
     });
 
+    test('load check errors read in words, one line per code', () {
+      const t = T(Lang.vi);
+      final lines = validationErrorLines([
+        for (var i = 0; i < 172; i++) {'code': 'OUTSIDE_WORKSPACE', 'message': 'x', 'page': 0, 'stroke': i},
+        {'code': 'SOMETHING_NEW', 'message': 'x'},
+      ], t);
+      expect(lines, hasLength(2));
+      expect(lines[0], t('dk.val.line', {'text': t('dk.val.OUTSIDE_WORKSPACE'), 'code': 'OUTSIDE_WORKSPACE', 'n': 172}));
+      expect(lines[0], contains('Hiệu chuẩn'));
+      expect(lines[1], t('dk.val.line', {'text': t('dk.val.other'), 'code': 'SOMETHING_NEW', 'n': 1}));
+    });
+
     test('a command error reads in words', () {
       const t = T(Lang.en);
       expect(commandError(_command(CommandKind.load, CommandStatus.expired), t), t('rb.err.expired'));
