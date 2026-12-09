@@ -731,11 +731,37 @@ class JobRunner:
                     self._event(fault.code, stroke_index=state["idx"], reason=fault.reason)
                     monitor.reset_contact()                         # a fresh window after the operator resumes
 
+        def run_move(kind: str, pts: np.ndarray, speeds: np.ndarray, si: int) -> bool:
+            """One move of the arm, logged and supervised. False when it was stopped."""
+            state["kind"], state["n"] = kind, 0
+            monitor.reset_contact()
+            self.log.write("command", move=kind, stroke=si, n_points=len(pts), mode=self.robot.mode.value)
+            self.robot.move_kind = kind
+            try:
+                # a rehearsal never puts the pen down: its "write" moves are pen-up time
+                self._timed("travel" if dry_run else kind, self.robot.execute, pts, speeds, self.ctl, on_tcp)
+            except StopRequested:
+                return False
+            stats = getattr(self.robot, "motion_stats", None)
+            if stats:                                               # how stop-and-go the controller-planned moves were
+                self.log.write("motion_stats", move=kind, stroke=si, **stats)
+                self.robot.motion_stats = None
+            if state["fault"] is not None and not state["fault"].stop:
+                state["fault"] = None                               # it was a pause: the operator resumed
+            return True
+
+        join_retract = not dry_run and bool(getattr(getattr(self.robot, "cfg", None), "linear_join_retract", True))
+        pending_retract: Any = None                                 # the previous stroke's retract, run with this stroke's travel (G1)
         completed = start
         first_move, cur_page = True, strokes[start][0][0] if start < total else 0
         try:
             for si in range(start, total):
                 state["idx"] = si
+                if pending_retract is not None and self.ctl.pause_after_stroke.is_set():
+                    # a pause between strokes always has the pen up: lift it on its own first
+                    rt, pending_retract = pending_retract, None
+                    if not run_move("retract", rt.points, rt.speeds, si - 1):
+                        return self._stopped(job_id, si, completed, state, store, prog, digest, total)
                 if self.ctl.pause_after_stroke.is_set() and not self.ctl.paused.is_set():
                     self.ctl.paused.set()                               # between strokes: the previous stroke ended with the pen up
                     self._emit(state="PAUSED", message="Mất kết nối hệ thống: đã viết xong nét, robot tạm dừng.")
@@ -743,7 +769,14 @@ class JobRunner:
                 store.save({**prog, "digest": digest, "job_id": job_id, "state": "RUNNING", "completed": completed,
                             "interrupted": si, "dry_run_ok": prog.get("dry_run_ok", False)})
                 moves_si = _join_air_moves(strokes[si], cfg) if not dry_run else strokes[si]
+                if pending_retract is not None:
+                    moves_si = [(moves_si[0][0], _prepend_retract(pending_retract, moves_si[0][1]))] + moves_si[1:]
+                    pending_retract = None
                 for pi, mv in moves_si:
+                    if (join_retract and mv.kind == "retract" and si + 1 < total and _can_join_retract(mv, pi, strokes[si + 1])
+                            and not self.ctl.pause_after_stroke.is_set()):
+                        pending_retract = mv                                # runs with the next stroke's travel: no stop at the top
+                        continue
                     if mv.kind == "travel" and first_move:
                         continue                                            # replaced by the approach from the real pose
                     if pi != cur_page and mv.kind in ("travel", "plunge"):
@@ -755,6 +788,7 @@ class JobRunner:
                     if first_move:
                         first_move = False
                         pts_first = self._approach(frame, cfg, pts[0] if mv.kind == "plunge" else None, strokes[si], dry_run)
+                        pts_first, joined_plunge = (pts_first, False) if dry_run else _approach_on(pts_first, mv, frame, cfg)
                         state["kind"], state["n"] = "travel", 0
                         self.log.write("command", move="approach", stroke=si, n_points=len(pts_first), mode=self.robot.mode.value)
                         self.robot.move_kind = "travel"                     # tells a blending adapter what this move is
@@ -763,6 +797,8 @@ class JobRunner:
                                         self.ctl, on_tcp)
                         except StopRequested:
                             return self._stopped(job_id, si, completed, state, store, prog, digest, total)
+                        if joined_plunge:
+                            continue                                        # the fast plunge was the end of the approach
                     if dry_run:
                         if mv.kind in ("plunge", "retract"):
                             continue                                        # no vertical moves while the pen stays up
@@ -770,21 +806,8 @@ class JobRunner:
                             pts = pts + lift_dry
                         elif mv.kind == "travel":
                             pts = _at_least_clearance(pts, frame, cfg.pen_up_clearance_mm)   # a low hop (near_hop_mm) too
-                    state["kind"], state["n"] = mv.kind, 0
-                    monitor.reset_contact()
-                    self.log.write("command", move=mv.kind, stroke=si, n_points=len(pts), mode=self.robot.mode.value)
-                    self.robot.move_kind = mv.kind
-                    try:
-                        # a rehearsal never puts the pen down: its "write" moves are pen-up time
-                        self._timed("travel" if dry_run else mv.kind, self.robot.execute, pts, mv.speeds, self.ctl, on_tcp)
-                    except StopRequested:
+                    if not run_move(mv.kind, pts, mv.speeds, si):
                         return self._stopped(job_id, si, completed, state, store, prog, digest, total)
-                    stats = getattr(self.robot, "motion_stats", None)
-                    if stats:                                               # how stop-and-go the controller-planned moves were
-                        self.log.write("motion_stats", move=mv.kind, stroke=si, **stats)
-                        self.robot.motion_stats = None
-                    if state["fault"] is not None and not state["fault"].stop:
-                        state["fault"] = None                               # it was a pause: the operator resumed
                 completed = si + 1
                 store.save({**prog, "digest": digest, "job_id": job_id, "state": "RUNNING", "completed": completed,
                             "interrupted": None, "dry_run_ok": prog.get("dry_run_ok", False)})
@@ -896,6 +919,43 @@ def _join_air_moves(stroke_moves: list[tuple[int, Any]], cfg: MotionConfig) -> l
         out.append((pi, mv))
         i += 1
     return out
+
+
+def _approach_on(approach: np.ndarray, mv: Any, frame: PaperFrame, cfg: MotionConfig) -> tuple[np.ndarray, bool]:
+    """Owner 2026-12-09, a smoother first approach: the approach runs on, in the same move, down to where the slow plunge begins,
+    instead of stopping at the clearance height first. Returns the path and whether `mv` (the fast plunge) is now part of it.
+    - `mv` is the fast plunge (starts where the approach ends, at travel speed): its points are appended and it is not run again.
+    - `mv` is the slow plunge (a resume: the fast part was joined into the skipped travel): the straight drop to its start is
+      appended, or the slow plunge would start below the arm (a real controller refuses a move 0.5 mm off its start).
+    Anything else is left as it was. Only a drop along the paper normal is added: never a sideways move near the paper."""
+    if mv.kind != "plunge" or cfg.plunge_slow_mm is None:
+        return approach, False
+    end, start = np.asarray(approach[-1], float), np.asarray(mv.points[0], float)
+    if np.allclose(start, end):
+        if np.allclose(mv.speeds, cfg.travel_speed_mm_s):
+            return np.concatenate([approach, np.asarray(mv.points[1:], float)]), True
+        return approach, False
+    d = start - end
+    down = float(d @ frame.normal)
+    if down < 0 and np.linalg.norm(d - down * frame.normal) < 1e-3:
+        return np.vstack([approach, start]), False
+    return approach, False
+
+
+def _can_join_retract(retract: Any, page: int, next_stroke: list[tuple[int, Any]]) -> bool:
+    """G1: the retract may run with the next stroke's first move when that is a pen-up travel on the same sheet starting exactly
+    where the retract ends (a page change keeps them apart: the operator confirms the new sheet with the pen up)."""
+    if not next_stroke:
+        return False
+    pj, nxt = next_stroke[0]
+    return pj == page and nxt.kind == "travel" and bool(np.allclose(nxt.points[0], retract.points[-1]))
+
+
+def _prepend_retract(retract: Any, travel: Any) -> Any:
+    """Owner 2026-12-09 (G1): the previous stroke's retract and this stroke's travel (with the fast plunge already joined) as one
+    pen-up move, so the arm does not stop at the top of the lift. Same points, same speeds: only how many commands carry them."""
+    return Move("travel", np.concatenate([retract.points, travel.points[1:]]),
+                np.concatenate([retract.speeds, travel.speeds[1:]]), travel.stroke_index)
 
 
 def _iso(ts: float | None) -> str | None:

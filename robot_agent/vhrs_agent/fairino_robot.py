@@ -152,6 +152,9 @@ class FairinoConfig:
     linear_blend_mm: float = 0.0
     # owner 2026-12-08, less time between strokes: acceleration of the pen-up moves only (retract, travel); None = linear_accel_mm_s2
     linear_air_accel_mm_s2: float | None = None
+    # owner 2026-12-09 (G1, less time between strokes): a stroke's retract runs as one move with the next stroke's travel and fast
+    # plunge (one blended motion when linear_blend_mm > 0). The slow plunge onto the paper still stops exactly. False = old way.
+    linear_join_retract: bool = True
     # 2026-12-07: a read-only connection for the desktop "TCP and pen direction" card: it skips the tool-slot and pen-length
     # checks (so a TCP just re-taught on the controller can be read and compared) and refuses every motion.
     inspect_only: bool = False
