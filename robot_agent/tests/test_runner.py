@@ -415,14 +415,93 @@ def test_low_hops_run_continuously_and_the_rehearsal_stays_at_full_height(tmp_pa
     if dry_run:
         assert min(min(t) for t in travels) == pytest.approx(FAST.pen_up_clearance_mm, abs=1e-6)
     else:
-        # the hop between near strokes is low, and it runs on, in the same move, down to where the slow plunge begins
-        hops = [t for t in travels if len(t) == 3]
+        # the hop between near strokes is low, and it runs on, in the same move, down to where the slow plunge begins; G1 (owner
+        # 2026-12-09): the previous stroke's retract (from the pressed pen) is the start of that same move
+        hops = [t for t in travels if len(t) == 4]
         assert len(hops) == 2
         for t in hops:
-            assert t == pytest.approx([FAST.near_hop_mm, FAST.near_hop_mm, FAST.plunge_slow_mm], abs=1e-6)
+            assert t == pytest.approx([-FAST.press_mm, FAST.near_hop_mm, FAST.near_hop_mm, FAST.plunge_slow_mm], abs=1e-6)
+        assert [k for k, _ in sent].count("retract") == 1 and sent[-1][0] == "retract"     # only the last stroke lifts on its own
         slow = [pts for kind, pts in sent if kind == "plunge"]
         assert all(-depth(pts[0]) <= FAST.plunge_slow_mm + 1e-6 for pts in slow[1:])   # only the slow part is a plunge
     assert {k for k, _ in sent} <= {"travel", "plunge", "write", "retract"}
+
+
+# ---------------------------------------------------------------- G1: retract + next travel as one move (owner 2026-12-09)
+def _spy(robot, hook=None):
+    sent = []
+    real_execute = robot.execute
+
+    def spy(points, speeds, ctl, on_tcp):
+        sent.append(getattr(robot, "move_kind", ""))
+        if hook:
+            hook(len(sent), ctl)
+        return real_execute(points, speeds, ctl, on_tcp)
+    robot.execute = spy
+    return sent
+
+
+def test_a_stop_during_the_joined_lift_keeps_the_finished_stroke_counted(tmp_path):
+    r, robot = runner(tmp_path)
+    # moves: approach (with the fast plunge), plunge slow, write (stroke 0), then the joined retract+travel of stroke 1
+    sent = _spy(robot, lambda n, ctl: ctl.request_stop("test") if n == 4 else None)
+    res = r.run(job_id=7, pages=_near_pages(), package_hash=HASH, probes=PROBES, cfg=FAST, ws=WS, dry_run=False)
+    assert sent[3] == "travel" and res.state == "STOPPED"
+    prog = json.loads((tmp_path / "job7" / "progress.json").read_text())
+    assert prog["completed"] == 1 and prog["interrupted"] == 1          # stroke 0 is written; nothing of stroke 1 is
+
+
+def test_a_pause_between_strokes_lifts_the_pen_on_its_own_first(tmp_path):
+    r, robot = runner(tmp_path)
+    seen = {}
+
+    def hook(n, ctl):
+        if n == 3:                                                      # during stroke 0's writing: the link drops
+            ctl.pause_after_stroke.set()
+        elif n == 4:
+            seen["paused_before_lift"] = ctl.paused.is_set()
+        elif n == 5:                                                    # the operator resumes
+            seen["paused_after_lift"] = ctl.paused.is_set()
+            ctl.pause_after_stroke.clear()
+            ctl.paused.clear()
+    sent = _spy(robot, hook)
+    res = r.run(job_id=7, pages=_near_pages(), package_hash=HASH, probes=PROBES, cfg=FAST, ws=WS, dry_run=False)
+    assert res.state == "DONE"
+    assert sent[3] == "retract" and seen == {"paused_before_lift": False, "paused_after_lift": True}
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_the_first_approach_runs_on_down_to_the_slow_plunge_without_a_stop(tmp_path, resume):
+    """Owner 2026-12-09: one move from where the arm stands to just above the paper; only the slow plunge stops exactly. On a
+    resume the slow plunge used to start 1 mm below the arm (fast part joined into the skipped travel): a real controller refuses."""
+    r, robot = runner(tmp_path)
+    if resume:
+        r.run(job_id=7, pages=_near_pages(), package_hash=HASH, probes=PROBES, cfg=FAST, ws=WS, dry_run=False)
+        p = tmp_path / "job7" / "progress.json"
+        prog = json.loads(p.read_text())
+        prog.update(completed=1, state="STOPPED", interrupted=1)
+        p.write_text(json.dumps(prog))
+    sent = []
+    real_execute = robot.execute
+
+    def spy(points, speeds, ctl, on_tcp):
+        sent.append((robot.move_kind, float(np.linalg.norm(np.asarray(robot.read_tcp(), float) - points[0])), points.copy()))
+        return real_execute(points, speeds, ctl, on_tcp)
+    robot.execute = spy
+    res = r.run(job_id=7, pages=_near_pages(), package_hash=HASH, probes=PROBES, cfg=FAST, ws=WS, dry_run=False,
+                resume_from=1 if resume else None)
+    assert res.state == "DONE"
+    assert [k for k, _, _ in sent[:3]] == ["travel", "plunge", "write"]
+    assert -depth(sent[0][2][-1]) == pytest.approx(FAST.plunge_slow_mm, abs=1e-6)      # the approach ends where the slow plunge starts
+    assert all(gap < 1e-6 for _, gap, _ in sent)                                         # every move starts where the arm is
+
+
+def test_join_retract_can_be_switched_off(tmp_path):
+    r, robot = runner(tmp_path)
+    robot.cfg = type("Cfg", (), {"linear_join_retract": False})()
+    sent = _spy(robot)
+    res = r.run(job_id=7, pages=_near_pages(), package_hash=HASH, probes=PROBES, cfg=FAST, ws=WS, dry_run=False)
+    assert res.state == "DONE" and sent.count("retract") == 3
 
 
 # ---------------------------------------------------------------- writing time per run (owner 2026-11-30)

@@ -922,6 +922,17 @@ class AgentService:
         (self.cfg.run_dir / REAL_ENABLE_FILE).unlink(missing_ok=True)
         return {"real_enabled": None}
 
+    def disable_real_for(self, job_id: int) -> bool:
+        """Turn REAL off after this job finished writing, only when the switch is for this job. True when it was turned off."""
+        f = self.cfg.run_dir / REAL_ENABLE_FILE
+        try:
+            if json.loads(f.read_text(encoding="utf-8")).get("job_id") != job_id:
+                return False
+        except (OSError, ValueError, AttributeError):
+            return False
+        f.unlink(missing_ok=True)
+        return True
+
     def reset_progress(self, job_id: int) -> dict[str, Any]:
         """Next run starts from the first stroke (the operator confirmed a NEW blank sheet). Keeps a backup of the old progress."""
         if self._busy:
@@ -1144,6 +1155,8 @@ class AgentService:
                 self.last = {"result": {k: v for k, v in res.__dict__.items()}, "job_id": ctx.job_id, "mode": mode, "dry_run": dry_run}
                 if res.state in ("DONE", "DRY_RUN_DONE"):                       # finished cleanly: the pen goes back to the fixed start
                     self.last["return_to_start"] = self.return_to_start(ctx, robot, runner)
+                if mode == "real" and not dry_run and res.state == "DONE":    # order written: REAL turns itself off (owner 2026-12-09)
+                    self.last["real_disabled"] = self.disable_real_for(ctx.job_id)
             except RunRefused as exc:
                 self.last = {"refused": {"code": exc.code, "message": exc.message, "details": exc.details}, "job_id": ctx.job_id}
             except Exception as exc:                                          # noqa: BLE001 - never leave the agent stuck busy

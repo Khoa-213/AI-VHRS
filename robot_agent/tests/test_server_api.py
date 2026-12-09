@@ -312,8 +312,19 @@ def test_real_with_the_site_switch_still_needs_the_plan_bound_authorization_and_
     assert skip.status_code == 409 and skip.json()["error"]["code"] == "DRY_RUN_REQUIRED"
     assert c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token}).status_code == 202
     assert wait_idle(c)["last"]["result"]["state"] == "DRY_RUN_DONE"
+    assert svc.real_state() is not None                                                         # a rehearsal keeps REAL on
     assert c.post("/api/jobs/12/run", headers=auth(), json={"mode": "real", "authorization": token}).status_code == 202
-    assert wait_idle(c)["last"]["result"]["state"] == "DONE"
+    last = wait_idle(c)["last"]
+    assert last["result"]["state"] == "DONE"
+    assert last["real_disabled"] is True and svc.real_state() is None                            # the order is written: REAL is off
+    assert not (tmp_path / "REAL_ENABLED.json").exists()
+
+
+def test_a_finished_real_run_leaves_a_switch_for_another_job_alone(tmp_path):
+    svc, c, _ = real_service(tmp_path)
+    enable(tmp_path, job_id=99)
+    assert svc.disable_real_for(12) is False and svc.real_state()["job_id"] == 99
+    assert svc.disable_real_for(99) is True and svc.real_state() is None
 
 
 def test_the_job_summary_does_not_leak_to_a_customer_and_the_log_needs_a_staff_role(tmp_path):
@@ -422,8 +433,9 @@ def test_the_operator_at_the_workstation_can_waive_the_real_rehearsal_for_one_jo
     closes = [b for m, p, b in be.calls if m == "PATCH" and p.startswith("/technician/runs/") and b.get("result") == "DONE"]
     assert closes and closes[-1]["summary"]["dry_run_waived"] is True
     assert any(x["kind"] == "dry_run_waived" for x in c.get("/api/jobs/12/log", headers=auth()).json()["lines"])
-    # the waiver covers one job: the same file does not open another job's rehearsal gate, and a rehearsal never counts as waived
-    assert c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token}).status_code in (202, 409)
+    # the order is written: REAL (and its waiver) is gone, so nothing more runs on the robot until a person turns it on again
+    again = c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token})
+    assert again.status_code == 403 and again.json()["error"]["code"] == "REAL_NOT_ENABLED_ON_SITE"
 
 
 # ---------------------------------------------------------------- the desktop is the technician's workspace (owner 2026-11-26)
