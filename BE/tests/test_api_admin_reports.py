@@ -8,16 +8,23 @@ Report figures include real data, so they are checked as differences before / af
 import io
 import json
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from openpyxl import load_workbook
 
+from app.services.reports import VN
 from tests.test_api_orders import API, _sql
 from tests.test_api_payments import _paid
 from tests.test_api_workshop import _err, _user, cust, policy, staff, store, wcat  # noqa: F401
 
 A, M = f"{API}/admin", f"{API}/manager"
+
+
+def _today():
+    """The workshop's day (Asia/Ho_Chi_Minh), which the reports count by: the machine's own day is the day before from
+    00:00 to 07:00 there (CI runs in UTC; 2026-12-10 the payment of "today" was not in the report)."""
+    return datetime.now(VN).date()
 
 
 def _settings(client, h):
@@ -105,7 +112,7 @@ def test_admin_system_dashboard(client):
 def test_manager_dashboard_shows_late_orders(client, cust, staff, wcat):
     mgr, _ = _user(client, "MANAGER")
     oid, q, p = _paid(client, cust, staff[0], wcat)
-    yesterday = date.today() - timedelta(days=1)
+    yesterday = _today() - timedelta(days=1)
     _sql("""update orders set eta = cast(:d as date) where id=:o
             and set_config('app.status_reason', 'pytest', true) is not null returning 1""", o=oid, d=yesterday.isoformat())
     d = client.get(f"{M}/dashboard", headers=mgr)
@@ -120,7 +127,7 @@ def test_manager_dashboard_shows_late_orders(client, cust, staff, wcat):
 
 def test_reports_count_the_cash_received(client, cust, staff, wcat):
     mgr, _ = _user(client, "MANAGER")
-    today = date.today().isoformat()
+    today = _today().isoformat()
 
     def received():
         r = client.get(f"{M}/reports", headers=mgr, params={"from": today, "to": today, "group": "day"})
