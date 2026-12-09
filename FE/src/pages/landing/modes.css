@@ -80,17 +80,6 @@
 :root:not([data-theme='light']) .lp-ac-item--on{--bn-card:#f5f6f8;--bn-card-edge:#e3e6ec;--bn-panel:#ffffff;--bn-ghost:#e9ecf1;--bn-ring:#dde1e8;--bn-ink:#0f1115;--bn-on-ink:#ffffff;
   --bn-line:#eceef2;--bn-pill-edge:#d9dde4;--bn-text:#0f1115;--bn-muted:#5a6270;--bn-shadow:0 1px 2px rgba(15,17,21,.08),0 22px 40px -22px rgba(15,17,21,.3);
   box-shadow:0 0 34px -2px rgba(214,196,255,.45),0 40px 80px -30px rgba(0,0,0,.85),0 0 60px -10px rgba(255,255,255,.14)}
-/* The open column's edge: a lavender to white light running round it, as on the sign-in dialog (owner 2026-12-08); the
-   open column is black on the light page and white on the dark one, the light shows on both. */
-@property --ac-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
-.lp-modes{--ac-r1:#cdb8ff;--ac-r2:#ece4ff;--ac-r3:#ffffff}
-.lp-ac-item::after{content:"";position:absolute;inset:0;z-index:4;border-radius:inherit;padding:2px;pointer-events:none;
-  background:conic-gradient(from var(--ac-angle),transparent 0deg 235deg,color-mix(in srgb,var(--ac-r1) 40%,transparent) 270deg,var(--ac-r1) 305deg,var(--ac-r2) 330deg,var(--ac-r3) 350deg,transparent 357deg 360deg),
-    linear-gradient(135deg,color-mix(in srgb,var(--ac-r1) 45%,transparent),color-mix(in srgb,var(--ac-r2) 30%,transparent),color-mix(in srgb,var(--ac-r1) 45%,transparent));
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
-  opacity:0;transition:opacity .6s ease}
-.lp-ac-item--on::after{opacity:1;animation:lp-ac-orbit 3s linear infinite}
-@keyframes lp-ac-orbit{to{--ac-angle:360deg}}
 /* A soft light rising from the foot of the open column. */
 .lp-ac-item::before{content:"";position:absolute;inset:auto -20% -40% -20%;height:70%;z-index:-1;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--bn-ink) 9%,transparent),transparent);opacity:0;transform:translateY(30%);transition:opacity .7s ease,transform .9s var(--ac-ease)}
 .lp-ac-item--on::before{opacity:1;transform:none}
@@ -252,7 +241,6 @@
   .lp-modes .lp-mark--bot::before{transform:skewX(-6deg)}
   .lp-modes .lp-caret{animation:none!important;opacity:1;left:100%}
   .lp-modes .lp-caret::before{animation:none!important}
-  .lp-ac-item--on::after{animation:none}
   .lp-ac-item,.lp-ac-item::before,.lp-ac-rule,.lp-ac-tag,.lp-ac-scene,.lp-ac-more,.lp-ac-art{transition:none!important}
   .lp-ac-item--on{transform:none}
   .lp-modes .lp-bn-write .lp-ink,.lp-modes .lp-bn-box .lp-ink{animation:none!important;clip-path:none}
