@@ -108,6 +108,9 @@ TEXT_LINES_COVER = 0.6    # ... trusted only when the boxes hold this share of a
 TEXT_LINES_STRAIGHT = 0.92    # ... straight = chord over path length
 TEXT_LINES_DEG = 20.0     # ... within this of horizontal or vertical
 TEXT_LINES_ALONE = 1.0    # ... and farther than this many line heights from every stroke that stays
+TEXT_LINES_ON_ROW = 0.8   # ... on a row of the ruling: this share of its points
+TEXT_LINES_UNDER = 0.6    # ... under the letters of a line: flat and at least this many line heights long
+TEXT_LINES_PEN = 0.5      # ... pen-dark = this far from the ruling's darkness to the pen's
 TEXT_LINES_MIN_PENS = 3.0     # ... and at least this many pen widths long (a full stop stays)
 CRAMPED_PENS = 20.0       # ... and so does writing with a THICK pen: fewer than this many pen widths of stroke per character
                           # read (ink area / characters / pen width squared). The bowls of o / a / e are then about as wide
@@ -563,7 +566,8 @@ def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | N
 
 
 def _drop_outside_lines(strokes: list[np.ndarray], comp_of: list[int], lines, back: np.ndarray, frame: tuple[int, int],
-                        pen: float) -> tuple[list[np.ndarray], list[int], int | None]:
+                        pen: float, rows: np.ndarray | None = None, dark: np.ndarray | None = None,
+                        cut: float | None = None) -> tuple[list[np.ndarray], list[int], int | None]:
     """Drop the straight strokes that lie outside every line of writing the advisor boxed (see TEXT_LINES). `back` takes
     working pixels to the frame the boxes are fractions of. Returns the strokes, their components and how many were
     dropped; None when the boxes are not trusted (they hold too little of the writing) and nothing was touched."""
@@ -574,6 +578,11 @@ def _drop_outside_lines(strokes: list[np.ndarray], comp_of: list[int], lines, ba
         boxes.append((x0 * fw - TEXT_LINES_PAD[0] * bh, y0 * fh - TEXT_LINES_PAD[1] * bh,
                       x1 * fw + TEXT_LINES_PAD[0] * bh, y1 * fh + TEXT_LINES_PAD[1] * bh))
     boxes = np.asarray(boxes, float)
+    tight = boxes.copy()                                   # the boxes as answered, a little taller only
+    tight[:, 0] += TEXT_LINES_PAD[0] * (boxes[:, 3] - boxes[:, 1]) / (1 + 2 * TEXT_LINES_PAD[1])
+    tight[:, 2] -= TEXT_LINES_PAD[0] * (boxes[:, 3] - boxes[:, 1]) / (1 + 2 * TEXT_LINES_PAD[1])
+    line_h = float(np.median((boxes[:, 3] - boxes[:, 1]) / (1 + 2 * TEXT_LINES_PAD[1])))
+    on_row, in_tight, flat_len = [], [], []
     inside_share, lengths, straight, frames = [], [], [], []
     for p in strokes:
         p = np.asarray(p, float).reshape(-1, 2)
@@ -583,6 +592,15 @@ def _drop_outside_lines(strokes: list[np.ndarray], comp_of: list[int], lines, ba
         hit = ((q[:, None, 0] >= boxes[None, :, 0]) & (q[:, None, 0] <= boxes[None, :, 2])
                & (q[:, None, 1] >= boxes[None, :, 1]) & (q[:, None, 1] <= boxes[None, :, 3])).any(axis=1)
         inside_share.append(float(hit.mean()))
+        in_tight.append(bool(((q[:, None, 0] >= tight[None, :, 0]) & (q[:, None, 0] <= tight[None, :, 2])
+                              & (q[:, None, 1] >= tight[None, :, 1]) & (q[:, None, 1] <= tight[None, :, 3])).any()))
+        if rows is not None:
+            xy = np.clip(np.round(p).astype(int), 0, (rows.shape[1] - 1, rows.shape[0] - 1))
+            on_row.append(float((rows[xy[:, 1], xy[:, 0]] > 0).mean()))
+        else:
+            on_row.append(0.0)
+        dq = q[-1] - q[0]
+        flat_len.append(float(np.hypot(*dq)) if abs(dq[1]) <= np.tan(np.radians(TEXT_LINES_DEG)) * abs(dq[0]) + 1 else 0.0)
         length = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) if len(p) > 1 else 0.0
         lengths.append(length)
         d = p[-1] - p[0]
@@ -608,7 +626,41 @@ def _drop_outside_lines(strokes: list[np.ndarray], comp_of: list[int], lines, ba
             keep.append(bool(far[xy[:, 1], xy[:, 0]].min() <= alone))
         else:
             keep.append(True)
-    return ([s for s, k in zip(strokes, keep) if k], [c for c, k in zip(comp_of, keep) if k], keep.count(False))
+    # ... and with the rows of the ruling known (what `remove_ruling` took out or kept as a letter's crossing) and a ruling
+    # lighter than the pen: of a straight stroke lying ON a row, outside the boxes as answered (a stub level with a line of
+    # writing) or long and flat inside one (the ruling under the feet of the letters), only the PEN-DARK stretches stay:
+    # the feet of the letters the line runs through. A hand-drawn underline is not on a row, or is pen-dark, and stays
+    parts: dict[int, list[np.ndarray]] = {}
+    if rows is not None and dark is not None and cut is not None:
+        deep = cv2.dilate(dark, np.ones((3, 3), np.uint8))
+        for i, p in enumerate(strokes):
+            if not (keep[i] and straight[i] and on_row[i] >= TEXT_LINES_ON_ROW
+                    and (not in_tight[i] or flat_len[i] >= TEXT_LINES_UNDER * line_h)):
+                continue
+            p = np.asarray(p, float).reshape(-1, 2)
+            seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+            at = np.concatenate([[0.0], np.cumsum(seg)])
+            t = np.arange(0.0, at[-1] + 0.5, 1.0)
+            dense = np.c_[np.interp(t, at, p[:, 0]), np.interp(t, at, p[:, 1])]
+            xy = np.clip(np.round(dense).astype(int), 0, (dark.shape[1] - 1, dark.shape[0] - 1))
+            pen_dark = deep[xy[:, 1], xy[:, 0]] >= cut
+            if pen_dark.all():
+                continue
+            keep[i], parts[i], start = False, [], None
+            for k, v in enumerate(np.append(pen_dark, False)):
+                if v and start is None:
+                    start = k
+                elif not v and start is not None:
+                    if k - start >= max(3.0, pen):
+                        parts[i].append(dense[start:k])
+                    start = None
+    out_s, out_c = [], []
+    for i, (st, c) in enumerate(zip(strokes, comp_of)):
+        if keep[i]:
+            out_s.append(st); out_c.append(c)
+        for piece in parts.get(i, ()):
+            out_s.append(piece); out_c.append(c)
+    return out_s, out_c, keep.count(False)
 
 
 def _free_marks(strokes: list[np.ndarray], comp_of: list[int], gray: np.ndarray,
@@ -924,8 +976,16 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         if angle:
             unrot = np.vstack([cv2.invertAffineTransform(cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)), [0, 0, 1]])
             back = back @ unrot
+        rows = dark = cut = None
+        if ruling is not None and ruling.n_lines + ruling.n_vertical and ruling.removed.any() and ink.any():
+            dark = 255 - flat
+            line_dark = float(np.median(dark[ruling.removed > 0]))
+            pen_dark = float(np.percentile(dark[ink > 0], 75))
+            if pen_dark - line_dark > ruling_mod.LIGHT_LINE:
+                rows = cv2.dilate(ruling.removed | ruling.kept, np.ones((5, 5), np.uint8))
+                cut = line_dark + TEXT_LINES_PEN * (pen_dark - line_dark)
         strokes_px, comp_of, outside = _drop_outside_lines(strokes_px, comp_of, advice.text_lines, back,
-                                                           (src_w, src_h), width_px)
+                                                           (src_w, src_h), width_px, rows, dark, cut)
     if width_px / sc < LOW_RES_PEN_PX:                     # S0: pen width in pixels of the photo as uploaded
         warnings.append("LOW_RESOLUTION")
     order = v1._reading_order(strokes_px, comp_of)
