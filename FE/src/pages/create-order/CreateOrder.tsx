@@ -690,13 +690,36 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     const cur = orderRef.current
     if (!cur) return
     setErr('')
+    setPhotoEdit('saving')
     enqueue(async () => {
       const input = await editPhoto(cur.id, id, change)
       // The photo was analysed again, so the character count and the price changed too.
       const fresh = await getOrder(cur.id)
       adopt({ ...fresh, inputs: fresh.inputs.map((i) => (i.id === input.id ? input : i)) })
-    }).then(undefined, fail)
+    }).then(() => setPhotoEdit('saved'), (e) => {
+      setPhotoEdit('idle')
+      fail(e)
+    })
   }
+
+  // A crop or a rotation is not over when it is saved: the page then draws the restoration again from the changed photo
+  // (over a minute with the workshop's AI). Owner 2026-12-09: the photo's buttons stay off from the press until the new
+  // restoration is on screen, and whenever a restoration is under way. 'saved' waits for that drawing to begin; when none
+  // begins (no sketch to draw again, or the photo cannot be restored) the buttons come back after a few seconds.
+  const [photoEdit, setPhotoEdit] = useState<'idle' | 'saving' | 'saved' | 'drawing'>('idle')
+  const drawingNow = restoring || redrawing
+  useEffect(() => {
+    if (photoEdit === 'saved') {
+      if (drawingNow) {
+        setPhotoEdit('drawing')
+        return
+      }
+      const timer = window.setTimeout(() => setPhotoEdit('idle'), 5000)
+      return () => window.clearTimeout(timer)
+    }
+    if (photoEdit === 'drawing' && !drawingNow) setPhotoEdit('idle')
+  }, [photoEdit, drawingNow])
+  const photoLocked = drawingNow || photoEdit !== 'idle'
 
   // ---------- estimate ----------
 
@@ -1311,7 +1334,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           orderId={order.id}
                           input={p}
                           index={i + 1}
-                          busy={busy}
+                          busy={busy || photoLocked}
                           onEdit={(change) => changePhoto(p.id, change)}
                           onRemove={() => removeInput(p.id)}
                         />
