@@ -9,11 +9,13 @@ import '../widgets/job_detail_pane.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
 
-/// One job on its own page, under the job list (FE `JobDetail.tsx`). [backTo] is the list it came from.
+/// One job on its own page, under the job list (FE `JobDetail.tsx`). [backTo] is the list it came from; [step] the step
+/// to open first (`?step=calibrate` from the robot control page), else the current one.
 class JobDetailScreen extends ConsumerWidget {
   final int jobId;
   final String backTo;
-  const JobDetailScreen({super.key, required this.jobId, this.backTo = '/tech/jobs'});
+  final String? step;
+  const JobDetailScreen({super.key, required this.jobId, this.backTo = '/tech/jobs', this.step});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -26,7 +28,7 @@ class JobDetailScreen extends ConsumerWidget {
         TechButton(t('td.api.back'), small: true, style: CustomButtonStyle.outline, icon: Icons.arrow_back_rounded, onPressed: () => context.go(backTo)),
         TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: () => reloadTechData(ref)),
       ],
-      body: JobDetailPane(jobId: jobId),
+      body: JobDetailPane(jobId: jobId, initialStep: step),
     );
   }
 }
