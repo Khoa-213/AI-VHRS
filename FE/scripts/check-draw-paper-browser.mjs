@@ -126,6 +126,9 @@ try {
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false })
   await command('Page.navigate', { url: `http://127.0.0.1:${port}/create-order/draft/89` })
   await wait(`!!document.querySelector('.co-rail .co-preview svg.opv-svg polyline')`, 'drawing in the sketch box')
+  // The inks of the chosen pen arrive in a later request than the order and the papers, and until then the drawing is in
+  // the default ink: wait for the ink before reading the sheet (CI 2026-12-10 read it in between, twice).
+  await wait(`document.querySelector('.co-rail .co-preview svg.opv-svg polyline')?.getAttribute('stroke') === '#f5a623'`, 'drawing in the chosen ink')
   const s = await sheet()
   assert.equal(s.bg, 'rgb(138, 127, 176)', 'the drawing lies on the chosen paper colour')
   assert.equal(s.stroke, '#f5a623', 'in the chosen ink')
@@ -148,8 +151,9 @@ try {
   state.status = 'SUBMITTED'; state.paper = 3
   await command('Page.navigate', { url: `http://127.0.0.1:${port}/orders/89/review` })
   await wait(`!!document.querySelector('svg.opv-svg polyline')`, 'drawing on the order page')
-  assert.ok((await evaluate(`getComputedStyle(document.querySelector('svg.opv-svg')).backgroundImage`)).includes('media.test/papers/3/face.png'), 'order page: drawing on the paper picture')
-  assert.equal(await evaluate(`document.querySelector('svg.opv-svg polyline').getAttribute('stroke')`), '#f5a623')
+  // Paper and ink arrive after the order here too: wait for each instead of reading the first drawing.
+  await wait(`getComputedStyle(document.querySelector('svg.opv-svg')).backgroundImage.includes('media.test/papers/3/face.png')`, 'order page: drawing on the paper picture')
+  await wait(`document.querySelector('svg.opv-svg polyline')?.getAttribute('stroke') === '#f5a623'`, 'order page: drawing in the chosen ink')
   await sleep(1800); await shot('draw-paper-4-order-page.png')
 
   assert.deepEqual(errors, [], errors.join('\n'))
