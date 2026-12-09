@@ -106,6 +106,9 @@ def _cleanup() -> None:
                           f"or measured_by in {_TEST_IDS} or verified_by in {_TEST_IDS})")
         c.execute(text(f"update sketches set render_profile_id = null where render_profile_id in {_test_profiles}"))
         c.execute(text(f"delete from material_profiles where id in {_test_profiles}"))
+        # 0045: Hall force calibrations of test robots, or recorded by a test account
+        c.execute(text(f"delete from gripper_calibrations where calibrated_by in {_TEST_IDS} "
+                       f"or robot_id in (select id from robots where code like '{_LIKE}')"))
         c.execute(text(f"delete from robots where code like '{_LIKE}'"))
         c.execute(text(f"delete from handwriting_styles where owner_id in {_TEST_IDS}"))
         # a test may have saved a new PricingConfig version: drop those and re-activate the last real one

@@ -1957,6 +1957,28 @@ Chủ dự án: giấy A5 148 × 210 đổi số đo thành 130 × 170 thì đơ
 
 **Form giấy trên web (gợi ý, đã làm)**: nhập số đo rộng × cao trước, tờ nào cũng được (tối thiểu 30 mm mỗi cạnh, nằm trong A4); khổ và chiều tự chọn theo số đo (khổ nhỏ nhất chứa được tờ, mỗi cạnh dư tối đa 10 mm) và vẫn sửa được. BE không đổi: vẫn nhận `size` + `orientation` + số đo như 7z-16.
 
+### 7z-24. Cảm biến lực Hall của gripper: hồ sơ hiệu chuẩn theo robot, cảnh báo FORCE_HIGH (2026-12-09, migration 0045)
+
+Chi tiết: `docs/FORCE_MONITORING.md`. Lực được đo và tính ở máy trạm; BE chỉ lưu vết.
+
+- `POST /technician/robots/{id}/gripper-calibrations {profile}` (Robot Agent gọi bằng token kỹ thuật viên sau khi hiệu chuẩn tại máy trạm) → 201 `GripperCalibrationOut`; gửi lại cùng `profile.version` → 200, không đổi gì. Hồ sơ mới thay hồ sơ đang dùng (`is_active=false`, `retired_at`, `retired_reason`). 422 `INVALID_GRIPPER_CALIBRATION` (thiếu điểm nghỉ, dưới 3 mức lực, bảng không đơn điệu, thiếu `quality`, thiếu `reference`, hồ sơ mô phỏng); 404 `ROBOT_NOT_FOUND` khi không phải robot của kỹ thuật viên.
+- `GET /technician/robots/{id}/gripper-calibrations`, `GET /manager/robots/{id}/gripper-calibrations` → `GripperCalibrationOut[]`, hồ sơ đang dùng trước. **Danh sách rỗng = robot chưa hiệu chuẩn lực**: hiện "chưa hiệu chuẩn", không hiện lực 0.
+- `POST /manager/gripper-calibrations/{id}/retire {reason}` → hồ sơ ngừng dùng; 422 `REASON_REQUIRED`, 409 `GRIPPER_CALIBRATION_RETIRED`.
+- `GripperCalibrationOut`: `id, robot_id, device_id, version, firmware, sensor_model, gripper_id, method, profile, quality {levels, check_points, mae_mn, max_error_mn, repeatability_mn, hysteresis_mn, valid_force_mn}, max_force_n, reference, is_active, retired_at, retired_reason, calibrated_by, calibrated_at, created_at`.
+- Danh mục cảnh báo có thêm `FORCE_HIGH` (mức 2, không khuyên E-Stop): lực cao hơn `f_max` của bút nhưng chưa tới `f_hard`; robot vẫn viết.
+- `robot_runs.summary` (đã có trong `RunOut.summary`) có thêm khi máy trạm dùng cảm biến: `f_min, f_std, f_median, out_of_band_s, invalid_samples, coverage_pct, over_force_count, force_high_count, contact_lost_count, sensor_lost_count, dropped_frames, stop_request_s`, `force_data` (`OK` | `INSUFFICIENT_DATA` | `NO_SENSOR` | `NOT_WRITING`), `force_source` (`ESP32_SERIAL` | `SIMULATED`), `gripper {device_id, firmware, calibration, calibration_version, stats}`, `force_limits`. Khi `force_data` khác `OK` thì không có số lực: hiện "không đủ dữ liệu", không hiện 0. `force_source = SIMULATED` phải có nhãn mô phỏng.
+- Sự kiện job `FORCE_SUMMARY` không đổi (5 khoá).
+
+### 7z-25. Lực đầu bút trực tiếp qua WebSocket (2026-12-09, không đổi DB)
+
+Robot Agent chuyển tín hiệu Hall lên BE; BE đổi ra Newton bằng hồ sơ hiệu chuẩn đang dùng và phát cho người xem. Chỉ để hiển thị. Bảng đầy đủ: `docs/FORCE_MONITORING.md`, mục "Kênh trực tiếp qua BE".
+
+- `WS /api/v1/manager/robots/{id}/force/stream` (Manager), `WS /api/v1/technician/robots/{id}/force/stream` (kỹ thuật viên của robot). **Tin nhắn đầu tiên phải là** `{"type":"auth","token":"<access token>"}`; không đặt token trong URL.
+- Nhận: `snapshot` (một lần), rồi `samples {items: [[t_unix, seq, signal, force_n|null, state, phase]]}` và `status {status}`; lỗi: `error {code, message}` rồi đóng (4401 / 4403).
+- `GET /api/v1/manager/robots/{id}/force[?series=true]`, `GET /api/v1/technician/robots/{id}/force` → `{robot_id, connected, fresh, state, device_id, firmware, simulated, calibration, calibration_version, workstation_calibration_version, max_force_n, limits, latest {t, seq, signal, force_n, state, phase}, age_s, series?}`.
+- Hiển thị: `force_n = null` thì ghi lý do theo `state` / `calibration` (chưa hiệu chuẩn, hồ sơ lệch, mô phỏng, ngoài dải, mất kết nối), **không hiện 0 N**; `simulated = true` phải có nhãn mô phỏng; `connected = false` hoặc `fresh = false` thì ngắt nét biểu đồ.
+- Token hết hạn giữa chừng: socket vẫn mở tới khi đóng; khi nối lại gửi token mới.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |

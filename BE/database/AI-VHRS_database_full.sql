@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0044 (alembic head), generated 2026-12-07 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0045 (alembic head), generated 2026-12-09 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0044);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0044;
+--      baseline schema and every migration up to 0045);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0045;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -841,7 +841,7 @@ CREATE TABLE public.ai_proposals (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     decided_at timestamp with time zone,
     CONSTRAINT chk_ai_proposals_decided CHECK ((((status)::text = 'PENDING'::text) = (decided_at IS NULL))),
-    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPLIED'::character varying, 'REJECTED'::character varying])::text[])))
+    CONSTRAINT chk_ai_proposals_status CHECK (((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('APPLIED'::character varying)::text, ('REJECTED'::character varying)::text])))
 );
 
 --
@@ -885,7 +885,7 @@ CREATE TABLE public.ai_sessions (
     title character varying(120),
     deleted_at timestamp with time zone,
     deleted_reason character varying(12),
-    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY ((ARRAY['CUSTOMER'::character varying, 'RETENTION'::character varying])::text[]))))),
+    CONSTRAINT chk_ai_sessions_deleted CHECK ((((deleted_at IS NULL) = (deleted_reason IS NULL)) AND ((deleted_reason IS NULL) OR ((deleted_reason)::text = ANY (ARRAY[('CUSTOMER'::character varying)::text, ('RETENTION'::character varying)::text]))))),
     CONSTRAINT chk_ai_sessions_target CHECK ((num_nonnulls(draft_id, order_id) = 1))
 );
 
@@ -1054,6 +1054,55 @@ ALTER TABLE public.calibrations ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY
     NO MAXVALUE
     CACHE 1
 );
+
+--
+-- Name: gripper_calibrations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gripper_calibrations (
+    id bigint NOT NULL,
+    robot_id bigint NOT NULL,
+    device_id character varying(40) NOT NULL,
+    version character varying(20) NOT NULL,
+    firmware character varying(30),
+    sensor_model character varying(80),
+    gripper_id character varying(80),
+    method character varying(30) NOT NULL,
+    profile jsonb NOT NULL,
+    quality jsonb NOT NULL,
+    max_force_n numeric(6,3) NOT NULL,
+    reference text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    retired_at timestamp with time zone,
+    retired_reason text,
+    calibrated_by bigint NOT NULL,
+    calibrated_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT gripper_calibrations_max_force_n_check CHECK ((max_force_n > (0)::numeric))
+);
+
+--
+-- Name: TABLE gripper_calibrations; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.gripper_calibrations IS 'Hall sensor -> force calibration of a robot''s gripper, measured at the workstation against a reference force; at most one active row per robot';
+
+--
+-- Name: gripper_calibrations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.gripper_calibrations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: gripper_calibrations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.gripper_calibrations_id_seq OWNED BY public.gripper_calibrations.id;
 
 --
 -- Name: handwriting_style_pages; Type: TABLE; Schema: public; Owner: -
@@ -1674,7 +1723,7 @@ CREATE TABLE public.paper_types (
     sheet_height_mm numeric(5,1),
     orientation public.paper_orientation DEFAULT 'PORTRAIT'::public.paper_orientation NOT NULL,
     CONSTRAINT chk_paper_min_qty CHECK ((min_qty >= 0)),
-    CONSTRAINT ck_paper_types_sheet CHECK ((((sheet_width_mm IS NULL) AND (sheet_height_mm IS NULL)) OR (((sheet_width_mm >= (30)::numeric) AND (sheet_width_mm <= (297)::numeric)) AND ((sheet_height_mm >= (30)::numeric) AND (sheet_height_mm <= (297)::numeric))))),
+    CONSTRAINT ck_paper_types_sheet CHECK ((((sheet_width_mm IS NULL) AND (sheet_height_mm IS NULL)) OR ((sheet_width_mm >= (30)::numeric) AND (sheet_width_mm <= (297)::numeric) AND ((sheet_height_mm >= (30)::numeric) AND (sheet_height_mm <= (297)::numeric))))),
     CONSTRAINT paper_types_gsm_check CHECK ((gsm > 0)),
     CONSTRAINT paper_types_stock_qty_check CHECK ((stock_qty >= 0)),
     CONSTRAINT paper_types_unit_price_check CHECK ((unit_price >= (0)::numeric))
@@ -2766,10 +2815,10 @@ CREATE TABLE public.stock_movements (
     actor_id bigint,
     reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY ((ARRAY['ISSUE'::character varying, 'RETURN'::character varying])::text[])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'RETURN'::character varying])::text[])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
-    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY ((ARRAY['PAPER'::character varying, 'PEN'::character varying, 'INK'::character varying])::text[]))),
-    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY ((ARRAY['RECEIPT'::character varying, 'ISSUE'::character varying, 'RETURN'::character varying, 'ADJUST'::character varying])::text[]))),
+    CONSTRAINT chk_stock_move_links CHECK (((((kind)::text = 'RECEIPT'::text) AND (receipt_id IS NOT NULL)) OR (((kind)::text = ANY (ARRAY[('ISSUE'::character varying)::text, ('RETURN'::character varying)::text])) AND (job_id IS NOT NULL)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT chk_stock_move_sign CHECK (((((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('RETURN'::character varying)::text])) AND (quantity > 0)) OR (((kind)::text = 'ISSUE'::text) AND (quantity < 0)) OR ((kind)::text = 'ADJUST'::text))),
+    CONSTRAINT stock_movements_item_kind_check CHECK (((item_kind)::text = ANY (ARRAY[('PAPER'::character varying)::text, ('PEN'::character varying)::text, ('INK'::character varying)::text]))),
+    CONSTRAINT stock_movements_kind_check CHECK (((kind)::text = ANY (ARRAY[('RECEIPT'::character varying)::text, ('ISSUE'::character varying)::text, ('RETURN'::character varying)::text, ('ADJUST'::character varying)::text]))),
     CONSTRAINT stock_movements_quantity_check CHECK ((quantity <> 0)),
     CONSTRAINT stock_movements_shortfall_check CHECK ((shortfall >= 0)),
     CONSTRAINT stock_movements_stock_after_check CHECK ((stock_after >= 0))
@@ -3035,6 +3084,12 @@ ALTER TABLE ONLY public.ai_sessions ALTER COLUMN id SET DEFAULT nextval('public.
 ALTER TABLE ONLY public.ai_tool_calls ALTER COLUMN id SET DEFAULT nextval('public.ai_tool_calls_id_seq'::regclass);
 
 --
+-- Name: gripper_calibrations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gripper_calibrations ALTER COLUMN id SET DEFAULT nextval('public.gripper_calibrations_id_seq'::regclass);
+
+--
 -- Name: handwriting_style_pages id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3228,6 +3283,13 @@ ALTER TABLE ONLY public.production_jobs
 
 ALTER TABLE ONLY public.production_jobs
     ADD CONSTRAINT ex_job_technician_overlap EXCLUDE USING gist (technician_id WITH =, tstzrange(slot_start, slot_end) WITH &&) WHERE ((status = ANY (ARRAY['SCHEDULED'::public.job_status, 'PREPARING'::public.job_status, 'WRITING'::public.job_status, 'PAUSED'::public.job_status])));
+
+--
+-- Name: gripper_calibrations gripper_calibrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gripper_calibrations
+    ADD CONSTRAINT gripper_calibrations_pkey PRIMARY KEY (id);
 
 --
 -- Name: handwriting_style_pages handwriting_style_pages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3706,6 +3768,13 @@ ALTER TABLE ONLY public.templates
     ADD CONSTRAINT templates_pkey PRIMARY KEY (id);
 
 --
+-- Name: gripper_calibrations uq_gripper_calibration_version; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gripper_calibrations
+    ADD CONSTRAINT uq_gripper_calibration_version UNIQUE (robot_id, version);
+
+--
 -- Name: handwriting_style_pages uq_style_page; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4109,6 +4178,12 @@ CREATE INDEX ix_styles_owner ON public.handwriting_styles USING btree (owner_id)
 --
 
 CREATE INDEX ix_technician_robots_technician ON public.technician_robots USING btree (technician_id);
+
+--
+-- Name: uq_gripper_calibration_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_gripper_calibration_active ON public.gripper_calibrations USING btree (robot_id) WHERE is_active;
 
 --
 -- Name: uq_paper_positions_sheet_in_use; Type: INDEX; Schema: public; Owner: -
@@ -4565,6 +4640,20 @@ ALTER TABLE ONLY public.status_histories
 
 ALTER TABLE ONLY public.studio_drafts
     ADD CONSTRAINT fk_studio_drafts_current_revision FOREIGN KEY (current_revision_id) REFERENCES public.studio_revisions(id) ON DELETE SET NULL;
+
+--
+-- Name: gripper_calibrations gripper_calibrations_calibrated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gripper_calibrations
+    ADD CONSTRAINT gripper_calibrations_calibrated_by_fkey FOREIGN KEY (calibrated_by) REFERENCES public.accounts(id);
+
+--
+-- Name: gripper_calibrations gripper_calibrations_robot_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gripper_calibrations
+    ADD CONSTRAINT gripper_calibrations_robot_id_fkey FOREIGN KEY (robot_id) REFERENCES public.robots(id);
 
 --
 -- Name: handwriting_style_pages handwriting_style_pages_style_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5462,6 +5551,12 @@ ALTER TABLE public.auth_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.calibrations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: gripper_calibrations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gripper_calibrations ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: handwriting_style_pages; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5694,7 +5789,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0044');
+INSERT INTO alembic_version (version_num) VALUES ('0045');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

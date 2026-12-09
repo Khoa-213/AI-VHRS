@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.api.deps import SessionDep
 from app.api.schemas import ErrorOut
-from app.api.v1 import (reviews, quality, robot_link, acceptance, admin, robot_ops, auth, catalog, customer_quotes, delivery, locations, manager,
+from app.api.v1 import (force_live, reviews, quality, robot_link, acceptance, admin, robot_ops, auth, catalog, customer_quotes, delivery, locations, manager,
                         manager_ops, me, conversations, eta, messages, notifications, orders, payments, pricing, refunds, reports, scheduling, shipments,
                         studio, styles, technician, verify, workshop, order_sketch, order_assistant, ai_chat, photo_ai)
 from app.core.config import get_settings
@@ -221,6 +221,7 @@ v1.include_router(manager_ops.router)
 v1.include_router(scheduling.router)
 v1.include_router(technician.router)
 v1.include_router(robot_ops.technician_router)
+v1.include_router(force_live.router)
 v1.include_router(robot_ops.manager_router)
 v1.include_router(robot_link.technician_router)
 v1.include_router(robot_link.manager_router)

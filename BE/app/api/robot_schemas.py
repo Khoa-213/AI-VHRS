@@ -273,6 +273,33 @@ class HeartbeatIn(BaseModel):
     agent_version: Short | None = None
 
 
+class GripperCalibrationIn(BaseModel):
+    """The profile exactly as the workstation saved it (robot_agent `CalibrationProfile.as_dict()`)."""
+    profile: dict[str, Any] = Field(description="{device_id, version, points [[signal, mN]...], rest_noise, method, quality, "
+                                                "reference, firmware, sensor_model, gripper_id, calibrated_at}")
+
+
+class GripperCalibrationOut(_ORM):
+    id: int
+    robot_id: int
+    device_id: str
+    version: str
+    firmware: str | None
+    sensor_model: str | None
+    gripper_id: str | None
+    method: str
+    profile: dict[str, Any]
+    quality: dict[str, Any]
+    max_force_n: float
+    reference: str
+    is_active: bool
+    retired_at: datetime | None
+    retired_reason: str | None
+    calibrated_by: int
+    calibrated_at: datetime
+    created_at: datetime
+
+
 class CatalogOut(_ORM):
     code: str
     level: int

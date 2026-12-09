@@ -13,6 +13,7 @@ import '../../data/tool_setup.dart';
 import '../../domain/paper_position.dart';
 import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
+import '../widgets/force_monitor_card.dart';
 import '../widgets/block_paper_dialog.dart';
 import '../widgets/job_widgets.dart';
 import '../widgets/station_limits_card.dart';
@@ -97,6 +98,11 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
                 ToolSetupCard(key: ValueKey('tcp$selected'), dir: agentDir, robotId: selected, onSaved: saved)),
             pane(RobotStep.limits,
                 StationLimitsCard(key: ValueKey('sl$selected'), dir: agentDir, robotId: selected, onSaved: saved)),
+          ],
+          if (wired) ...[
+            // the gripper's force sensor of THIS workstation: always in view, whatever setup step is open
+            const ForceMonitorCard(),
+            const SizedBox(height: 16),
           ],
           pane(
             RobotStep.papers,

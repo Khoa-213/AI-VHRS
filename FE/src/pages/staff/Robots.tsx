@@ -13,6 +13,7 @@ import {
 import { errText, orderErrorKey } from '../../services/orders'
 import { Chip, LevelChip, Panel, Period, ReasonPicks, StateChip, type Tone } from './managerKit'
 import RobotAssignments from './RobotAssignments'
+import RobotForce from './RobotForce'
 
 const HEALTH_DAYS = [7, 30, 90] as const
 const ROLES = ['TECHNICAL_STAFF', 'MANAGER', 'STAFF'] as const
@@ -202,6 +203,8 @@ export default function Robots() {
       </Panel>
 
       <RobotAssignments />
+
+      {robot && <RobotForce key={robot.robotId} robotId={robot.robotId} robotCode={robot.robotCode} />}
 
       {robot && (
         <Panel
