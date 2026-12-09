@@ -734,6 +734,16 @@ const _desktopEn = {
   'dk.ref.guide': 'Instructions',
   'dk.ref.noGuide': 'No instructions for this job.',
 };
+  'dk.val.OUTSIDE_WORKSPACE': 'Part of the writing falls outside the robot\'s safe working area, so the robot will not write. The saved paper position does not match the workstation\'s working area. Check the sheet sits where it was measured, measure the four corners again in Calibrate, then load again. If it still fails, tell the person who set up the workstation.',
+  'dk.val.OUT_OF_REACH': 'Some points are too far for the robot to reach. Put the sheet closer to the robot, measure the four corners again in Calibrate, then load again.',
+  'dk.val.OUTSIDE_PAPER': 'Some strokes fall outside the sheet. Check the paper size of the order and ask the workshop to prepare the writing again.',
+  'dk.val.OUTSIDE_WRITING_AREA': 'Some strokes run into the printed margin of the paper. Check the margins and ruling entered for this paper, or ask the workshop to prepare the writing again.',
+  'dk.val.SPRING_TRAVEL_EXCEEDED': 'The pen\'s writing force needs more spring travel than allowed. Ask the person who set up the workstation to check the spring settings.',
+  'dk.val.UNCONFIGURED': 'The workstation is missing measured settings (motion or working area). Ask the person who set up the workstation to add them, then calibrate again.',
+  'dk.val.INVALID_CONFIG': 'The workstation\'s working area is set up wrongly. Tell the person who set up the workstation.',
+  'dk.val.EMPTY_TRAJECTORY': 'The job package has nothing to write. Download the package again; if it still fails, tell the workshop.',
+  'dk.val.other': 'The path the system computed is faulty; this is not caused by what you did. Load once more; if it still fails, report it with the error code.',
+  'dk.val.line': '{text} (Error code {code}, {n} places)',
 
 const _desktopJa = {
   'dk.force.relay.CONNECTED': 'サーバーへ送信中',
@@ -1447,6 +1457,16 @@ const _desktopJa = {
   'dk.ref.noGuide': 'このジョブには作業メモがありません。',
 };
 
+  'dk.val.OUTSIDE_WORKSPACE': '文字の一部がロボットの安全な作業範囲の外に出るため、ロボットは書きません。保存された用紙位置がワークステーションの作業範囲と合っていません。用紙が測定した位置にあるか確認し、校正で四隅を測り直してから、もう一度読み込んでください。直らない場合はワークステーションの設置担当者に知らせてください。',
+  'dk.val.OUT_OF_REACH': 'ロボットが届かない点があります。用紙をロボットに近づけ、校正で四隅を測り直してから、もう一度読み込んでください。',
+  'dk.val.OUTSIDE_PAPER': '用紙の外に出るストロークがあります。注文の用紙サイズを確認し、工房に原稿の作り直しを依頼してください。',
+  'dk.val.OUTSIDE_WRITING_AREA': '用紙の印刷済み余白にかかるストロークがあります。この用紙に入力した余白と罫線を確認するか、工房に原稿の作り直しを依頼してください。',
+  'dk.val.SPRING_TRAVEL_EXCEEDED': 'ペンの筆圧に必要なばねの縮みが許容範囲を超えています。ワークステーションの設置担当者にばねの設定の確認を依頼してください。',
+  'dk.val.UNCONFIGURED': 'ワークステーションに測定済みの設定(動作または作業範囲)が不足しています。設置担当者に追加を依頼し、もう一度校正してください。',
+  'dk.val.INVALID_CONFIG': 'ワークステーションの作業範囲の設定が誤っています。設置担当者に知らせてください。',
+  'dk.val.EMPTY_TRAJECTORY': 'ジョブパッケージに書く内容がありません。パッケージをもう一度ダウンロードし、直らない場合は工房に知らせてください。',
+  'dk.val.other': 'システムが計算した軌跡に誤りがあります。あなたの操作が原因ではありません。もう一度読み込み、直らない場合はエラーコードを添えて報告してください。',
+  'dk.val.line': '{text}(エラーコード {code}、{n}か所)',
 const _desktopVi = {
   'dk.force.relay.CONNECTED': 'Đang gửi lên máy chủ',
   'dk.force.relay.DOWN': 'Chưa gửi được lên máy chủ (không ảnh hưởng robot)',
@@ -2160,6 +2180,16 @@ const _desktopVi = {
 };
 
 final Map<Lang, Map<String, String>> _dict = {
+  'dk.val.OUTSIDE_WORKSPACE': 'Một phần nét chữ rơi ra ngoài vùng làm việc an toàn của robot nên robot sẽ không viết. Vị trí giấy đã lưu không khớp vùng làm việc của máy trạm. Kiểm tra tờ giấy có nằm đúng chỗ đã đo không, đo lại bốn góc ở bước Hiệu chuẩn rồi nạp lại. Nếu vẫn lỗi, báo người cài đặt máy trạm.',
+  'dk.val.OUT_OF_REACH': 'Có điểm quá xa, robot không với tới. Đặt giấy gần robot hơn, đo lại bốn góc ở bước Hiệu chuẩn rồi nạp lại.',
+  'dk.val.OUTSIDE_PAPER': 'Có nét nằm ngoài tờ giấy. Kiểm tra khổ giấy của đơn và báo xưởng soạn lại bản viết.',
+  'dk.val.OUTSIDE_WRITING_AREA': 'Có nét lấn vào lề in sẵn của giấy. Kiểm tra lề và dòng kẻ đã nhập cho loại giấy này, hoặc báo xưởng soạn lại bản viết.',
+  'dk.val.SPRING_TRAVEL_EXCEEDED': 'Lực viết của bút cần nén lò xo quá hành trình cho phép. Báo người cài đặt máy trạm kiểm tra thông số lò xo.',
+  'dk.val.UNCONFIGURED': 'Máy trạm còn thiếu thông số đã đo (chuyển động hoặc vùng làm việc). Báo người cài đặt máy trạm bổ sung rồi hiệu chuẩn lại.',
+  'dk.val.INVALID_CONFIG': 'Vùng làm việc của máy trạm đang cấu hình sai. Báo người cài đặt máy trạm.',
+  'dk.val.EMPTY_TRAJECTORY': 'Gói job không có gì để viết. Tải lại gói job; nếu vẫn lỗi, báo xưởng.',
+  'dk.val.other': 'Quỹ đạo do hệ thống tính ra bị lỗi, không phải do thao tác của bạn. Nạp lại một lần; nếu vẫn lỗi, báo người phụ trách kèm mã lỗi.',
+  'dk.val.line': '{text} (Mã lỗi {code}, {n} chỗ)',
   Lang.en: {...enStrings, ..._desktopEn},
   Lang.ja: {...jaStrings, ..._desktopJa},
   Lang.vi: {...viStrings, ..._desktopVi},

@@ -27,6 +27,25 @@ const _loadable = [JobStatus.preparing, JobStatus.writing, JobStatus.paused];
 final _authCode = RegExp(r'^AUTHORIZE-\S+$');
 
 /// The agent's answer to a command, in words: a translated code when known, else its own message.
+/// What the load check refused, for the technician: one line per distinct code (the agent reports one error per move, so
+/// a sheet in the wrong place gives the same code hundreds of times) saying what is wrong and what to do, with the code
+/// and the count kept for whoever supports the workstation.
+List<String> validationErrorLines(List<dynamic> errors, T t) {
+  final counts = <String, int>{};
+  for (final e in errors) {
+    final code = '${(e as Map)['code'] ?? '?'}';
+    counts[code] = (counts[code] ?? 0) + 1;
+  }
+  return [
+    for (final e in counts.entries)
+      t('dk.val.line', {
+        'text': t('dk.val.${e.key}') == 'dk.val.${e.key}' ? t('dk.val.other') : t('dk.val.${e.key}'),
+        'code': e.key,
+        'n': e.value,
+      }),
+  ];
+}
+
 String commandError(RobotCommand c, T t) {
   if (c.status == CommandStatus.expired) return t('rb.err.expired');
   if (c.status == CommandStatus.cancelled) return t('rb.err.cancelled');
@@ -596,7 +615,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
       if (estimated != null) t('rb.seconds', {'n': estimated}),
     ].join(' · ');
     final validationErrors = validation?['passed'] == false
-        ? (validation?['errors'] as List<dynamic>? ?? const []).map((e) => (e as Map)['code']).join(', ')
+        ? validationErrorLines(validation?['errors'] as List<dynamic>? ?? const [], t)
         : null;
 
     bool failed(RobotCommand? c) => c != null && const [CommandStatus.failed, CommandStatus.expired, CommandStatus.cancelled].contains(c.status);
@@ -646,7 +665,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         result: loaded != null
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [resultText(loadSummary), if (validationErrors != null) resultText(validationErrors, bad: true)],
+                children: [resultText(loadSummary), for (final line in validationErrors ?? const <String>[]) resultText(line, bad: true)],
               )
             : (failed(load) ? resultText(commandError(load!, t), bad: true) : null),
         // owner 2026-11-30: one button loads the job and runs the check before writing (it needs no REAL switch)
