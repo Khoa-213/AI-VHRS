@@ -408,9 +408,18 @@ export async function getSketchInfo(orderId: number): Promise<SketchInfo | null>
   }
 }
 
+/**
+ * How long the browser waits for a sketch. A restoration (OT-1) asks the workshop's own AI on the way: the vision model
+ * (up to 20 s a question, two with the line boxes) and the super-resolution model (up to 60 s) for every photo, then traces
+ * the strokes. On 2026-12-09 one photo took about 90 s, past the 75 s every other call gets, and the page said the server
+ * was waking up while the backend went on and finished.
+ */
+export const SKETCH_TIMEOUT_MS = 240_000
+
 /** Draws the sketch again from the form (the customer's own action; the assistant's drawings come as proposals). */
 export const redrawSketch = async (orderId: number, discardEdits = false): Promise<SketchInfo> =>
-  toInfo(await api<RawSketch>(`/orders/${orderId}/sketch/generate`, { method: 'POST', body: discardEdits ? { discard_edits: true } : {} }))
+  toInfo(await api<RawSketch>(`/orders/${orderId}/sketch/generate`,
+    { method: 'POST', body: discardEdits ? { discard_edits: true } : {}, timeoutMs: SKETCH_TIMEOUT_MS }))
 
 /**
  * Undo / redo of the sketch. Moving to a revision of another drawing brings the form back to what it was then (the caller
