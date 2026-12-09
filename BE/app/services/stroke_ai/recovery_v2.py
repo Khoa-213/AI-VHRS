@@ -98,6 +98,17 @@ RIDGE_SHARE = 0.3         # and ink is kept where the curvature across the strok
 SMALL_CHAR_PX = 45.0      # with a transcript: writing whose characters take less than this (square root of the ink box's area
 CHARS_MIN = 20            # per character, in working pixels; at least this many characters read) gets the split. The 870 px
                           # letter: 34; a full A5 page of 20 lines from a phone, reduced to 2,000 px: about 60
+TEXT_LINES = True         # with the advisor's boxes of the lines of writing (vlm_advisor.text_lines, off unless
+#                           `ot1_advisor_boxes`): a STRAIGHT stroke along or across the page that lies outside every line is
+#                           a stub of the notebook's ruling or the sheet's edge, and is dropped (2026-12-09: a notebook page
+#                           bent into its spine). The model only says where the writing is; inside a line nothing changes,
+#                           and a curved stroke (a drawing, a signature) outside the lines stays
+TEXT_LINES_PAD = (2.5, 0.5)   # ... a box is widened by this many of its heights along / across: the model cuts line ends short
+TEXT_LINES_COVER = 0.6    # ... trusted only when the boxes hold this share of all the stroke length
+TEXT_LINES_STRAIGHT = 0.92    # ... straight = chord over path length
+TEXT_LINES_DEG = 20.0     # ... within this of horizontal or vertical
+TEXT_LINES_ALONE = 1.0    # ... and farther than this many line heights from every stroke that stays
+TEXT_LINES_MIN_PENS = 3.0     # ... and at least this many pen widths long (a full stop stays)
 CRAMPED_PENS = 20.0       # ... and so does writing with a THICK pen: fewer than this many pen widths of stroke per character
                           # read (ink area / characters / pen width squared). The bowls of o / a / e are then about as wide
                           # as the pen and close when binarised, on a photo of any size. A lined notebook page in a
@@ -551,6 +562,55 @@ def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | N
     return out | ((~seen[comp]) * 255).astype(np.uint8)
 
 
+def _drop_outside_lines(strokes: list[np.ndarray], comp_of: list[int], lines, back: np.ndarray, frame: tuple[int, int],
+                        pen: float) -> tuple[list[np.ndarray], list[int], int | None]:
+    """Drop the straight strokes that lie outside every line of writing the advisor boxed (see TEXT_LINES). `back` takes
+    working pixels to the frame the boxes are fractions of. Returns the strokes, their components and how many were
+    dropped; None when the boxes are not trusted (they hold too little of the writing) and nothing was touched."""
+    fw, fh = frame
+    boxes = []
+    for x0, y0, x1, y1 in lines:
+        bh = (y1 - y0) * fh
+        boxes.append((x0 * fw - TEXT_LINES_PAD[0] * bh, y0 * fh - TEXT_LINES_PAD[1] * bh,
+                      x1 * fw + TEXT_LINES_PAD[0] * bh, y1 * fh + TEXT_LINES_PAD[1] * bh))
+    boxes = np.asarray(boxes, float)
+    inside_share, lengths, straight, frames = [], [], [], []
+    for p in strokes:
+        p = np.asarray(p, float).reshape(-1, 2)
+        q = np.c_[p, np.ones(len(p))] @ back.T
+        q = q[:, :2] / q[:, 2:3]
+        frames.append(q)
+        hit = ((q[:, None, 0] >= boxes[None, :, 0]) & (q[:, None, 0] <= boxes[None, :, 2])
+               & (q[:, None, 1] >= boxes[None, :, 1]) & (q[:, None, 1] <= boxes[None, :, 3])).any(axis=1)
+        inside_share.append(float(hit.mean()))
+        length = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) if len(p) > 1 else 0.0
+        lengths.append(length)
+        d = p[-1] - p[0]
+        chord = float(np.hypot(*d))
+        tilt = np.degrees(np.arctan2(abs(d[1]), abs(d[0]))) if chord else 45.0
+        straight.append(length >= TEXT_LINES_MIN_PENS * pen and chord >= TEXT_LINES_STRAIGHT * length
+                        and (tilt <= TEXT_LINES_DEG or tilt >= 90.0 - TEXT_LINES_DEG))
+    total = sum(lengths)
+    if total <= 0 or sum(l * s for l, s in zip(lengths, inside_share)) < TEXT_LINES_COVER * total:
+        return strokes, comp_of, None
+    cand = [straight[i] and inside_share[i] == 0.0 for i in range(len(strokes))]
+    # ... and alone: a line of writing the model missed keeps the bars of its t / đ and its dashes, which lie beside letters
+    near = np.full((fh + 2, fw + 2), 255, np.uint8)
+    for i, q in enumerate(frames):
+        if not cand[i]:
+            cv2.polylines(near, [np.round(q + 1).astype(np.int32).reshape(-1, 1, 2)], False, 0, 1)
+    far = cv2.distanceTransform(near, cv2.DIST_L2, 3)
+    alone = TEXT_LINES_ALONE * float(np.median((boxes[:, 3] - boxes[:, 1]) / (1 + 2 * TEXT_LINES_PAD[1])))
+    keep = []
+    for i, q in enumerate(frames):
+        if cand[i]:
+            xy = np.clip(np.round(q + 1).astype(int), 0, (fw + 1, fh + 1))
+            keep.append(bool(far[xy[:, 1], xy[:, 0]].min() <= alone))
+        else:
+            keep.append(True)
+    return ([s for s, k in zip(strokes, keep) if k], [c for c, k in zip(comp_of, keep) if k], keep.count(False))
+
+
 def _free_marks(strokes: list[np.ndarray], comp_of: list[int], gray: np.ndarray,
                 pen: float) -> tuple[list[np.ndarray], list[int], int]:
     """Accents written apart from their letter but TOUCHING it in the photo (the hat and tilde of "mỗi", the grave of
@@ -718,6 +778,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
 
     # S1: the sheet, found on the photo at full size and straightened from it, THEN reduced to MAX_SIDE_PX: the writing keeps
     # all the photo's pixels instead of sharing them with the table around the sheet
+    src_h, src_w = img.shape[:2]                           # the frame the advisor's boxes are fractions of
     found = paper_mod.find_paper(img)
     cut = paper_mod.cut_letters(img, found.mask) if found is not None else 0
     if found is not None and cut >= paper_mod.CUT_LETTERS and BRIGHT_RETRY:
@@ -757,6 +818,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         if sc != 1:
             img = cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA if sc < 1 else cv2.INTER_CUBIC)
         h, w = img.shape[:2]
+        src_h, src_w = h, w
         mask = np.full((h, w), 255, np.uint8)
         homography = np.eye(3)
         geo_scale = sc
@@ -856,6 +918,14 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
     else:
         strokes_px, comp_of, width_px = _trace(ink)
     strokes_px, comp_of, mark_cuts = _free_marks(strokes_px, comp_of, gray, width_px)
+    outside = None
+    if TEXT_LINES and advice is not None and advice.text_lines and strokes_px:
+        back = np.linalg.inv(homography)
+        if angle:
+            unrot = np.vstack([cv2.invertAffineTransform(cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)), [0, 0, 1]])
+            back = back @ unrot
+        strokes_px, comp_of, outside = _drop_outside_lines(strokes_px, comp_of, advice.text_lines, back,
+                                                           (src_w, src_h), width_px)
     if width_px / sc < LOW_RES_PEN_PX:                     # S0: pen width in pixels of the photo as uploaded
         warnings.append("LOW_RESOLUTION")
     order = v1._reading_order(strokes_px, comp_of)
@@ -914,7 +984,8 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
     geometry = {"scale": geo_scale, "homography": homography, "size": (w, h), "deskew_deg": angle, "mm_per_px": s,
                 "offset_mm": (ox, oy), "placement": placement, "marks": marks,
                 "branches": {"ink_by_colour": by_colour, "gap_split": bool(split), "ruling": bool(RULING and not plain),
-                             "faint_alpha": faint_alpha, "char_px": char_px, "pens_per_char": pens_per_char, "thick_pen": cramped, "enlarged": enlarged_by, "mark_cuts": mark_cuts},
+                             "faint_alpha": faint_alpha, "char_px": char_px, "pens_per_char": pens_per_char, "thick_pen": cramped, "enlarged": enlarged_by, "mark_cuts": mark_cuts,
+                             "outside_lines": outside},
                 "noise_removed": noise_summary(removed, s, (ox, oy)),
                 "paper": None if found is None else {"method": found.method, "pieces": found.pieces,
                                                      "share": round(found.share, 3)}}

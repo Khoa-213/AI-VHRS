@@ -74,7 +74,7 @@ def test_advice_chooses_the_branches_and_is_recorded():
     data = _jpeg(img)
     _, _, plain = r2.recover_page(data, paper_size="A5")
     assert plain["branches"] == {"ink_by_colour": False, "gap_split": False, "ruling": True, "faint_alpha": None,
-                                 "char_px": None, "pens_per_char": None, "thick_pen": False, "enlarged": None, "mark_cuts": 0}
+                                 "char_px": None, "pens_per_char": None, "thick_pen": False, "enlarged": None, "mark_cuts": 0, "outside_lines": None}
     assert "advice" not in plain
     advice = Advice(paper_style="white", blur_level="compressed_blur", has_ruled_lines=False, transcript="Mẹ gửi con")
     page, stats, geo = r2.recover_page(data, paper_size="A5", advice=advice)
@@ -285,3 +285,25 @@ def test_an_accent_touching_its_letter_through_light_ink_is_cut_free_and_an_asce
     gray, path = _letter_with_a_mark(1.0)                                   # as dark as the letter: one stroke (an ascender)
     strokes, comps, cuts = r2._free_marks([path], [1], gray, 5.0)
     assert cuts == 0 and len(strokes) == 1
+
+
+def test_text_lines_are_parsed_as_fractions_and_a_page_sized_box_is_dropped():
+    answer = '```json\n[{"bbox_2d": [100, 50, 500, 100], "label": "a"}, {"bbox_2d": [0, 0, 1000, 1000], "label": "all"},' \
+             ' {"bbox_2d": [600, 900, 400, 950], "label": "b"}]\n```'
+    assert vlm_advisor.parse_lines(answer, 1000, 1000) == ((0.1, 0.05, 0.5, 0.1), (0.4, 0.9, 0.6, 0.95))
+    assert vlm_advisor.parse_lines("no boxes here", 1000, 1000) == ()
+
+
+def test_a_lone_straight_stroke_outside_the_lines_is_dropped_and_writing_stays():
+    wave = np.array([[x, 100 + 8 * np.sin(x / 6.0)] for x in range(100, 500, 4)], float)     # writing inside the line
+    bar = np.array([[300.0, 300.0], [340.0, 300.0]])                # a t-bar of a line the model missed ...
+    letter = np.array([[300 + 10 * np.cos(a), 310 + 10 * np.sin(a)] for a in np.linspace(0, 6, 20)])   # ... beside a letter
+    stub = np.array([[700.0, 600.0], [800.0, 603.0]])               # a stub of ruling, alone in the margin
+    curl = np.array([[700 + 30 * np.cos(a), 800 + 30 * np.sin(a)] for a in np.linspace(0, 5, 30)])     # a drawing, alone
+    strokes, comp = [wave, bar, letter, stub, curl], [0, 1, 2, 3, 4]
+    lines = ((0.08, 0.08, 0.52, 0.12),)
+    kept, kept_comp, n = r2._drop_outside_lines(strokes, comp, lines, np.eye(3), (1000, 1000), 2.0)
+    assert n == 1 and kept_comp == [0, 1, 2, 4]
+    # boxes that hold little of the writing are not trusted: nothing is touched
+    same, _, n = r2._drop_outside_lines(strokes, comp, ((0.9, 0.9, 0.95, 0.92),), np.eye(3), (1000, 1000), 2.0)
+    assert n is None and len(same) == 5
