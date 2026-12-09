@@ -416,6 +416,19 @@ class AgentLocalApi {
 
   Future<({double x, double y, double z})> penTip(String mode) async => (await penReading(mode)).tip;
 
+  /// The gripper's Hall force sensor as the agent sees it (2026-12-09). [afterSeq]: only samples newer than this one.
+  Future<Map<String, dynamic>> gripper({int? afterSeq}) =>
+      _send('GET', '/api/gripper${afterSeq == null ? '' : '?after_seq=$afterSeq'}');
+
+  Future<Map<String, dynamic>> gripperCalStart() => _send('POST', '/api/gripper/calibration/start', body: const {});
+  Future<Map<String, dynamic>> gripperCalRest() => _send('POST', '/api/gripper/calibration/rest', body: const {});
+  Future<Map<String, dynamic>> gripperCalLevel(double forceN, {required String direction, bool check = false}) =>
+      _send('POST', '/api/gripper/calibration/level', body: {'force_n': forceN, 'direction': direction, 'check': check});
+  Future<Map<String, dynamic>> gripperCalRemove(int index) => _send('DELETE', '/api/gripper/calibration/level/$index');
+  Future<Map<String, dynamic>> gripperCalSave(String reference) =>
+      _send('POST', '/api/gripper/calibration/save', body: {'reference': reference});
+  Future<void> gripperCalCancel() => _send('DELETE', '/api/gripper/calibration');
+
   /// The pen tip as [penTip], with how far the pen is turned from the writing direction (2026-12-08). [PenReading.offDeg] is
   /// null when the robot reports no direction (sim, mock) or the agent is older.
   Future<PenReading> penReading(String mode) async {

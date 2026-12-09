@@ -180,6 +180,10 @@ class BackendBridge:
         body = {"robot_id": robot_id, "code": code, "job_id": job_id, "run_id": run_id, "details": details}
         return self._req("POST", "/alerts", json={k: v for k, v in body.items() if v is not None})
 
+    def gripper_calibration(self, robot_id: int, profile: dict[str, Any]) -> dict[str, Any]:
+        """Record the Hall force calibration measured here (backend migration 0045). The same version sent twice is fine."""
+        return self._req("POST", f"/robots/{robot_id}/gripper-calibrations", json={"profile": profile})
+
     def heartbeat(self, robot_id: int, **fields: Any) -> dict[str, Any]:
         return self._req("PUT", f"/robots/{robot_id}/heartbeat", json={k: v for k, v in fields.items() if v is not None})
 

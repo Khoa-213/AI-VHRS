@@ -258,7 +258,7 @@ def test_a_silent_agent_during_a_run_is_raised_by_the_server(client, cust, staff
 # ---------------------------------------------------------------- catalogue
 def test_manager_edits_wording_but_not_the_level_and_red_alerts_stay_on(client, mgr, catalog_guard):
     rows = client.get(f"{M}/alert-catalog", headers=mgr).json()
-    assert len(rows) == 17 and {r["level"] for r in rows} == {1, 2, 3, 4}
+    assert len(rows) == 18 and {r["level"] for r in rows} == {1, 2, 3, 4}
     assert all((r["level"] == 4) == r["estop_advised"] for r in rows)
     p = client.patch(f"{M}/alert-catalog/OVER_FORCE", headers=mgr, json={"title_vi": "Bút ép quá mạnh (đã dừng)", "level": 1})
     assert p.status_code == 200 and p.json()["level"] == 3 and p.json()["title_vi"].endswith("(đã dừng)")

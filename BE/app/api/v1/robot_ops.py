@@ -7,11 +7,11 @@ background to the technician and the Managers.
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 
 from app.api.deps import AGENT_SESSION, Principal, PrincipalDep, SessionDep, client_ip, require_roles
 from app.api.robot_schemas import (ActivityOut, WritingTimeOut, PenMoveBackfillIn, PenMoveBackfillOut, RunBackfillIn, RunBackfillOut, AlertOut, AlertRaiseIn, AlertResolveIn, CatalogOut, CatalogPatch, ChartsOut, ComplianceOut, HealthOut,
-                                   HeartbeatIn, MyRobotsOut, RobotStatusOut, RunCloseIn, RunCloseOrphanIn, RunOpenIn,
+                                   GripperCalibrationIn, GripperCalibrationOut, HeartbeatIn, MyRobotsOut, RobotStatusOut, RunCloseIn, RunCloseOrphanIn, RunOpenIn,
                                    RunOut)
 from app.api.ops_schemas import (PaperPositionCheckIn, PaperPositionCheckOut, PaperPositionIn, PaperPositionOut,
                                  PaperPositionRetireIn, PaperPositionsOut, PaperWritingAreaOut, WritingAreaIn,
@@ -20,6 +20,7 @@ from app.api.schemas import ErrorOut, Page
 from app.core.errors import AppError
 from app.models.account import Account, RoleCode
 from app.models.ops import RobotAlert
+from app.services.gripper_calibrations import GripperCalibrationService
 from app.services.paper_positions import PaperPositionService
 from app.services.robot_charts import RobotChartsService
 from app.services.robot_ops import OFFLINE_AFTER_S, RobotOpsService, dispatch_mail
@@ -206,6 +207,44 @@ def tech_resolve(alert_id: int, body: AlertResolveIn, svc: TechSvc) -> AlertOut:
 def heartbeat(robot_id: int, body: HeartbeatIn, svc: TechSvc) -> dict:
     robot = svc.heartbeat(robot_id, **body.model_dump())
     return {"ok": True, "robot_id": robot.id, "offline_after_seconds": OFFLINE_AFTER_S}
+
+
+# ---------------------------------------------------------------------------------------------- gripper force sensor (0045)
+GRIPPER_ERRORS = {404: {"model": ErrorOut, "description": "ROBOT_NOT_FOUND / GRIPPER_CALIBRATION_NOT_FOUND"},
+                  409: {"model": ErrorOut, "description": "GRIPPER_CALIBRATION_RETIRED"},
+                  422: {"model": ErrorOut, "description": "INVALID_GRIPPER_CALIBRATION / REASON_REQUIRED"}}
+
+
+@technician_router.post("/robots/{robot_id}/gripper-calibrations", response_model=GripperCalibrationOut, responses=GRIPPER_ERRORS,
+                        summary="Ghi nhận hồ sơ hiệu chuẩn cảm biến lực Hall của gripper (đo tại máy trạm, có lực tham chiếu)",
+                        description=("Máy trạm đo và dựng hồ sơ (tín hiệu Hall → mN) rồi gửi lên để lưu vết: lần chạy nào dùng hồ sơ nào "
+                                     "(`robot_runs.summary.gripper.calibration_version`). Mỗi robot tối đa một hồ sơ đang dùng; hồ sơ mới "
+                                     "thay hồ sơ cũ. Gửi lại cùng `version` không đổi gì (200). Từ chối hồ sơ thiếu điểm nghỉ, bảng không "
+                                     "đơn điệu, thiếu kết quả đo chất lượng, thiếu thiết bị tham chiếu, hoặc của cảm biến mô phỏng."))
+def save_gripper_calibration(robot_id: int, body: GripperCalibrationIn, session: SessionDep, tech: TechDep, request: Request,
+                             response: Response) -> GripperCalibrationOut:
+    row, created = GripperCalibrationService(session, tech, client_ip(request)).save(robot_id, body.profile)
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return GripperCalibrationOut.model_validate(row)
+
+
+@technician_router.get("/robots/{robot_id}/gripper-calibrations", response_model=list[GripperCalibrationOut], responses=GRIPPER_ERRORS,
+                       summary="Hồ sơ hiệu chuẩn cảm biến lực của một robot của tôi (đang dùng trước, rồi lịch sử)")
+def my_gripper_calibrations(robot_id: int, session: SessionDep, tech: TechDep, request: Request) -> list[GripperCalibrationOut]:
+    return [GripperCalibrationOut.model_validate(r) for r in GripperCalibrationService(session, tech, client_ip(request)).list(robot_id)]
+
+
+@manager_router.get("/robots/{robot_id}/gripper-calibrations", response_model=list[GripperCalibrationOut], responses=GRIPPER_ERRORS,
+                    summary="Hồ sơ hiệu chuẩn cảm biến lực của một robot (Manager xem; danh sách rỗng = robot chưa hiệu chuẩn lực)")
+def gripper_calibrations(robot_id: int, session: SessionDep, manager: ManagerDep, request: Request) -> list[GripperCalibrationOut]:
+    return [GripperCalibrationOut.model_validate(r) for r in GripperCalibrationService(session, manager, client_ip(request)).list(robot_id)]
+
+
+@manager_router.post("/gripper-calibrations/{calibration_id}/retire", response_model=GripperCalibrationOut, responses=GRIPPER_ERRORS,
+                     summary="Manager ngừng dùng một hồ sơ hiệu chuẩn lực (đổi cảm biến, nam châm, lò xo, gá lắp, hoặc phát hiện trôi)")
+def retire_gripper_calibration(calibration_id: int, body: PaperPositionRetireIn, session: SessionDep, manager: ManagerDep,
+                               request: Request) -> GripperCalibrationOut:
+    return GripperCalibrationOut.model_validate(GripperCalibrationService(session, manager, client_ip(request)).retire(calibration_id, body.reason))
 
 
 # ---------------------------------------------------------------------------------------------- saved paper positions (0036)

@@ -215,3 +215,22 @@
 .ws.ws-manager .mgr-dash-b{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:stretch}
 @media(max-width:1280px){.ws.ws-manager .mgr-dash-b{grid-template-columns:repeat(2,minmax(0,1fr))}.ws.ws-manager .mgr-dash-b>.panel:last-child{grid-column:1 / -1}}
 @media(max-width:900px){.ws.ws-manager .mgr-dash-a,.ws.ws-manager .mgr-dash-b{grid-template-columns:1fr}}
+
+/* Live pen force (pages/staff/RobotForce.tsx): tiles reuse .mgr-health; the chart is one trace, broken where data is missing */
+.ws.ws-manager .mgr-fl-chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.ws.ws-manager .mgr-fl-note{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:var(--field);font-size:13px;line-height:1.5;color:var(--ink)}
+.ws.ws-manager .mgr-fl-chart{margin:16px 0 8px}
+.ws.ws-manager .mgr-fl-chart figcaption{font-size:12px;color:var(--ink3);margin-bottom:8px}
+.ws.ws-manager .mgr-fl-plot{position:relative;height:200px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ws.ws-manager .mgr-fl-plot svg{display:block}
+.ws.ws-manager .mgr-fl-plot .trace{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round}
+.ws.ws-manager .mgr-fl-plot .dot{fill:var(--ink)}
+.ws.ws-manager .mgr-fl-plot .band{fill:color-mix(in srgb,var(--good) 14%,transparent)}
+.ws.ws-manager .mgr-fl-plot .target{stroke:var(--good);stroke-width:1;stroke-dasharray:4 4}
+.ws.ws-manager .mgr-fl-plot .hard{stroke:var(--danger);stroke-width:1.5}
+.ws.ws-manager .mgr-fl-empty{position:absolute;inset:0;display:grid;place-items:center;margin:0;text-align:center;padding:0 16px}
+.ws.ws-manager .mgr-fl-legend{display:flex;flex-wrap:wrap;gap:16px;margin:8px 0 0;padding:0;list-style:none;font-size:12px;color:var(--ink3)}
+.ws.ws-manager .mgr-fl-legend li::before{content:'';display:inline-block;width:14px;height:8px;margin-right:6px;vertical-align:middle;border-radius:2px}
+.ws.ws-manager .mgr-fl-legend .band::before{background:color-mix(in srgb,var(--good) 30%,transparent)}
+.ws.ws-manager .mgr-fl-legend .hard::before{height:2px;background:var(--danger)}
+.ws.ws-manager .mgr-fl-meta{margin:10px 0 0;overflow-wrap:anywhere}

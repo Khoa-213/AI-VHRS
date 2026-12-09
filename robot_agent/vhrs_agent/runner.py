@@ -28,7 +28,8 @@ from app.services.motion.plan import OPTIONAL, MotionConfig, Move, PagePlan
 from app.services.motion.validate import Workspace, validate
 from app.services.stroke_ai.trajectory import Page
 
-from vhrs_agent.gripper import FLAG_TOUCH, ForceLimits, GripperPort, SafetyMonitor
+from vhrs_agent.force_watch import ForceRecorder, ForceStats, ForceWatch
+from vhrs_agent.gripper import FLAG_TOUCH, STALE_AFTER_S, Fault, ForceLimits, GripperPort, SafetyMonitor, classify
 from vhrs_agent import __version__, proc
 from vhrs_agent.ops import OpsReporter
 from vhrs_agent.port import CommunicationLost, Control, Mode, RobotError, RobotPort, StopRequested, not_ready
@@ -254,7 +255,8 @@ class Snapshot:
     stroke: int = 0
     total_strokes: int = 0
     progress_pct: float = 0.0
-    force_n: float | None = None
+    force_n: float | None = None                    # None = no trustworthy force right now (see force_state), never "0 N"
+    force_state: str | None = None                  # NORMAL | LOW_FORCE | HIGH_FORCE | CRITICAL_FORCE | SENSOR_* | CALIBRATION_* | UNKNOWN
     touching: bool = False
     fault: str | None = None
     message: str = ""
@@ -268,7 +270,8 @@ class JobRunner:
                  bridge: Any = None, wait_for_paper: Callable[[int], bool] | None = None,
                  on_snapshot: Callable[[Snapshot], None] | None = None, clock: Callable[[], float] = time.monotonic,
                  ops: OpsReporter | None = None, watchdogs: Watchdogs | None = None, unsensed: bool = False,
-                 waive_dry_run: bool = False, station: StationLimits | None = None):
+                 waive_dry_run: bool = False, station: StationLimits | None = None, hall: Any = None,
+                 record_force: bool = False):
         """`unsensed`: the owner chose to write with a plain spring gripper that has no force sensor. Without it a write needs gripper data."""
         self.clock = clock
         self.unsensed = unsensed
@@ -276,6 +279,11 @@ class JobRunner:
         self.ops = ops or OpsReporter(None, robot_id=None)
         self.watchdogs = watchdogs
         self.station = station
+        self.hall = hall                            # HallStation when the gripper is the real ESP32 sensor: phase context + recording
+        self.record_force = record_force
+        self._stats = ForceStats()
+        self._monitor: SafetyMonitor | None = None
+        self._stop_request_s: float | None = None
         self._verify_thread: threading.Thread | None = None
         self.robot, self.gripper, self.run_dir, self.limits = robot, gripper, Path(run_dir), limits
         self.bridge, self.wait_for_paper, self.on_snapshot = bridge, wait_for_paper, on_snapshot
@@ -500,10 +508,18 @@ class JobRunner:
             if hasattr(self.gripper, "observe"):          # the model needs the current pose; real hardware streams by itself
                 self.gripper.observe(self.robot.read_tcp())
             s = self.gripper.latest()
-            if s is None:
-                fail("GRIPPER_NO_DATA", "Chưa nhận dữ liệu từ gripper.")
+            st = self.gripper.status() if hasattr(self.gripper, "status") else {}
+            if st.get("simulated") and self.robot.mode == Mode.REAL:
+                fail("GRIPPER_SIMULATED", "Cảm biến lực đang là bản mô phỏng (gripper_port sim:...): không dùng cho robot thật.")
+            if s is None or self.clock() - s.rx_time > STALE_AFTER_S and not hasattr(self.gripper, "observe"):
+                fail("GRIPPER_NO_DATA", "Chưa nhận dữ liệu từ gripper." + (f" {st['error']}" if st.get("error") else ""),
+                     {k: st.get(k) for k in ("connection", "device_id", "expected_device", "port")} if st else None)
             elif s.flags & 8:
-                fail("GRIPPER_UNCALIBRATED", "Gripper chưa hiệu chuẩn lực (bảng Hall -> N).")
+                fail("GRIPPER_UNCALIBRATED", "Gripper chưa hiệu chuẩn lực (bảng Hall -> N)."
+                     + (" Hồ sơ hiệu chuẩn thuộc thiết bị khác." if st.get("calibration") == "CALIBRATION_INVALID" else ""))
+            elif not s.force_known:
+                fail("GRIPPER_INVALID_READING", "Số đo cảm biến Hall lúc nhấc bút không hợp lệ hoặc ngoài dải đã hiệu chuẩn: "
+                     "kiểm tra dây, nam châm, rồi hiệu chuẩn lại.", {"flags": s.flags, "signal": s.signal})
             elif abs(s.force_n) > REST_FORCE_TOL_N:
                 fail("GRIPPER_ZERO_DRIFT", f"Lực lúc nhấc bút {s.force_n:.3f} N lệch quá {REST_FORCE_TOL_N} N: cần TARE/hiệu chuẩn lại.")
         elif not dry_run and not self.unsensed:
@@ -537,6 +553,7 @@ class JobRunner:
         self.log = RunLog(job_dir / f"run-{run_id}.jsonl")
         self.ctl = Control()
         self._forces = []
+        self._stats, self._monitor, self._stop_request_s = ForceStats(), None, None
         self._times = {"writing_s": 0.0, "pen_up_s": 0.0, "first_write_at": None, "last_write_at": None}
         self.snap = Snapshot(mode=self.robot.mode.value, job_id=job_id, state="PREFLIGHT")
         store = ProgressStore(job_dir / "progress.json")
@@ -586,7 +603,14 @@ class JobRunner:
                             agent_run={"run_id": run_id, "digest": digest, "total_strokes": total, "start_stroke": start,
                                        "robot": self.info.as_dict() if self.info else None,
                                        "estimated_seconds": round(sum(p.duration_s for p in plans), 1)})
-            monitor = SafetyMonitor(self.limits, self.clock)
+            monitor = self._monitor = SafetyMonitor(self.limits, self.clock)
+            recorder = None
+            if self.hall is not None:
+                self.hall.gripper.touch_mn = 300.0 * self.limits.f_min        # "touching" = the same 0.3 * F_min as the contact rule
+                self.hall.context.update(phase="idle", stroke=None, job_id=job_id, run_id=run_id, mode=self.robot.mode.value,
+                                         limits=self.limits)
+                if self.record_force and not dry_run:
+                    recorder = self.hall.recorder = ForceRecorder(job_dir / f"force-{run_id}.csv")
             t0 = time.monotonic()
             try:
                 result = self._execute(job_id, moves_by_stroke, frame, cfg, monitor, dry_run, start, total, digest, store, prog)
@@ -602,6 +626,12 @@ class JobRunner:
             finally:
                 self.ops.stop_heartbeat()
                 self._drain_events()                              # the last strokes' progress reaches the backend before the run is closed
+                if self.hall is not None:
+                    self.hall.context.update(phase="idle", stroke=None, job_id=None, run_id=None, mode=None, limits=None)
+                    self.hall.recorder = None
+                record = recorder.close() if recorder is not None else None
+            if result.force_summary is None and not dry_run:
+                result.force_summary = self._force_summary()      # a stopped run still says what the force was while it wrote
             result.duration_s = round(time.monotonic() - t0, 2)
             tm = self._times
             result.writing_s, result.pen_up_s = round(tm["writing_s"], 2), round(tm["pen_up_s"], 2)
@@ -613,6 +643,7 @@ class JobRunner:
                                         "writing_s": result.writing_s, "pen_up_s": result.pen_up_s, "wait_s": result.wait_s,
                                         "first_write_at": _iso(result.first_write_at), "last_write_at": _iso(result.last_write_at),
                                         "reason": result.reason, "fault": result.fault, "force_sensing": self.gripper is not None,
+                                        **self._force_provenance(dry_run, result, record),
                                         "dry_run_waived": bool(self.waive_dry_run and not dry_run and self.robot.mode == Mode.REAL)})
             return result
 
@@ -681,6 +712,55 @@ class JobRunner:
         lift_dry = frame.normal * (cfg.press_mm + cfg.pen_up_clearance_mm)
         state: dict[str, Any] = {"kind": "", "idx": 0, "n": 0, "last_emit": 0.0, "fault": None, "last_poll": 0.0,
                                 "last_health": 0.0, "track_since": None}
+        # A real sensor streams by itself and is watched on its own thread (ForceWatch); the spring MODEL only has a value when the
+        # motion loop feeds it a position, so it keeps being judged here, in step with the motion.
+        streaming = self.gripper is not None and not hasattr(self.gripper, "observe")
+        fault_lock = threading.Lock()
+
+        def handle_fault(fault: Fault, sample: Any = None, at: float | None = None, threaded: bool = False) -> None:
+            """The one place a fault becomes an action. ORDER MATTERS: the stop / pause goes out first; telling the backend (a
+            network round trip) comes after, and never on the watching thread while the arm may still be writing."""
+
+            def report(fn: Callable[[], None]) -> None:
+                if threaded:
+                    threading.Thread(target=fn, daemon=True, name="fault-report").start()
+                else:
+                    fn()
+
+            details = {"reason": fault.reason, "stroke": state["idx"]}
+            with fault_lock:
+                if state["fault"] is not None:
+                    return
+                if fault.warn:
+                    self.log.write("force_warning", code=fault.code, reason=fault.reason, stroke=state["idx"])
+                    report(lambda: self._raise(fault.code, details))
+                    return
+                age = None if sample is None or at is None else round(at - sample.rx_time, 4)
+                if fault.stop:
+                    state["fault"] = fault
+                    t_req = time.monotonic()
+                    self._software_stop(f"{fault.code}: {fault.reason}")
+                    self._stop_request_s = round(time.monotonic() - t_req, 4)
+                    self.log.write("fault", code=fault.code, reason=fault.reason, stop=True, stroke=state["idx"],
+                                   sample_age_s=age, stop_request_s=self._stop_request_s, watcher=threaded)
+                    self._raise(fault.code, details)
+                    return
+                self.ctl.paused.set()                               # the motion loop blocks in checkpoint() until resumed
+                self.log.write("fault", code=fault.code, reason=fault.reason, stop=False, stroke=state["idx"], sample_age_s=age,
+                               watcher=threaded)
+                monitor.reset_contact()                             # a fresh window after the operator resumes
+
+                def tell() -> None:
+                    self._raise(fault.code, details)
+                    self._emit(state="PAUSED", fault=fault.code, message=fault.reason)
+                    self._event(fault.code, stroke_index=state["idx"], reason=fault.reason)
+
+                report(tell)
+
+        watch: ForceWatch | None = None
+        if streaming:
+            watch = ForceWatch(self.gripper, monitor, lambda f, s, at: handle_fault(f, s, at, threaded=True),
+                               stats=self._stats, clock=self.clock)
 
         def on_tcp(p: np.ndarray, _t: float) -> None:
             if self.gripper is not None and hasattr(self.gripper, "observe"):
@@ -689,25 +769,29 @@ class JobRunner:
             sample = self.gripper.latest() if self.gripper is not None else None
             writing = state["kind"] == "write" and not dry_run and state["n"] > CONTACT_GRACE_POINTS
             fault = None
+            now = time.monotonic()
             if self.gripper is not None:
                 if dry_run and sample is not None and sample.flags & FLAG_TOUCH:
-                    from vhrs_agent.gripper import Fault
                     fault = Fault("OVER_FORCE", "Bút chạm giấy trong lúc chạy thử pen-up", True)
+                elif watch is not None:
+                    watch.judge_contact = writing                   # past the first millimetre of the stroke
+                    if state["kind"] == "write" and not dry_run:
+                        self._stats.add(sample, now)                # also here: a short stroke may end between two looks of the watcher
                 else:
                     fault = monitor.evaluate(sample, writing=writing)
-            if sample is not None and state["kind"] == "write":
-                self._forces.append(sample.force_n)
-            now = time.monotonic()
+                    if state["kind"] == "write" and not dry_run:
+                        self._stats.add(sample, now)
             if now - state["last_emit"] > 0.1:
                 state["last_emit"] = now
+                known = sample is not None and sample.force_known
                 self._emit(tcp=[round(float(v), 3) for v in p], joints_deg=self.robot.read_joints(), move_kind=state["kind"], stroke=state["idx"],
-                           force_n=None if sample is None else round(sample.force_n, 3),
+                           force_n=round(sample.force_n, 3) if known else None,
+                           force_state=None if self.gripper is None else classify(sample, self.limits, phase=state["kind"], now=self.clock()),
                            touching=bool(sample and sample.touching))
             w = self.watchdogs
             tc = self.clock()                                       # watchdog timing follows the injectable clock (tests)
             if fault is None and w is not None and w.configured() and not self.ctl.stop.is_set() and tc - state["last_poll"] >= 0.1:
                 state["last_poll"] = tc
-                from vhrs_agent.gripper import Fault
                 err = float(np.linalg.norm(np.asarray(self.robot.read_tcp(), dtype=np.float64) - np.asarray(p, dtype=np.float64)))
                 if err > w.tracking_tolerance_mm:
                     state["track_since"] = state["track_since"] if state["track_since"] is not None else tc
@@ -719,22 +803,17 @@ class JobRunner:
                     state["last_health"] = tc
                     if not self.robot.heartbeat():
                         fault = Fault("CONTROLLER_SAFETY_FAULT", "Controller báo lỗi hoặc dừng khẩn", True)
-            if fault is not None and state["fault"] is None:
-                state["fault"] = fault if fault.stop else None
-                self.log.write("fault", code=fault.code, reason=fault.reason, stop=fault.stop, stroke=state["idx"])
-                self._raise(fault.code, {"reason": fault.reason, "stroke": state["idx"]})
-                if fault.stop:
-                    self._software_stop(f"{fault.code}: {fault.reason}")
-                else:
-                    self.ctl.paused.set()                           # the motion loop blocks in checkpoint() until resumed
-                    self._emit(state="PAUSED", fault=fault.code, message=fault.reason)
-                    self._event(fault.code, stroke_index=state["idx"], reason=fault.reason)
-                    monitor.reset_contact()                         # a fresh window after the operator resumes
+            if fault is not None:
+                handle_fault(fault, sample, self.clock())
 
         def run_move(kind: str, pts: np.ndarray, speeds: np.ndarray, si: int) -> bool:
             """One move of the arm, logged and supervised. False when it was stopped."""
             state["kind"], state["n"] = kind, 0
             monitor.reset_contact()
+            if watch is not None:
+                watch.set_phase(kind, writing=kind == "write" and not dry_run, judge_contact=False)
+            if self.hall is not None:
+                self.hall.context.update(phase=kind if not dry_run else "dry_run", stroke=si)
             self.log.write("command", move=kind, stroke=si, n_points=len(pts), mode=self.robot.mode.value)
             self.robot.move_kind = kind
             try:
@@ -754,6 +833,8 @@ class JobRunner:
         pending_retract: Any = None                                 # the previous stroke's retract, run with this stroke's travel (G1)
         completed = start
         first_move, cur_page = True, strokes[start][0][0] if start < total else 0
+        if watch is not None:
+            watch.start()
         try:
             for si in range(start, total):
                 state["idx"] = si
@@ -834,6 +915,9 @@ class JobRunner:
             self._raise("CONTROLLER_SAFETY_FAULT", {"code": exc.code, "reason": exc.message, "details": exc.details})
             self._emit(state="FAULT", fault=exc.code, message=exc.message)
             return RunResult("FAULT", exc.message, completed, total, state["idx"], exc.code)
+        finally:
+            if watch is not None:
+                watch.stop()
 
         if dry_run:
             real_store.mark_dry_run_ok(job_id, digest, self.robot.mode.value, self.robot.execution_signature())
@@ -844,7 +928,10 @@ class JobRunner:
         summary = self._force_summary()
         self._emit(state="DONE", progress_pct=100.0)
         if summary:
-            self._event("FORCE_SUMMARY", force_summary=summary, run_id=self.run_id, mode=self.robot.mode.value)
+            # the job event keeps the five keys the backend's job rule has always accepted (NFR-05); the full statistics
+            # (min, std, median, time out of band, counts, coverage) go with the run's closing summary
+            legacy = {k: summary[k] for k in ("f_mean", "f_max", "rms_err_pct", "in_band_pct", "samples")}
+            self._event("FORCE_SUMMARY", force_summary=legacy, run_id=self.run_id, mode=self.robot.mode.value)
         return RunResult("DONE", "", total, total, force_summary=summary)
 
     def _approach(self, frame: PaperFrame, cfg: MotionConfig, plunge_start: np.ndarray | None,
@@ -879,14 +966,20 @@ class JobRunner:
         return RunResult("FAULT" if fault else "STOPPED", reason, completed, total, si, fault.code if fault else None)
 
     def _force_summary(self) -> dict[str, float] | None:
-        if not self._forces:
-            return None
-        f = np.array(self._forces)
+        extra = {"stop_request_s": self._stop_request_s} if self._stop_request_s is not None else None
+        return self._stats.summary(self.limits, self._monitor, extra)
+
+    def _force_provenance(self, dry_run: bool, result: RunResult, record: dict[str, Any] | None) -> dict[str, Any]:
+        """Which sensor, which calibration and which limits this run used, and whether the force numbers mean anything."""
+        if self.gripper is None:
+            return {"force_data": "NO_SENSOR"}
+        st = self.gripper.status() if hasattr(self.gripper, "status") else {}
         lim = self.limits
-        in_band = float(np.mean((f >= lim.f_min) & (f <= lim.f_max)) * 100.0)
-        rms = float(np.sqrt(np.mean((f - lim.f_target) ** 2)) / lim.f_target * 100.0)
-        return {"f_mean": round(float(f.mean()), 4), "f_max": round(float(f.max()), 4), "rms_err_pct": round(rms, 2),
-                "in_band_pct": round(in_band, 2), "samples": float(len(f))}
+        return {"force_data": "NOT_WRITING" if dry_run else ("OK" if result.force_summary else "INSUFFICIENT_DATA"),
+                "force_source": st.get("source"),
+                "gripper": {k: st.get(k) for k in ("device_id", "firmware", "calibration", "calibration_version", "stats") if k in st},
+                "force_limits": {"f_min_n": lim.f_min, "f_target_n": lim.f_target, "f_max_n": lim.f_max, "f_hard_n": lim.f_hard},
+                **({"force_record": record} if record else {})}
 
 
 def _at_least_clearance(pts: np.ndarray, frame: PaperFrame, clearance: float) -> np.ndarray:

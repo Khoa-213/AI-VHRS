@@ -126,7 +126,7 @@ def create_app(hub: ViewerHub) -> FastAPI:
     def joints(request: Request) -> dict[str, Any]:
         hub.guard("view", request)
         snap = hub.snapshot
-        return {"mode": snap.mode, "state": snap.state, "joints_deg": snap.joints_deg, "tcp_mm": snap.tcp, "force_n": snap.force_n,
+        return {"mode": snap.mode, "state": snap.state, "joints_deg": snap.joints_deg, "tcp_mm": snap.tcp, "force_n": snap.force_n, "force_state": snap.force_state,
                 "level": snap.level}
 
     @app.get("/fr3/fairino3_v6.urdf")
