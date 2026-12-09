@@ -298,10 +298,3 @@ Chi tiết, sơ đồ và endpoint từng bước: `docs/FE_API_GUIDE.md` mục 
 ### 2026-12-09 · Hạn mức toàn hệ thống (ngân sách, trần ngày) và test trên DB dùng chung
 **Bối cảnh:** ngân sách AI cộng dồn trên mọi dòng của DB. Test cần "đã tiêu 0 USD" trong khi DB có thể chứa chi tiêu thật của hôm nay, và hạ trần mặc định (20 tin / khách, 300 lần gọi, 50 ảnh / ngày) làm cả suite vượt trần trong một ngày.
 **Cách làm đúng:** (1) hạn mức đọc qua một hàm riêng (`usage._setting`) để test vá trong bộ nhớ, không ghi `system_settings`; (2) test trừ số đã tiêu lúc bắt đầu (vá `usage.spent`) thay vì giả định DB trống; (3) dấu mốc 50 / 80 / 100 % ghi bằng AuditLog có khoá (ngày bắt đầu + số tiền), test dùng một số tiền không ai đặt (`3.0007`) và chỉ xoá dòng mang số đó; (4) người nhận thông báo đi qua một hàm (`usage._admin_ids`) để test không viết cho Admin thật; (5) `conftest._wide_ai_limits` nới trần cho mọi test khác, test kiểm mặc định thật đánh dấu `@pytest.mark.real_ai_limits`.
-
-### 2026-12-09 · Ảnh giấy màu: màu cho biết CHỖ nào là mực, độ sáng cho biết HÌNH nét
-- JPEG lưu màu ở nửa độ phân giải: nét mảnh gần như mất màu. Lọc từng điểm theo màu sẽ mất nét; dùng màu làm hạt giống (hai ngưỡng, nới vài px) rồi lấy hình nét theo độ sáng.
-- Màu giấy tham chiếu phải là màu giấy **quanh** điểm đó, và bỏ dải mép: nền màu (tấm kê xanh, bàn gỗ) hắt màu lên mép giấy.
-- Chế độ dựa vào màu chỉ được bật khi giấy có màu rõ và mực khác màu giấy. Thư ngả vàng có dòng kẻ cùng màu mực thì bật là hỏng (dòng kẻ thành nét): luôn chạy lại các ảnh thật cũ sau khi đổi ngưỡng bật.
-- Bộ lọc "khe rách" và "dòng kẻ ra ngoài tờ giấy" giả định nền xung quanh khác giấy; nền có lưới / mảng loang tối cần kiểm tra thêm màu.
-
