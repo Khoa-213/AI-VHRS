@@ -307,3 +307,21 @@ def test_a_lone_straight_stroke_outside_the_lines_is_dropped_and_writing_stays()
     # boxes that hold little of the writing are not trusted: nothing is touched
     same, _, n = r2._drop_outside_lines(strokes, comp, ((0.9, 0.9, 0.95, 0.92),), np.eye(3), (1000, 1000), 2.0)
     assert n is None and len(same) == 5
+
+
+def test_on_a_row_of_the_ruling_only_the_pen_dark_stretch_of_a_straight_stroke_stays():
+    dark = np.full((1000, 1000), 20, np.uint8)
+    rows = np.zeros((1000, 1000), np.uint8)
+    rows[118:123, :] = 255                                          # a ruled row under the line of writing
+    dark[119:122, 100:900] = 100                                    # ... the ruling, light
+    dark[117:124, 300:340] = 200                                    # ... the foot of a letter on it, pen-dark
+    wave = np.array([[x, 100 + 8 * np.sin(x / 6.0)] for x in range(100, 500, 4)], float)
+    under = np.array([[150.0, 120.0], [480.0, 120.0]])              # the ruling traced under the letters, inside the line
+    stub = np.array([[700.0, 120.0], [860.0, 120.0]])               # ... and level with the line, past its end
+    hand = np.array([[150.0, 135.0], [300.0, 136.0]])               # a hand-drawn underline: not on a row
+    lines = ((0.08, 0.08, 0.52, 0.125),)
+    kept, comp, n = r2._drop_outside_lines([wave, under, stub, hand], [0, 1, 2, 3], lines, np.eye(3), (1000, 1000), 2.0,
+                                           rows, dark, 150.0)
+    assert n == 2 and comp == [0, 1, 3]                             # the stub is gone, the foot of the letter stays
+    foot = kept[1]
+    assert 295 <= foot[:, 0].min() <= 305 and 335 <= foot[:, 0].max() <= 345
