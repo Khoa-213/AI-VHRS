@@ -416,10 +416,50 @@ export async function getSketchInfo(orderId: number): Promise<SketchInfo | null>
  */
 export const SKETCH_TIMEOUT_MS = 240_000
 
-/** Draws the sketch again from the form (the customer's own action; the assistant's drawings come as proposals). */
-export const redrawSketch = async (orderId: number, discardEdits = false): Promise<SketchInfo> =>
-  toInfo(await api<RawSketch>(`/orders/${orderId}/sketch/generate`,
-    { method: 'POST', body: discardEdits ? { discard_edits: true } : {}, timeoutMs: SKETCH_TIMEOUT_MS }))
+/**
+ * The drawing under way for each order. The backend keeps the order's row locked for the whole drawing (a restoration waits
+ * for the workshop's AI, over a minute), and whatever else writes to the order meanwhile is refused after 20 s with
+ * `409 RESOURCE_BUSY`. Seen 2026-12-09: a crop was applied, the page began to draw again by itself, the customer pressed
+ * "Restore again", the second drawing was refused, the first one's answer was thrown away and the old sketch stayed.
+ * So one drawing per order at a time: who asks while one is under way gets its answer (`redrawSketch`), and saves wait for
+ * it (`sketchDrawn`).
+ */
+const drawing = new Map<number, { discard: boolean; run: Promise<SketchInfo> }>()
+
+/** Resolves when no drawing of the order is under way (at once when there is none). Never rejects. */
+export const sketchDrawn = (orderId: number | null | undefined): Promise<void> => {
+  const now = orderId == null ? undefined : drawing.get(orderId)
+  return now ? now.run.then(() => sketchDrawn(orderId), () => sketchDrawn(orderId)) : Promise.resolve()
+}
+
+const draw = (orderId: number, discardEdits: boolean): Promise<SketchInfo> => {
+  const run = api<RawSketch>(`/orders/${orderId}/sketch/generate`,
+    { method: 'POST', body: discardEdits ? { discard_edits: true } : {}, timeoutMs: SKETCH_TIMEOUT_MS })
+    .then(toInfo)
+    .finally(() => {
+      if (drawing.get(orderId)?.run === run) drawing.delete(orderId)
+    })
+  drawing.set(orderId, { discard: discardEdits, run })
+  return run
+}
+
+/**
+ * Draws the sketch again from the form (the customer's own action; the assistant's drawings come as proposals). While a
+ * drawing of the order is under way no second one is sent: the caller gets that drawing's answer, and a new drawing only
+ * when that one was made from older content or did not have the caller's `discardEdits`.
+ */
+export const redrawSketch = async (orderId: number, discardEdits = false): Promise<SketchInfo> => {
+  const now = drawing.get(orderId)
+  if (!now) return draw(orderId, discardEdits)
+  let shared: SketchInfo | null = null
+  try {
+    shared = await now.run
+  } catch {
+    // that drawing failed for its own caller: this one tries by itself
+  }
+  if (shared && !shared.inputsChanged && (now.discard || !discardEdits)) return shared
+  return redrawSketch(orderId, discardEdits)
+}
 
 /**
  * Undo / redo of the sketch. Moving to a revision of another drawing brings the form back to what it was then (the caller
