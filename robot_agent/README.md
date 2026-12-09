@@ -87,3 +87,7 @@ Trình theo dõi chỉ nghe `127.0.0.1`; muốn xem từ máy khác phải đặ
 
 `kinematics.py` (động học FR3 từ URDF của hãng bằng PyBullet) + `sim_pybullet.py` (robot SIM có khớp, cung cấp góc khớp cho bản 3D), `port.py` (giao diện), `sim.py` (MOCK/SIM), `fairino_robot.py` (REAL, READY_FOR_HARDWARE_VALIDATION), `gripper.py` (giao thức + an toàn), `runner.py` (preflight, chạy khô, viết, dừng, khôi phục),
 `ops.py` (báo lần chạy, cảnh báo, heartbeat lên BE; câu chữ dự phòng khi mất mạng), `bridge.py` (API BE), `viewer.py` + `static/` (theo dõi), `cli.py`.
+
+## Cảm biến lực Hall của gripper (2026-12-09)
+
+Firmware ESP32 ở `firmware/gripper_hall/` gửi số đo thô qua USB; agent đổi ra lực bằng hồ sơ hiệu chuẩn đo tại máy trạm (`gripper_calibration.json`) và giám sát trên một luồng riêng (`vhrs_agent/force_watch.py`). Nạp firmware, cấu hình `agent.json`, hiệu chuẩn, mã lỗi và checklist phần cứng: `GRIPPER_HALL_INSTALL.md`. Kiến trúc và chính sách an toàn: `../BE/docs/FORCE_MONITORING.md`. Xem giao diện khi chưa có phần cứng: `"gripper_port": "sim:normal"` (dữ liệu MÔ PHỎNG, robot thật từ chối). Đo độ trễ phần mềm: `.simenv/python.exe scripts/bench_force_latency.py`.

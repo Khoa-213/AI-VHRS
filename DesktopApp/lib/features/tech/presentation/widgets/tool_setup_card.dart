@@ -11,6 +11,7 @@ import '../../data/tool_setup.dart';
 import '../../domain/paper_position.dart';
 import '../../i18n/tech_strings.dart';
 import 'job_flow.dart';
+import 'tcp_measure_dialog.dart';
 import 'tech_ui.dart';
 
 /// The pen TCP and pen direction of this workstation (owner 2026-12-07): the TCP is taught on the FAIRINO controller as
@@ -152,6 +153,54 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
     }
   }
 
+  /// Owner 2026-12-08: measure the TCP here instead of the controller's four-point page. After a write the robot is read
+  /// again; agent.json still changes only through Save below (ruler check, Q4).
+  Future<void> _measure(AgentLocalApi api) async {
+    final wrote = await showDialog<bool>(
+        context: context, barrierDismissible: false, builder: (_) => TcpMeasureDialog(slot: _now.toolId ?? _read?.activeToolId ?? 2));
+    if (wrote == true && mounted) await _readRobot(api);
+  }
+
+  /// Puts back the tool slot values the agent saved before its last write from this app.
+  Future<void> _restore(AgentLocalApi api) async {
+    final t = ref.read(tProvider);
+    setState(() {
+      _reading = true;
+      _error = null;
+      _notice = null;
+    });
+    TcpHistoryEntry? last;
+    try {
+      last = (await api.tcpHistory()).where((e) => e.kind == 'write' && e.before != null).firstOrNull;
+    } on AgentApiError catch (e) {
+      if (mounted) setState(() => _error = '${e.code}: ${e.message}');
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+    if (!mounted || _error != null) return;
+    if (last == null) {
+      setState(() => _notice = t('dk.tcpm.noHistory'));
+      return;
+    }
+    final b = last.before!;
+    if (!await confirmAction(context, t, t('dk.tcpm.restoreAsk', {'slot': last.slot ?? '—', 'at': last.at ?? '—', 'vals': b.map((v) => v.toStringAsFixed(3)).join(', ')}))) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _reading = true);
+    try {
+      await api.tcpRestore(last.entry);
+      if (!mounted) return;
+      setState(() => _reading = false);
+      await _readRobot(api);
+      if (mounted) setState(() => _notice = t('dk.tcpm.restored', {'slot': last!.slot ?? '—'}));
+    } on AgentApiError catch (e) {
+      if (mounted) setState(() => _error = '${e.code}: ${e.message}');
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+  }
+
   static String _deg(List<double> v) => v.map((x) => x.toStringAsFixed(2)).join(', ');
 
   @override
@@ -217,14 +266,29 @@ class _ToolSetupCardState extends ConsumerState<ToolSetupCard> {
           if (_now.setAt != null)
             Text(t('dk.tcp.setAt', {'at': DateFormat('dd/MM/yyyy HH:mm').format(_now.setAt!.toLocal())}), style: hint),
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TechButton(
-              _reading ? t('td.flow.working') : t('dk.tcp.read'),
-              small: true,
-              style: CustomButtonStyle.outline,
-              onPressed: canRead && !_reading && !_saving ? () => _readRobot(api) : null,
-            ),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              TechButton(
+                _reading ? t('td.flow.working') : t('dk.tcp.read'),
+                small: true,
+                style: CustomButtonStyle.outline,
+                onPressed: canRead && !_reading && !_saving ? () => _readRobot(api) : null,
+              ),
+              TechButton(
+                t('dk.tcpm.open'),
+                small: true,
+                style: CustomButtonStyle.outline,
+                onPressed: canRead && !_reading && !_saving ? () => _measure(api) : null,
+              ),
+              TechButton(
+                t('dk.tcpm.restore'),
+                small: true,
+                style: CustomButtonStyle.text,
+                onPressed: canRead && !_reading && !_saving ? () => _restore(api) : null,
+              ),
+            ],
           ),
           if (!canRead) ...[const SizedBox(height: 4), Text(t('dk.tcp.noAgent'), style: hint)],
 

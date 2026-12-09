@@ -25,7 +25,10 @@ import 'writing_time_card.dart';
 /// control and the QC photos have their own pages, reached from the buttons here.
 class JobDetailPane extends ConsumerStatefulWidget {
   final int jobId;
-  const JobDetailPane({super.key, required this.jobId});
+
+  /// The step opened first (a key of [jobSteps]); null follows the current step.
+  final String? initialStep;
+  const JobDetailPane({super.key, required this.jobId, this.initialStep});
 
   @override
   ConsumerState<JobDetailPane> createState() => _JobDetailPaneState();
@@ -38,7 +41,7 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
   bool _manualOpen = false;
 
   /// The step the technician opened; null follows the current step.
-  String? _pickKey;
+  late String? _pickKey = widget.initialStep;
   String _simResult = '';
   final _simErrors = TextEditingController();
 

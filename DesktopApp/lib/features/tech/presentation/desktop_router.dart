@@ -62,7 +62,12 @@ final desktopRouterProvider = Provider<GoRouter>((ref) {
               final filter = s.uri.queryParameters['filter'];
               return NoTransitionPage(
                 key: ValueKey('job-$id'),
-                child: JobDetailScreen(key: ValueKey(id), jobId: id, backTo: filter == null ? '/tech/jobs' : '/tech/jobs?filter=$filter'),
+                child: JobDetailScreen(
+                  key: ValueKey(id),
+                  jobId: id,
+                  backTo: filter == null ? '/tech/jobs' : '/tech/jobs?filter=$filter',
+                  step: s.uri.queryParameters['step'],
+                ),
               );
             },
           ),

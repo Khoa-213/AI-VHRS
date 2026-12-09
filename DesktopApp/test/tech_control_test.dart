@@ -81,6 +81,20 @@ class _Robot implements RobotApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Api implements TechApi {
+  final events = <(int, ClientEvent, Map<String, dynamic>?)>[];
+
+  @override
+  Future<JobEvent> postEvent(int id, ClientEvent event,
+      {double? progressPct, int? strokeIndex, Map<String, num>? forceSummary, Map<String, dynamic>? payload}) async {
+    events.add((id, event, payload));
+    throw StateError('no event in this test');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 LiveView _live({bool online = true, bool busy = false, List<String> modes = const ['REAL']}) => LiveView(
       Live(robotId: 46, robotCode: 'FR3-01', online: online, status: AgentStatus(busy: busy, enabledModes: modes), lastSeq: 1, frames: const []),
       null,
@@ -92,6 +106,7 @@ Future<_Robot> _pumpControl(
   LiveView? live,
   List<RobotCommand> commands = const [],
   Size size = const Size(1440, 1400),
+  TechApi? api,
 }) async {
   // A fresh ProviderScope each call: overrides of a scope already mounted are not replaced.
   await tester.pumpWidget(const SizedBox());
@@ -102,7 +117,10 @@ Future<_Robot> _pumpControl(
   SharedPreferences.setMockInitialValues({'aivhrs-lang': 'en'});
   final prefs = await SharedPreferences.getInstance();
   final robot = _Robot();
-  final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => const Scaffold(body: RobotControlScreen(jobId: 276)))]);
+  final router = GoRouter(routes: [
+    GoRoute(path: '/', builder: (_, _) => const Scaffold(body: RobotControlScreen(jobId: 276))),
+    GoRoute(path: '/tech/jobs/:id', builder: (_, s) => Text('job ${s.pathParameters['id']} step ${s.uri.queryParameters['step']}')),
+  ]);
   addTearDown(router.dispose);
   await tester.pumpWidget(ProviderScope(
     overrides: [
@@ -110,6 +128,7 @@ Future<_Robot> _pumpControl(
       // The header's notification bell: no call to the real backend from a test.
       notificationsProvider.overrideWith((ref) => Stream.value(const NotificationPage(items: [], unreadCount: 0))),
       robotApiProvider.overrideWithValue(robot),
+      if (api != null) techApiProvider.overrideWithValue(api),
       techJobProvider.overrideWith((ref, id) => Stream.value(_detail(status))),
       techJobsProvider.overrideWith((ref) => Stream.value(const [])),
       robotStatusProvider.overrideWith((ref) => Stream.value(const [])),
@@ -419,6 +438,42 @@ void main() {
       // A run that was stopped is not "written".
       await _pumpControl(tester, status: JobStatus.writing, commands: [_command(CommandKind.run, CommandStatus.done, result: {'state': 'STOPPED'})]);
       expect(find.text(t('dk.ctl.backToFinish')), findsNothing);
+    });
+
+    testWidgets('a job calibrated before the TCP change: one button pauses it and opens its calibration step', (tester) async {
+      const t = T(Lang.en);
+      final stale = _command(CommandKind.preflight, CommandStatus.failed, errorCode: 'CALIBRATION_BEFORE_TCP_CHANGE');
+      final loaded = _command(CommandKind.load, CommandStatus.done, result: {'pages': 1, 'strokes': 20});
+      // another refusal: no button
+      await _pumpControl(tester, status: JobStatus.writing, commands: [
+        loaded,
+        _command(CommandKind.preflight, CommandStatus.done, result: {'ok': false, 'code': 'START_ORIENTATION_MISMATCH', 'message': 'x'}),
+      ]);
+      expect(find.text(t('dk.ctl.recalibrate')), findsNothing);
+      // WRITING: paused first, after a confirm, then the job page on its calibration step
+      final api = _Api();
+      await _pumpControl(tester, status: JobStatus.writing, commands: [loaded, stale], api: api);
+      await tester.ensureVisible(find.text(t('dk.ctl.recalibrate')));
+      await tester.tap(find.text(t('dk.ctl.recalibrate')));
+      await tester.pumpAndSettle();
+      expect(find.text(t('dk.ctl.recalibrateConfirm')), findsOneWidget);
+      expect(api.events, isEmpty, reason: 'nothing before the confirm');
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(api.events.single.$2, ClientEvent.pause);
+      // the pause was refused (the fake throws): the page stays
+      expect(find.text('job 276 step calibrate'), findsNothing);
+      // PAUSED already (or the preflight answered with the code): straight to the step, no event
+      final paused = _Api();
+      await _pumpControl(tester, status: JobStatus.paused, api: paused, commands: [
+        loaded,
+        _command(CommandKind.preflight, CommandStatus.done, result: {'ok': false, 'code': 'CALIBRATION_BEFORE_TCP_CHANGE', 'message': 'x'}),
+      ]);
+      await tester.ensureVisible(find.text(t('dk.ctl.recalibrate')));
+      await tester.tap(find.text(t('dk.ctl.recalibrate')));
+      await tester.pumpAndSettle();
+      expect(paused.events, isEmpty);
+      expect(find.text('job 276 step calibrate'), findsOneWidget);
     });
 
     test('a command error reads in words', () {

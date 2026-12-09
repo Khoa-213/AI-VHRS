@@ -521,7 +521,7 @@ Bốn mức: 1 xanh · 2 vàng (chú ý) · 3 cam (**robot đã tự dừng an t
 | Đóng lần chạy | `PATCH /technician/runs/{run_id} {result: DONE\|STOPPED\|FAULT\|UNKNOWN\|DRY_RUN_DONE\|REFUSED, completed_strokes, total_strokes?, summary?}`; gọi lại cùng kết quả là idempotent, kết quả khác → `409 RUN_ALREADY_CLOSED` |
 | Báo cảnh báo | `POST /technician/alerts {robot_id, code, job_id?, run_id?, details?}` (mã trong danh mục, sai mã → `422 UNKNOWN_ALERT`). Cảnh báo cùng (robot, mã, job) đang mở chỉ tăng `occurrences` |
 | Xem cảnh báo | `GET /technician/alerts?open=true&min_level=&robot_id=&job_id=` (robot tôi phụ trách); Manager: `GET /manager/alerts` |
-| Đã thấy / đóng | `POST /technician/alerts/{id}/ack`, `POST /technician/alerts/{id}/resolve {note}` (mức 1–3). **Mức 4 chỉ Manager đóng được** (`403 RED_ALERT_NEEDS_MANAGER`): `POST /manager/alerts/{id}/resolve {note}`. **2026-11-26:** cùng mã xảy ra lại khi cảnh báo còn mở thì BE gộp vào cảnh báo cũ (`occurrences` +1, `last_raised_at` mới) và **giữ** `acknowledged_at` cũ; app coi `last_raised_at > acknowledged_at` là "chưa trả lời lần này" (DesktopApp hiện lại màn E-Stop). Gọi `ack` lần nữa lúc đó thì BE ghi `acknowledged_at` mới; không có lần lặp mới thì `ack` không đổi gì. |
+| Đã thấy / đóng | `POST /technician/alerts/{id}/ack`, `POST /technician/alerts/{id}/resolve {note}` (mọi mức). **2026-12-08:** mức 4 (E-Stop) kỹ thuật viên cũng tự đóng được sau khi kiểm tra robot; khi đó mọi Manager đang hoạt động nhận thông báo trong app + email (người đóng, mã cảnh báo, ghi chú). Manager vẫn đóng được qua `POST /manager/alerts/{id}/resolve {note}`. `403 RED_ALERT_NEEDS_MANAGER` không còn được trả. **2026-11-26:** cùng mã xảy ra lại khi cảnh báo còn mở thì BE gộp vào cảnh báo cũ (`occurrences` +1, `last_raised_at` mới) và **giữ** `acknowledged_at` cũ; app coi `last_raised_at > acknowledged_at` là "chưa trả lời lần này" (DesktopApp hiện lại màn E-Stop). Gọi `ack` lần nữa lúc đó thì BE ghi `acknowledged_at` mới; không có lần lặp mới thì `ack` không đổi gì. |
 | Heartbeat | `PUT /technician/robots/{id}/heartbeat {mode, controller_version?, firmware_version?, sdk_version?, agent_version?}` mỗi 1–5 giây; quá `offline_after_seconds` (15) coi là mất kết nối. Khi robot đang có lần chạy mở mà agent im lặng, BE tự báo `AGENT_OFFLINE` + `RUN_OUTCOME_UNKNOWN` (kiểm tra "lười" khi có người gọi các route status/alerts) |
 | Tình trạng bằng lời thường | `GET /technician/robot-status` · `GET /manager/robot-status` → `[{robot_id, robot_code, state: OFFLINE\|IDLE\|PREPARING\|WRITING\|PAUSED_SAFE\|DANGER, headline_vi, level, mode, connection_state, last_seen_at, controller_version, sdk_version, agent_version, job_id, job_status, open_run, open_alerts[], calibration_age_minutes}]` |
 | Sức khoẻ robot (Manager) | `GET /manager/robots/{id}/health?days=30` → số lần chạy theo kết quả/chế độ, giờ chạy, số lần dừng an toàn, cảnh báo theo mức, `in_band_pct_avg`, sự cố mở, cảnh báo đỏ chưa đóng |
@@ -530,7 +530,7 @@ Bốn mức: 1 xanh · 2 vàng (chú ý) · 3 cam (**robot đã tự dừng an t
 | Danh mục cảnh báo | `GET /manager/alert-catalog`; `PATCH /manager/alert-catalog/{code} {title_vi?, action_vi?, notify_roles?, send_email?, threshold?, is_active?}` (mức không đổi được; cảnh báo đỏ không tắt được, không tắt email, không bỏ Technical Staff khỏi người nhận: `422 RED_ALERT_PROTECTED`). Cảnh báo đã phát giữ nguyên câu chữ lúc phát |
 
 Mã cảnh báo: mức 4 `STOP_NOT_EFFECTIVE`, `LINK_LOST_MOVING`, `TRACKING_ERROR`, `CONTROLLER_SAFETY_FAULT`, `OVER_FORCE_STILL`; mức 3 `OVER_FORCE`, `SENSOR_LOST`, `STROKE_LOST`, `RUN_OUTCOME_UNKNOWN`, `STROKE_INTERRUPTED`; mức 2 `PREFLIGHT_REFUSED`, `CALIBRATION_OLD`, `FORCE_NEAR_LIMIT`, `DROPPED_FRAMES`, `AGENT_OFFLINE`; mức 1 `PAPER_CHANGE`.
-Lỗi riêng: `404 ROBOT_NOT_FOUND`, `404 RUN_NOT_FOUND`, `404 ALERT_NOT_FOUND`, `409 RUN_EXISTS`, `409 ROBOT_BUSY`, `409 RUN_ALREADY_CLOSED`, `422 AUTHORIZATION_REQUIRED`, `422 UNKNOWN_ALERT`, `422 RESULT_INVALID`, `403 RED_ALERT_NEEDS_MANAGER`.
+Lỗi riêng: `404 ROBOT_NOT_FOUND`, `404 RUN_NOT_FOUND`, `404 ALERT_NOT_FOUND`, `409 RUN_EXISTS`, `409 ROBOT_BUSY`, `409 RUN_ALREADY_CLOSED`, `422 AUTHORIZATION_REQUIRED`, `422 UNKNOWN_ALERT`, `422 RESULT_INVALID`.
 Phần mềm không bấm được E-Stop: câu chữ mức 4 luôn nói rõ điều đó. Email cần cấu hình SMTP (`SMTP_HOST`, ...); chưa cấu hình thì chỉ ghi log.
 
 ### 7f.1 Biểu đồ robot (không migration, 2026-11-27)
@@ -1970,6 +1970,28 @@ Chủ dự án: giấy A5 148 × 210 đổi số đo thành 130 × 170 thì đơ
 - `events` mới nhất trước. `ORDER`: mỗi lần đơn đổi trạng thái (lấy từ `status_histories` do trigger ghi; bỏ `DRAFT`), `status` là mã trạng thái đơn. `SHIPMENT`: vận đơn được tạo (`CREATED`), mỗi báo cáo của hãng (`PICKED_UP`, `DELIVERING`, `DELIVERED`, `FAILED`, `RETURNED`) và vận đơn bị huỷ (`CANCELLED`), kèm `waybill_code` và `carrier`.
 - Không lộ ai làm, ghi chú nội bộ hay lý do huỷ của xưởng: `reason` chỉ là lý do của hãng khi `FAILED` / `RETURNED`, còn lại `null`.
 - Web: **Tài khoản > Theo dõi đơn hàng** (`/account/tracking`, ngay dưới Lịch sử đơn hàng): đơn chưa đến tay khách (nhóm chờ khách và đang ở xưởng), đơn chọn bằng `?o=<id>`, thanh 5 bước, việc tiếp theo, hành trình, thẻ vận đơn (`GET /orders/{id}/shipment`) hoặc giờ hẹn nhận tại xưởng. Hỏi lại mỗi 30 giây.
+
+### 7z-25. Cảm biến lực Hall của gripper: hồ sơ hiệu chuẩn theo robot, cảnh báo FORCE_HIGH (2026-12-09, migration 0045)
+
+Chi tiết: `docs/FORCE_MONITORING.md`. Lực được đo và tính ở máy trạm; BE chỉ lưu vết.
+
+- `POST /technician/robots/{id}/gripper-calibrations {profile}` (Robot Agent gọi bằng token kỹ thuật viên sau khi hiệu chuẩn tại máy trạm) → 201 `GripperCalibrationOut`; gửi lại cùng `profile.version` → 200, không đổi gì. Hồ sơ mới thay hồ sơ đang dùng (`is_active=false`, `retired_at`, `retired_reason`). 422 `INVALID_GRIPPER_CALIBRATION` (thiếu điểm nghỉ, dưới 3 mức lực, bảng không đơn điệu, thiếu `quality`, thiếu `reference`, hồ sơ mô phỏng); 404 `ROBOT_NOT_FOUND` khi không phải robot của kỹ thuật viên.
+- `GET /technician/robots/{id}/gripper-calibrations`, `GET /manager/robots/{id}/gripper-calibrations` → `GripperCalibrationOut[]`, hồ sơ đang dùng trước. **Danh sách rỗng = robot chưa hiệu chuẩn lực**: hiện "chưa hiệu chuẩn", không hiện lực 0.
+- `POST /manager/gripper-calibrations/{id}/retire {reason}` → hồ sơ ngừng dùng; 422 `REASON_REQUIRED`, 409 `GRIPPER_CALIBRATION_RETIRED`.
+- `GripperCalibrationOut`: `id, robot_id, device_id, version, firmware, sensor_model, gripper_id, method, profile, quality {levels, check_points, mae_mn, max_error_mn, repeatability_mn, hysteresis_mn, valid_force_mn}, max_force_n, reference, is_active, retired_at, retired_reason, calibrated_by, calibrated_at, created_at`.
+- Danh mục cảnh báo có thêm `FORCE_HIGH` (mức 2, không khuyên E-Stop): lực cao hơn `f_max` của bút nhưng chưa tới `f_hard`; robot vẫn viết.
+- `robot_runs.summary` (đã có trong `RunOut.summary`) có thêm khi máy trạm dùng cảm biến: `f_min, f_std, f_median, out_of_band_s, invalid_samples, coverage_pct, over_force_count, force_high_count, contact_lost_count, sensor_lost_count, dropped_frames, stop_request_s`, `force_data` (`OK` | `INSUFFICIENT_DATA` | `NO_SENSOR` | `NOT_WRITING`), `force_source` (`ESP32_SERIAL` | `SIMULATED`), `gripper {device_id, firmware, calibration, calibration_version, stats}`, `force_limits`. Khi `force_data` khác `OK` thì không có số lực: hiện "không đủ dữ liệu", không hiện 0. `force_source = SIMULATED` phải có nhãn mô phỏng.
+- Sự kiện job `FORCE_SUMMARY` không đổi (5 khoá).
+
+### 7z-26. Lực đầu bút trực tiếp qua WebSocket (2026-12-09, không đổi DB)
+
+Robot Agent chuyển tín hiệu Hall lên BE; BE đổi ra Newton bằng hồ sơ hiệu chuẩn đang dùng và phát cho người xem. Chỉ để hiển thị. Bảng đầy đủ: `docs/FORCE_MONITORING.md`, mục "Kênh trực tiếp qua BE".
+
+- `WS /api/v1/manager/robots/{id}/force/stream` (Manager), `WS /api/v1/technician/robots/{id}/force/stream` (kỹ thuật viên của robot). **Tin nhắn đầu tiên phải là** `{"type":"auth","token":"<access token>"}`; không đặt token trong URL.
+- Nhận: `snapshot` (một lần), rồi `samples {items: [[t_unix, seq, signal, force_n|null, state, phase]]}` và `status {status}`; lỗi: `error {code, message}` rồi đóng (4401 / 4403).
+- `GET /api/v1/manager/robots/{id}/force[?series=true]`, `GET /api/v1/technician/robots/{id}/force` → `{robot_id, connected, fresh, state, device_id, firmware, simulated, calibration, calibration_version, workstation_calibration_version, max_force_n, limits, latest {t, seq, signal, force_n, state, phase}, age_s, series?}`.
+- Hiển thị: `force_n = null` thì ghi lý do theo `state` / `calibration` (chưa hiệu chuẩn, hồ sơ lệch, mô phỏng, ngoài dải, mất kết nối), **không hiện 0 N**; `simulated = true` phải có nhãn mô phỏng; `connected = false` hoặc `fresh = false` thì ngắt nét biểu đồ.
+- Token hết hạn giữa chừng: socket vẫn mở tới khi đóng; khi nối lại gửi token mới.
 
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 

@@ -1,0 +1,115 @@
+{
+ "where": "LAPTOP-E4M3G6BV (Windows 10, Python 3.11.9) -> Supabase (DATABASE_URL trong BE/.env)",
+ "runs": [
+  {
+   "run": 1,
+   "exit_code": 0,
+   "values": {
+    "sketch_ot3_a4": [
+     0.064,
+     1.803
+    ],
+    "restore_ot1_a5": [
+     0.485,
+     6.066
+    ],
+    "package": [
+     0.075
+    ],
+    "estimate": [
+     0.259
+    ]
+   },
+   "tests": {},
+   "summary": "======================== 6 passed, 1 warning in 38.69s ========================"
+  },
+  {
+   "run": 2,
+   "exit_code": 0,
+   "values": {
+    "sketch_ot3_a4": [
+     0.061,
+     1.546
+    ],
+    "restore_ot1_a5": [
+     0.49,
+     3.386
+    ],
+    "package": [
+     0.06
+    ],
+    "estimate": [
+     0.206
+    ]
+   },
+   "tests": {},
+   "summary": "======================== 6 passed, 1 warning in 29.09s ========================"
+  },
+  {
+   "run": 3,
+   "exit_code": 0,
+   "values": {
+    "sketch_ot3_a4": [
+     0.066,
+     1.67
+    ],
+    "restore_ot1_a5": [
+     0.388,
+     3.361
+    ],
+    "package": [
+     0.062
+    ],
+    "estimate": [
+     0.25
+    ]
+   },
+   "tests": {},
+   "summary": "======================== 6 passed, 1 warning in 32.13s ========================"
+  },
+  {
+   "run": 4,
+   "exit_code": 0,
+   "values": {
+    "sketch_ot3_a4": [
+     0.037,
+     1.321
+    ],
+    "restore_ot1_a5": [
+     0.352,
+     3.157
+    ],
+    "package": [
+     0.052
+    ],
+    "estimate": [
+     0.196
+    ]
+   },
+   "tests": {},
+   "summary": "======================== 6 passed, 1 warning in 26.58s ========================"
+  },
+  {
+   "run": 5,
+   "exit_code": 0,
+   "values": {
+    "sketch_ot3_a4": [
+     0.041,
+     1.513
+    ],
+    "restore_ot1_a5": [
+     0.366,
+     3.052
+    ],
+    "package": [
+     0.05
+    ],
+    "estimate": [
+     0.202
+    ]
+   },
+   "tests": {},
+   "summary": "======================== 6 passed, 1 warning in 27.24s ========================"
+  }
+ ]
+}

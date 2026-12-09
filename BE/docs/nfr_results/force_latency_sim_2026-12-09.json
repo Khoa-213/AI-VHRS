@@ -1,0 +1,19 @@
+{
+ "note": "SIMULATED device, software path only; not a robot stop time",
+ "trials": 200,
+ "python": "3.11.17",
+ "over_force_first_sample_to_stop_request_ms": {
+  "mean": 7.73,
+  "p50": 7.62,
+  "p95": 15.11,
+  "p99": 15.76,
+  "max": 16.04
+ },
+ "last_frame_to_stop_request_ms": {
+  "mean": 116.13,
+  "p50": 116.26,
+  "p95": 122.76,
+  "p99": 124.75,
+  "max": 125.29
+ }
+}

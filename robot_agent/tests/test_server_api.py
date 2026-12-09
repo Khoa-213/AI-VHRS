@@ -312,8 +312,19 @@ def test_real_with_the_site_switch_still_needs_the_plan_bound_authorization_and_
     assert skip.status_code == 409 and skip.json()["error"]["code"] == "DRY_RUN_REQUIRED"
     assert c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token}).status_code == 202
     assert wait_idle(c)["last"]["result"]["state"] == "DRY_RUN_DONE"
+    assert svc.real_state() is not None                                                         # a rehearsal keeps REAL on
     assert c.post("/api/jobs/12/run", headers=auth(), json={"mode": "real", "authorization": token}).status_code == 202
-    assert wait_idle(c)["last"]["result"]["state"] == "DONE"
+    last = wait_idle(c)["last"]
+    assert last["result"]["state"] == "DONE"
+    assert last["real_disabled"] is True and svc.real_state() is None                            # the order is written: REAL is off
+    assert not (tmp_path / "REAL_ENABLED.json").exists()
+
+
+def test_a_finished_real_run_leaves_a_switch_for_another_job_alone(tmp_path):
+    svc, c, _ = real_service(tmp_path)
+    enable(tmp_path, job_id=99)
+    assert svc.disable_real_for(12) is False and svc.real_state()["job_id"] == 99
+    assert svc.disable_real_for(99) is True and svc.real_state() is None
 
 
 def test_the_job_summary_does_not_leak_to_a_customer_and_the_log_needs_a_staff_role(tmp_path):
@@ -422,8 +433,9 @@ def test_the_operator_at_the_workstation_can_waive_the_real_rehearsal_for_one_jo
     closes = [b for m, p, b in be.calls if m == "PATCH" and p.startswith("/technician/runs/") and b.get("result") == "DONE"]
     assert closes and closes[-1]["summary"]["dry_run_waived"] is True
     assert any(x["kind"] == "dry_run_waived" for x in c.get("/api/jobs/12/log", headers=auth()).json()["lines"])
-    # the waiver covers one job: the same file does not open another job's rehearsal gate, and a rehearsal never counts as waived
-    assert c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token}).status_code in (202, 409)
+    # the order is written: REAL (and its waiver) is gone, so nothing more runs on the robot until a person turns it on again
+    again = c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token})
+    assert again.status_code == 403 and again.json()["error"]["code"] == "REAL_NOT_ENABLED_ON_SITE"
 
 
 # ---------------------------------------------------------------- the desktop is the technician's workspace (owner 2026-11-26)
@@ -782,3 +794,90 @@ def test_identify_reports_the_pen_direction_against_the_writing_direction(tmp_pa
     assert len(r["tcp_mm"]) == 3 and abs(r["orientation_off_deg"] - 10.0) < 0.05 and r["orientation_ok"] is False
     r = c.post("/api/robot/identify", headers=auth(), json={"mode": "sim"}).json()
     assert len(r["tcp_mm"]) == 3 and "orientation_off_deg" not in r and "tcp_rpy_deg" not in r
+
+
+# ---- measure the TCP in the desktop app (owner 2026-12-08)
+def _pivot_poses(tcp=(-9.3, 3.9, 174.7), point=(400.0, 50.0, 30.0), n=6, seed=1):
+    from vhrs_agent import datum
+    rng = np.random.default_rng(seed)
+    out = []
+    for i in range(n):
+        rx, ry, rz = 180.0 + rng.uniform(-20, 20), rng.uniform(-20, 20), rng.uniform(-90, 90)
+        r = datum.euler_to_matrix(rx, ry, rz)
+        f = np.asarray(point) - r @ np.asarray(tcp)
+        out.append([*map(float, f), rx, ry, rz])
+    return out
+
+
+class _ToolWriteRobot(SimRobot):
+    def __init__(self, fail=None):
+        super().__init__(DEMO_START, speed_factor=None)
+        self.slot = {2: [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0]}
+        self.fail, self.writes = fail, []
+
+    def write_tool_coord(self, slot, coord, load_num):
+        from vhrs_agent.port import RobotError
+        if self.fail:
+            raise RobotError(self.fail, "refused", {"x": 1})
+        before = list(self.slot.get(slot, [0.0] * 6))
+        written = [float(v) for v in (coord if len(coord) == 6 else [*coord, *before[3:]])]
+        self.slot[slot] = written
+        self.writes.append((slot, written, load_num))
+        return {"slot": slot, "load_num": load_num, "before": before, "written": written, "after": written}
+
+
+def test_tcp_solve_finds_the_pen_tip_from_flange_poses_and_flags_too_few_points(tmp_path):
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"))
+    assert c.post("/api/robot/tcp-solve", json={"flange_poses": _pivot_poses()}).status_code == 401
+    r = c.post("/api/robot/tcp-solve", json={"flange_poses": _pivot_poses()}, headers=auth())
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["ok"] and b["convention"] == "zyx" and b["rms_mm"] < 0.01
+    assert np.allclose(b["tcp_mm"], [-9.3, 3.9, 174.7], atol=0.01) and np.allclose(b["pivot_base_mm"], [400, 50, 30], atol=0.01)
+    few = c.post("/api/robot/tcp-solve", json={"flange_poses": _pivot_poses(n=3)}, headers=auth()).json()
+    assert not few["ok"] and [k["name"] for k in few["checks"] if not k["ok"]] == ["pivot_poses"]
+    bad = c.post("/api/robot/tcp-solve", json={"flange_poses": [[1, 2, 3]] * 4}, headers=auth())
+    assert bad.json()["error"]["code"] == "INVALID_POSE"
+
+
+def test_tcp_write_keeps_a_backup_and_restore_puts_the_old_slot_back(tmp_path):
+    robot = _ToolWriteRobot()
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"), robot_factory=lambda mode: robot)
+    svc.cfg.fairino = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [180.0, 0.0, 0.0], "servo_cmd_period_s": 0.008}
+    body = {"slot": 2, "xyz_mm": [-9.311, 3.933, 174.722], "load_num": 2, "solve": {"rms_mm": 0.12}}
+    assert c.post("/api/robot/tcp-write", json=body).status_code == 401
+    assert c.post("/api/robot/tcp-write", json=body, headers=auth("mgr-token")).status_code == 403
+    r = c.post("/api/robot/tcp-write", json=body, headers=auth())
+    assert r.status_code == 200, r.text
+    assert robot.slot[2] == [-9.311, 3.933, 174.722, 0.0, 0.0, 0.0] and not svc._busy
+    hist = c.get("/api/robot/tcp-history", headers=auth()).json()["entries"]
+    assert len(hist) == 1 and hist[0]["before"] == [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0] and hist[0]["kind"] == "write"
+    saved = json.loads((tmp_path / "tcp_history" / hist[0]["entry"]).read_text(encoding="utf-8"))
+    assert saved["solve"] == {"rms_mm": 0.12} and saved["user"]["email"]
+    r = c.post("/api/robot/tcp-restore", json={"entry": hist[0]["entry"]}, headers=auth())
+    assert r.status_code == 200, r.text
+    assert robot.slot[2] == [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0]
+    assert c.post("/api/robot/tcp-restore", json={"entry": "../agent.json"}, headers=auth()).status_code == 422
+
+
+def test_tcp_write_is_refused_when_busy_off_the_workstation_out_of_range_or_by_the_robot(tmp_path):
+    robot = _ToolWriteRobot()
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"), robot_factory=lambda mode: robot)
+    svc.cfg.fairino = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [180.0, 0.0, 0.0], "servo_cmd_period_s": 0.008}
+    body = {"slot": 2, "xyz_mm": [-9.311, 3.933, 174.722]}
+    svc._busy = True
+    assert c.post("/api/robot/tcp-write", json=body, headers=auth()).json()["error"]["code"] == "AGENT_BUSY"
+    svc._busy = False
+    lan = TestClient(create_server_app(svc), client=("192.168.1.20", 50000), base_url="http://127.0.0.1:8765")
+    for path, js in (("/api/robot/tcp-write", body), ("/api/robot/tcp-solve", {"flange_poses": _pivot_poses()}),
+                     ("/api/robot/tcp-restore", {"entry": "20261208T000000Z_slot2.json"})):
+        assert lan.post(path, json=js, headers=auth()).json()["error"]["code"] == "REAL_ONLY_AT_WORKSTATION"
+    assert lan.get("/api/robot/tcp-history", headers=auth()).json()["error"]["code"] == "REAL_ONLY_AT_WORKSTATION"
+    for bad in ({**body, "slot": 0}, {**body, "slot": 15}, {**body, "xyz_mm": [1, 2]}, {**body, "load_num": 20}):
+        assert c.post("/api/robot/tcp-write", json=bad, headers=auth()).status_code == 422
+    robot.fail = "TOOL_NOT_ACTIVE"
+    r = c.post("/api/robot/tcp-write", json=body, headers=auth())
+    assert r.status_code == 409 and r.json()["error"]["code"] == "TOOL_NOT_ACTIVE" and not svc._busy
+    assert robot.writes == []
+    svc2, c2, _ = make(tmp_path / "b", modes=("mock", "sim"), robot_factory=lambda mode: robot)
+    assert c2.post("/api/robot/tcp-write", json=body, headers=auth()).json()["error"]["code"] == "MODE_DISABLED"

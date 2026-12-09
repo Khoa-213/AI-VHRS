@@ -686,3 +686,78 @@ def test_a_tcp_changed_on_the_controller_since_the_desktop_saved_it_is_refused()
     robot = make(FakeRPC(), tool_offset_mm_deg=(0.0, 0.0, 100.0, 0.0, 0.0, 10.0), inspect_only=True)
     robot.connect()                                              # the card's read-only connection still reads the new TCP
     assert robot.read_tool_setup()["tool_offset_mm_deg"] == [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]
+
+
+# ---- tool slot write (desktop "measure the TCP" dialog, owner 2026-12-08)
+class _ToolRPC(FakeRPC):
+    """A controller tool table: GetTCPOffset reports the active slot, SetToolCoord stores one."""
+
+    def __init__(self, tool=2, **kw):
+        super().__init__(tool=tool, **kw)
+        self.table = {tool: [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0]}
+
+    def GetTCPOffset(self, flag=1):
+        self._log("GetTCPOffset")
+        return 0, list(self.table.get(self.tool, [0.0] * 6))
+
+    def SetToolCoord(self, id, t_coord, type, install, toolID, loadNum):
+        self._log("SetToolCoord", id, list(t_coord), type, install, toolID, loadNum)
+        self.table[id] = list(t_coord)
+        return 0
+
+
+ALLOWED_FOR_TOOL_WRITE = {"GetSoftwareVersion", "GetSDKVersion", "GetActualTCPNum", "GetActualTCPPose", "GetActualToolFlangePose",
+                          "GetJointSoftLimitDeg", "GetTCPOffset", "SetToolCoord", "StopMotion", "CloseRPC"}
+
+
+def test_a_tool_write_connection_writes_xyz_keeps_the_angles_and_reads_back():
+    rpc = _ToolRPC()
+    rpc.table[2] = [-9.795, 2.722, 174.96, 1.5, -2.0, 30.0]
+    robot = make(rpc, inspect_only=True, tool_write=True)
+    robot.connect()
+    got = robot.write_tool_coord(2, [-9.311, 3.933, 174.722], 2)
+    assert got["before"] == [-9.795, 2.722, 174.96, 1.5, -2.0, 30.0]
+    assert got["written"] == [-9.311, 3.933, 174.722, 1.5, -2.0, 30.0] == got["after"]
+    sets = [a for n, a in rpc.calls if n == "SetToolCoord"]
+    assert sets == [(2, [-9.311, 3.933, 174.722, 1.5, -2.0, 30.0], 0, 0, 2, 2)]
+    assert {n for n, _ in rpc.calls} <= ALLOWED_FOR_TOOL_WRITE and not ({n for n, _ in rpc.calls} & MOTION_CALLS)
+    with pytest.raises(RobotError) as e:
+        robot._motion_allowed()
+    assert e.value.code == "INSPECT_ONLY"
+
+
+def test_a_read_back_that_differs_puts_the_old_values_back_and_refuses(monkeypatch):
+    monkeypatch.setattr("vhrs_agent.fairino_robot.time.sleep", lambda s: None)
+    rpc = _ToolRPC()
+    robot = make(rpc, inspect_only=True, tool_write=True)
+    robot.connect()
+    real_set = rpc.SetToolCoord
+    def set_bad(*a):
+        r = real_set(*a)
+        if len([1 for n, _ in rpc.calls if n == "SetToolCoord"]) == 1:
+            rpc.table[2][0] += 0.5
+        return r
+    rpc.SetToolCoord = set_bad
+    with pytest.raises(RobotError) as e:
+        robot.write_tool_coord(2, [-9.311, 3.933, 174.722], 2)
+    assert e.value.code == "TOOL_WRITE_UNVERIFIED"
+    assert rpc.table[2] == [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0] == e.value.details["restored"]
+
+
+@pytest.mark.parametrize("kw,slot,coord,code", [
+    ({"inspect_only": True}, 2, [0.0, 0.0, 175.0], "TOOL_WRITE_NOT_ALLOWED"),
+    ({"tool_write": True}, 2, [0.0, 0.0, 175.0], "TOOL_WRITE_NOT_ALLOWED"),
+    ({"inspect_only": True, "tool_write": True}, 0, [0.0, 0.0, 175.0], "INVALID_TOOL_SLOT"),
+    ({"inspect_only": True, "tool_write": True}, 15, [0.0, 0.0, 175.0], "INVALID_TOOL_SLOT"),
+    ({"inspect_only": True, "tool_write": True}, 2, [0.0, 0.0, 20.0], "INVALID_TOOL_COORD"),
+    ({"inspect_only": True, "tool_write": True}, 2, [0.0, float("nan"), 175.0], "INVALID_TOOL_COORD"),
+    ({"inspect_only": True, "tool_write": True}, 3, [0.0, 0.0, 175.0], "TOOL_NOT_ACTIVE"),
+])
+def test_a_tool_write_is_refused_before_anything_is_sent(kw, slot, coord, code):
+    rpc = _ToolRPC()
+    robot = make(rpc, **kw)
+    robot.connect() if kw.get("inspect_only") else None
+    with pytest.raises(RobotError) as e:
+        robot.write_tool_coord(slot, coord, 2)
+    assert e.value.code == code
+    assert not [n for n, _ in rpc.calls if n == "SetToolCoord"]

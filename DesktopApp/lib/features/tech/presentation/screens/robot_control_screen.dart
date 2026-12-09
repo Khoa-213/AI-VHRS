@@ -32,7 +32,13 @@ String commandError(RobotCommand c, T t) {
   if (c.status == CommandStatus.cancelled) return t('rb.err.cancelled');
   final key = 'rb.agentErr.${c.errorCode}';
   final known = c.errorCode == null ? key : t(key);
-  return known != key ? known : (c.errorMessage ?? c.errorCode ?? t('rb.err.failed'));
+  if (known == key) return c.errorMessage ?? c.errorCode ?? t('rb.err.failed');
+  // The robot is not ready: the agent says which (E-Stop, controller error, no answer) and what to do, e.g. switch the
+  // control box off and on for a "slave status" error. Its words (Vietnamese) follow the translated headline.
+  const robotState = {'ROBOT_NOT_READY', 'ROBOT_UNREACHABLE'};
+  final msg = c.errorMessage;
+  if (robotState.contains(c.errorCode) && msg != null && msg.isNotEmpty && msg != known) return '$known\n$msg';
+  return known;
 }
 
 /// Robot control through the backend (FE `RobotConsole.tsx`): the app sends commands, the Robot
@@ -606,6 +612,31 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         !(j.status == JobStatus.preparing || j.status == JobStatus.paused || j.status == JobStatus.writing) ||
         !authValid);
     final startEnabled = !(disabled || _pending != null || j.status != JobStatus.preparing || !verified || !d.canStart);
+    // The job was calibrated before the TCP was last saved here (agent CALIBRATION_BEFORE_TCP_CHANGE, owner 2026-12-08): the
+    // calibration card opens only on a PREPARING or PAUSED job, so one button pauses a WRITING job and opens that step.
+    final tcpStale = (pre != null && pre['code'] == tcpStaleCode) ||
+        (failed(preflight) && preflight!.errorCode == tcpStaleCode) ||
+        runRefused?.errorCode == tcpStaleCode;
+    final recalibrate = !tcpStale || busy || !const [JobStatus.preparing, JobStatus.paused, JobStatus.writing].contains(j.status)
+        ? null
+        : TechButton(
+            t('dk.ctl.recalibrate'),
+            small: true,
+            icon: Icons.tune_rounded,
+            onPressed: disabled || _pending != null
+                ? null
+                : () async {
+                    if (j.status == JobStatus.writing) {
+                      final ok = await run(
+                        () => ref.read(techApiProvider).postEvent(j.id, ClientEvent.pause,
+                            payload: {'source': 'desktop_manual', 'reason': tcpStaleCode}),
+                        confirm: t('dk.ctl.recalibrateConfirm'),
+                      );
+                      if (!ok) return;
+                    }
+                    if (context.mounted) context.go('${jobPath(j.id)}?step=calibrate');
+                  },
+          );
     final prep = <_Prep>[
       _Prep(
         title: t('rb.kind.LOAD'),
@@ -632,11 +663,14 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         help: t('rb.help.PREFLIGHT'),
         done: pre?['ok'] == true,
         failed: (pre != null && pre['ok'] != true) || failed(preflight),
-        result: pre != null
-            ? (pre['ok'] == true
-                ? resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode}))
-                : resultText('${pre['code']}: ${pre['message']}', bad: true))
-            : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
+        result: _withRecalibrate(
+          pre != null
+              ? (pre['ok'] == true
+                  ? resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode}))
+                  : resultText('${pre['code']}: ${pre['message']}', bad: true))
+              : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
+          recalibrate,
+        ),
         label: t('rb.do.PREFLIGHT', {'mode': _mode}),
         onRun: preflightEnabled ? () => _exec(CommandKind.preflight, params: {'mode': _mode}) : null,
       ),
@@ -972,6 +1006,17 @@ class _BigButton extends StatelessWidget {
 enum _PrepState { past, active, later }
 
 /// One step before writing: what it is, whether it is done, its result line and its action.
+/// The agent's refusal of a job calibrated before the TCP was last saved on this workstation.
+const tcpStaleCode = 'CALIBRATION_BEFORE_TCP_CHANGE';
+
+/// [result] with the recalibrate button under it, when there is one.
+Widget? _withRecalibrate(Widget? result, Widget? button) => button == null
+    ? result
+    : Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [?result, const SizedBox(height: 8), button],
+      );
+
 class _Prep {
   final String title;
   final String? help;

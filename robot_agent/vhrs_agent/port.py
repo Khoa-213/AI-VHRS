@@ -26,6 +26,30 @@ class CommunicationLost(RobotError):
     """The link broke; what the robot did with the last command is unknown. The runner never resends it."""
 
 
+def not_ready(robot: Any) -> tuple[str, dict[str, Any] | None]:
+    """ROBOT_NOT_READY in words, from what the robot's last heartbeat read (`last_health`, REAL only): which of no answer,
+    an E-Stop or a controller error it was, and what the operator does about it. Owner 2026-12-08: a controller error such as
+    "The slave status of the control box is inconsistent with the set value" (after an E-Stop during a move) is cleared only
+    by switching the control box off and on, so the message says so; which error number that is was not documented, so the
+    text names the case instead of matching a number."""
+    h = getattr(robot, "last_health", None) or {}
+    if h.get("unreachable"):
+        return ("Robot không phản hồi: kiểm tra nguồn tủ điều khiển, cáp mạng và IP rồi thử lại.", h or None)
+    parts: list[str] = []
+    errs = h.get("controller_errors")
+    if h.get("estop"):
+        parts.append("E-Stop đang nhấn: nhả mọi nút E-Stop (pendant, tủ, nút rời), xoá cảnh báo trên web controller rồi thử lại.")
+    if errs and list(errs) != [0, 0]:
+        parts.append(f"Controller đang báo lỗi (mã chính {errs[0]}, mã phụ {errs[1]}): xem cảnh báo trên web controller "
+                     "(biểu tượng ⚠) và bấm xoá. Nếu cảnh báo yêu cầu tắt nguồn và khởi động lại tủ (ví dụ \"slave status ... "
+                     "inconsistent\", thường gặp sau khi nhấn E-Stop lúc robot đang chạy): nhả mọi E-Stop, tắt nguồn tủ điều "
+                     "khiển, chờ 30 giây, bật lại, chờ khởi động xong, xoá cảnh báo, nhấc bút khỏi giấy bằng pendant nếu cần, "
+                     "rồi thử lại.")
+    if not parts:
+        return ("Robot không phản hồi hoặc đang báo lỗi / dừng khẩn.", h or None)
+    return (" ".join(parts), h)
+
+
 class StopRequested(Exception):
     """Raised inside a motion when the operator (or a safety rule) asked to stop."""
 
