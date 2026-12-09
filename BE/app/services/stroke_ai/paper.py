@@ -111,6 +111,7 @@ def paper_mask(bgr: np.ndarray) -> np.ndarray | None:
 
 CUT_OFF_SHARE = 0.05     # more of the outline than this on the photo's border: the sheet runs out of the photo
 RULED_MIN = 10.0         # thin ruled-line pixels per 1000 inside the sheet: from here on the sheet is ruled / squared paper
+SAME_SHEET_AB = 14.0     # ... on a surface whose colour (Lab a, b) is within this of the sheet's
 GRID_OUT_SHARE = 0.25    # ... and the same ruling this dense OUTSIDE the found sheet (vs inside): the outline is wrong
 
 
@@ -184,7 +185,15 @@ def _ruling_runs_out(bgr: np.ndarray, mask: np.ndarray) -> bool:
     if n_in == 0 or n_out == 0:
         return False
     d_in = 1000.0 * float((lines & inside).sum()) / n_in
-    d_out = 1000.0 * float((lines & ~inside).sum()) / n_out
+    out = lines & ~inside
+    if SAME_SHEET_AB and (mask > 0).any():
+        # "more of the same sheet" has the sheet's colour, shaded or not: a cutting mat with a printed grid beside a
+        # ruled kraft letter (owner's photo, 2026-12-09) is ruling outside the outline too, on something else. Compared
+        # by colour without lightness (Lab a, b), which a shadow leaves nearly alone.
+        lab = cv2.cvtColor(cv2.GaussianBlur(bgr, (0, 0), 3), cv2.COLOR_BGR2LAB).astype(np.float32)
+        sheet = np.median(lab[mask > 0][:, 1:], axis=0)
+        out &= np.linalg.norm(lab[..., 1:] - sheet, axis=2) <= SAME_SHEET_AB
+    d_out = 1000.0 * float(out.sum()) / n_out
     return d_in >= RULED_MIN and d_out >= GRID_OUT_SHARE * d_in
 
 

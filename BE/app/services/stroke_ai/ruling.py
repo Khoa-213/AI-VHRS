@@ -49,6 +49,10 @@ LIGHT_MIN_PX = 50        # ... measured on at least this many ruling pixels away
 LIGHT_FAINT = 0.05       # under this share of the lines binarised as ink: the lines are faint, measured on all their pixels
 LIGHT_ALONE = 0.85       # ... or, touching no ink off the lines, by this share (as dark as the pen)
 STRAY_DARK = 0.75        # a thin piece along a found line, lighter than this share of the pen's darkness, is ruling
+DOT_DARK = 0.75          # ... but a round piece (at most DOT_ROUND times longer than wide, at most 2 pens, DOT_MIN_PX
+DOT_ROUND = 1.6          # pixels or more) whose darkest pixel reaches this share of the pen's darkness is a written dot
+DOT_MIN_PX = 4
+DOT_LINE = 0.65          # ... on a page whose ruling, at its dark end, is under this share of the pen's darkness
 LINE_ON = 0.9            # "along a line": this share of the piece on the continuation of found lines
 CROSS_PENS = 8.0         # ... or a small piece (at most this many pens across) where a found row and column cross: the '+'
                          # left where two grid lines meet, thick in both directions so not 'thin'
@@ -306,7 +310,22 @@ def remove_ruling(ink: np.ndarray, flat: np.ndarray) -> tuple[np.ndarray, Ruling
         # dot is shorter; a faint WORD is not thin)
         dash = thin & (long_ >= 4 * pen) & (long_ >= 4 * short)
         small = long_ <= CROSS_PENS * pen
-        drop = ((on >= LINE_ON) & (thin | small) | dash) & (mean < STRAY_DARK * float(np.median(dark[rest > 0])))
+        pen_dark = float(np.median(dark[rest > 0]))
+        drop = ((on >= LINE_ON) & (thin | small) | dash) & (mean < STRAY_DARK * pen_dark)
+        if DOT_DARK:
+            # a dot written on a line (the dot under "chị", 2026-12-09: on a squared page every dot lies on some line's
+            # continuation, and a dot of a few pixels is washed out, so its MEAN is light): round, and its darkest pixels
+            # are still pen ink, which a bit of a light ruling never is. Only where the ruling's own dark end (90th
+            # percentile away from writing: its main lines, the blobs where two of them cross) stays clearly under the
+            # pen: 0.48 of it on that letter; on a grid printed nearly as dark as the pen (real_12 of the tracing bench,
+            # 0.84) the same test kept a dozen crossings
+            peak = np.zeros(n)
+            np.maximum.at(peak, lab[m], dark[m].astype(np.float64))
+            r = int(np.ceil(DARKER_NEAR_PENS * pen))
+            away = core & ~cv2.dilate(rest | extra, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+            line_top = float(np.percentile(dark[away > 0], 90)) if (away > 0).sum() >= LIGHT_MIN_PX else 255.0
+            floor = DOT_DARK * pen_dark if line_top <= DOT_LINE * pen_dark else 256.0
+            drop &= ~((long_ <= DOT_ROUND * short) & (long_ <= 2 * pen) & (cnt >= DOT_MIN_PX) & (peak >= floor))
         drop[0] = False
         extra = (drop[lab] * 255).astype(np.uint8)
         rest = rest & ~extra
