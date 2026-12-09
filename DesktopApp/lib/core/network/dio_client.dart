@@ -30,11 +30,16 @@ class DioClient {
 
     _dio.interceptors.addAll([
       AuthInterceptor(storage: _storage, dio: _dio, onSessionExpired: onSessionExpired),
-      // Bodies carry passwords and tokens: log them in debug builds only.
+      // Debug builds log one line per request and per response (method, URL,
+      // status). Bodies and headers stay out: they carry passwords and tokens,
+      // and job bundles are large enough to fill the `flutter run` console
+      // pipe, which blocks print() and freezes the UI thread.
       if (kDebugMode)
         LogInterceptor(
-          requestBody: true,
-          responseBody: true,
+          requestHeader: false,
+          requestBody: false,
+          responseHeader: false,
+          responseBody: false,
           logPrint: (obj) => debugPrint('  [DIO] $obj'),
         ),
     ]);
