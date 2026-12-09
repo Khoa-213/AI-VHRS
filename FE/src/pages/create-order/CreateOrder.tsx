@@ -15,7 +15,7 @@ import { useUser } from '../../store/store'
 import type { InputMode } from '../../types'
 import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
-import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
+import { aiStatus, emptySelection, getSketchInfo, redrawSketch, sketchDrawn, type AiSelection, type SketchInfo } from '../../services/orderAi'
 import { getMyStyles, previewStyle as writeWithStyle } from '../../services/styles'
 import { StyleStrokes, type StylePreviewData } from '../../components/handwriting/StylePreview'
 import { draftPathFor, drawPathFor } from './draft'
@@ -149,6 +149,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const [selection, setSelection] = useState<AiSelection>(emptySelection)
   // Upload mode: the customer asks the backend to restore the photos (OT-1 engine) and sees the result before sending.
   const [restoring, setRestoring] = useState(false)
+  const [redrawing, setRedrawing] = useState(false)     // the page draws the sketch again by itself after a change
   // The photos (ids, rotation, crop) the shown restoration was drawn from; null when it was only read back from the server.
   const [restoredFor, setRestoredFor] = useState<string | null>(null)
 
@@ -176,7 +177,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   // ---------- saving: one queue, so changes reach the server in the order they were made ----------
 
-  const { enqueue, idle, pending } = useSaveQueue()
+  const { enqueue: enqueueNow, idle, pending } = useSaveQueue()
+  // A save waits for the drawing of the sketch under way: the backend keeps the order locked for all of it (over a minute
+  // for a restoration) and would refuse the save after 20 s (409 RESOURCE_BUSY), which left the next steps stuck.
+  const enqueue = useCallback(function <T>(job: () => PromiseLike<T>): PromiseLike<T> {
+    return enqueueNow(async () => {
+      await sketchDrawn(orderRef.current?.id)
+      return job()
+    })
+  }, [enqueueNow])
   const creating = useRef<PromiseLike<Order> | null>(null)
   const loaded = useRef(false)
   const lastSaved = useRef<string>('')
@@ -763,7 +772,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const blockedPhotos = photos.map((p, i) => ({ n: i + 1, codes: photoBlocking(p) })).filter((b) => b.codes.length > 0)
   const photoBlocked = blockedPhotos.length > 0
   const photoSig = photos.map((p) => `${p.id}:${p.rotation}:${JSON.stringify(p.cropBox)}`).join('|')
-  const canRestore = !!order && !restoring && !busy && uploading === 0 && !hasPdf && !photoBlocked && photos.some((p) => p.quality !== null)
+  const canRestore = !!order && !restoring && !redrawing && !busy && uploading === 0 && !hasPdf && !photoBlocked && photos.some((p) => p.quality !== null)
   // The server's own flag covers a reload; the local one covers photos changed in this visit.
   const restoreStale = !!sketch && !sketch.inputsChanged && restoredFor !== null && restoredFor !== photoSig
 
@@ -815,7 +824,6 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         i.id, i.kind, i.text, i.templateId, i.styleId, i.fontSizeMm, i.alignment, i.layout, i.canvas, i.rotation, i.cropBox, i.quality !== null,
       ])])
     : ''
-  const [redrawing, setRedrawing] = useState(false)
   const hasSketch = sketch !== null
   const photoSigRef = useRef(photoSig)
   photoSigRef.current = photoSig
@@ -1323,16 +1331,16 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                               <p className="co-hint">{t(sketch ? 'co.restore.ready' : 'co.restore.intro')}</p>
                             </div>
                             <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
-                              {t(restoring ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
+                              {t(restoring || redrawing ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
                             </button>
                           </div>
                           {hasPdf && <p className="co-hint">{t('co.restore.pdf')}</p>}
                           {photoBlocked && <p className="co-hint">{t('co.restore.blocked')}</p>}
-                          {restoring && <RestoreProgress />}
+                          {(restoring || redrawing) && <RestoreProgress />}
                           {sketch && (
                             <div className="co-restore-stage">
                               <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} outdatedKey="co.restore.stale" />
-                              {restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
+                              {restoreStale && !restoring && !redrawing && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
                             </div>
                           )}
                           {sketch && sketch.warnings.length > 0 && (
@@ -1606,7 +1614,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 </div>
                 {/* What is said about the sketch sits under the box, never over the picture. */}
                 {order && sketch && (mode !== 'upload' || step > 0) && (redrawing ? (
-                  <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
+                  // upload mode has the progress bar of the restoration just below instead
+                  mode === 'upload' ? null : <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
                 ) : sketch.inputsChanged || (mode === 'upload' && restoreStale) ? (
                   <span className="oa-stale oa-stale--flow co-rail-note" role="status">{t(mode === 'upload' ? 'co.restore.stale' : 'oa.outdated')}</span>
                 ) : null)}
@@ -1618,10 +1627,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
                     {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
-                    {restoring && <RestoreProgress />}
+                    {(restoring || redrawing) && <RestoreProgress />}
                     {(!sketch || restoreStale || sketch.inputsChanged) && (
                       <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
-                        {t(restoring ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
+                        {t(restoring || redrawing ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
                       </button>
                     )}
                   </div>
