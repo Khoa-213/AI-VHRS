@@ -82,6 +82,29 @@ def suggest_complexity(*, order_type: OrderType, pen_category: str | None, metri
     return "SIMPLE" if lifts_per_char <= 1.5 and (similarity or 0.0) >= simple_from else "MEDIUM"
 
 
+def _enlarger():
+    """The workshop's super-resolution model as recovery's `enlarge` (sr_client.py); None while none is configured."""
+    from app.services.stroke_ai import sr_client
+    return sr_client.enlarge if sr_client.enabled() else None
+
+
+def _advice(src: "ImageSource"):
+    """What the workshop's own vision model says about the photo (vlm_advisor.py); None while none is configured, when it
+    does not answer or when the photo cannot be read (recovery reports that itself)."""
+    from app.services import image_guard
+    from app.services.handwriting_image import _apply_orientation
+    from app.services.stroke_ai import vlm_advisor
+    if not vlm_advisor.enabled():
+        return None
+    try:
+        img = image_guard.decode(src.data, 1)               # cv2.IMREAD_COLOR
+        if img is None:
+            return None
+        return vlm_advisor.advise(_apply_orientation(img, src.rotation_deg, src.crop_box))
+    except Exception:
+        return None
+
+
 def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: float, pen_category: str | None,
                  chars: int, recovery_engine: str = "v1") -> Generated:
     """`recovery_engine` "v1" = recovery.py (unchanged); "v2" = recovery_v2.py (docs/OT1_RECOVERY_V2_PLAN.md): sheet found and
@@ -97,7 +120,8 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
     for page_no, src in enumerate(images, start=1):
         if v2:
             page, st, g = recovery_v2.recover_page(src.data, paper_size=paper_size, rotation_deg=src.rotation_deg,
-                                                   crop_box=src.crop_box)
+                                                   crop_box=src.crop_box, advice=_advice(src),
+                                                   enlarge=_enlarger())
             geos.append(g)
         else:
             page, st = recovery.recover_page(src.data, paper_size=paper_size, rotation_deg=src.rotation_deg,
@@ -120,6 +144,7 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
         engine["complexity_basis"] = "pen-lifts-and-pen-type"     # similarity not used for K_cx (owner, 2026-11-22)
     for info, g in zip(engine["pages"], geos):            # v2 only: what was found / removed on each photo
         info.update({"paper": g["paper"], "placement": g["placement"], "noise_removed": g["noise_removed"],
+                     "branches": g.get("branches"), "advice": g.get("advice"),
                      "tone": g.get("tone")})                # 2026-12-09: coloured paper, ink told by the pen's colour
     complexity = suggest_complexity(order_type=OrderType.OT1_COPY_RESTORE, pen_category=pen_category, metrics=metrics,
                                     chars=chars, has_canvas=False, similarity=similarity, font_size_mm=None,

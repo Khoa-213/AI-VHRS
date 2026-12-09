@@ -111,10 +111,12 @@ def paper_mask(bgr: np.ndarray) -> np.ndarray | None:
 
 CUT_OFF_SHARE = 0.05     # more of the outline than this on the photo's border: the sheet runs out of the photo
 RULED_MIN = 10.0         # thin ruled-line pixels per 1000 inside the sheet: from here on the sheet is ruled / squared paper
+SAME_SHEET_AB = 14.0     # ... on a surface whose colour (Lab a, b) is within this of the sheet's
 GRID_OUT_SHARE = 0.25    # ... and the same ruling this dense OUTSIDE the found sheet (vs inside): the outline is wrong
 OUT_PAPER_DE = 12.0      # 2026-12-09: ... counted only where the background around the line is the sheet's own colour (Lab,
                          # lightness half weight, as in `paper_mask`): a kraft letter lying on a blue cutting mat had the
                          # mat's grid taken for the sheet's ruling running on, the sheet was dropped and the mat traced
+PAPER_OUT_RULE = "background"   # 2026-12-09 merge: "background" (OUT_PAPER_*) or "line" (SAME_SHEET_AB)
 OUT_PAPER_MIN = 0.02     # ... and only when there is that much paper-coloured area outside (share of the sheet's area)
 
 
@@ -184,17 +186,32 @@ def _ruling_runs_out(bgr: np.ndarray, mask: np.ndarray) -> bool:
     inside = cv2.dilate(mask, np.ones((9, 9), np.uint8)) > 0
     framed = np.zeros_like(inside)
     framed[m:-m, m:-m] = True
-    # the background colour around each pixel (lines and writing taken out by the median) against the sheet's own: a
-    # shaded part of the same sheet is still paper-coloured (lightness counts half), a cutting mat or a table is not
-    lab = cv2.cvtColor(cv2.medianBlur(bgr, 2 * (k // 2) + 1), cv2.COLOR_BGR2LAB).astype(np.float32)
-    paper = np.median(lab[mask > 0], axis=0)
-    paperlike = np.linalg.norm((lab - paper) * np.float32([0.5, 1.0, 1.0]), axis=2) < OUT_PAPER_DE
-    out = ~inside & framed & paperlike
-    n_in, n_out = int(inside.sum()), int(out.sum())
-    if n_in == 0 or n_out < OUT_PAPER_MIN * n_in:
+    if PAPER_OUT_RULE == "background":
+        # the background colour around each pixel (lines and writing taken out by the median) against the sheet's own: a
+        # shaded part of the same sheet is still paper-coloured (lightness counts half), a cutting mat or a table is not
+        lab = cv2.cvtColor(cv2.medianBlur(bgr, 2 * (k // 2) + 1), cv2.COLOR_BGR2LAB).astype(np.float32)
+        paper = np.median(lab[mask > 0], axis=0)
+        paperlike = np.linalg.norm((lab - paper) * np.float32([0.5, 1.0, 1.0]), axis=2) < OUT_PAPER_DE
+        out = ~inside & framed & paperlike
+        n_in, n_out = int(inside.sum()), int(out.sum())
+        if n_in == 0 or n_out < OUT_PAPER_MIN * n_in:
+            return False
+        d_in = 1000.0 * float((lines & inside).sum()) / n_in
+        d_out = 1000.0 * float((lines & out).sum()) / n_out
+        return d_in >= RULED_MIN and d_out >= GRID_OUT_SHARE * d_in
+    n_in, n_out = int(inside.sum()), int((~inside & framed).sum())
+    if n_in == 0 or n_out == 0:
         return False
     d_in = 1000.0 * float((lines & inside).sum()) / n_in
-    d_out = 1000.0 * float((lines & out).sum()) / n_out
+    out = lines & ~inside
+    if SAME_SHEET_AB and (mask > 0).any():
+        # "more of the same sheet" has the sheet's colour, shaded or not: a cutting mat with a printed grid beside a
+        # ruled kraft letter (owner's photo, 2026-12-09) is ruling outside the outline too, on something else. Compared
+        # by colour without lightness (Lab a, b), which a shadow leaves nearly alone.
+        lab = cv2.cvtColor(cv2.GaussianBlur(bgr, (0, 0), 3), cv2.COLOR_BGR2LAB).astype(np.float32)
+        sheet = np.median(lab[mask > 0][:, 1:], axis=0)
+        out &= np.linalg.norm(lab[..., 1:] - sheet, axis=2) <= SAME_SHEET_AB
+    d_out = 1000.0 * float(out.sum()) / n_out
     return d_in >= RULED_MIN and d_out >= GRID_OUT_SHARE * d_in
 
 
