@@ -39,7 +39,31 @@ $R,0,312,13250,26410,0*..                     ← 100 dòng mỗi giây
 
 Ấn bút bằng tay: a0 phải đổi **một chiều** và trở về gần giá trị cũ khi nhả. Nén hết hành trình mà a0 ≥ 24 000 (cờ 2) thì nam châm quá gần hoặc quá mạnh: tăng khe hở trước khi hiệu chuẩn. Ghi lại a0 lúc nhấc và lúc nén hết hành trình.
 
-Lệnh gõ vào Serial Monitor: `?` in lại `$H`; `r50` đổi tần số (10–200 Hz).
+Lệnh gõ vào Serial Monitor (đặt "Newline"): `?` in lại `$H`; `r50` đổi tần số (10–200 Hz); `i` quét bus I2C; `d` tự kiểm tra ADS1115.
+
+**Mọi dòng đều là `$R,<seq>,<t>,0,0,1`** (a0 = 0, a1 = 0, cờ = 1): ESP32 không nói chuyện được với ADS1115, đây không phải số đo. Đặt Serial Monitor ở "Newline", gõ `i` rồi Enter để quét bus I2C (cũng tự quét khi bấm nút EN):
+
+| Kết quả | Nguyên nhân thường gặp |
+|---|---|
+| `$E,I2C_FOUND,72` rồi `$E,ADC_OK,0` | mạch tốt; lỗi lúc trước là dây lỏng |
+| `$E,I2C_FOUND,73` (hoặc 74, 75) | chân ADDR chưa nối GND (dây W6) |
+| `$E,I2C_NONE,0` | ADS1115 không có nguồn (W1, W4), hoặc SDA/SCL đứt, lộn nhau (W9 = D21, W10 = D22) |
+
+**Có số đo nhưng số trông lạ** (firmware từ 1.0.1): gõ `d` rồi Enter để ADS1115 tự kiểm tra. Lệnh chiếm bus khoảng 2 giây nên chỉ dùng trên bàn, không dùng khi robot đang viết; agent không bao giờ gửi lệnh này và bỏ qua các dòng `$D`.
+
+| Dòng | Ý nghĩa | Mạch tốt thì |
+|---|---|---|
+| `$D,CFG,<ghi>,<đọc lại>` | ghi cấu hình rồi đọc lại | đọc lại = ghi + 32768 (`17379` → `50147`) |
+| `$D,THR,<lo>,<hi>` | hai thanh ghi ngưỡng mặc định của chip | `32768,32767` |
+| `$D,<kênh>,<pga>,<min>,<max>,<tb>,<chậm>` | 16 mẫu ở 860 SPS (min, max, trung bình) và 1 mẫu ở 8 SPS | xem dưới |
+
+Kênh `A0` = Hall, `A1` = nguồn 3,3 V, `D01` = A0 trừ A1. `pga` 0 = 187,5 µV/đơn vị, 1 = 125 µV/đơn vị, 2 = 62,5 µV/đơn vị. Đổi ra vôn rồi so:
+
+- `A1` phải ra khoảng 3,28 V ở cả hai pga, và hai số vôn trùng nhau.
+- `A0` ở hai pga phải trùng nhau; `D01` phải bằng `A0 − A1`.
+- `min` và `max` chênh nhau vài đơn vị (nhiễu bình thường), và `chậm` gần bằng `tb`.
+
+Dấu hiệu ADS1115 **thiếu điện** (đã gặp trên mạch thật khi dây VDD của ADS1115 tiếp xúc kém; I2C vẫn trả lời nên `i` không phát hiện được): `A1` chỉ ra khoảng 3,07–3,09 V, 16 mẫu giống hệt nhau (`min` = `max`), các giá trị `$R` nhảy theo bậc khoảng 161 đơn vị và a0 không còn dao động. Số đo lúc đó không tin được: hàn lại dây VDD và GND của ADS1115 rồi chạy `d` lại trước khi đo hay hiệu chuẩn.
 
 ## 3. Khai báo trong `agent.json`
 

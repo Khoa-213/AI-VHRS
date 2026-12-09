@@ -116,7 +116,7 @@ Bản nháp (`DRAFT`) chỉ chủ đơn thấy; xưởng không thấy cho tới
 | `/workshop/*` **ghi** (claim, accept, reject, request-info, phác thảo, báo giá, điều chỉnh, gửi, huỷ báo giá) | ✘ | ✔ | ✘ | ✘ | ✘ |
 | `/manager/*` (phân công, duyệt giá, vật tư, mẫu chữ, robot, bảng giá, lịch sản xuất, **sự cố, nhật ký job**) | ✘ | ✘ | ✔ | ✘ | ✘ |
 | `/technician/*` (job của tôi, gói job, hiệu chuẩn, mô phỏng, viết, sự kiện, sự cố, ảnh sản phẩm + QC) | ✘ | ✘ | ✘ | ✔ (chỉ job được giao) | ✘ |
-| `/admin/*` (tài khoản, nhật ký, tham số hệ thống, tích hợp, dashboard hệ thống, tác vụ nền) | ✘ | ✘ | ✘ | ✘ | ✔ |
+| `/admin/*` (tài khoản, nhật ký, tham số hệ thống, tích hợp, dashboard hệ thống, tác vụ nền, chi phí AI `GET /admin/ai-usage`) | ✘ | ✘ | ✘ | ✘ | ✔ |
 | `POST /webhooks/payments/{gateway}` | không dùng token: xác thực bằng chữ ký HMAC | | | | |
 
 **Cách hoạt động:** đăng nhập → nhận `access_token` (JWT) → gắn `Authorization: Bearer <token>` vào MỌI request. BE giải token, **đọc lại tài khoản và phiên từ DB mỗi lần** (khoá tài khoản, đăng xuất, đổi vai trò có hiệu lực ngay) và lấy **vai trò từ DB, không từ nội dung token**. Thiếu/sai/hết hạn token → `401`; đúng token nhưng sai vai trò → `403 FORBIDDEN`. Bảng trên được test tự động cho **từng route** (`tests/test_permission_matrix.py`); thêm endpoint mà quên khai báo quyền sẽ làm test đỏ.
@@ -988,6 +988,7 @@ Admin: `POST /admin/jobs/run {confirm: true, only?: ["quotation_expiry"|"deposit
 | Sửa một tham số | `PUT /admin/settings/{key} {value, reason?}` → dòng đó. Sai kiểu / ngoài khoảng: `422 INVALID_SETTING` (`message` nói rõ); khoá khác: `404 SETTING_NOT_EDITABLE`. Ghi AuditLog `SETTING_UPDATE` |
 | Tích hợp | `GET /admin/integrations` → `[{name, kind, mode, configured, toggleable, enabled}]` cho `VNPAY`, `MOMO`, `PAYOS`, `GHN`, `SMTP`, `STORAGE`, `SMS` (Phase 5e, `mode`: `MOCK` / `ESMS_SANDBOX` / `ESMS` / `SPEEDSMS`), `GOOGLE_LOGIN`. **Không** có khoá/mật khẩu nào trong kết quả |
 | Bật/tắt tích hợp | `PUT /admin/integrations/{name} {enabled, reason?}`: hiện chỉ `GHN`; còn lại `422 INTEGRATION_NOT_TOGGLEABLE` (khoá và chế độ đặt trên server) |
+| Chi phí AI ước tính | `GET /admin/ai-usage?from=&to=` (chỉ đọc; theo ngày và theo chức năng, cộng dồn so với ngân sách; hợp đồng ở mục 7z-27) |
 | Dashboard hệ thống | `GET /admin/dashboard` → `{database_ms, accounts{by_role{ROLE{STATUS: n}}, new_last_7_days, active_sessions}, robots{total, online, by_status}, integrations[], background_jobs{enabled, interval_seconds, last_run}, notifications{emails_failed_last_24h}}` |
 
 Khoá sửa được và khoảng hợp lệ: `quotation_valid_days` 1–60, `deposit_deadline_days` 1–30, `accept_reminder_days` 1–30 (nhỏ hơn `auto_accept_days`), `auto_accept_days` 2–60, `eta_cancel_threshold_days` 1–60, `max_upload_mb` 1–20, `max_pages_per_order` 1–50, `order_types_enabled` (`OT1_COPY_RESTORE`, `OT2_LEARNED_STYLE`, `OT3_TEMPLATE`; OT-2 mở khoá 2026-12-05), `fallback_shipping_fees` (đủ 3 khoá `FLAT_BOX_A5`, `FLAT_BOX_A4`, `TUBE`, 0–1.000.000đ), `image_retention_days` 30–3650, `photo_purge_enabled` (true = **xoá thật** ảnh khách quá hạn; UI nên hỏi xác nhận).
@@ -1071,13 +1072,13 @@ Studio là **lớp bản nháp đứng trước đơn hàng**: khách soạn, ch
 - Trợ lý **chỉ sửa bản nháp bằng công cụ của hệ thống** (đọc bản nháp, đọc vật tư / mẫu chữ thật, sửa chữ / mẫu / cỡ / căn lề, chọn vật tư, đổi số bản / dòng xác thực / chế độ phục dựng / ghi chú, kiểm tra như khi gửi, hoàn tác, gắn cờ cho Staff); mọi tham số được kiểm tra như form, nên không bịa được vật tư hay chọn bút không hợp. Mỗi thay đổi là một revision `author: "AI"` → khách hoàn tác được. Tối đa 6 thao tác mỗi lượt. Trợ lý **không** xem ảnh (chỉ có số đo chất lượng), **không** đọc chữ trong ảnh, **không** gửi xưởng thay khách.
 - Yêu cầu làm giả chữ ký / giấy tờ: trợ lý từ chối và gắn cờ `FORGERY_RISK`; Staff thấy cờ khi nhận đơn.
 - Mọi nhà cung cấp đều lỗi → vẫn `200`, `reply.status = "FAILED"` và câu báo cho khách; studio vẫn dùng form bình thường.
-- Lỗi: `503 AI_UNAVAILABLE` (chưa cấu hình nhà cung cấp), `503 AI_DISABLED` (Admin tắt), `503 AI_BUDGET_EXHAUSTED` (hết lượt gọi / ngân sách ngày của hệ thống), `429 AI_DAILY_LIMIT` (khách hết lượt nhắn hôm nay, mặc định 30). Với các lỗi này FE ẩn / khoá ô chat, giữ nguyên studio.
+- Lỗi: `503 AI_UNAVAILABLE` (chưa cấu hình nhà cung cấp), `503 AI_DISABLED` (Admin tắt), `503 AI_BUDGET_EXHAUSTED` (hết lượt gọi trong ngày, hoặc hết ngân sách AI: `details.scope` = `TOTAL` ngân sách tổng / `DAILY` trần chi phí ngày, mục 7z-27), `429 AI_DAILY_LIMIT` (khách hết lượt nhắn hôm nay, mặc định 20 từ 2026-12-09). Với các lỗi này FE ẩn / khoá ô chat, giữ nguyên studio.
 - **Tiến trình tức thời (2026-11-16):** `POST /studio/{id}/messages/stream {text, ai_consent}` (cùng trần 10 lần/phút) trả `text/event-stream` thay vì chờ cả lượt. Sự kiện theo thứ tự: `user_saved {id}`, `provider {provider, model}` (đang hỏi bên nào), `tool {name, ok, revision_id, error}` (mỗi thao tác trợ lý vừa làm: FE cập nhật ngay, ví dụ "Đã đổi bút"), `failover {provider, reason}` (bên đó lỗi, chuyển bên khác), rồi **`reply`** (đúng nội dung `{user, reply, draft}` của route thường) hoặc `error {code, message}`, cuối cùng `done`. Lỗi trước khi gọi mô hình (`AI_CONSENT_REQUIRED`, `AI_UNAVAILABLE`, `AI_DISABLED`, `AI_DAILY_LIMIT`, `AI_BUDGET_EXHAUSTED`, `DRAFT_CLOSED`) vẫn là HTTP lỗi thường. Câu trả lời đến **một lần** ở `reply` (chưa đẩy từng chữ). `EventSource` không gửi được POST: dùng `fetch` rồi đọc `response.body` (ReadableStream), tách theo dòng trống. Có dòng `: ping` mỗi 10 giây khi chờ.
 - `GET /studio/{id}/messages` → lịch sử hội thoại; `GET /studio/assistant/status` → `{enabled, available, providers, messages_left_today, daily_message_limit, sends_photos: false}` (không trả khoá hay chi phí).
 
 **Staff / Manager:** `GET /workshop/orders/{order_id}/studio` → `{draft_id, mode, flags:[{kind, note, by, at}], submitted_at, submitted_revision_id, revisions:[{seq, author, tool_name, note, created_at}], ai_consented_at, messages:[{role, content, status, provider, tools, created_at}]}`; đơn không tạo từ studio → `404 STUDIO_DRAFT_NOT_FOUND`. Nên hiện cờ `FORGERY_RISK` nổi bật ở màn tiếp nhận đơn.
 
-**Admin** (`PUT /admin/settings/{key}`, mục 7l): `ai_assistant_enabled` (bật/tắt), `ai_daily_messages_per_customer` (100), `ai_daily_model_calls` (2000, toàn hệ thống), `ai_max_tool_calls` (12, khoảng 1–20), `ai_daily_cost_cap_cents` (0 = không đặt; chỉ áp dụng khi đã cấu hình giá `LLM_PRICES`). Khoá API của nhà cung cấp chỉ nằm trong biến môi trường (`DEPLOY.md`).
+**Admin** (`PUT /admin/settings/{key}`, mục 7l): `ai_assistant_enabled` (bật/tắt), `ai_daily_messages_per_customer` (20), `ai_daily_model_calls` (300, toàn hệ thống), `ai_max_tool_calls` (12, khoảng 1–20), `ai_daily_cost_cap_cents` (150 = 1,5 USD / ngày cho mọi chức năng AI, 0 = không đặt), `ai_budget_usd_total` (30), `ai_budget_since` (ngày, `type = "date"`); mặc định đổi ngày 2026-12-09, xem mục 7z-27. Khoá API của nhà cung cấp chỉ nằm trong biến môi trường (`DEPLOY.md`).
 
 ## 7r. Phác thảo làm việc của đơn + sửa nét (V2 Phase B, migration 0023, 2026-11-17)
 
@@ -1287,7 +1288,7 @@ Chỉ đơn **OT-1** (chép / phục dựng từ ảnh), đơn đang nháp. Khá
 - **Trợ lý** (mục 7s): `get_sketch` có `text_hint` / `text_hint_unread` cho từng chữ và `text_hints.state`; trợ lý gọi tên chữ theo gợi ý và nói rõ là gợi ý, **không tự gửi ảnh** (chỉ khách bấm nút).
 - **Staff** (mục 6): vùng của bản v1 nhận từ khách có `metrics.htr = {text, status}`; giữ qua các lần Staff sửa nét. `text` của vùng vẫn do Staff / khách nhập như trước.
 - Lỗi: `HTR_DISABLED` (409), `HTR_UNAVAILABLE` (503, chưa có khoá), `HTR_CONSENT_REQUIRED` (400, `details.consent_text`), `HTR_DAILY_CAP` (429, `details = {daily_cap, used_today, pages_needed}`), `HTR_NOT_OT1` (422), `NO_ORIGINAL_IMAGE` (422), `ORDER_NOT_EDITABLE` (409).
-- **Admin** (`PUT /admin/settings/{key}`, mục 7l): `htr_enabled` (mặc định `false`), `htr_daily_pages` (100 trang / ngày toàn hệ thống). Thứ tự bên đọc: biến môi trường `HTR_PROVIDER_ORDER` (mặc định `gemini,anthropic`), dùng lại `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`.
+- **Admin** (`PUT /admin/settings/{key}`, mục 7l): `htr_enabled` (mặc định `false`), `htr_daily_pages` (50 trang / ngày toàn hệ thống từ 2026-12-09, trước là 100). Thêm lỗi `503 AI_BUDGET_EXHAUSTED` khi hết ngân sách AI (mục 7z-27); khi đó `GET …/read-text` trả `available: false`. Thứ tự bên đọc: biến môi trường `HTR_PROVIDER_ORDER` (mặc định `gemini,anthropic`), dùng lại `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`.
 
 ## 7w. Dòng và đoạn trong phác thảo, giữ id và lệnh sửa khi vẽ lại (V2 Phase F, không migration, 2026-11-19)
 
@@ -1685,7 +1686,7 @@ Chủ dự án yêu cầu: những thứ đang tắt hoặc đang ở chế đ�
 - Ghi AuditLog `RUNTIME_SWITCH_UPDATE` / `RUNTIME_SWITCH_RESET` (giá trị cũ, mới, lý do); các Admin khác nhận thông báo `msg_code = SYSTEM`.
 - `GET /admin/integrations` và `GET /admin/dashboard` phản ánh chế độ đang áp dụng (đọc qua `get_settings()`).
 
-**Tham số hệ thống có kiểu.** Mỗi dòng của `GET /admin/settings` thêm `type`: `int` (kèm `min`, `max`), `bool`, `choice` (kèm `options`), `order_types`, `fees`. Lấy từ chính hàm kiểm tra khi ghi nên không lệch nhau. Trang Admin vẽ ô sửa theo `type`, nên tham số thêm sau ở BE có ô sửa ngay (trước đây web chỉ sửa được 11 tham số biết tên, phần còn lại chỉ đọc, kể cả các số ngày của mục 7z-11 và hạn mức AI).
+**Tham số hệ thống có kiểu.** Mỗi dòng của `GET /admin/settings` thêm `type`: `int` (kèm `min`, `max`), `bool`, `choice` (kèm `options`), `order_types`, `fees`, `date` (chuỗi `YYYY-MM-DD`, từ 2026-12-09: `ai_budget_since`). Lấy từ chính hàm kiểm tra khi ghi nên không lệch nhau. Trang Admin vẽ ô sửa theo `type`, nên tham số thêm sau ở BE có ô sửa ngay (trước đây web chỉ sửa được 11 tham số biết tên, phần còn lại chỉ đọc, kể cả các số ngày của mục 7z-11 và hạn mức AI).
 
 **Lưu ở đâu.** Dòng `runtime.<khoá>` trong bảng `system_settings` (không thêm bảng, không thêm cột; chỉ có dòng khi Admin đã đổi). Mất kết nối DB thì giữ giá trị biết gần nhất; chưa từng đọc được thì theo biến môi trường như trước.
 
@@ -1945,7 +1946,7 @@ Chung:
   - `issues`, `issue_texts`, `view` (`OVERALL` / `CLOSE_UP`), `label` (nhãn người chọn), `label_matches` (false = nhãn có thể sai, null = không biết).
   - `expected_source`: `SKETCH_WORDS` (chữ từng trang của sketch đã duyệt) / `ORDER_TEXT` (nội dung đơn, sketch 1 trang) / `NO_TEXT_TO_COMPARE` (vd. đơn OT-1) / `NO_APPROVED_SKETCH`; `expected_text`.
   - `text`: `{words_expected, words_read, words_unread, differences: [{kind: MISSING | EXTRA | CHANGED | DIACRITIC, at_word, expected, read}], matches}` hoặc null. Chữ AI không đọc được (`[?]`) không bị tính là lỗi.
-  - Lỗi: `409 AI_CHECK_DISABLED`, `422 PAGE_OUT_OF_RANGE`, `429 AI_DAILY_CAP`, `503 AI_CHECK_UNAVAILABLE`, job người khác `404`.
+  - Lỗi: `409 AI_CHECK_DISABLED`, `422 PAGE_OUT_OF_RANGE`, `429 AI_DAILY_CAP`, `503 AI_CHECK_UNAVAILABLE`, `503 AI_BUDGET_EXHAUSTED` (hết ngân sách AI, mục 7z-27), job người khác `404`. `metrics.usage = {calls, input_tokens, output_tokens, cost_usd}` (ước tính) từ 2026-12-09.
 - `GET /technician/jobs/{id}/ai-checks`, `GET /manager/jobs/{id}/ai-checks`: các lần AI kiểm tra (mới → cũ). `GET .../quality` **chỉ còn trả Service G** như trước (không lẫn kết quả AI).
 
 ### 7z-23. Khoá tờ giấy khi có đơn đang mở; job từ chối hiệu chuẩn khi phác thảo khác tờ (2026-12-06, không đổi DB)
@@ -1993,6 +1994,39 @@ Robot Agent chuyển tín hiệu Hall lên BE; BE đổi ra Newton bằng hồ s
 - Hiển thị: `force_n = null` thì ghi lý do theo `state` / `calibration` (chưa hiệu chuẩn, hồ sơ lệch, mô phỏng, ngoài dải, mất kết nối), **không hiện 0 N**; `simulated = true` phải có nhãn mô phỏng; `connected = false` hoặc `fresh = false` thì ngắt nét biểu đồ.
 - Token hết hạn giữa chừng: socket vẫn mở tới khi đóng; khi nối lại gửi token mới.
 
+### 7z-27. Gemini 4 Hydrogen cho mọi chức năng AI; chi phí AI ước tính, ngân sách và trần ngày (2026-12-09, không đổi DB)
+
+Mọi chức năng gọi nhà cung cấp AI ngoài (trợ lý chat, đọc chữ trên ảnh OT-1, AI kiểm ảnh khách, AI kiểm ảnh thành phẩm) mặc định dùng **`gemini-4-hydrogen`** và **chỉ Gemini** (chủ dự án chốt 2026-12-09: không dự phòng Claude / OpenAI; `providers` trong các route trạng thái chỉ còn `["gemini"]`, câu đồng ý gửi ảnh chỉ nêu Google). Hợp đồng các API chat / ảnh **không đổi**; chỉ thêm một lý do "không dùng được" và một API cho Admin.
+
+- **Hết ngân sách = như khi AI không khả dụng.** Khi chi phí ước tính cộng dồn chạm ngân sách tổng, hoặc chi phí hôm nay chạm trần ngày, mọi lần gọi AI ngoài trả `503 AI_BUDGET_EXHAUSTED` với `details.scope` = `TOTAL` hoặc `DAILY`: `POST /studio/{id}/messages` (và `/stream`), `POST /orders/{id}/assistant/messages`, `POST /orders/{id}/sketch/read-text`, `POST /technician/jobs/{id}/photos/{photo_id}/ai-check`. Các route trạng thái trả `available: false` (`GET /studio/assistant/status`, `GET /orders/{id}/sketch/read-text`, `GET /orders/ai-photo-check/info`, `GET /technician/ai-check/status`): FE ẩn / khoá ô chat và nút AI như đang làm, studio và các form vẫn dùng bình thường. AI kiểm ảnh khách không bao giờ chặn việc tải ảnh: ảnh được lưu với `quality_result.ai.status = "SKIPPED"`.
+- **Trần mỗi ngày (mặc định mới):** 20 tin nhắn / khách (`ai_daily_messages_per_customer`), 300 lần gọi mô hình của trợ lý chat (`ai_daily_model_calls`), 50 ảnh AI đọc (`htr_daily_pages`, chung cho đọc chữ + kiểm ảnh khách + kiểm ảnh QC), 1,5 USD chi phí ước tính cho cả bốn chức năng (`ai_daily_cost_cap_cents = 150`). Ngân sách tổng `ai_budget_usd_total = 30` tính từ `ai_budget_since` (`2026-12-09`). Tất cả sửa ở `PUT /admin/settings/{key}`; `0` = không đặt.
+- **Thông báo Admin:** khi chi phí cộng dồn qua 50 %, 80 %, 100 % ngân sách, mọi Admin nhận thông báo in-app loại `SYSTEM` (một thông báo cho mốc cao nhất vừa qua) và AuditLog `AI_BUDGET_THRESHOLD` (`entity_type = "ai_budget"`, `new_value = {threshold, since, budget_usd, spent_usd}`). Đổi số tiền hoặc ngày bắt đầu thì các mốc tính lại từ đầu.
+- **Công tắc Admin mới** (`GET/PUT /admin/runtime-switches`, nhóm `ai`): `gemini_thinking_level_chat`, `gemini_thinking_level_htr` (`kind = "choice"`: `default`, `minimal`, `low`, `medium`, `high`, `xhigh`; `sensitive`, mặc định `low`; `default` = không gửi, mô hình tự chọn, với Hydrogen là `high` nên tốn hơn; `minimal` chỉ có ở mô hình Gemini cũ), `llm_timeout_seconds` (`kind = "int"`, 10–300 giây, mặc định 60).
+
+**`GET /admin/ai-usage?from=YYYY-MM-DD&to=YYYY-MM-DD`** (chỉ Admin; `401` chưa đăng nhập, `403 FORBIDDEN` vai trò khác). Ngày theo giờ Việt Nam, gồm cả hai đầu; bỏ trống = từ `ai_budget_since` tới hôm nay; tối đa 366 ngày (`422 RANGE_TOO_LONG`), `from` sau `to`: `422 INVALID_RANGE`. Chỉ đọc.
+
+```json
+{
+  "from": "2026-12-09", "to": "2026-12-09", "timezone": "Asia/Ho_Chi_Minh", "estimate": true,
+  "note": "Chi phí là ƯỚC TÍNH: ...",
+  "prices_usd_per_1m_tokens": {"gemini-4-hydrogen": {"input": 1.5, "output": 7.5}},
+  "days": [
+    {"date": "2026-12-09", "feature": "chat", "calls": 12, "input_tokens": 48211, "output_tokens": 3920, "cost_usd": 0.101717, "unpriced_calls": 0},
+    {"date": "2026-12-09", "feature": "htr_hints", "calls": 1, "input_tokens": 1290, "output_tokens": 410, "cost_usd": 0.00501, "unpriced_calls": 0}
+  ],
+  "totals": {"calls": 13, "input_tokens": 49501, "output_tokens": 4330, "cost_usd": 0.106727, "unpriced_calls": 0,
+             "by_feature": {"chat": {"calls": 12, "input_tokens": 48211, "output_tokens": 3920, "cost_usd": 0.101717, "unpriced_calls": 0},
+                            "htr_hints": {"...": "..."}, "photo_check": {"...": "..."}, "qc_check": {"...": "..."}}},
+  "budget": {"budget_usd": 30.0, "since": "2026-12-09", "spent_usd": 0.106727, "remaining_usd": 29.893273, "percent": 0.4,
+             "exhausted": false, "today_spent_usd": 0.106727, "daily_cap_usd": 1.5, "daily_exhausted": false,
+             "thresholds_notified": []}
+}
+```
+
+- `days[]`: mỗi dòng một ngày và một chức năng có lần gọi (`chat`, `htr_hints`, `photo_check`, `qc_check`); ngày không có lần gọi thì không có dòng. `calls`: số lần gọi mô hình (lần thử nhà cung cấp lỗi cũng đếm). `output_tokens` **đã gồm token thinking**. `unpriced_calls`: lần gọi tới mô hình chưa có giá (tính 0 USD).
+- `totals`: cộng trong khoảng `from`–`to`. `budget`: cộng dồn từ `ai_budget_since`, **không** phụ thuộc khoảng xem; `budget_usd = 0` (không đặt) thì `remaining_usd`, `percent` là `null`; `daily_cap_usd` là `null` khi không đặt trần ngày.
+- **Mọi con số USD là ƯỚC TÍNH** (token nhà cung cấp báo nhân bảng giá; không tính giảm giá cache nên có thể cao hơn hoá đơn). FE hiện rõ chữ "ước tính" và dẫn Admin đối chiếu trang Billing của Google AI Studio. Số liệu của các lần gọi trước 2026-12-09 không có chi phí (mô hình cũ không có giá).
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
@@ -2013,7 +2047,7 @@ Robot Agent chuyển tín hiệu Hall lên BE; BE đổi ra Newton bằng hồ s
 | `WATERMARK_NO_SPACE` | 409 | Nội dung chiếm cả lề trên và lề dưới, không còn chỗ viết dòng xác thực (U8) | Staff tăng lề, thu nhỏ nội dung hoặc đổi khổ giấy |
 | `WATERMARK_MISSING` | 409 | Xếp lịch đơn bắt buộc có dòng xác thực mà phác thảo chốt chưa có (lưu trước U8) (U8) | Staff lưu lại phác thảo, chốt, gửi khách duyệt lại |
 | `DRAFT_NOT_FOUND`, `DRAFT_CLOSED`, `NOTHING_TO_UNDO`, `NOTHING_TO_REDO`, `FIELD_NOT_FOR_MODE`, `TOO_MANY_DRAFTS`, `DRAFT_HISTORY_FULL` | 404 / 409 / 422 | Studio (U5): bản nháp không có / đã gửi hoặc bỏ / hết lịch sử / trường không thuộc chế độ | hiện thông báo, khoá nút tương ứng |
-| `AI_CONSENT_REQUIRED`, `AI_UNAVAILABLE`, `AI_DISABLED`, `AI_BUDGET_EXHAUSTED`, `AI_DAILY_LIMIT` | 422 / 503 / 429 | Trợ lý AI (U5): chưa đồng ý gửi dữ liệu / chưa cấu hình / Admin tắt / hết ngân sách / khách hết lượt hôm nay | hỏi đồng ý; hoặc ẩn ô chat, studio vẫn dùng được |
+| `AI_CONSENT_REQUIRED`, `AI_UNAVAILABLE`, `AI_DISABLED`, `AI_BUDGET_EXHAUSTED`, `AI_DAILY_LIMIT` | 422 / 503 / 429 | Trợ lý AI (U5): chưa đồng ý gửi dữ liệu / chưa cấu hình / Admin tắt / hết ngân sách / khách hết lượt hôm nay. `AI_BUDGET_EXHAUSTED` (`details.scope`: `TOTAL` / `DAILY`) từ 2026-12-09 còn trả ở đọc chữ trên ảnh (`POST …/sketch/read-text`) và AI kiểm ảnh thành phẩm | hỏi đồng ý; hoặc ẩn ô chat / nút AI, studio và form vẫn dùng được |
 | `CERTIFICATE_NOT_READY`, `CERTIFICATE_REVOKED`, `CERTIFICATE_NOT_FOUND` | 409 / 404 | Thẻ chứng nhận: chưa khoá gói sản xuất / đơn đã huỷ; trang xác thực: mã không tồn tại (U8) | hiện thông báo |
 | `INVALID_SPECS` | 422 | Thông số vật tư sai khoá / giá trị / thiếu nguồn (U6) | tô đỏ trường `details.key` |
 | `INK_NOT_FOR_PEN`, `PROFILE_EXISTS`, `PROFILE_NOT_MEASURED`, `LINE_WIDTH_REQUIRED` | 422 / 409 | Hồ sơ hiệu chuẩn: mực không thuộc bút, tổ hợp đã có hồ sơ, xác nhận khi chưa đo, xoá độ rộng nét (U6) | hiện thông báo; với `PROFILE_EXISTS` mở hồ sơ có sẵn |

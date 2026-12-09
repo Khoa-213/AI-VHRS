@@ -60,6 +60,19 @@ def _choice(*options: str) -> Callable[[Any], str]:
     return check
 
 
+def _day(v: Any) -> str:
+    from datetime import date
+    try:
+        if not isinstance(v, str):
+            raise ValueError
+        return date.fromisoformat(v.strip()).isoformat()
+    except ValueError:
+        raise SettingError("phải là ngày dạng YYYY-MM-DD") from None
+
+
+_day.meta = {"type": "date"}
+
+
 def _order_types(v: Any) -> list[str]:
     allowed = {t.value for t in OrderType}      # OT-2 unlocked 2026-12-05 (owner; docs/OT2_LEARNED_STYLE_PLAN.md O4)
     if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
@@ -111,11 +124,16 @@ SPECS: dict[str, Spec] = {
     "photo_purge_enabled": Spec(_bool, False, "Bật xoá thật ảnh khách quá hạn (BR-23)"),
     # U5: AI assistant of the studio (the provider keys stay in the environment)
     "ai_assistant_enabled": Spec(_bool, True, "Bật trợ lý AI trong studio"),
-    "ai_daily_messages_per_customer": Spec(_int(0, 1000), 100, "Số tin nhắn trợ lý AI mỗi khách mỗi ngày"),
-    "ai_daily_model_calls": Spec(_int(0, 1_000_000), 2000, "Số lần gọi mô hình AI mỗi ngày (toàn hệ thống)"),
+    "ai_daily_messages_per_customer": Spec(_int(0, 1000), 20, "Số tin nhắn trợ lý AI mỗi khách mỗi ngày"),
+    "ai_daily_model_calls": Spec(_int(0, 1_000_000), 300, "Số lần gọi mô hình AI của trợ lý chat mỗi ngày (toàn hệ thống)"),
     "ai_max_tool_calls": Spec(_int(1, 20), 12, "Số thao tác tối đa của trợ lý AI trong một lượt"),
-    "ai_daily_cost_cap_cents": Spec(_int(0, 10_000_000), 0,
-                                    "Trần chi phí AI mỗi ngày (cent USD, 0 = không đặt; chỉ áp dụng khi đã cấu hình giá LLM_PRICES)"),
+    # 2026-12-09: cost limits on the ESTIMATED cost of every outside AI call (chat, reading photos, photo checks;
+    # services/ai/usage.py). The defaults are usage.DEFAULTS.
+    "ai_daily_cost_cap_cents": Spec(_int(0, 10_000_000), 150,
+                                    "Trần chi phí AI ước tính mỗi ngày cho mọi chức năng AI (cent USD, 0 = không đặt)"),
+    "ai_budget_usd_total": Spec(_int(0, 100_000), 30,
+                                "Ngân sách AI tổng (USD, 0 = không đặt): chi phí ước tính vượt mức này thì chặn mọi lần gọi AI ngoài"),
+    "ai_budget_since": Spec(_day, "2026-12-09", "Ngày bắt đầu tính ngân sách AI (YYYY-MM-DD, giờ Việt Nam)"),
     # V2 Phase E2b: AI reads the customer's OT-1 photos (with consent each time) for the word-region text hints
     # OT-1 v2 (docs/OT1_RECOVERY_V2_PLAN.md, R4): which recovery draws OT-1 sketches; "v2" by default since 2026-11-22
     # (owner), "v1" = the old recovery, kept for rollback
@@ -125,7 +143,7 @@ SPECS: dict[str, Spec] = {
     # writing; app/services/photo_gate.py) stops the order at the order step; off = the reasons are only measured
     "ot1_photo_gate": Spec(_bool, True, "Chặn ảnh không phục dựng được ngay khi khách đặt đơn chép lại (OT-1)"),
     "htr_enabled": Spec(_bool, False, "Bật đọc chữ trên ảnh thư (OT-1) bằng AI để gợi ý chữ cho từng vùng"),
-    "htr_daily_pages": Spec(_int(0, 100_000), 100, "Số trang ảnh AI đọc tối đa mỗi ngày (toàn hệ thống)"),
+    "htr_daily_pages": Spec(_int(0, 100_000), 50, "Số trang ảnh AI đọc tối đa mỗi ngày (toàn hệ thống)"),
     # owner 2026-12-03: AI looks at photos (services/photo_ai.py, services/quality_ai.py); suggestions only, both count
     # against htr_daily_pages
     "photo_ai_check_enabled": Spec(_bool, False, "Bật AI kiểm tra ảnh khách tải lên (chất lượng ảnh; OT-2: chữ cái và dấu còn thiếu trong mẫu)"),

@@ -183,25 +183,35 @@ class Settings(BaseSettings):
     # LLM_PROVIDER_ORDER: the order they are tried in. Without any key the assistant answers 503 AI_UNAVAILABLE and the
     # studio still works through its forms. LLM_PRICES: JSON {model: [USD per 1M input tokens, USD per 1M output tokens]};
     # a model without a price gets cost NULL (never a guessed figure) and then only the call caps apply.
-    llm_provider_order: str = "anthropic,openai,gemini"
+    # 2026-12-09 (owner): Gemini 4 Hydrogen answers every AI feature that calls an outside provider, and Gemini ONLY: no
+    # fallback to Claude / OpenAI (a fallback is billed by that provider and has no price here, so it would escape the AI
+    # budget). When Gemini fails the customer gets the plain "try again" answer. A fallback is still one setting away:
+    # LLM_PROVIDER_ORDER / HTR_PROVIDER_ORDER, or the Admin's switches, plus that provider's key.
+    llm_provider_order: str = "gemini"
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-sonnet-5-5"
     openai_api_key: str | None = None
     openai_model: str | None = None
     gemini_api_key: str | None = None
-    gemini_model: str | None = None
-    llm_timeout_seconds: float = 30.0
+    gemini_model: str | None = "gemini-4-hydrogen"
+    # How much Gemini reasons before it answers (generationConfig.thinkingConfig.thinkingLevel, ai.google.dev 2026-12-09):
+    # low / medium / high / xhigh on Gemini 4 (minimal only on older models). Thinking tokens are billed as output, and
+    # Hydrogen's own default is "high", so "low" keeps the cost down. Empty (or "default") = the field is not sent.
+    gemini_thinking_level_chat: str = "low"
+    gemini_thinking_level_htr: str = "low"
+    llm_timeout_seconds: float = 60.0         # was 30 (2026-12-09): a thinking model may take longer on a long order text
     # AI-02 (audit 2026-11-27): a turn of the assistant keeps one database connection and the order's row lock while it waits
     # for the model. With a pool of five, a handful of chats at once left nothing for payments or the workshop. At most this
     # many turns run at the same time in this process (the others get 503 AI_BUSY and retry), and one turn stops asking the
     # model for more once it has run this long.
     ai_max_concurrent_turns: int = 2
     ai_turn_deadline_seconds: float = 90.0
+    # JSON {model: [USD per 1M input tokens, USD per 1M output tokens]} on top of the built-in list (llm.DEFAULT_PRICES)
     llm_prices: str | None = None
     # V2 Phase E2b: who reads the customer's photo of an OT-1 letter (page transcript for the region text hints). Only
     # providers that can read images and have a key are used, in this order; the on / off switch and the daily page cap
     # are system settings (htr_enabled, htr_daily_pages). Owner 2026-11-19: Gemini first, Claude when Gemini fails.
-    htr_provider_order: str = "gemini,anthropic"
+    htr_provider_order: str = "gemini"         # was "gemini,anthropic" until 2026-12-09 (owner: Gemini only)
     htr_timeout_seconds: float = 90.0
     # 2026-12-09: a vision model on the workshop's own machine that looks at an OT-1 photo before recovery and says what
     # kind of paper and photo it is (stroke_ai/vlm_advisor.py). It never draws. Empty = off: recovery measures by itself.
@@ -214,6 +224,14 @@ class Settings(BaseSettings):
     # the photo is sent there.
     ot1_sr_url: str | None = None
     ot1_sr_timeout_seconds: float = 60.0
+
+    @field_validator("gemini_thinking_level_chat", "gemini_thinking_level_htr", mode="before")
+    @classmethod
+    def _thinking_level(cls, v):
+        v = (v or "").strip().lower() if isinstance(v, str) or v is None else v
+        if v not in ("", "default", "minimal", "low", "medium", "high", "xhigh"):
+            raise ValueError("must be empty, default, minimal, low, medium, high or xhigh")
+        return v
 
     @property
     def production_key_ring(self) -> dict[str, str]:

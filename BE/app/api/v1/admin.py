@@ -1,4 +1,5 @@
 """UC-48, UC-51 (FR-51): Admin-only account management and audit log; Phase 5a: background jobs (run now, last run)."""
+from datetime import date
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
@@ -304,6 +305,23 @@ class MailTestOut(BaseModel):
                          "`sent = false` kèm `error` khi máy chủ thư từ chối. Ghi AuditLog `MAIL_TEST`.")
 def mail_test(admin: AdminDep, session: SessionDep, request: Request, mailer: Mailer = Depends(get_mailer)) -> MailTestOut:
     return MailTestOut(**AdminSystemService(session, admin, client_ip(request)).mail_test(mailer))
+
+
+@router.get("/ai-usage", response_model=dict[str, Any],
+            responses={422: {"model": ErrorOut, "description": "INVALID_RANGE / RANGE_TOO_LONG"}},
+            summary="UC-52 Chi phí AI ước tính theo ngày và theo chức năng, so với ngân sách (chỉ đọc)",
+            description=("`from`, `to`: ngày theo giờ Việt Nam (YYYY-MM-DD), gồm cả hai đầu; bỏ trống = từ ngày bắt đầu tính "
+                         "ngân sách (`ai_budget_since`) tới hôm nay; tối đa 366 ngày. `days[]`: mỗi dòng một ngày và một chức "
+                         "năng (`chat`, `htr_hints`, `photo_check`, `qc_check`) với `calls`, `input_tokens`, `output_tokens` "
+                         "(gồm token thinking), `cost_usd`, `unpriced_calls`. `totals` cộng theo khoảng đã chọn; `budget` là "
+                         "cộng dồn từ `ai_budget_since` (không phụ thuộc khoảng xem): `budget_usd`, `spent_usd`, "
+                         "`remaining_usd`, `percent`, `exhausted`, `today_spent_usd`, `daily_cap_usd`, `daily_exhausted`, "
+                         "`thresholds_notified`. Mọi con số USD là ƯỚC TÍNH (token nhân bảng giá, không tính giảm giá cache)."))
+def ai_usage(admin: AdminDep, session: SessionDep,
+             date_from: Annotated[date | None, Query(alias="from")] = None,
+             date_to: Annotated[date | None, Query(alias="to")] = None) -> dict[str, Any]:
+    from app.services.ai import usage
+    return usage.report(session, date_from, date_to)
 
 
 @router.get("/dashboard", response_model=dict[str, Any], summary="UC-52 Dashboard hệ thống")

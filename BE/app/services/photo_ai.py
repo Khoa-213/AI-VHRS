@@ -30,12 +30,12 @@ from app.models.sketch import HtrReading
 from app.repositories.catalog import CatalogRepository
 from app.repositories.orders import OrderRepository
 from app.services import audit, photo_gate, text_check
-from app.services.ai import htr, photo_check
+from app.services.ai import htr, photo_check, usage
 from app.services.htr_hints import PROVIDER_LABEL, source_key
 
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 KINDS = (OrderInputKind.ORIGINAL_IMAGE, OrderInputKind.HANDWRITING_SAMPLE)
-DEFAULTS = {"photo_ai_check_enabled": False, "htr_daily_pages": 100}
+DEFAULTS = {"photo_ai_check_enabled": False, "htr_daily_pages": 50}
 
 
 def reads_today(session: Session) -> int:
@@ -99,7 +99,7 @@ class PhotoAiService:
     def view(self, order: Order, row: OrderInput) -> dict[str, Any]:
         names = [r.name for r in self.readers()]
         enabled = bool(self.setting("photo_ai_check_enabled"))
-        out: dict[str, Any] = {"enabled": enabled, "available": enabled and bool(names), "providers": names,
+        out: dict[str, Any] = {"enabled": enabled, "available": self._available(enabled, names), "providers": names,
                                "consent_text": consent_text(names), "result": None, "sample": None}
         ai = (row.quality_result or {}).get("ai")
         if not ai:
@@ -122,7 +122,11 @@ class PhotoAiService:
         """What the upload area shows above the box: whether the check is on and the wording the customer agrees to."""
         names = [r.name for r in self.readers()]
         enabled = bool(self.setting("photo_ai_check_enabled"))
-        return {"enabled": enabled, "available": enabled and bool(names), "providers": names, "consent_text": consent_text(names)}
+        return {"enabled": enabled, "available": self._available(enabled, names), "providers": names,
+                "consent_text": consent_text(names)}
+
+    def _available(self, enabled: bool, names: list[str]) -> bool:
+        return bool(enabled and names) and usage.blocked(self.session) is None
 
     def auto(self, order: Order, row: OrderInput) -> None:
         """Called after the system's check of a confirmed (or turned / cropped) photo, with the customer's consent. Adds
@@ -137,7 +141,8 @@ class PhotoAiService:
             row.quality_result = base
             return
         readers = self.readers()
-        if not readers or reads_today(self.session) + 1 > int(self.setting("htr_daily_pages")) or self.storage is None:
+        if (not readers or reads_today(self.session) + 1 > int(self.setting("htr_daily_pages")) or self.storage is None
+                or usage.blocked(self.session) is not None):          # the AI budget is spent: skipped like the daily cap
             row.quality_result = {**base, "ai": {"method": photo_check.METHOD, "status": "SKIPPED", "issues": [],
                                                  "issue_texts": [], "advisory": photo_check.ADVISORY}}
             return
@@ -146,7 +151,8 @@ class PhotoAiService:
             row.quality_result = base
             return
         wording = consent_text([r.name for r in readers])
-        res = photo_check.check(htr.page_jpeg(data, row.rotation_deg or 0, row.crop_box), readers, photo_check.CUSTOMER_PROMPT)
+        res = photo_check.check(htr.page_jpeg(data, row.rotation_deg or 0, row.crop_box), readers, photo_check.CUSTOMER_PROMPT,
+                                feature="photo_check")
         self.session.add(HtrReading(order_id=order.id, input_id=row.id, source_key=check_key(row),
                                     status="READ" if res.status == "CHECKED" else "FAILED", provider=res.provider,
                                     model=res.model, transcript=res.transcript, input_tokens=res.input_tokens,
@@ -162,3 +168,4 @@ class PhotoAiService:
         audit.record(self.session, actor_id=self.customer.id, action="AI_PHOTO_CHECK", entity_type="order", entity_id=order.id,
                      new={"input_id": row.id, "status": res.status, "issues": res.issues, "refused": agreed,
                           "provider": res.provider, "consent_text": wording}, ip=self.ip)
+        usage.after_call(self.session)

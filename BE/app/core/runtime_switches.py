@@ -162,6 +162,15 @@ SWITCHES: dict[str, Switch] = {s.name: s for s in (
     Switch("anthropic_model", "Mô hình Anthropic", sensitive=True, group="ai", text=100, clean=_model_name),
     Switch("openai_model", "Mô hình OpenAI", sensitive=True, group="ai", text=100, clean=_model_name),
     Switch("gemini_model", "Mô hình Gemini", sensitive=True, group="ai", text=100, clean=_model_name),
+    # 2026-12-09: how much Gemini thinks before answering. Thinking tokens are billed as output tokens, so a higher level
+    # costs more (hence the password). "default" = nothing is sent and the model's own default applies (Gemini 4 Hydrogen:
+    # high); "minimal" exists on older Gemini models only (Gemini 4 refuses it and the next provider is tried).
+    Switch("gemini_thinking_level_chat", "Mức suy nghĩ (thinking) của Gemini cho trợ lý chat",
+           ("default", "minimal", "low", "medium", "high", "xhigh"), sensitive=True, group="ai"),
+    Switch("gemini_thinking_level_htr", "Mức suy nghĩ (thinking) của Gemini khi đọc ảnh (đọc chữ, kiểm ảnh khách, kiểm ảnh QC)",
+           ("default", "minimal", "low", "medium", "high", "xhigh"), sensitive=True, group="ai"),
+    Switch("llm_timeout_seconds", "Thời gian chờ tối đa cho một lần gọi mô hình của trợ lý AI", group="ai", span=(10, 300),
+           unit="seconds"),
 )}
 
 

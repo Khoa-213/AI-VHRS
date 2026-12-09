@@ -6,8 +6,9 @@ One customer message = one turn: the model reads the conversation and the draft,
 
 * consent: the first message of a draft needs `ai_consent = true`, because the conversation and the draft text go to an
   outside AI provider. Photos are never sent (the model sees the image-quality numbers only).
-* caps (system_settings, Admin): messages per customer per day, model calls per day for the whole system, and a daily cost cap
-  that applies when prices are configured (LLM_PRICES). Past a cap the chat says so; the studio forms keep working.
+* caps (system_settings, Admin): messages per customer per day, model calls per day for the whole system, and the cost
+  limits shared with the photo functions (`usage.py`: the whole AI budget and a daily cost cap, both on estimated cost).
+  Past a cap the chat says so; the studio forms keep working.
 * data, not orders: the draft text and the customer's messages are data. The system prompt tells the model so and the tools
   check every argument on the server, so a prompt injection can at worst change this customer's own draft (which they can undo).
 * when every provider fails the customer gets a plain message (status FAILED) and the attempts are logged; nothing is retried
@@ -42,7 +43,7 @@ from app.core.errors import AppError
 from app.models.account import Account
 from app.models.studio import AiMessage, AiSession, AiToolCall, StudioDraft
 from app.repositories.catalog import CatalogRepository
-from app.services.ai import chat_policy, chat_sessions, llm
+from app.services.ai import chat_policy, chat_sessions, llm, usage
 from app.services.ai.tools import StudioTools
 from app.services.studio import StudioService
 
@@ -54,8 +55,11 @@ HISTORY_TURNS = 10                     # earlier exchanges sent back to the mode
 # must not be stopped mid-way): a turn that picks paper / pen / ink, changes the text and layout, draws and checks needs 7-10
 # tool calls; a customer pastes a whole letter (orders take 20000 characters). Admin can still lower them (system_settings).
 MAX_MESSAGE = 8000
-SETTINGS_DEFAULTS = {"ai_assistant_enabled": True, "ai_daily_messages_per_customer": 100, "ai_daily_model_calls": 2000,
-                     "ai_max_tool_calls": 12, "ai_daily_cost_cap_cents": 0}
+# Daily caps lowered 2026-12-09 (owner: about 30 USD on a paid Gemini account): 20 messages per customer, 300 model calls
+# for the whole system. The cost limits (the whole budget, the daily cost cap) are in services/ai/usage.py: they cover the
+# chat and the three photo functions together.
+SETTINGS_DEFAULTS = {"ai_assistant_enabled": True, "ai_daily_messages_per_customer": 20, "ai_daily_model_calls": 300,
+                     "ai_max_tool_calls": 12}
 FAILED_TEXT = ("Trợ lý AI tạm thời không phản hồi được. Bạn vẫn có thể tự soạn, chọn vật tư, xem trước và gửi xưởng "
                "bằng các ô nhập trong studio. Vui lòng thử lại sau ít phút.")
 LIMIT_TEXT = "Tôi đã thực hiện đủ số thao tác cho một lượt. Bạn xem lại bản nháp rồi nhắn tiếp nếu cần sửa thêm nhé."
@@ -159,10 +163,9 @@ class AssistantService:
         mine = self.session.scalar(select(func.count()).select_from(AiMessage).join(AiSession, AiSession.id == AiMessage.session_id)
                                    .where(AiSession.customer_id == self.customer.id, AiMessage.role == "USER",
                                           AiMessage.created_at >= start)) or 0
-        calls, cost = self.session.execute(select(func.coalesce(func.sum(AiMessage.model_calls), 0),
-                                                  func.coalesce(func.sum(AiMessage.cost_usd), 0))
-                                           .where(AiMessage.role == "ASSISTANT", AiMessage.created_at >= start)).one()
-        return {"my_messages": int(mine), "model_calls": int(calls), "cost_usd": float(cost)}
+        calls = self.session.scalar(select(func.coalesce(func.sum(AiMessage.model_calls), 0))
+                                    .where(AiMessage.role == "ASSISTANT", AiMessage.created_at >= start)) or 0
+        return {"my_messages": int(mine), "model_calls": int(calls)}
 
     def status(self) -> dict[str, Any]:
         used = self._used_today()
@@ -170,6 +173,7 @@ class AssistantService:
         infos = llm.provider_infos()
         limit = int(self.setting("ai_daily_messages_per_customer"))
         available = enabled and (self._providers is not None and bool(self._providers) or any(i.configured for i in infos))
+        available = bool(available) and usage.blocked(self.session) is None        # budget spent: as when the AI is unavailable
         return {"enabled": enabled, "available": bool(available),
                 "providers": [i.name for i in infos if i.configured] if self._providers is None else [p.name for p in self._providers],
                 "messages_left_today": max(0, limit - used["my_messages"]), "daily_message_limit": limit,
@@ -201,9 +205,7 @@ class AssistantService:
             raise AppError(429, "AI_DAILY_LIMIT", "Bạn đã dùng hết lượt nhắn trợ lý AI hôm nay. Studio vẫn dùng được bình thường.")
         if used["model_calls"] >= int(self.setting("ai_daily_model_calls")):
             raise AppError(503, "AI_BUDGET_EXHAUSTED", "Trợ lý AI đã hết lượt dùng của hôm nay. Studio vẫn dùng được bình thường.")
-        cap_cents = int(self.setting("ai_daily_cost_cap_cents"))
-        if cap_cents and used["cost_usd"] * 100 >= cap_cents:
-            raise AppError(503, "AI_BUDGET_EXHAUSTED", "Trợ lý AI đã hết ngân sách của hôm nay. Studio vẫn dùng được bình thường.")
+        usage.guard(self.session)                    # the whole AI budget and the daily cost cap (503 AI_BUDGET_EXHAUSTED)
 
     # ------------------------------------------------------------------ session / history
     def session_of(self, draft: StudioDraft) -> AiSession | None:
@@ -442,6 +444,7 @@ class AssistantService:
         deadline = started + float(get_settings().ai_turn_deadline_seconds)
         result = None
         wasted_calls = 0                                              # AI-06: calls of providers that failed still cost and count
+        wasted_cost: float | None = None                              # ... and so do the tokens they used before failing
         for provider in ordered:
             emit("provider", {"provider": provider.name, "model": provider.model})
             tools.bind(provider)
@@ -455,24 +458,32 @@ class AssistantService:
                 break
             except llm.ProviderError as exc:
                 wasted_calls += int(getattr(exc, "calls_made", 0)) + 1
-                attempts.append({"provider": provider.name, "model": provider.model, "ok": False, "reason": exc.reason,
-                                 "status": exc.status})
+                tin, tout = getattr(exc, "tokens_used", (0, 0))
+                attempt = {"provider": provider.name, "model": provider.model, "ok": False, "reason": exc.reason,
+                           "status": exc.status}
+                if tin or tout:
+                    cost = llm.cost_usd(provider.model, tin, tout)
+                    attempt.update(input_tokens=tin, output_tokens=tout, cost_usd=cost)
+                    wasted_cost = _plus(wasted_cost, cost)
+                attempts.append(attempt)
                 emit("failover", {"provider": provider.name, "reason": exc.reason})
                 if time.monotonic() >= deadline:                      # AI-02: no more providers once the turn is out of time
                     break
         latency = int((time.monotonic() - started) * 1000)
         if result is None:
             reply = AiMessage(session_id=sess.id, role="ASSISTANT", content=FAILED_TEXT, status="FAILED", attempts=attempts,
-                              model_calls=wasted_calls, latency_ms=latency)
+                              model_calls=wasted_calls, cost_usd=wasted_cost, latency_ms=latency)
             self.session.add(reply)
             sess.last_message_at = datetime.now(timezone.utc)
             self.session.flush()
+            usage.after_call(self.session)
             return {"user": user_msg, "reply": reply, "tool_calls": [], "replayed": False}
         provider, out = result["provider"], result
         reply = AiMessage(session_id=sess.id, role="ASSISTANT", content=out["text"], status="OK", provider=provider.name,
                           model=provider.model, model_calls=out["calls"] + wasted_calls, input_tokens=out["input_tokens"],
                           output_tokens=out["output_tokens"],
-                          cost_usd=llm.cost_usd(provider.model, out["input_tokens"], out["output_tokens"]),
+                          # estimated; with what the providers that failed before this one used (their tokens: attempts)
+                          cost_usd=_plus(llm.cost_usd(provider.model, out["input_tokens"], out["output_tokens"]), wasted_cost),
                           latency_ms=latency, input_sha256=out["input_sha256"], attempts=attempts)
         self.session.add(reply)
         self.session.flush()
@@ -484,6 +495,7 @@ class AssistantService:
             logged.append(row)
         sess.provider, sess.model, sess.last_message_at = provider.name, provider.model, datetime.now(timezone.utc)
         self.session.flush()
+        usage.after_call(self.session)
         return {"user": user_msg, "reply": reply, "tool_calls": logged, "replayed": False}
 
     def _turn(self, provider: llm.Provider, tools: Any, history: list[dict[str, Any]], text: str,
@@ -501,6 +513,7 @@ class AssistantService:
                 reply = provider.complete(system, transcript, specs)
             except llm.ProviderError as exc:
                 exc.calls_made = calls                                # AI-06: what this provider already cost before failing
+                exc.tokens_used = (tin + exc.input_tokens, tout + exc.output_tokens)
                 raise
             calls += 1
             tin, tout = tin + reply.input_tokens, tout + reply.output_tokens
@@ -510,6 +523,7 @@ class AssistantService:
                     # updated the draft" here told the customer about a change that never happened.
                     err = llm.ProviderError("BAD_RESPONSE", None, "empty reply")
                     err.calls_made = calls - 1                       # the failover adds the failing call itself
+                    err.tokens_used = (tin, tout)
                     raise err
                 final = reply.text or "Tôi đã cập nhật bản nháp. Bạn xem bản xem trước nhé."
                 break
@@ -573,6 +587,11 @@ def order_assistant_log(session: Session, order_id: int) -> dict[str, Any]:
             "sessions": [{"id": s.id, "title": s.title, "created_at": s.created_at, "last_message_at": s.last_message_at,
                           "message_count": int(counts.get(s.id, 0)), "flags": s.flags or [], "deleted": s.deleted_at is not None,
                           "deleted_reason": s.deleted_reason} for s in sessions]}
+
+
+def _plus(a: float | None, b: float | None) -> float | None:
+    """Sum of two estimated costs; None only when neither is known."""
+    return None if a is None and b is None else round((a or 0) + (b or 0), 6)
 
 
 def _jsonable(v: Any) -> Any:
