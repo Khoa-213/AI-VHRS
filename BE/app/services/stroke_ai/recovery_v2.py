@@ -30,6 +30,10 @@ R4:
   tear gaps (`_gaps`, reason TEAR), writing in a second pen colour kept (`COLOUR_PEN_*`), the sheet taken as the photo's
   bright region when GrabCut's outline cuts the writing (`BRIGHT_RETRY`); dashed ruling and squared paper at an angle in
   folds.py, ruling angle searched +-30 degrees in ruling.py.
+2026-12-09 (owner's kraft letter on a blue cutting mat, docs/benchmarks/OT1_KRAFT_2026-12-09.md): coloured paper (`tone.py`):
+  ink of the sheet kept only near pen-coloured pixels (reason TONE), letters on a ruled line given back to the ruling stage,
+  mottled patches of the paper's hue no tear gap, traced strokes that are not pen-coloured dropped / trimmed; the outline
+  check of paper.py counts ruling outside the sheet only on paper-coloured background.
 """
 from __future__ import annotations
 
@@ -46,6 +50,7 @@ from app.services.stroke_ai import folds as folds_mod
 from app.services.stroke_ai import paper as paper_mod
 from app.services.stroke_ai import recovery as v1
 from app.services.stroke_ai import ruling as ruling_mod
+from app.services.stroke_ai import tone as tone_mod
 from app.services.stroke_ai.regions import RegionDraft, label_for
 from app.services.stroke_ai.trajectory import sheet_mm, Page, Stroke
 
@@ -307,13 +312,14 @@ def _blobs(ink: np.ndarray, bgr: np.ndarray, pen: float) -> np.ndarray:
     return (bad[comp] * 255).astype(np.uint8)
 
 
-def _gaps(ink: np.ndarray, flat: np.ndarray, pen: float) -> np.ndarray:
+def _gaps(ink: np.ndarray, flat: np.ndarray, pen: float, tone: tone_mod.Tone | None = None) -> np.ndarray:
     """Ink on a TEAR GAP (2026-12-01, owner's real photos and the tear family: the noise rate there was 17 % on real
     handwriting): a long narrow band, far thicker than the pen, darker than `GAP_DARK` of the pen's darkness. The local
     binarisation keeps its two edges, which were traced as a long jagged stroke. Found on the flattened image: the dark
     pixels, opened with a disc `GAP_PENS` pens across (pen strokes vanish, the band stays), pieces at least `GAP_LONG` of
     the short side long and `GAP_ELONGATED` times longer than thick. Returns the ink within half a pen of such a band
-    (letters touching the gap lose only that rim; the gap shows no writing)."""
+    (letters touching the gap lose only that rim; the gap shows no writing). On coloured paper (`tone`) a band of the
+    paper's own hue is a darker patch of mottled kraft, not the table: kept (2026-12-09, it took the date and a word)."""
     out = np.zeros_like(ink)
     if not GAP_PENS or not ink.any():
         return out
@@ -333,6 +339,9 @@ def _gaps(ink: np.ndarray, flat: np.ndarray, pen: float) -> np.ndarray:
         if length < GAP_LONG * min(h, w):
             continue
         keep[i] = length >= GAP_ELONGATED * area / length          # mean thickness = area / length
+        if keep[i] and tone is not None:
+            box = (slice(y, y + bh), slice(x, x + bw))
+            keep[i] = not tone_mod.paper_hued(lab[box] == i, ink[box], tone.hue_off[box])
     if not keep.any():
         return out
     r = int(np.ceil(0.5 * max(pen, 1.0)))
@@ -447,6 +456,13 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         anchor = ((mask > 0) & (band == 0) | (rim > 0)).astype(np.uint8) * 255
     else:
         ink = v1._binarise(gray)
+    # coloured paper (kraft): where the ink is, from the pen's colour; its shape still from lightness (tone.py)
+    tone = tone_mod.find(img, mask, ink) if found is not None else None
+    tone_cut = None
+    if tone is not None:
+        allowed = tone_mod.gate(tone)
+        tone_cut = ink & ~allowed
+        ink = ink & allowed
     ink = _remove_specks(ink)
     ink, angle = v1._deskew(ink)
     flat = v1._flatten(gray)
@@ -457,10 +473,19 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         gray = cv2.warpAffine(gray, rot, (w, h), flags=cv2.INTER_LINEAR, borderValue=int(np.median(gray)))
         if anchor is not None:
             anchor = cv2.warpAffine(anchor, rot, (w, h), flags=cv2.INTER_NEAREST)
+        if tone is not None:
+            tone = tone_mod.rotate(tone, rot, (w, h))
+            tone_cut = cv2.warpAffine(tone_cut, rot, (w, h), flags=cv2.INTER_NEAREST)
     removed: dict[str, np.ndarray] = {}                     # R4: what each stage took out (for `noise_removed`)
+    if tone_cut is not None:
+        removed["TONE"] = tone_cut
     ruling = None
     if RULING:                                              # S4: printed ruling out, crossings kept
         ink, ruling = ruling_mod.remove_ruling(ink, flat)
+        if tone is not None:                                # a letter standing on a ruled line: its pen-coloured part back
+            back = tone_mod.restore(ruling.removed, tone)
+            ink = ink | back
+            ruling.removed = ruling.removed & ~back
         removed["RULING"] = ruling.removed
     if FOLDS:                                               # S5: creases / long straight lines at any angle
         ink, removed["FOLD"], _ = folds_mod.remove_folds(ink, ruling_mod._pen_px(ink), 255 - flat)
@@ -472,7 +497,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         removed["EDGE"] = before & ~ink
     removed["BLOB"] = _blobs(ink, img, ruling_mod._pen_px(ink))  # punch holes and other pieces far thicker than the pen
     ink = ink & ~removed["BLOB"]
-    removed["TEAR"] = _gaps(ink, flat, ruling_mod._pen_px(ink))  # the table seen through a tear (2026-12-01)
+    removed["TEAR"] = _gaps(ink, flat, ruling_mod._pen_px(ink), tone)  # the table seen through a tear (2026-12-01)
     ink = ink & ~removed["TEAR"]
     removed["COLOUR"] = _off_colour(ink, img)             # S3: print in another colour than the pen (logo, margin marks)
     ink = ink & ~removed["COLOUR"]
@@ -498,6 +523,12 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         width_px /= fine
     else:
         strokes_px, comp_of, width_px = v1.trace(ink, SMOOTH_WINDOW, SIMPLIFY_EPS)
+    tone_info = None
+    if tone is not None:                                    # strokes that are not the pen's colour / their ends
+        strokes_px, comp_of, n_drop, n_trim = tone_mod.check_strokes(strokes_px, comp_of, tone)
+        tone_info = {**tone.summary(), "strokes_dropped": n_drop, "strokes_trimmed": n_trim}
+        if not strokes_px:
+            raise AppError(422, "NO_STROKES_FOUND", "Không tìm thấy nét chữ trong ảnh. Hãy kiểm tra độ tương phản.")
     if width_px / sc < LOW_RES_PEN_PX:                     # S0: pen width in pixels of the photo as uploaded
         warnings.append("LOW_RESOLUTION")
     order = v1._reading_order(strokes_px, comp_of)
@@ -553,7 +584,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
                              stroke_width_mm=round(width_px * s, 3), deskew_deg=angle, warnings=warnings, regions=regions)
     geometry = {"scale": geo_scale, "homography": homography, "size": (w, h), "deskew_deg": angle, "mm_per_px": s,
                 "offset_mm": (ox, oy), "placement": placement,
-                "noise_removed": noise_summary(removed, s, (ox, oy)),
+                "noise_removed": noise_summary(removed, s, (ox, oy)), "tone": tone_info,
                 "paper": None if found is None else {"method": found.method, "pieces": found.pieces,
                                                      "share": round(found.share, 3)}}
     return page, stats, geometry

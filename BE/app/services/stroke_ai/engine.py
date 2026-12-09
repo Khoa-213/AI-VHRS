@@ -119,7 +119,8 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
     if v2:
         engine["complexity_basis"] = "pen-lifts-and-pen-type"     # similarity not used for K_cx (owner, 2026-11-22)
     for info, g in zip(engine["pages"], geos):            # v2 only: what was found / removed on each photo
-        info.update({"paper": g["paper"], "placement": g["placement"], "noise_removed": g["noise_removed"]})
+        info.update({"paper": g["paper"], "placement": g["placement"], "noise_removed": g["noise_removed"],
+                     "tone": g.get("tone")})                # 2026-12-09: coloured paper, ink told by the pen's colour
     complexity = suggest_complexity(order_type=OrderType.OT1_COPY_RESTORE, pen_category=pen_category, metrics=metrics,
                                     chars=chars, has_canvas=False, similarity=similarity, font_size_mm=None,
                                     similarity_method=method)
