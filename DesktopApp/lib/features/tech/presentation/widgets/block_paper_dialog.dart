@@ -30,6 +30,11 @@ class BlockPaperDialog extends ConsumerStatefulWidget {
 class _BlockPaperDialogState extends ConsumerState<BlockPaperDialog> {
   final List<Mm3?> _sockets = [null, null, null];
   Mm3? _touch;
+  // How far the pen was turned from the writing direction at each read (S0, S1, S2, P0; null = the robot did not say). A pen
+  // turned between reads shifts each one differently when the tool point is not exactly the pen tip (seen 2026-12-08: socket
+  // distances 2-4 mm long), so a turned read blocks saving.
+  final List<double?> _off = [null, null, null, null];
+  double _offLimit = 3;
   int? _reading;                 // 0..2 sockets, 3 the paper touch
   bool _saving = false;
   String? _error;
@@ -83,8 +88,14 @@ class _BlockPaperDialogState extends ConsumerState<BlockPaperDialog> {
       _done.clear();
     });
     try {
-      final p = await api.penTip(mode);
-      if (mounted) setState(() => i < 3 ? _sockets[i] = p : _touch = p);
+      final r = await api.penReading(mode);
+      if (mounted) {
+        setState(() {
+          i < 3 ? _sockets[i] = r.tip : _touch = r.tip;
+          _off[i] = r.offDeg;
+          _offLimit = r.limitDeg ?? _offLimit;
+        });
+      }
     } on AgentApiError catch (e) {
       if (mounted) setState(() => _error = '${e.code}: ${e.message}');
     } finally {
@@ -155,7 +166,10 @@ class _BlockPaperDialogState extends ConsumerState<BlockPaperDialog> {
     final f = fit.frame;
     final touch = f != null && _touch != null ? cornerTouch(f, _file.stop, _touch!) : null;
     final touchOk = touch != null && touch.offMm <= blockTouchLimitMm;
-    final ready = f != null && f.ok && touchOk && _picked.isNotEmpty && !_saving && _reading == null;
+    bool turned(int i) => _off[i] != null && _off[i]! > _offLimit;
+    final socketsTurned = [for (var i = 0; i < 3; i++) if (_sockets[i] != null && turned(i)) blockSockets[i]];
+    final anyTurned = socketsTurned.isNotEmpty || (_touch != null && turned(3));
+    final ready = f != null && f.ok && touchOk && !anyTurned && _picked.isNotEmpty && !_saving && _reading == null;
     String mm(double v) => v.toStringAsFixed(1);
     const small = TextStyle(fontSize: 13, height: 1.45, color: AppColors.textSecondary);
     TextStyle tone(bool ok) => TextStyle(fontSize: 13, height: 1.45, color: ok ? AppColors.success : AppColors.error);
@@ -172,6 +186,13 @@ class _BlockPaperDialogState extends ConsumerState<BlockPaperDialog> {
                   children: [
                     Text(help, style: const TextStyle(fontSize: 14, height: 1.4)),
                     if (p == null) Text(t('dk.pp.m.empty'), style: small) else MonoText('${mm(p.x)}, ${mm(p.y)}, ${mm(p.z)}', size: 13),
+                    if (p != null && _off[i] != null)
+                      Text(
+                        turned(i)
+                            ? t('dk.pp.m.tilt', {'d': _off[i]!.toStringAsFixed(1), 'limit': _offLimit.toStringAsFixed(0)})
+                            : t('dk.blk.tiltOk', {'d': _off[i]!.toStringAsFixed(1)}),
+                        style: TextStyle(fontSize: 13, height: 1.4, color: turned(i) ? AppColors.error : AppColors.textSecondary),
+                      ),
                   ],
                 ),
               ),
@@ -224,6 +245,11 @@ class _BlockPaperDialogState extends ConsumerState<BlockPaperDialog> {
               const SizedBox(height: 12),
               for (var i = 0; i < 3; i++) readRow(i, blockSockets[i], t('dk.blk.socket.$i'), _sockets[i]),
               if (fit.error != null) Text(t('dk.blk.err.${fit.error}'), style: tone(false)),
+              if (socketsTurned.isNotEmpty)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(t('dk.blk.tiltBlock', {'which': socketsTurned.join(', '), 'limit': _offLimit.toStringAsFixed(0)}), style: tone(false)),
+                ),
               if (f != null) ...[
                 const SizedBox(height: 6),
                 Semantics(
@@ -246,6 +272,8 @@ class _BlockPaperDialogState extends ConsumerState<BlockPaperDialog> {
               ],
               const SizedBox(height: 12),
               readRow(3, 'P0', t('dk.blk.touch'), _touch),
+              if (_touch != null && turned(3))
+                Text(t('dk.blk.tiltBlock', {'which': 'P0', 'limit': _offLimit.toStringAsFixed(0)}), style: tone(false)),
               if (touch != null)
                 Semantics(
                   liveRegion: true,

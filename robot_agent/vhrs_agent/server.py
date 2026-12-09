@@ -47,7 +47,7 @@ from vhrs_agent.bridge import BackendBridge, BridgeError
 from vhrs_agent.gripper import ForceLimits, GripperPort, SimGripper
 from vhrs_agent.backfill import Backfill
 from vhrs_agent.ops import CloseOutbox, OpsReporter
-from vhrs_agent.port import Control, Mode, RobotError, RobotPort, StopRequested
+from vhrs_agent.port import CommunicationLost, Control, Mode, RobotError, RobotPort, StopRequested
 from vhrs_agent.runner import authorization_token, JobRunner, plan_digest, RunRefused, StationLimits, Watchdogs
 from vhrs_agent.sim import MockRobot, SimRobot
 from vhrs_agent.viewer import ViewerHub, create_app
@@ -194,6 +194,21 @@ class ScreenLoginIn(Body):
 
 class ModeIn(Body):
     mode: str = Field(default="sim", pattern="^(mock|sim|real)$")
+
+
+class TcpSolveIn(Body):
+    flange_poses: list[list[float]] = Field(min_length=1, max_length=30)
+
+
+class TcpWriteIn(Body):
+    slot: int = Field(ge=1, le=14)
+    xyz_mm: list[float] = Field(min_length=3, max_length=3)
+    load_num: int = Field(default=2, ge=0, le=19)
+    solve: dict[str, Any] | None = None             # the tcp-solve report, kept in the history file
+
+
+class TcpRestoreIn(Body):
+    entry: str = Field(pattern=r"^[0-9TZ_-]+_slot[0-9]{1,2}\.json$")
 
 
 class RunIn(Body):
@@ -489,8 +504,13 @@ class AgentService:
         robot = self.make_robot(mode, None)
         try:
             info = robot.connect()                                            # read-only identification, no motion, no enable
-            return {"info": info.as_dict(), "healthy": robot.heartbeat(), "tcp_mm": [round(float(v), 2) for v in robot.read_tcp()],
-                    "joints_deg": robot.read_joints(), **self._pen_direction(robot)}
+            healthy = robot.heartbeat()
+            out = {"info": info.as_dict(), "healthy": healthy, "tcp_mm": [round(float(v), 2) for v in robot.read_tcp()],
+                   "joints_deg": robot.read_joints(), **self._pen_direction(robot)}
+            if not healthy:                                                   # the same words PREFLIGHT would refuse with
+                from vhrs_agent.port import not_ready
+                out["not_ready"], out["health"] = not_ready(robot)
+            return out
         except RobotError as exc:
             if exc.code in ROBOT_CONFIG_CODES:                                # it answered: the setup on the robot or in agent.json differs
                 raise ApiError(409, "ROBOT_CONFIG_MISMATCH", f"Robot có trả lời nhưng chưa khớp cấu hình ({exc.code}): {exc.message}",
@@ -558,12 +578,117 @@ class AgentService:
                            "length_diff_mm": len_diff, "length_matches": len_diff is not None and len_diff <= TCP_OFFSET_TOL_MM,
                            "orientation_diff_deg": ori_diff, "tool_offset_matches": off_ok}}
 
+    # ---- measure the TCP in the desktop app (owner approved 2026-12-08: Q1 write to the controller with backup + read-back +
+    # restore, Q2 keep the slot's rx/ry/rz, Q3 >= 4 points with RMS <= 0.3 mm, Q4 the ruler check stays in the card)
+    TCP_SOLVE_RMS_MM = 0.3                      # chosen by the owner (Q3), not a robot property
+    TCP_HISTORY_KEEP = 50
+
+    def tcp_solve(self, flange_poses: list[list[float]]) -> dict[str, Any]:
+        """Pure computation, no robot: the pen tip held on one fixed point at several flange orientations gives the tip in the
+        flange frame (pivot least squares, R = Rz @ Ry @ Rx as on the FR3). The other five rotation orders are reported for
+        information only (the FR3 order was confirmed 2026-12-01)."""
+        from vhrs_agent import datum
+        for p in flange_poses:
+            if len(p) != 6 or not all(math.isfinite(float(v)) for v in p):
+                raise ApiError(422, "INVALID_POSE", "Mỗi điểm phải có 6 số hữu hạn (x, y, z, rx, ry, rz của mặt bích).")
+        if len(flange_poses) < 3:
+            raise ApiError(422, "PIVOT_TOO_FEW", "Cần ít nhất 4 điểm (nên 6-8) để tính TCP.")
+        try:
+            best = datum.solve_pivot(flange_poses, "zyx")
+            others = [r for r in datum.rank_conventions(flange_poses) if r.convention != "zyx"]
+        except datum.DatumError as exc:
+            raise ApiError(422, exc.code, exc.message) from exc
+        limits = datum.DatumLimits(pivot_rms_mm=self.TCP_SOLVE_RMS_MM)
+        checks = datum.check_pivot([best], limits, expected_tcp_mm=None, n_poses=len(flange_poses))
+        return {"tcp_mm": [round(v, 3) for v in best.tcp_mm], "tcp_length_mm": round(best.tcp_length_mm, 3),
+                "pivot_base_mm": [round(v, 3) for v in best.pivot_base_mm],
+                "residuals_mm": [round(v, 3) for v in best.residuals_mm], "rms_mm": round(best.rms_mm, 4),
+                "max_mm": round(best.max_mm, 4), "tilt_spread_deg": round(best.tilt_spread_deg, 1),
+                "max_tilt_deg": round(best.max_tilt_deg, 1), "condition": round(best.condition, 1), "convention": "zyx",
+                "other_orders_rms_mm": {r.convention: round(r.rms_mm, 4) for r in others},
+                "checks": [c.__dict__ for c in checks], "ok": all(c.ok for c in checks), "n_points": len(flange_poses)}
+
+    def _tcp_history_dir(self) -> Path:
+        d = Path(self.cfg.run_dir) / "tcp_history"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def tcp_history(self) -> dict[str, Any]:
+        d = Path(self.cfg.run_dir) / "tcp_history"
+        out = []
+        for f in sorted(d.glob("*_slot*.json"), reverse=True)[: self.TCP_HISTORY_KEEP] if d.exists() else []:
+            try:
+                e = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            out.append({"entry": f.name, "at": e.get("at"), "kind": e.get("kind"), "slot": e.get("slot"),
+                        "load_num": e.get("load_num"), "before": e.get("before"), "written": e.get("written"),
+                        "by": (e.get("user") or {}).get("email")})
+        return {"entries": out}
+
+    def tcp_write(self, slot: int, coord: list[float], load_num: int, who: dict[str, Any], kind: str = "write",
+                  solve: dict[str, Any] | None = None, restored_from: str | None = None) -> dict[str, Any]:
+        """Writes x, y, z (or all six for a restore) into tool slot `slot` ON THE CONTROLLER, keeping a backup of what was there.
+        Never moves the arm: the connection is inspect_only (every motion refused) and may only call SetToolCoord. agent.json is
+        not touched here: the desktop card reads the robot again and saves it with its ruler check (Q4)."""
+        if "real" not in self.cfg.modes:
+            raise ApiError(403, "MODE_DISABLED", "Agent này không bật chế độ REAL (agent.json, modes): máy này không nối với robot thật.")
+        cfg = self.fairino_cfg() or {}
+        if not cfg and self.robot_factory is None:
+            raise ApiError(409, "REAL_NOT_CONFIGURED", "Chưa cấu hình kết nối FAIRINO (ip, tool_id, orientation_deg, servo_cmd_period_s).")
+        self._hold()
+        try:
+            from vhrs_agent.fairino_robot import FairinoConfig, FairinoRobot
+            if self.robot_factory is not None:
+                robot = self.robot_factory("tool_write")
+            else:
+                c = {**cfg, "orientation_deg": tuple(cfg["orientation_deg"]), "inspect_only": True, "tool_write": True}
+                robot = FairinoRobot(FairinoConfig(**c))
+            if getattr(robot, "write_tool_coord", None) is None:
+                raise ApiError(409, "TOOL_SETUP_UNSUPPORTED", "Robot này không ghi được tool slot (chỉ robot FAIRINO thật).")
+            at = datetime.now(timezone.utc)
+            name = f"{at.strftime('%Y%m%dT%H%M%S%fZ')}_slot{int(slot)}.json"
+            entry: dict[str, Any] = {"at": at.isoformat(), "kind": kind, "slot": int(slot), "load_num": int(load_num),
+                                     "requested": [float(v) for v in coord], "solve": solve, "restored_from": restored_from,
+                                     "user": {k: who.get(k) for k in ("id", "email", "name")}}
+            try:
+                robot.connect()
+                got = robot.write_tool_coord(int(slot), coord, int(load_num))
+            except RobotError as exc:
+                entry.update(error={"code": exc.code, "message": exc.message, "details": getattr(exc, "details", None)})
+                (self._tcp_history_dir() / name).write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
+                status = 502 if isinstance(exc, CommunicationLost) else 409   # lost mid-write: check the slot on the controller
+                raise ApiError(status, exc.code, exc.message, {"details": getattr(exc, "details", None), "entry": name}) from exc
+            except ApiError:
+                raise
+            except Exception as exc:                                          # noqa: BLE001
+                raise ApiError(502, "ROBOT_UNREACHABLE", f"{type(exc).__name__}: {exc}") from exc
+            finally:
+                robot.disconnect()
+            entry.update(before=got["before"], written=got["written"], after=got["after"])
+            (self._tcp_history_dir() / name).write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
+            return {"ok": True, "entry": name, **got}
+        finally:
+            self._busy = False
+
+    def tcp_restore(self, entry: str, who: dict[str, Any]) -> dict[str, Any]:
+        f = Path(self.cfg.run_dir) / "tcp_history" / entry
+        try:
+            e = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ApiError(404, "TCP_HISTORY_NOT_FOUND", f"Không đọc được bản lưu {entry}.") from exc
+        before = e.get("before")
+        if not isinstance(before, list) or len(before) != 6:
+            raise ApiError(409, "TCP_HISTORY_EMPTY", "Bản lưu này không có số cũ (lần ghi đó không thành).")
+        return self.tcp_write(int(e["slot"]), [float(v) for v in before], int(e.get("load_num", 2)), who, kind="restore",
+                              restored_from=entry)
+
     def check_real_robot(self) -> dict[str, Any]:
         """Read-only: connect to the real controller, ask for a heartbeat and the TCP. No enable, no motion.
         Raises ROBOT_UNREACHABLE when the robot does not answer, so the REAL switch is never set for a robot that is not there."""
         r = self.do_identify("real")
         if not r.get("healthy"):
-            raise ApiError(502, "ROBOT_UNREACHABLE", "Robot có kết nối nhưng không trả lời heartbeat: kiểm tra controller rồi thử lại.", r)
+            raise ApiError(502, "ROBOT_UNREACHABLE", r.get("not_ready") or "Robot có kết nối nhưng không trả lời heartbeat: kiểm tra controller rồi thử lại.", r)
         return {"ok": True, "controller": r["info"], "tcp_mm": r["tcp_mm"], "checked_at": time.time()}
 
     def do_preflight(self, ctx: "JobCtx", mode: str, token: str) -> dict[str, Any]:
@@ -648,7 +773,8 @@ class AgentService:
             robot = self.make_robot(mode, None)
             robot.connect()
             if mode == "real" and not robot.heartbeat():
-                raise ApiError(409, "ROBOT_NOT_READY", "Robot không phản hồi hoặc đang báo lỗi / dừng khẩn.")
+                from vhrs_agent.port import not_ready
+                raise ApiError(409, "ROBOT_NOT_READY", *not_ready(robot))
             self.current = {"job_id": ctx.job_id, "mode": mode, "align_start": True, "pen_mount": corner, "started_at": time.time()}
             res = self.move_to_start(ctx, robot) if corner is None else self.move_to_corner(ctx, robot, corner)
             return {**res, "mode": mode, "target_mm": [round(float(v), 2) for v in target], **({"corner": corner} if corner else {})}
@@ -1160,6 +1286,30 @@ def create_server_app(service: AgentService) -> FastAPI:
         require_workstation(request)                                         # the robot's own setup: read at the workstation only
         service.user(request)
         return service.tool_setup()
+
+    @app.post("/api/robot/tcp-solve")
+    def tcp_solve(body: TcpSolveIn, request: Request) -> dict[str, Any]:
+        require_workstation(request)
+        service.user(request)
+        return service.tcp_solve(body.flange_poses)
+
+    @app.post("/api/robot/tcp-write")
+    def tcp_write(body: TcpWriteIn, request: Request) -> dict[str, Any]:
+        require_workstation(request)                                         # writes the robot's own setup: workstation only
+        who = service.user(request)
+        return service.tcp_write(body.slot, body.xyz_mm, body.load_num, who, solve=body.solve)
+
+    @app.get("/api/robot/tcp-history")
+    def tcp_history(request: Request) -> dict[str, Any]:
+        require_workstation(request)
+        service.user(request)
+        return service.tcp_history()
+
+    @app.post("/api/robot/tcp-restore")
+    def tcp_restore(body: TcpRestoreIn, request: Request) -> dict[str, Any]:
+        require_workstation(request)
+        who = service.user(request)
+        return service.tcp_restore(body.entry, who)
 
     @app.post("/api/jobs/{job_id}/load")
     def load(job_id: int, request: Request) -> dict[str, Any]:

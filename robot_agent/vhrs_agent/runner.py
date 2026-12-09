@@ -31,7 +31,7 @@ from app.services.stroke_ai.trajectory import Page
 from vhrs_agent.gripper import FLAG_TOUCH, ForceLimits, GripperPort, SafetyMonitor
 from vhrs_agent import __version__, proc
 from vhrs_agent.ops import OpsReporter
-from vhrs_agent.port import CommunicationLost, Control, Mode, RobotError, RobotPort, StopRequested
+from vhrs_agent.port import CommunicationLost, Control, Mode, RobotError, RobotPort, StopRequested, not_ready
 
 REST_FORCE_TOL_N = 0.05          # docs 5: zero drift beyond 0.05 N means "recalibrate"
 REACH_SAMPLE_MM = 5.0            # SRS S8: inverse kinematics every 5 mm
@@ -430,7 +430,7 @@ class JobRunner:
         if info.mode != self.robot.mode:
             fail("MODE_MISMATCH", "Chế độ robot báo về khác chế độ yêu cầu.")
         if not self.robot.heartbeat():
-            fail("ROBOT_NOT_READY", "Robot không phản hồi hoặc đang báo lỗi / dừng khẩn.")
+            fail("ROBOT_NOT_READY", *not_ready(self.robot))
         if self.robot.mode == Mode.REAL and not (self.watchdogs and self.watchdogs.configured()):
             fail("WATCHDOG_UNCONFIGURED", "Chưa cấu hình ngưỡng kiểm tra dừng thật và lệch đường (stop/tracking); "
                  "không chạy robot thật khi phần mềm chưa thể tự phát hiện robot không dừng.",

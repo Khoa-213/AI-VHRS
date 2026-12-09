@@ -49,12 +49,15 @@ class _Api implements TechApi {
 class _Agent extends AgentLocalApi {
   final List<Mm3> tips;
   final modes = <String>[];
+  /// The angle from the writing direction the agent reports at each read (null = it reports none).
+  List<double?> offs = const [];
   _Agent(this.tips) : super(base: 'http://127.0.0.1:8765/', code: 'x');
 
   @override
   Future<PenReading> penReading(String mode) async {
     modes.add(mode);
-    return (tip: tips[modes.length - 1], offDeg: null, limitDeg: 3.0);
+    final i = modes.length - 1;
+    return (tip: tips[i], offDeg: i < offs.length ? offs[i] : null, limitDeg: 3.0);
   }
 }
 
@@ -174,6 +177,24 @@ void main() {
     expect(api.saved, isEmpty);
     expect(find.textContaining('do not fit the sheet (off 6.2 mm)'), findsOneWidget);
     expect(results, isEmpty, reason: 'the dialog stays open');
+  });
+
+  testWidgets('each read shows the pen angle; a socket read with the pen turned blocks saving until read again', (tester) async {
+    final api = _Api();
+    final agent = _Agent([...sockets, _place((x: 0.5, y: 140.4, z: 2.0)), sockets[1]])..offs = [0.4, 7.5, 1.1, 0.9, 0.6];
+    await _pump(tester, api, agent, _dir());
+    await _readAll(tester, 4);
+    expect(find.text('Pen 0.4° from the writing direction'), findsOneWidget);
+    expect(find.textContaining('turned 7.5°'), findsOneWidget);
+    expect(find.textContaining('S1 was read with the pen turned more than 3°'), findsOneWidget);
+    final save = find.widgetWithText(TechButton, 'Save 3 sizes');
+    expect(tester.widget<TechButton>(save).onPressed, isNull);
+    final again = find.widgetWithText(TechButton, 'Read again').at(1);
+    await tester.ensureVisible(again);
+    await tester.tap(again);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('S1 was read with the pen turned'), findsNothing);
+    expect(tester.widget<TechButton>(save).onPressed, isNotNull);
   });
 
   testWidgets('the caliper values saved last time come back', (tester) async {

@@ -35,8 +35,16 @@ class ToolReading {
 
   /// The TCP in the flange frame (x, y, z mm, rx, ry, rz deg), worked out by the agent from the TCP and flange poses.
   final List<double>? toolOffset;
+
+  /// The flange pose now (x, y, z mm, rx, ry, rz deg in the base frame): one point of the "measure the TCP" dialog.
+  final List<double>? flangePose;
   const ToolReading(
-      {required this.activeToolId, required this.flangeToTcpMm, required this.orientationDeg, this.toleranceMm = 1.0, this.toolOffset});
+      {required this.activeToolId,
+      required this.flangeToTcpMm,
+      required this.orientationDeg,
+      this.toleranceMm = 1.0,
+      this.toolOffset,
+      this.flangePose});
 
   factory ToolReading.fromJson(Map<String, dynamic> j) {
     final r = j['robot'] as Map<String, dynamic>;
@@ -47,8 +55,84 @@ class ToolReading {
       orientationDeg: pose.length >= 6 ? pose.sublist(3, 6) : const [],
       toleranceMm: (j['tolerance_mm'] as num?)?.toDouble() ?? 1.0,
       toolOffset: _six(r['tool_offset_mm_deg']),
+      flangePose: _six(r['flange_pose']),
     );
   }
+}
+
+/// One check of the TCP solve (`POST /api/robot/tcp-solve`).
+class TcpCheck {
+  final String name;
+  final bool ok;
+  final Object? value;
+  final String limit;
+  const TcpCheck(this.name, this.ok, this.value, this.limit);
+}
+
+/// The pen tip worked out from flange poses held on one fixed point (agent `tcp-solve`, pure computation, owner 2026-12-08).
+class TcpSolve {
+  final List<double> tcpMm;
+  final double lengthMm;
+  final double rmsMm;
+  final double maxMm;
+  final List<double> residualsMm;
+  final double tiltSpreadDeg;
+  final double maxTiltDeg;
+  final List<TcpCheck> checks;
+  final bool ok;
+  final Map<String, dynamic> raw;
+  const TcpSolve(
+      {required this.tcpMm,
+      required this.lengthMm,
+      required this.rmsMm,
+      required this.maxMm,
+      required this.residualsMm,
+      required this.tiltSpreadDeg,
+      required this.maxTiltDeg,
+      required this.checks,
+      required this.ok,
+      required this.raw});
+
+  factory TcpSolve.fromJson(Map<String, dynamic> j) {
+    List<double> l(Object? o) => [for (final v in (o as List<dynamic>? ?? const [])) (v as num).toDouble()];
+    return TcpSolve(
+      tcpMm: l(j['tcp_mm']),
+      lengthMm: (j['tcp_length_mm'] as num).toDouble(),
+      rmsMm: (j['rms_mm'] as num).toDouble(),
+      maxMm: (j['max_mm'] as num).toDouble(),
+      residualsMm: l(j['residuals_mm']),
+      tiltSpreadDeg: (j['tilt_spread_deg'] as num).toDouble(),
+      maxTiltDeg: (j['max_tilt_deg'] as num).toDouble(),
+      checks: [
+        for (final c in (j['checks'] as List<dynamic>? ?? const []))
+          TcpCheck((c as Map)['name'] as String, c['ok'] == true, c['value'], '${c['limit']}')
+      ],
+      ok: j['ok'] == true,
+      raw: j,
+    );
+  }
+}
+
+/// One backup the agent kept before writing a tool slot (`GET /api/robot/tcp-history`).
+class TcpHistoryEntry {
+  final String entry;
+  final String? at;
+  final String? kind;
+  final int? slot;
+  final int? loadNum;
+  final List<double>? before;
+  final List<double>? written;
+  const TcpHistoryEntry({required this.entry, this.at, this.kind, this.slot, this.loadNum, this.before, this.written});
+
+  factory TcpHistoryEntry.fromJson(Map<String, dynamic> j) => TcpHistoryEntry(
+        entry: j['entry'] as String,
+        at: j['at'] as String?,
+        kind: j['kind'] as String?,
+        slot: (j['slot'] as num?)?.toInt(),
+        loadNum: (j['load_num'] as num?)?.toInt(),
+        before: _six(j['before']),
+        written: _six(j['written']),
+      );
 }
 
 File _file(String dir) => File('$dir${Platform.pathSeparator}agent.json');

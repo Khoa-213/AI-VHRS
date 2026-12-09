@@ -100,12 +100,27 @@ class _AgentPanelState extends ConsumerState<AgentPanel> {
           if (cmd.status == CommandStatus.done) {
             final info = (cmd.result?['info'] as Map?) ?? const {};
             final tcp = cmd.result?['tcp_mm'];
-            put(3, CheckState.ok, [
+            final detail = [
               if (info['model'] != null) '${info['model']}',
               if (info['controller_version'] != null) 'controller ${info['controller_version']}',
               if (info['sdk_version'] != null) '${info['sdk_version']}',
               if (tcp != null) 'TCP $tcp mm',
-            ].join(' · '));
+            ].join(' · ');
+            // It answered, but PREFLIGHT also needs no controller error and no E-Stop (the agent's heartbeat): say so here
+            // instead of a green tick that the job's PREFLIGHT then contradicts with ROBOT_NOT_READY.
+            if (cmd.result?['healthy'] == false) {
+              // What the controller reported (error main/sub code, E-Stop), after the translated what-to-do (power cycle included).
+              final h = (cmd.result?['health'] as Map?) ?? const {};
+              final errs = h['controller_errors'];
+              final codes = [
+                if (errs is List && errs.length == 2 && (errs[0] != 0 || errs[1] != 0)) 'controller error ${errs[0]}/${errs[1]}',
+                if (h['estop'] == 1) 'E-Stop',
+              ].join(' · ');
+              put(3, CheckState.warning,
+                  '$detail\n${codes.isEmpty ? '' : '[$codes] '}${ref.read(tProvider)('dk.agent.chk.notReady')}');
+            } else {
+              put(3, CheckState.ok, detail);
+            }
           } else if (cmd.errorCode == 'ROBOT_CONFIG_MISMATCH') {
             // The robot answered: the network is fine, the setup on the robot or in agent.json differs (tool slot, work object...).
             put(3, CheckState.failed, '${ref.read(tProvider)('dk.agent.chk.config')} ${cmd.errorMessage ?? ''}');
@@ -205,6 +220,7 @@ class _CheckList extends StatelessWidget {
                     child: switch (s.state) {
                       CheckState.running => const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                       CheckState.ok => const Icon(Icons.check_circle, size: 18, color: AppColors.success),
+                      CheckState.warning => const Icon(Icons.error, size: 18, color: AppColors.warning),
                       CheckState.failed => const Icon(Icons.cancel, size: 18, color: AppColors.error),
                       CheckState.skipped => const Icon(Icons.remove_circle_outline, size: 18, color: AppColors.info),
                       CheckState.waiting => const Icon(Icons.radio_button_unchecked, size: 18, color: AppColors.info),
