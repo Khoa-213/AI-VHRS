@@ -98,6 +98,13 @@ RIDGE_SHARE = 0.3         # and ink is kept where the curvature across the strok
 SMALL_CHAR_PX = 45.0      # with a transcript: writing whose characters take less than this (square root of the ink box's area
 CHARS_MIN = 20            # per character, in working pixels; at least this many characters read) gets the split. The 870 px
                           # letter: 34; a full A5 page of 20 lines from a phone, reduced to 2,000 px: about 60
+CRAMPED_PENS = 20.0       # ... and so does writing with a THICK pen: fewer than this many pen widths of stroke per character
+                          # read (ink area / characters / pen width squared). The bowls of o / a / e are then about as wide
+                          # as the pen and close when binarised, on a photo of any size. A lined notebook page in a
+                          # felt pen: 15.9 (its characters take 78 px, so SMALL_CHAR_PX did not see it); the 870 px
+                          # letter 8; a page read at 24.5 and two with large writing (42, 152) stay as they were
+RIDGE_SIGMA_THICK = 0.28  # the ridge smoothing for that case: at 0.18 a thick stroke has a flat top and comes out as two
+                          # ridges (doubled strokes); 0.40 merges the bowls again
 MARKS_CHECK = False       # accents check, OFF: on six clean synthetic lines with every accent drawn, only 30-65 % of the
                           # transcript's accents come out as marks of their own (a horn, a bar and stacked accents join their
                           # letter), so a fixed share fires on good pages too. The two counts are recorded per page
@@ -490,7 +497,7 @@ def _fine_factor(pen: float, area: int, pen_px: float = FINE_PEN_PX) -> float:
     return f if f >= FINE_MIN else 1.0
 
 
-def _ridges(big_gray: np.ndarray, pen: float, ink: np.ndarray) -> np.ndarray:
+def _ridges(big_gray: np.ndarray, pen: float, ink: np.ndarray, sigma_pen: float = RIDGE_SIGMA_PEN) -> np.ndarray:
     """Where the enlarged grey copy is a dark RIDGE: the largest curvature of the smoothed, flattened image (largest
     eigenvalue of its Hessian) is high along the middle of a pen line and low or negative on its flanks and in the light
     slit between two lines. One threshold for the sheet takes the slit between the humps of an m, greyed by a small or
@@ -499,7 +506,7 @@ def _ridges(big_gray: np.ndarray, pen: float, ink: np.ndarray) -> np.ndarray:
     k = max(15, (min(big_gray.shape) // 30) | 1)
     background = cv2.morphologyEx(big_gray, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     flat = cv2.divide(big_gray, np.maximum(background, 1), scale=255).astype(np.float32)
-    smooth = cv2.GaussianBlur(flat, (0, 0), max(1.0, RIDGE_SIGMA_PEN * pen))
+    smooth = cv2.GaussianBlur(flat, (0, 0), max(1.0, sigma_pen * pen))
     xx = cv2.Sobel(smooth, cv2.CV_32F, 2, 0, ksize=3)
     yy = cv2.Sobel(smooth, cv2.CV_32F, 0, 2, ksize=3)
     xy = cv2.Sobel(smooth, cv2.CV_32F, 1, 1, ksize=3)
@@ -517,7 +524,8 @@ def _ridges(big_gray: np.ndarray, pen: float, ink: np.ndarray) -> np.ndarray:
 
 
 def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | None = None,
-              split: bool = False, pen: float = 0.0, faint_alpha: float | None = None) -> np.ndarray:
+              split: bool = False, pen: float = 0.0, faint_alpha: float | None = None,
+              ridge_sigma: float = RIDGE_SIGMA_PEN) -> np.ndarray:
     """The cleaned `ink` redrawn `f` times larger: the enlarged grey sheet binarised like the page was (v1's flattening
     and two thresholds), kept within one (original) pixel of the cleaned ink and off the pixels the noise stages removed. A cleaned piece the enlarged copy does not see at all is kept as it
     was, enlarged."""
@@ -534,7 +542,7 @@ def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | N
         k = 2 * int(round(FINE_CLOSE * f)) + 1
         out = cv2.morphologyEx(out, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     if split:
-        out &= _ridges(big_gray, pen * f, out)              # after the closing, which would fill the slits again
+        out &= _ridges(big_gray, pen * f, out, ridge_sigma)              # after the closing, which would fill the slits again
     big = cv2.resize(ink, size, interpolation=cv2.INTER_NEAREST)
     n, comp = cv2.connectedComponents(big, connectivity=8)
     seen = np.zeros(n, bool)
@@ -821,11 +829,16 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
     char_px = round(float(np.sqrt(bw * bh / n_chars)) / max(sc, 1.0), 1) if n_chars >= CHARS_MIN else None
     split = GAP_SPLIT == "on" or (GAP_SPLIT == "auto" and advice is not None
                                   and (advice.blurred or (char_px is not None and char_px < SMALL_CHAR_PX)))
+    # a thick pen on writing of any size (see CRAMPED_PENS): the same split, with the smoothing a thick stroke needs
+    pens_per_char = round(float(np.count_nonzero(ink)) / n_chars / pen_now ** 2, 1) if n_chars >= CHARS_MIN else None
+    cramped = (not split and GAP_SPLIT == "auto" and enlarged_by is None
+               and pens_per_char is not None and pens_per_char < CRAMPED_PENS)
     if split and enlarged_by is None and UPSCALE_MAX > 1 and sc == 1.0 and max(h, w) * UPSCALE_MAX <= UPSCALE_SIDE_PX:
         # small writing on a small photo: the whole recovery again on the photo enlarged (see UPSCALE_MAX)
         return _recover_page(data, paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box,
                              margin_mm=margin_mm, advice=advice, faint_alpha=faint_alpha, upscale=UPSCALE_MAX,
                              enlarge=enlarge)
+    split = split or cramped
     fine = _fine_factor(pen_now, (bx1 - bx0) * (by1 - by0), RIDGE_PEN_PX if split else FINE_PEN_PX)
     split = split and fine > 1
     if fine > 1:
@@ -836,7 +849,8 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         # binarised, and its skeleton is a staircase. The cleaned ink stays the judge of WHERE ink is; its shape is taken
         # from an enlarged copy of the sheet
         box = (slice(by0, by1), slice(bx0, bx1))
-        strokes_px, comp_of, width_px = _trace(_fine_ink(ink[box], gray[box], fine, noise[box], split, pen_now, faint_alpha))
+        strokes_px, comp_of, width_px = _trace(_fine_ink(ink[box], gray[box], fine, noise[box], split, pen_now, faint_alpha,
+                                                          RIDGE_SIGMA_THICK if cramped else RIDGE_SIGMA_PEN))
         strokes_px = [(np.asarray(p, float) + 0.5) / fine - 0.5 + (bx0, by0) for p in strokes_px]       # pixel centres
         width_px /= fine
     else:
@@ -900,7 +914,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
     geometry = {"scale": geo_scale, "homography": homography, "size": (w, h), "deskew_deg": angle, "mm_per_px": s,
                 "offset_mm": (ox, oy), "placement": placement, "marks": marks,
                 "branches": {"ink_by_colour": by_colour, "gap_split": bool(split), "ruling": bool(RULING and not plain),
-                             "faint_alpha": faint_alpha, "char_px": char_px, "enlarged": enlarged_by, "mark_cuts": mark_cuts},
+                             "faint_alpha": faint_alpha, "char_px": char_px, "pens_per_char": pens_per_char, "thick_pen": cramped, "enlarged": enlarged_by, "mark_cuts": mark_cuts},
                 "noise_removed": noise_summary(removed, s, (ox, oy)),
                 "paper": None if found is None else {"method": found.method, "pieces": found.pieces,
                                                      "share": round(found.share, 3)}}

@@ -74,7 +74,7 @@ def test_advice_chooses_the_branches_and_is_recorded():
     data = _jpeg(img)
     _, _, plain = r2.recover_page(data, paper_size="A5")
     assert plain["branches"] == {"ink_by_colour": False, "gap_split": False, "ruling": True, "faint_alpha": None,
-                                 "char_px": None, "enlarged": None, "mark_cuts": 0}
+                                 "char_px": None, "pens_per_char": None, "thick_pen": False, "enlarged": None, "mark_cuts": 0}
     assert "advice" not in plain
     advice = Advice(paper_style="white", blur_level="compressed_blur", has_ruled_lines=False, transcript="Mẹ gửi con")
     page, stats, geo = r2.recover_page(data, paper_size="A5", advice=advice)
