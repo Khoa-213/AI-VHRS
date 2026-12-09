@@ -81,8 +81,8 @@ def parse(text: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def check(jpeg: bytes, readers: list[Any], prompt: str) -> Check:
-    reading = htr.read_page(jpeg, readers, prompt)
+def check(jpeg: bytes, readers: list[Any], prompt: str, *, feature: str = "photo_check") -> Check:
+    reading = htr.read_page(jpeg, readers, prompt, feature=feature)
     t = reading.transcript
     if t is None:
         return Check("NOT_READ", attempts=reading.attempts)

@@ -58,7 +58,9 @@ def test_every_setting_says_what_it_is_so_the_admin_screen_can_edit_it(client):
     admin, _ = _user(client, "ADMIN")
     s = _settings(client, admin)
     assert set(s) == set(SPECS) and not any(k.startswith("runtime.") for k in s)
-    assert {v["type"] for v in s.values()} == {"int", "bool", "choice", "order_types", "fees"}
+    # "date" since 2026-12-09: ai_budget_since, a day as YYYY-MM-DD
+    assert {v["type"] for v in s.values()} == {"int", "bool", "choice", "order_types", "fees", "date"}
+    assert s["ai_budget_since"]["type"] == "date" and SPECS["ai_budget_since"].check(s["ai_budget_since"]["value"])
     for key, item in s.items():
         check = SPECS[key].check
         if item["type"] == "int":

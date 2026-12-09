@@ -264,6 +264,26 @@ def _no_real_provider_credentials(monkeypatch):
     monkeypatch.setattr(notification_api, "HEARTBEAT_S", 0.2)
 
 
+@pytest.fixture(autouse=True)
+def _wide_ai_limits(request, monkeypatch):
+    """The AI caps are small on purpose since 2026-12-09 (20 messages a customer, 300 model calls and 50 photos a day, a
+    30 USD budget): the suite makes more scripted "calls" than that in one day, and on the shared database real spending
+    could close the AI under a test. So every test runs with wide caps and no cost limit, unless it is marked
+    `real_ai_limits` or sets its own (tests/test_ai_usage.py)."""
+    if request.node.get_closest_marker("real_ai_limits"):
+        yield
+        return
+    from app.services import htr_hints, photo_ai, quality_ai
+    from app.services.ai import assistant, usage
+    monkeypatch.setitem(assistant.SETTINGS_DEFAULTS, "ai_daily_messages_per_customer", 100)
+    monkeypatch.setitem(assistant.SETTINGS_DEFAULTS, "ai_daily_model_calls", 1_000_000)
+    for defaults in (htr_hints.SETTINGS_DEFAULTS, photo_ai.DEFAULTS, quality_ai.DEFAULTS):
+        monkeypatch.setitem(defaults, "htr_daily_pages", 1_000_000)
+    monkeypatch.setitem(usage.DEFAULTS, "ai_budget_usd_total", 0)
+    monkeypatch.setitem(usage.DEFAULTS, "ai_daily_cost_cap_cents", 0)
+    yield
+
+
 @pytest.fixture(scope="session")
 def client():
     with TestClient(app) as c:
