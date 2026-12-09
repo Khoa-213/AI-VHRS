@@ -34,7 +34,9 @@ R4:
 from __future__ import annotations
 
 import threading
-from typing import Any
+from typing import Any, Callable
+
+import os
 
 import cv2
 import numpy as np
@@ -46,7 +48,9 @@ from app.services.stroke_ai import folds as folds_mod
 from app.services.stroke_ai import paper as paper_mod
 from app.services.stroke_ai import recovery as v1
 from app.services.stroke_ai import ruling as ruling_mod
+from app.services.stroke_ai import skeleton_trace
 from app.services.stroke_ai.regions import RegionDraft, label_for
+from app.services.stroke_ai.vlm_advisor import Advice
 from app.services.stroke_ai.trajectory import sheet_mm, Page, Stroke
 
 QUAD_INSET = 0.02         # a four-cornered sheet: its rectangle pulled in by this share of the short side (edge shadow)
@@ -57,13 +61,59 @@ RULING = True             # S4 on (switch off to measure R1 alone)
 SMOOTH_WINDOW = 3         # S8: polish of the traced paths. v1's (window 5, Douglas-Peucker 0.7 px) pulled the path off
 SIMPLIFY_EPS = 0.4        # the stroke's centre: F1 +4 points, fewer sharp turns, 40 % more points (R3 report)
 MAX_SIDE_PX = 2000        # S8: working resolution (v1: 1,600); 1,600 -> 2,000 gave F1 +2.3 on the benchmark
+UPSCALE_MAX = 2.0         # small writing (the advisor's verdict, as for the ridges) on a small photo is recovered a
+UPSCALE_SIDE_PX = 2600    # second time ENLARGED (bicubic, this much, when the result is no longer than this): every step
+                          # then has room between two strokes, not only the tracing (2026-12-09: the 870 px letter,
+                          # ink left without a stroke 3.5 % -> 2.7 %, "Chinh", "trận", "người" readable). Not for every
+                          # photo: enlarged, noisy photos of the bench doubled their strokes (615 -> 1,343)
 FINE_PEN_PX = 7.0         # S8b: thin writing is traced on a copy enlarged until the pen line is about this wide,
 FINE_MAX = 3.0            # at most this many times,
 FINE_MAX_PIXELS = 8_000_000   # and to no more pixels than this (the copy covers only the box around the ink);
                           # below FINE_MIN the copy is not worth it
 FINE_MIN = 1.25
 FINE_CLOSE = 0.5          # (1.0 closed the small bowls again, test) gaps up to about one original pixel across a stroke are closed on the enlarged copy
+DOT_MM = 0.25             # 2026-12-09: the shortest mark put on the page (a dot); the Staff editor's minimum is 0.2 mm
+TRACER = "v2"             # 2026-12-09: skeleton_trace.py ("v1" = recovery.trace, the tracer before)
 FOLDS = True              # S5 on (switch off to measure without it)
+MARK_NECK = True          # S8c: an accent touching its letter is cut free where the traced path crosses a stretch of ink
+MARK_NECK_DARK = 0.6      # lighter than this share of the path's own darkness,
+MARK_NECK_PEN = 1.5       # no longer than this many pen widths,
+MARK_LEN_PEN = 7.0        # when the piece cut off is no longer than this many pen widths and lies above the cut
+TEXTURE_GROW = 2.5        # ... and thin ink this many spreads under the paper is kept where it continues such a piece
+TEXTURE_CORE = 7.0        # ... and a piece kept by that cut must reach this many spreads under the paper somewhere
+TEXTURE_K = 4.0           # the ink threshold stays at least this many spreads of the paper's texture under the paper
+TEXTURE_NEAR = 2.0        # ... applied only when Otsu's cut is within this many spreads of the paper (inside its hump)
+GAP_SPLIT = "auto"        # 2026-12-09: strokes that a small photo merged are told apart on the enlarged copy by the RIDGES
+                          # of the grey image (`_ridges`), not by one threshold ("auto": when the advisor says the photo is
+                          # small / compressed or its transcript shows small writing; "on" / "off")
+RIDGE_PEN_PX = 12.0       # with the split the copy is enlarged until the pen line is about this wide (FINE_PEN_PX otherwise),
+RIDGE_SIGMA_PEN = 0.18    # the grey is smoothed over this many pen widths before its curvature is taken,
+RIDGE_CORE = 1.0          # ... or ink at least this share as dark as the ridges' median: where two strokes meet. On the
+                          # letter 1,166 -> 1,112 strokes; 0.8 and a second, lower ridge threshold (0.08-0.25, tried the
+                          # same day) joined more but merged the humps of m again
+RIDGE_SHARE = 0.3         # and ink is kept where the curvature across the stroke is at least this share of the pen's own
+                          # (90th percentile over the ink). On the owner's 870 px letter: 0.4 / 0.3 still merged the humps
+                          # of m, 0.25 / 0.5 broke strokes, 0.18 / 0.3 reads like the photo. A white top-hat of the slits
+                          # (the first try) opened fewer of them.
+SMALL_CHAR_PX = 45.0      # with a transcript: writing whose characters take less than this (square root of the ink box's area
+CHARS_MIN = 20            # per character, in working pixels; at least this many characters read) gets the split. The 870 px
+                          # letter: 34; a full A5 page of 20 lines from a phone, reduced to 2,000 px: about 60
+MARKS_CHECK = False       # accents check, OFF: on six clean synthetic lines with every accent drawn, only 30-65 % of the
+                          # transcript's accents come out as marks of their own (a horn, a bar and stacked accents join their
+                          # letter), so a fixed share fires on good pages too. The two counts are recorded per page
+                          # (`advice.expected_marks`, `marks`) to calibrate it on real photos once the advisor is connected.
+MARKS_MIN = 10            # when on: only when the advisor's transcript holds at least this many accent marks,
+MARKS_SHARE = 0.65        # and fewer than this share of them came out as marks of their own;
+MARKS_FAINT_ALPHA = 0.65  # then once more with the faint-ink threshold this close to the paper (0.5 otherwise),
+MARKS_MAX_GROWTH = 1.3    # kept when more marks came out and the strokes did not grow past this (noise let in)
+COLOUR_INK = "auto"       # 2026-12-09: ink told from crease shadows by its colour ("auto": on strongly coloured paper, or
+                          # when the advisor says the paper is coloured, aged or crumpled; "off": grey only, as before)
+COLOUR_PAPER = 0.15       # "auto" without an advisor: the paper's chromaticity is at least this far from neutral
+COLOUR_SHADE_MIN = 0.03   # paper at least this coloured: a shift towards MORE colour is shade, not ink
+COLOUR_DARK = 0.12        # "dark" for the colour test: this share darker than the paper around it
+COLOUR_INK_MIN = 0.03     # the darkest colour shift (99.5th percentile of the dark pixels) under this: grey is kept (black on white)
+COLOUR_BELIEF = (0.014, 0.026)   # chromaticity shift from "shade" to "ink" (red sheet: creases 0.004, p90 0.010; pen 0.027;
+                                 # 0.010-0.020 left 711 strokes on it, this 435)
 EDGE_AGAIN = True         # S1's band rule again after S4 / S5 (outline joined to the writing only by ruling)
 RIM_MAX_PENS = 2.5        # rim pieces thicker than this many pen widths are the table seen through a tear gap
 RIM_PAPER_TOL = 0.12      # rim ink counts only where the surroundings are not darker than the paper by more than this
@@ -91,8 +141,9 @@ GAP_ELONGATED = 4.0       # ... and long and narrow: length at least this many t
                           # blot is not)
 
 
-def _sheet_ink(gray: np.ndarray, mask: np.ndarray, band: np.ndarray,
-               grow: bool = True) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+def _sheet_ink(gray: np.ndarray, mask: np.ndarray, band: np.ndarray, grow: bool = True,
+               faint_alpha: float | None = None,
+               bgr: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
     """Ink of the sheet, the grey image the rest of recovery measures darkness on, and the RIM candidates.
 
     1. Seeds: v1's binarisation of the image with everything outside the sheet painted in the paper's grey, so the
@@ -109,7 +160,42 @@ def _sheet_ink(gray: np.ndarray, mask: np.ndarray, band: np.ndarray,
     paper_grey = int(np.median(gray[mask > 0])) if (mask > 0).any() else 255
     filled = gray.copy()
     filled[mask == 0] = paper_grey
-    seeds = v1._binarise(filled)
+    cap = None
+    if TEXTURE_K and (mask > 0).any():
+        # little writing on a mottled sheet (kraft paper, 2026-12-09): the sheet's histogram is one hump, and Otsu cuts
+        # it through the paper's own texture (3,368 "strokes"). Then the cut may not come closer to the paper than TEXTURE_K
+        # times the texture's spread (robust: median absolute deviation)
+        flat = v1._flatten(filled)[mask > 0].astype(np.float32)
+        med = float(np.median(flat))
+        spread = 1.4826 * float(np.median(np.abs(flat - med)))
+        otsu = cv2.threshold(v1._flatten(filled), 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[0]
+        if otsu > med - TEXTURE_NEAR * max(spread, 1.0):    # only then: a sheet with enough writing has its cut far below
+            cap = med - TEXTURE_K * max(spread, 1.0)
+    seeds = v1._binarise(filled, faint_alpha, cap)
+    if cap is not None and TEXTURE_CORE:
+        # the cut that keeps the thin lead-in strokes also keeps the darkest mottles; a pen line has a dark core
+        # somewhere along it, a mottle has none: pieces without a pixel TEXTURE_CORE spreads under the paper go
+        core = (v1._flatten(filled) <= med - TEXTURE_CORE * max(spread, 1.0)) & (seeds > 0)
+        n, lab = cv2.connectedComponents(seeds, connectivity=8)
+        has = np.zeros(n, bool)
+        has[np.unique(lab[core])] = True
+        has[0] = False
+        seeds = (has[lab] * 255).astype(np.uint8)
+        if TEXTURE_GROW and seeds.any():
+            # hairlines (the lead-in of a capital, the thin up-stroke closing a g) are lighter than that cut. They are
+            # let in where they CONTINUE ink already found: lighter ink (TEXTURE_GROW spreads under the paper), thin
+            # like a pen line (what an opening the size of the pen removes), in one piece with a seed
+            flat_all = v1._flatten(filled)
+            low = ((flat_all <= med - TEXTURE_GROW * max(spread, 1.0)) & (mask > 0)).astype(np.uint8) * 255
+            pen = ruling_mod._pen_px(seeds)
+            r = max(1, int(round(pen)))
+            fat = cv2.morphologyEx(low, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+            thin = low & ~cv2.dilate(fat & ~seeds, np.ones((3, 3), np.uint8))
+            n, lab = cv2.connectedComponents(thin | seeds, connectivity=8)
+            has = np.zeros(n, bool)
+            has[np.unique(lab[seeds > 0])] = True
+            has[0] = False
+            seeds = (has[lab] * 255).astype(np.uint8)
     n, lab = cv2.connectedComponents(seeds, connectivity=8)
     good = np.zeros(n, bool)
     good[np.unique(lab[(seeds > 0) & (mask > 0) & (band == 0)])] = True
@@ -128,6 +214,12 @@ def _sheet_ink(gray: np.ndarray, mask: np.ndarray, band: np.ndarray,
     k = max(15, (min(h, w) // 30) | 1)
     background = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     paperlike = background.astype(np.int16) >= (1 - RIM_PAPER_TOL) * paper_grey
+    if bgr is not None and paper_mod.SAME_SHEET_AB and (mask > 0).any():
+        # ... and have the sheet's colour: a bright cutting mat with a printed grid beside a kraft letter is as light as
+        # the paper, and its grid came back as strokes (2026-12-09)
+        lab_ = cv2.cvtColor(cv2.GaussianBlur(bgr, (0, 0), 3), cv2.COLOR_BGR2LAB).astype(np.float32)
+        sheet = np.median(lab_[mask > 0][:, 1:], axis=0)
+        paperlike &= np.linalg.norm(lab_[..., 1:] - sheet, axis=2) <= paper_mod.SAME_SHEET_AB
     rim = ((v1._flatten(real) < t) & (wide > 0) & (mask == 0) & paperlike).astype(np.uint8) * 255
     if RIM_MAX_PENS:
         # a gap between torn pieces shows the table: the whole gap binarises as one thick piece, a letter is pen-thin
@@ -211,6 +303,58 @@ def _anchored(ink: np.ndarray, anchor: np.ndarray) -> np.ndarray:
     good[np.unique(lab[(ink > 0) & (anchor > 0)])] = True
     good[0] = False
     return (good[lab] * 255).astype(np.uint8)
+
+
+def _chromaticity(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(r, g) shares of the light: a shadow darkens the three channels alike and leaves them (nearly) where they were."""
+    f = cv2.GaussianBlur(bgr, (3, 3), 0).astype(np.float32) + 1.0
+    total = f.sum(axis=2)
+    return f[..., 2] / total, f[..., 1] / total
+
+
+def paper_chroma(bgr: np.ndarray, mask: np.ndarray | None = None) -> float:
+    """How coloured the paper is: distance of its median chromaticity from neutral (white 0, tan ~0.08, red ~0.3)."""
+    r, g = _chromaticity(bgr)
+    m = mask > 0 if mask is not None and (mask > 0).any() else np.ones(r.shape, bool)
+    return float(np.hypot(np.median(r[m]) - 1 / 3, np.median(g[m]) - 1 / 3))
+
+
+def _colour_grey(bgr: np.ndarray, gray: np.ndarray, mask: np.ndarray) -> np.ndarray | None:
+    """Grey image in which only what changes the paper's COLOUR stays dark (2026-12-09, a crumpled red sheet: every
+    crease shadow was as dark as the pen and 1,463 strokes came out for three lines).
+
+    A crease only dims the light: the paper under it keeps its chromaticity. Ink changes it. So each pixel's darkness
+    against the local paper level (grey closing, as `_flatten`) is kept in proportion to how far its chromaticity is from
+    the local paper's (`COLOUR_BELIEF`). The stroke's SHAPE still comes from
+    the grey (sharp); the colour, which a JPEG stores at half the resolution, only says whether to believe it (it is
+    spread by a pen width first). None when the ink is not told apart by colour (black on white): grey stays."""
+    h, w = gray.shape
+    inside = mask > 0
+    if not inside.any():
+        return None
+    r, g = _chromaticity(bgr)
+    k = max(15, (min(h, w) // 30) | 1)
+    k8 = min(k, 255) | 1
+    pr = cv2.medianBlur(np.clip(r * 255, 0, 255).astype(np.uint8), k8).astype(np.float32) / 255
+    pg = cv2.medianBlur(np.clip(g * 255, 0, 255).astype(np.uint8), k8).astype(np.float32) / 255
+    dr, dg = r - pr, g - pg                                 # (averaging it over 1.5 px broke the thin strokes: not done)
+    # a shadow on coloured paper is MORE saturated than the paper around it (measured on the red sheet: red share +0.03 in
+    # the creases, while the pen moved it towards blue): the part of the shift that points away from neutral is not ink
+    ur, ug = pr - 1 / 3, pg - 1 / 3
+    norm = np.hypot(ur, ug)
+    tinted = norm > COLOUR_SHADE_MIN
+    ur, ug = ur / np.maximum(norm, 1e-6), ug / np.maximum(norm, 1e-6)
+    out = np.where(tinted, np.clip(dr * ur + dg * ug, 0, None), 0.0)
+    dist = np.hypot(dr - out * ur, dg - out * ug)
+    background = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    dark = np.clip(background.astype(np.float32) - gray, 0, None)
+    shaded = inside & (dark > COLOUR_DARK * np.maximum(background, 1))
+    if not shaded.any() or float(np.percentile(dist[shaded], 99.5)) < COLOUR_INK_MIN:
+        return None                                         # nothing dark changes the colour: grey is all there is
+    lo, hi = COLOUR_BELIEF
+    belief = np.clip((dist - lo) / (hi - lo), 0.0, 1.0).astype(np.float32)
+    belief = cv2.dilate(belief, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    return np.clip(background - dark * belief, 0, 255).astype(np.uint8)
 
 
 def _off_colour(ink: np.ndarray, bgr: np.ndarray) -> np.ndarray:
@@ -340,13 +484,40 @@ def _gaps(ink: np.ndarray, flat: np.ndarray, pen: float) -> np.ndarray:
     return ink & zone
 
 
-def _fine_factor(pen: float, area: int) -> float:
+def _fine_factor(pen: float, area: int, pen_px: float = FINE_PEN_PX) -> float:
     """How much to enlarge the box around the ink (`area` pixels) for tracing."""
-    f = min(FINE_MAX, FINE_PEN_PX / max(pen, 1.0), (FINE_MAX_PIXELS / max(area, 1)) ** 0.5)
+    f = min(FINE_MAX, pen_px / max(pen, 1.0), (FINE_MAX_PIXELS / max(area, 1)) ** 0.5)
     return f if f >= FINE_MIN else 1.0
 
 
-def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | None = None) -> np.ndarray:
+def _ridges(big_gray: np.ndarray, pen: float, ink: np.ndarray) -> np.ndarray:
+    """Where the enlarged grey copy is a dark RIDGE: the largest curvature of the smoothed, flattened image (largest
+    eigenvalue of its Hessian) is high along the middle of a pen line and low or negative on its flanks and in the light
+    slit between two lines. One threshold for the sheet takes the slit between the humps of an m, greyed by a small or
+    compressed photo, for ink; the curvature still has two crests there. The mask is narrower than the ink (its middle),
+    which is all the tracer needs."""
+    k = max(15, (min(big_gray.shape) // 30) | 1)
+    background = cv2.morphologyEx(big_gray, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    flat = cv2.divide(big_gray, np.maximum(background, 1), scale=255).astype(np.float32)
+    smooth = cv2.GaussianBlur(flat, (0, 0), max(1.0, RIDGE_SIGMA_PEN * pen))
+    xx = cv2.Sobel(smooth, cv2.CV_32F, 2, 0, ksize=3)
+    yy = cv2.Sobel(smooth, cv2.CV_32F, 0, 2, ksize=3)
+    xy = cv2.Sobel(smooth, cv2.CV_32F, 1, 1, ksize=3)
+    crest = (xx + yy) / 2 + np.sqrt(((xx - yy) / 2) ** 2 + xy ** 2)
+    if not (ink > 0).any():
+        return np.zeros(big_gray.shape, np.uint8)
+    ref = max(float(np.percentile(crest[ink > 0], 90)), 1e-6)
+    strong = crest > RIDGE_SHARE * ref
+    if RIDGE_CORE and strong.any():
+        # where two strokes meet (the arch of an h leaving its stem) the image is a saddle, not a ridge, and the letter
+        # was cut there; but that spot is the darkest ink there is, darker than any greyed slit
+        dark = 255.0 - flat
+        strong |= (ink > 0) & (dark >= RIDGE_CORE * float(np.median(dark[strong & (ink > 0)])))
+    return (strong * 255).astype(np.uint8)
+
+
+def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | None = None,
+              split: bool = False, pen: float = 0.0, faint_alpha: float | None = None) -> np.ndarray:
     """The cleaned `ink` redrawn `f` times larger: the enlarged grey sheet binarised like the page was (v1's flattening
     and two thresholds), kept within one (original) pixel of the cleaned ink and off the pixels the noise stages removed. A cleaned piece the enlarged copy does not see at all is kept as it
     was, enlarged."""
@@ -356,17 +527,127 @@ def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | N
     if noise is not None:
         near &= ~noise                                      # what the stages took out next to a letter stays out
     near = cv2.resize(near, size, interpolation=cv2.INTER_NEAREST)
-    out = v1._binarise(cv2.resize(gray, size, interpolation=cv2.INTER_CUBIC)) & near
+    big_gray = cv2.resize(gray, size, interpolation=cv2.INTER_CUBIC)
+    out = v1._binarise(big_gray, faint_alpha) & near
     if FINE_CLOSE:
         # a stroke crossing a removed line: the line's pixels stay out, which leaves a hairline gap across the stroke
         k = 2 * int(round(FINE_CLOSE * f)) + 1
         out = cv2.morphologyEx(out, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    if split:
+        out &= _ridges(big_gray, pen * f, out)              # after the closing, which would fill the slits again
     big = cv2.resize(ink, size, interpolation=cv2.INTER_NEAREST)
     n, comp = cv2.connectedComponents(big, connectivity=8)
     seen = np.zeros(n, bool)
     seen[np.unique(comp[out > 0])] = True
     seen[0] = True
     return out | ((~seen[comp]) * 255).astype(np.uint8)
+
+
+def _free_marks(strokes: list[np.ndarray], comp_of: list[int], gray: np.ndarray,
+                pen: float) -> tuple[list[np.ndarray], list[int], int]:
+    """Accents written apart from their letter but TOUCHING it in the photo (the hat and tilde of "mỗi", the grave of
+    "người": Vietnamese stacks marks close over the letters, and a small photo blurs the gap shut) are traced as one
+    line with the letter. Where a traced path crosses such a touch the ink is lighter than the pen line on both sides
+    of it, for less than MARK_NECK_PEN pen widths: the path is cut there when the piece cut off is short (a mark, at
+    most MARK_LEN_PEN pen widths) and lies above the cut. A short stroke that only STARTS on the letter is pulled back
+    off it the same way. Ascenders (h, k, l, t) are as dark as the rest of their letter and are left alone; so are the
+    horns of ư / ơ where the writer joined them to the letter. Returns (strokes, comp_of, cuts made)."""
+    if not MARK_NECK or pen <= 0 or not strokes:
+        return strokes, comp_of, 0
+    dark = cv2.dilate(255 - v1._flatten(gray), np.ones((3, 3), np.uint8)).astype(np.float32)
+    h, w = dark.shape
+    step = 0.5
+    reach = max(2, int(round(MARK_NECK_PEN * pen / step)))
+    edge = max(2, int(round(0.75 * pen / step)))
+    out, out_comp, cuts, next_comp = [], [], 0, (max(comp_of) + 1 if comp_of else 1)
+    for p, comp in zip(strokes, comp_of):
+        p = np.asarray(p, float)
+        seg = np.linalg.norm(np.diff(p, axis=0), axis=1) if len(p) > 1 else np.zeros(0)
+        length = float(seg.sum())
+        if length < 3 * pen:
+            out.append(p), out_comp.append(comp)
+            continue
+        s_at = np.concatenate([[0.0], np.cumsum(seg)])
+        t = np.arange(0.0, length + 1e-9, step)
+        q = np.stack([np.interp(t, s_at, p[:, 0]), np.interp(t, s_at, p[:, 1])], 1)
+        d = dark[np.clip(np.round(q[:, 1]).astype(int), 0, h - 1), np.clip(np.round(q[:, 0]).astype(int), 0, w - 1)]
+        ref = float(np.median(d))
+        low = d < MARK_NECK_DARK * ref
+        n = len(d)
+        necks = []                                          # (index of the lightest point, first, last) of each light run
+        i = edge
+        while i < n - edge:
+            if not low[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < n - edge and low[j + 1]:
+                j += 1
+            if j - i + 1 <= reach:
+                necks.append((i + int(np.argmin(d[i:j + 1])), i, j))
+            i = j + 1
+        if short := length <= MARK_LEN_PEN * pen:
+            # a mark that starts on its letter: the light stretch at its LOWER end is the touch, not the mark
+            lo, hi = (0, n) if q[0, 1] >= q[-1, 1] else (n, 0)
+            run = 0
+            if lo == 0:
+                while run < min(n - 1, reach) and low[run]:
+                    run += 1
+                keep = q[run:] if 0 < run < n - 2 * edge else None
+            else:
+                while run < min(n - 1, reach) and low[n - 1 - run]:
+                    run += 1
+                keep = q[:n - run] if 0 < run < n - 2 * edge else None
+            if keep is not None and len(keep) >= 2:
+                out.append(v1._simplify(keep, SIMPLIFY_EPS)), out_comp.append(next_comp)
+                next_comp, cuts = next_comp + 1, cuts + 1
+                continue
+        if not necks or short:
+            out.append(p), out_comp.append(comp)
+            continue
+        # pieces between the light runs; a cut is kept when a piece beside it is a mark: short and above the cut
+        bounds = [0] + [k for k, _, _ in necks] + [n - 1]
+        def is_mark(a: int, b: int, cut: int) -> bool:
+            return (b - a) * step <= MARK_LEN_PEN * pen and float(q[a:b + 1, 1].mean()) < q[cut, 1] - 0.5 * pen
+        kept = [is_mark(bounds[k], bounds[k + 1], c) or is_mark(bounds[k + 1], bounds[k + 2], c)
+                for k, (c, _, _) in enumerate(necks)]
+        if not any(kept):
+            out.append(p), out_comp.append(comp)
+            continue
+        start, first = 0, True
+        for (c, a, b), keep_cut in zip(necks + [(n - 1, n, n - 1)], kept + [True]):
+            if not keep_cut:
+                continue
+            piece = q[start:min(a, n)] if c < n - 1 else q[start:]
+            if len(piece) >= 2:
+                out.append(v1._simplify(piece, SIMPLIFY_EPS))
+                out_comp.append(comp if first else next_comp)
+                next_comp += 0 if first else 1
+                first = False
+            start = b + 1
+            cuts += c < n - 1
+    return out, out_comp, cuts
+
+
+def _min_length(pts: np.ndarray) -> np.ndarray:
+    """A dot (the i's, the one under a) is traced as a mark of a pixel or two; on the page it is stretched about its centre
+    to DOT_MM, as the Staff editor refuses strokes under `sketch_geometry.MIN_STROKE_MM` (0.2 mm)."""
+    length = float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum()) if len(pts) > 1 else 0.0
+    if length >= DOT_MM:
+        return pts
+    c = pts.mean(axis=0)
+    d = pts[-1] - pts[0]
+    n = float(np.linalg.norm(d))
+    d = d / n if n > 1e-9 else np.array([1.0, 0.0])
+    return np.array([c - d * DOT_MM / 2, c + d * DOT_MM / 2])
+
+
+def _trace(ink: np.ndarray, debug: dict | None = None) -> tuple[list[np.ndarray], list[int], float]:
+    """Binary ink -> (pen paths in pixels, skeleton piece of each path, pen width in pixels). `skeleton_trace` since
+    2026-12-09 (owner: strokes were cut into pieces, spurs kept); TRACER = "v1" keeps `recovery.trace` for comparison."""
+    if TRACER == "v1":
+        return v1.trace(ink, SMOOTH_WINDOW, SIMPLIFY_EPS)
+    return skeleton_trace.trace(ink, debug)
 
 
 # 2026-12-01 (Render "exceeded memory limit", 512 MB instance): one recovery of a 12 MP phone photo needs ~175 MB of image
@@ -376,19 +657,56 @@ _ONE_AT_A_TIME = threading.Lock()
 
 
 def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_box: dict[str, Any] | None = None,
-                 margin_mm: float = 10.0) -> tuple[Page, v1.RecoveryStats, dict]:
-    """Like `recovery.recover_page`; the third value describes the geometry (benchmark: map strokes back to the photo)."""
+                 margin_mm: float = 10.0, advice: "Advice | None" = None,
+                 enlarge: "Callable[[np.ndarray, float], np.ndarray | None] | None" = None,
+                 ) -> tuple[Page, v1.RecoveryStats, dict]:
+    """Like `recovery.recover_page`; the third value describes the geometry (benchmark: map strokes back to the photo).
+    `advice` (vlm_advisor.py) only chooses between branches of this module; no stroke comes from it. `enlarge`
+    (sr_client.py) makes the enlarged copy of a small photo (see UPSCALE_MAX) instead of bicubic; None from it = bicubic."""
     with _ONE_AT_A_TIME:
-        return _recover_page(data, paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box, margin_mm=margin_mm)
+        kw = dict(paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box, margin_mm=margin_mm, advice=advice,
+                  enlarge=enlarge)
+        first = _recover_page(data, **kw)
+        if advice is None:
+            return first
+        first[2]["advice"] = record = advice.summary()
+        expected = record["expected_marks"]
+        record["marks_found"] = first[2]["marks"]
+        if not MARKS_CHECK or expected < MARKS_MIN or first[2]["marks"] >= MARKS_SHARE * expected:
+            return first
+        # many accents of the words the advisor read are missing as marks: once more, letting fainter ink in. The second
+        # result is still only what the photo holds; it is kept when it found more marks without flooding the page
+        try:
+            second = _recover_page(data, faint_alpha=MARKS_FAINT_ALPHA, **kw)
+        except AppError:
+            second = None
+        better = (second is not None and second[2]["marks"] > first[2]["marks"]
+                  and second[1].n_strokes <= MARKS_MAX_GROWTH * first[1].n_strokes)
+        record["marks_retry"] = {"first": first[2]["marks"], "second": None if second is None else second[2]["marks"],
+                                 "kept": "second" if better else "first"}
+        if better:
+            second[2]["advice"] = record
+            return second
+        return first
 
 
 def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: dict[str, Any] | None,
-                  margin_mm: float) -> tuple[Page, v1.RecoveryStats, dict]:
+                  margin_mm: float, advice: "Advice | None" = None,
+                  faint_alpha: float | None = None, upscale: float = 1.0,
+                  enlarge: "Callable[[np.ndarray, float], np.ndarray | None] | None" = None,
+                  ) -> tuple[Page, v1.RecoveryStats, dict]:
     img = image_guard.decode(data, cv2.IMREAD_COLOR)
     if img is None:
         raise AppError(422, "INVALID_IMAGE", "Không đọc được ảnh. Vui lòng tải lại file jpg/png.")
     img = _apply_orientation(img, rotation_deg, crop_box)
     warnings: list[str] = []
+    pre, enlarged_by = 1.0, None                            # the photo already enlarged by the model, and by whom
+    if upscale > 1:
+        big = enlarge(img, upscale) if enlarge is not None else None
+        if big is not None and big.shape[:2] == (int(round(img.shape[0] * upscale)), int(round(img.shape[1] * upscale))):
+            img, pre, upscale, enlarged_by = big, upscale, 1.0, "model"
+        else:
+            enlarged_by = "bicubic"
 
     # S1: the sheet, found on the photo at full size and straightened from it, THEN reduced to MAX_SIDE_PX: the writing keeps
     # all the photo's pixels instead of sharing them with the table around the sheet
@@ -410,7 +728,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         warnings.append("PAPER_EDGE_UNSURE")
     if found is not None:
         w0, h0 = found.size
-        sc = min(1.0, MAX_SIDE_PX / max(w0, h0))
+        sc = upscale if upscale > 1 else 1.0 if pre > 1 else min(1.0, MAX_SIDE_PX / max(w0, h0))
         homography = np.diag([sc, sc, 1.0]) @ found.homography
         w, h = max(8, int(round(w0 * sc))), max(8, int(round(h0 * sc)))
         if found.method == "quad":
@@ -423,30 +741,41 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
                           (int(round(x + iw - 1 - inset)), int(round(y + ih - 1 - inset))), 255, cv2.FILLED)
         else:
             mask = cv2.warpPerspective(found.mask, homography, (w, h), flags=cv2.INTER_NEAREST)
-        img = cv2.warpPerspective(img, homography, (w, h), flags=cv2.INTER_AREA if sc < 1 else cv2.INTER_LINEAR,
+        img = cv2.warpPerspective(img, homography, (w, h), flags=cv2.INTER_AREA if sc < 1 else cv2.INTER_CUBIC if sc > 1 else cv2.INTER_LINEAR,
                                   borderValue=(255, 255, 255))
         geo_scale = 1.0
     else:
-        sc = min(1.0, MAX_SIDE_PX / max(img.shape[:2]))
-        if sc < 1:
-            img = cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
+        sc = upscale if upscale > 1 else 1.0 if pre > 1 else min(1.0, MAX_SIDE_PX / max(img.shape[:2]))
+        if sc != 1:
+            img = cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA if sc < 1 else cv2.INTER_CUBIC)
         h, w = img.shape[:2]
         mask = np.full((h, w), 255, np.uint8)
         homography = np.eye(3)
         geo_scale = sc
+    geo_scale *= pre                                        # `to_photo_px` ends in the photo as uploaded
+    sc *= pre                                               # from here on: working pixels per pixel of that photo
 
     # S2: flatten the sheet only
     anchor = None                                           # where a piece of ink must have a pixel to stay
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    by_colour = False
+    # the advisor's "coloured or aged" is not enough (first real run, 2026-12-09: it said so of a tan letter in blue ink,
+    # and the colour test thinned the writing, 848 -> 709 strokes): the paper's colour is measured; only "crumpled" is taken
+    # from the advisor, since grey cannot tell creases from ink at all
+    if COLOUR_INK == "auto" and (paper_chroma(img, mask) >= COLOUR_PAPER
+                                 or (advice is not None and advice.paper_style == "crumpled_shadow")):
+        tinted = _colour_grey(img, gray, mask)
+        if tinted is not None:
+            gray, by_colour = tinted, True
     if found is not None and found.method == "quad":
-        ink, gray, _ = _sheet_ink(gray, mask, np.zeros_like(mask), grow=False)
+        ink, gray, _ = _sheet_ink(gray, mask, np.zeros_like(mask), grow=False, faint_alpha=faint_alpha)
     elif found is not None:
         band = paper_mod.edge_band(mask, max(3, int(round(EDGE_BAND * min(h, w)))))
-        ink, gray, rim = _sheet_ink(gray, mask, band)
+        ink, gray, rim = _sheet_ink(gray, mask, band, faint_alpha=faint_alpha, bgr=img)
         ink = ink | rim
         anchor = ((mask > 0) & (band == 0) | (rim > 0)).astype(np.uint8) * 255
     else:
-        ink = v1._binarise(gray)
+        ink = v1._binarise(gray, faint_alpha)
     ink = _remove_specks(ink)
     ink, angle = v1._deskew(ink)
     flat = v1._flatten(gray)
@@ -459,7 +788,8 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
             anchor = cv2.warpAffine(anchor, rot, (w, h), flags=cv2.INTER_NEAREST)
     removed: dict[str, np.ndarray] = {}                     # R4: what each stage took out (for `noise_removed`)
     ruling = None
-    if RULING:                                              # S4: printed ruling out, crossings kept
+    plain = advice is not None and advice.has_ruled_lines is False     # the advisor saw no ruling: nothing to take out
+    if RULING and not plain:                                # S4: printed ruling out, crossings kept
         ink, ruling = ruling_mod.remove_ruling(ink, flat)
         removed["RULING"] = ruling.removed
     if FOLDS:                                               # S5: creases / long straight lines at any angle
@@ -484,7 +814,20 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
     pad = int(3 * pen_now) + 8                              # the box around the ink: a page with two lines of small writing
     bx, by, bw, bh = cv2.boundingRect(ink)                  # is enlarged as much as a small photo of them would be
     bx0, by0, bx1, by1 = max(bx - pad, 0), max(by - pad, 0), min(bx + bw + pad, w), min(by + bh + pad, h)
-    fine = _fine_factor(pen_now, (bx1 - bx0) * (by1 - by0))
+    # how large one written character is in the working image, from the number of characters the advisor read: the model
+    # itself called a 870 px photo of a 20-line letter "sharp" (it reads it well), but letters ~20 px apart have their
+    # humps one or two pixels apart, which is what the split is for
+    n_chars = sum(not c.isspace() for c in advice.transcript) if advice is not None else 0
+    char_px = round(float(np.sqrt(bw * bh / n_chars)) / max(sc, 1.0), 1) if n_chars >= CHARS_MIN else None
+    split = GAP_SPLIT == "on" or (GAP_SPLIT == "auto" and advice is not None
+                                  and (advice.blurred or (char_px is not None and char_px < SMALL_CHAR_PX)))
+    if split and enlarged_by is None and UPSCALE_MAX > 1 and sc == 1.0 and max(h, w) * UPSCALE_MAX <= UPSCALE_SIDE_PX:
+        # small writing on a small photo: the whole recovery again on the photo enlarged (see UPSCALE_MAX)
+        return _recover_page(data, paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box,
+                             margin_mm=margin_mm, advice=advice, faint_alpha=faint_alpha, upscale=UPSCALE_MAX,
+                             enlarge=enlarge)
+    fine = _fine_factor(pen_now, (bx1 - bx0) * (by1 - by0), RIDGE_PEN_PX if split else FINE_PEN_PX)
+    split = split and fine > 1
     if fine > 1:
         noise = np.zeros_like(ink)
         for mask in removed.values():
@@ -493,14 +836,16 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         # binarised, and its skeleton is a staircase. The cleaned ink stays the judge of WHERE ink is; its shape is taken
         # from an enlarged copy of the sheet
         box = (slice(by0, by1), slice(bx0, bx1))
-        strokes_px, comp_of, width_px = v1.trace(_fine_ink(ink[box], gray[box], fine, noise[box]), SMOOTH_WINDOW, SIMPLIFY_EPS)
+        strokes_px, comp_of, width_px = _trace(_fine_ink(ink[box], gray[box], fine, noise[box], split, pen_now, faint_alpha))
         strokes_px = [(np.asarray(p, float) + 0.5) / fine - 0.5 + (bx0, by0) for p in strokes_px]       # pixel centres
         width_px /= fine
     else:
-        strokes_px, comp_of, width_px = v1.trace(ink, SMOOTH_WINDOW, SIMPLIFY_EPS)
+        strokes_px, comp_of, width_px = _trace(ink)
+    strokes_px, comp_of, mark_cuts = _free_marks(strokes_px, comp_of, gray, width_px)
     if width_px / sc < LOW_RES_PEN_PX:                     # S0: pen width in pixels of the photo as uploaded
         warnings.append("LOW_RESOLUTION")
     order = v1._reading_order(strokes_px, comp_of)
+    marks = len({comp_of[i] for i, kind, _ in order if kind == "mark"})      # accents, dots: pieces of their own
 
     thick = max(1, int(round(width_px)))
     similarity = ink_f1(strokes_px, ink, width_px)                      # R4 (Q1): replaces v1's pixel IoU
@@ -516,7 +861,8 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
     ox, oy = (pw - w * s) / 2, (ph - h * s) / 2
     page = Page(paper_size)
     for i, kind, _ in order:
-        page.strokes.append(Stroke([(ox + float(x) * s, oy + float(y) * s) for x, y in strokes_px[i]], kind))
+        pts = _min_length(np.asarray(strokes_px[i], float) * s + (ox, oy))
+        page.strokes.append(Stroke([(float(x), float(y)) for x, y in pts], kind))
 
     # regions (S10): v1's confidence = min(fit relative to the page, contrast), with the fit measured as the same tolerant F1
     # as the page similarity instead of v1's pixel IoU
@@ -552,7 +898,9 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
     stats = v1.RecoveryStats(similarity=similarity, n_strokes=len(page.strokes), mm_per_px=round(s, 5),
                              stroke_width_mm=round(width_px * s, 3), deskew_deg=angle, warnings=warnings, regions=regions)
     geometry = {"scale": geo_scale, "homography": homography, "size": (w, h), "deskew_deg": angle, "mm_per_px": s,
-                "offset_mm": (ox, oy), "placement": placement,
+                "offset_mm": (ox, oy), "placement": placement, "marks": marks,
+                "branches": {"ink_by_colour": by_colour, "gap_split": bool(split), "ruling": bool(RULING and not plain),
+                             "faint_alpha": faint_alpha, "char_px": char_px, "enlarged": enlarged_by, "mark_cuts": mark_cuts},
                 "noise_removed": noise_summary(removed, s, (ox, oy)),
                 "paper": None if found is None else {"method": found.method, "pieces": found.pieces,
                                                      "share": round(found.share, 3)}}

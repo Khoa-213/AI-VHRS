@@ -203,6 +203,17 @@ class Settings(BaseSettings):
     # are system settings (htr_enabled, htr_daily_pages). Owner 2026-11-19: Gemini first, Claude when Gemini fails.
     htr_provider_order: str = "gemini,anthropic"
     htr_timeout_seconds: float = 90.0
+    # 2026-12-09: a vision model on the workshop's own machine that looks at an OT-1 photo before recovery and says what
+    # kind of paper and photo it is (stroke_ai/vlm_advisor.py). It never draws. Empty = off: recovery measures by itself.
+    # An Ollama chat address, e.g. http://localhost:11434/api/chat; the photo is sent there.
+    ot1_advisor_url: str | None = None
+    ot1_advisor_model: str = "qwen2.5vl:3b"
+    ot1_advisor_timeout_seconds: float = 20.0
+    # 2026-12-09: a super-resolution model on the workshop's own machine (stroke_ai/sr_client.py, scripts/sr_server.py)
+    # makes the 2x copy of a small photo that recovery reads; empty = bicubic. e.g. http://192.168.1.21:8188/upscale;
+    # the photo is sent there.
+    ot1_sr_url: str | None = None
+    ot1_sr_timeout_seconds: float = 60.0
 
     @property
     def production_key_ring(self) -> dict[str, str]:
