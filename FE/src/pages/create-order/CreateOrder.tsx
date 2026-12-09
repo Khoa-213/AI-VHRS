@@ -25,6 +25,7 @@ import AiPolicyDialog from './ai/AiPolicyDialog'
 import SketchView from './ai/SketchView'
 import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
+import { RestoreProgress } from './RestoreProgress'
 import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
 import EstimateTicket from './EstimateTicket'
@@ -779,7 +780,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
       setSketch(await redrawSketch(id, true))
       setRestoredFor(sig)
     } catch (e) {
-      fail(e)
+      // Not the "server is waking up" line of the other calls: this one waited four minutes for the workshop's AI.
+      if (e instanceof ApiError && e.code === 'TIMEOUT') setErr('co.restore.timeout')
+      else fail(e)
     } finally {
       setRestoring(false)
     }
@@ -1325,7 +1328,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           </div>
                           {hasPdf && <p className="co-hint">{t('co.restore.pdf')}</p>}
                           {photoBlocked && <p className="co-hint">{t('co.restore.blocked')}</p>}
-                          {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
+                          {restoring && <RestoreProgress />}
                           {sketch && (
                             <div className="co-restore-stage">
                               <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} outdatedKey="co.restore.stale" />
@@ -1615,7 +1618,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
                     {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
-                    {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
+                    {restoring && <RestoreProgress />}
                     {(!sketch || restoreStale || sketch.inputsChanged) && (
                       <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
                         {t(restoring ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
