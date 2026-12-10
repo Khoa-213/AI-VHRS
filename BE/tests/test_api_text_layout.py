@@ -146,7 +146,8 @@ def test_styled_preview_draws_every_page_of_a_long_text(client, wcat):
     url = f"{API}/catalog/templates/{wcat['tpl']}/preview"
     short = client.post(url, json={"text": "Nét Việt"})
     assert short.status_code == 200 and short.headers["x-page-count"] == "1"
-    long = {"text": ("Chiều tan học hôm nay mình đã có một kỷ niệm thật đẹp. " * 36)[:2000], "font_size_mm": 9}
+    # 12 times = 660 characters = 4 sheets of A5 at 9 mm; 36 times needed 11 sheets, over MAX_PAGES (10): TEXT_TOO_LONG
+    long = {"text": "Chiều tan học hôm nay mình đã có một kỷ niệm thật đẹp. " * 12, "font_size_mm": 9}
     first = client.post(url, json=long)
     assert first.status_code == 200 and int(first.headers["x-page-count"]) >= 2
     n = int(first.headers["x-page-count"])
