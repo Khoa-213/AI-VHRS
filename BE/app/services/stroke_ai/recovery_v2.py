@@ -153,6 +153,14 @@ BLOB_PENS = 5.0           # a dark area this many pen widths thick is not writte
 BLOB_INSIDE = 0.5         # ... and an ink piece goes when at least this share of it lies on such an area
 MARK_NEAR_PENS = 3.0      # a piece too small for the speck filter stays when this close (pen widths) to a letter:
 MARK_MIN_PEN_AREA = 0.3   # the dot of i, a full stop, a tone mark; and at least this many pen^2 big
+DOT_SIDE_PENS = 12.0      # 2026-12-10: a DOT standing apart on the line (the full stop after a signature, each dot of "...")
+DOT_BAND_PENS = 2.0       # is kept this far to the side of a letter or of a dot already kept, within this much up and down,
+DOT_MAX_PENS = 2.5        # when it is no larger than this many pen widths either way
+DOT_MIN_PEN_AREA = 0.5    # and at least this many pen^2 big (paper texture let in by the colour test is smaller)
+DOT_LETTER_PENS = 4.0     # ... a letter: a kept piece at least this many pen widths tall
+COLOUR_NOISE_FLOOR = 0.005    # 2026-12-10: where the paper's own colour is unsteady (a blue sheet in blue ink: the local median
+COLOUR_NOISE_GAIN = 3.0       # of the colour shift 0.007-0.012, 0.004 on the red sheet), the belief starts that much later
+COLOUR_NOISE_DARK = 0.5       # ... for what is lighter than this share of the pen's own darkness (its 75th percentile)
 BRIGHT_RETRY = True       # 2026-12-01: PAPER_EDGE_UNSURE -> try the sheet as the photo's bright region (paper.bright_mask)
 GAP_PENS = 2.0            # 2026-12-01, tear gaps: a dark band at least this many pen widths thick ...
 GAP_LONG = 0.25           # ... and at least this share of the image's short side long is the table seen between torn
@@ -373,7 +381,18 @@ def _colour_grey(bgr: np.ndarray, gray: np.ndarray, mask: np.ndarray) -> np.ndar
     if not shaded.any() or float(np.percentile(dist[shaded], 99.5)) < COLOUR_INK_MIN:
         return None                                         # nothing dark changes the colour: grey is all there is
     lo, hi = COLOUR_BELIEF
-    belief = np.clip((dist - lo) / (hi - lo), 0.0, 1.0).astype(np.float32)
+    plain = np.clip((dist - lo) / (hi - lo), 0.0, 1.0)
+    # paper whose colour wanders by itself (texture, a stain, JPEG blocks in a shaded corner) shifts as much as faint ink:
+    # there the shift must clear the local wander first, or the mottle is believed and comes out as specks and as blots
+    # on the letters. Only for what is much LIGHTER than the pen: a stroke as dark as the pen keeps the plain test, since
+    # a JPEG smears its colour around it and the wander measured beside writing would thin the writing itself
+    noise = cv2.medianBlur(np.clip(dist * 2000, 0, 255).astype(np.uint8), k8).astype(np.float32) / 2000
+    extra = COLOUR_NOISE_GAIN * np.clip(noise - COLOUR_NOISE_FLOOR, 0, None)
+    rel = dark / np.maximum(background, 1)
+    sure = inside & (plain >= 1.0) & (rel > COLOUR_DARK)
+    pen_dark = float(np.percentile(rel[sure], 75)) if sure.any() else 1.0
+    light = rel < COLOUR_NOISE_DARK * pen_dark
+    belief = np.where(light, np.clip((dist - lo - extra) / (hi - lo), 0.0, 1.0), plain).astype(np.float32)
     belief = cv2.dilate(belief, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
     return np.clip(background - dark * belief, 0, 255).astype(np.uint8)
 
@@ -445,6 +464,26 @@ def _remove_specks(ink: np.ndarray) -> np.ndarray:
         near = cv2.dilate(letters, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))) > 0
         hit = np.unique(lab[near & small[lab]])
         keep[hit[hit > 0]] = True
+        # dots standing apart on the line: a full stop a few pen widths after the last letter, the dots of "..." (each
+        # next to the one before). Only compact pieces, to the SIDE of what is kept, so noise above or below stays out
+        bw, bh = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
+        dot = (small & ~keep & (np.maximum(bw, bh) <= DOT_MAX_PENS * pen) & (area >= DOT_MIN_PEN_AREA * pen * pen))
+        rx, ry = max(1, int(round(DOT_SIDE_PENS * pen))), max(1, int(round(DOT_BAND_PENS * pen)))
+        side = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * rx + 1, 2 * ry + 1))
+        # beside a LETTER (as tall as DOT_LETTER_PENS), not beside a dash or another speck: the stubs of a notebook's
+        # ruling in the margin have specks beside them too
+        tall = keep & (bh >= DOT_LETTER_PENS * pen)
+        for _ in range(4):                                   # "...." at most: each dot is reached from the one before
+            if not dot.any():
+                break
+            beside = cv2.dilate((tall[lab] * 255).astype(np.uint8), side) > 0
+            hit = np.unique(lab[beside & dot[lab]])
+            hit = hit[hit > 0]
+            if not len(hit):
+                break
+            keep[hit] = True
+            tall[hit] = True
+            dot[hit] = False
     return (keep[lab] * 255).astype(np.uint8)
 
 

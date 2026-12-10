@@ -325,3 +325,46 @@ def test_on_a_row_of_the_ruling_only_the_pen_dark_stretch_of_a_straight_stroke_s
     assert n == 2 and comp == [0, 1, 3]                             # the stub is gone, the foot of the letter stays
     foot = kept[1]
     assert 295 <= foot[:, 0].min() <= 305 and 335 <= foot[:, 0].max() <= 345
+
+
+def test_a_full_stop_and_the_dots_of_an_ellipsis_stay_and_specks_elsewhere_go():
+    """2026-12-10 (owner's blue sheet): "gần..." lost its three dots and the signature its full stop: each stands farther
+    than three pen widths from a letter, which was the only way a small piece could stay."""
+    ink = np.zeros((2000, 1500), np.uint8)
+    cv2.line(ink, (300, 400), (300, 470), 255, 5)                    # a letter stem, pen 5 px
+    cv2.line(ink, (300, 470), (340, 470), 255, 5)
+    for x in (385, 420, 455):                                        # "...": 45 px after the letter, then 35 px apart
+        cv2.circle(ink, (x, 466), 3, 255, -1)
+    cv2.circle(ink, (320, 300), 3, 255, -1)                          # the same dot far above the line: noise
+    cv2.line(ink, (900, 900), (940, 900), 255, 3)                    # a stub of ruling (a dash, not a letter) ...
+    cv2.circle(ink, (975, 900), 3, 255, -1)                          # ... with a speck beside it
+    out = r2._remove_specks(ink)
+    assert all(out[466, x] for x in (385, 420, 455))
+    assert not out[300, 320] and not out[900, 975]
+    assert out[430, 300] and out[900, 920]
+
+
+def test_unsteady_paper_colour_is_not_believed_where_it_is_much_lighter_than_the_pen():
+    """2026-12-10: blue ink on a blue sheet. The paper's own colour wanders in a shaded patch as much as faint ink shifts
+    it; believed, the patch came out as specks under the writing and as blots on the letters."""
+    rng = np.random.default_rng(3)
+    h, w = 600, 800
+    bgr = np.empty((h, w, 3), np.uint8)
+    bgr[:] = (235, 190, 90)                                          # a blue sheet
+    patch = (slice(350, 550), slice(100, 700))
+    wander = rng.normal(0, 9, (200, 600, 3))                         # its colour wanders there, and it is a little shaded
+    bgr[patch] = np.clip(bgr[patch].astype(float) * 0.8 + wander, 0, 255).astype(np.uint8)
+    cv2.line(bgr, (150, 150), (650, 150), (120, 40, 30), 5)          # the pen: darker and of another colour
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    mask = np.full((h, w), 255, np.uint8)
+    out = r2._colour_grey(bgr, gray, mask)
+    assert out is not None
+    paper = float(np.median(out[20:100, 100:700]))
+    assert paper - float(out[150, 400]) > 60                         # the stroke is still dark
+    gate, r2.COLOUR_NOISE_GAIN = r2.COLOUR_NOISE_GAIN, 0.0
+    try:
+        before = r2._colour_grey(bgr, gray, mask)
+    finally:
+        r2.COLOUR_NOISE_GAIN = gate
+    dark = lambda g: int((float(np.median(g[patch])) - g[patch].astype(float) > 25).sum())
+    assert dark(before) > 40 and dark(out) < 0.6 * dark(before)      # about half as much of the patch is taken for ink
