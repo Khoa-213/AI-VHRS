@@ -815,38 +815,54 @@ def _trace(ink: np.ndarray, debug: dict | None = None) -> tuple[list[np.ndarray]
 _ONE_AT_A_TIME = threading.Lock()
 
 
+class RecoveryBusy(Exception):
+    """`recover_page(wait=False)` found another recovery running (2026-12-10: a photo's upload waited behind a restoration
+    that was itself waiting for the super-resolution server, a minute or more; the upload only wanted a character count)."""
+
+
 def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_box: dict[str, Any] | None = None,
                  margin_mm: float = 10.0, advice: "Advice | None" = None,
                  enlarge: "Callable[[np.ndarray, float], np.ndarray | None] | None" = None,
-                 ) -> tuple[Page, v1.RecoveryStats, dict]:
+                 wait: bool = True) -> tuple[Page, v1.RecoveryStats, dict]:
     """Like `recovery.recover_page`; the third value describes the geometry (benchmark: map strokes back to the photo).
     `advice` (vlm_advisor.py) only chooses between branches of this module; no stroke comes from it. `enlarge`
-    (sr_client.py) makes the enlarged copy of a small photo (see UPSCALE_MAX) instead of bicubic; None from it = bicubic."""
-    with _ONE_AT_A_TIME:
-        kw = dict(paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box, margin_mm=margin_mm, advice=advice,
-                  enlarge=enlarge)
-        first = _recover_page(data, **kw)
-        if advice is None:
-            return first
-        first[2]["advice"] = record = advice.summary()
-        expected = record["expected_marks"]
-        record["marks_found"] = first[2]["marks"]
-        if not MARKS_CHECK or expected < MARKS_MIN or first[2]["marks"] >= MARKS_SHARE * expected:
-            return first
-        # many accents of the words the advisor read are missing as marks: once more, letting fainter ink in. The second
-        # result is still only what the photo holds; it is kept when it found more marks without flooding the page
-        try:
-            second = _recover_page(data, faint_alpha=MARKS_FAINT_ALPHA, **kw)
-        except AppError:
-            second = None
-        better = (second is not None and second[2]["marks"] > first[2]["marks"]
-                  and second[1].n_strokes <= MARKS_MAX_GROWTH * first[1].n_strokes)
-        record["marks_retry"] = {"first": first[2]["marks"], "second": None if second is None else second[2]["marks"],
-                                 "kept": "second" if better else "first"}
-        if better:
-            second[2]["advice"] = record
-            return second
+    (sr_client.py) makes the enlarged copy of a small photo (see UPSCALE_MAX) instead of bicubic; None from it = bicubic.
+    `wait=False`: raise `RecoveryBusy` at once when another recovery holds the lock instead of queueing behind it."""
+    if not _ONE_AT_A_TIME.acquire(blocking=wait):
+        raise RecoveryBusy
+    try:
+        return _recover_locked(data, paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box,
+                               margin_mm=margin_mm, advice=advice, enlarge=enlarge)
+    finally:
+        _ONE_AT_A_TIME.release()
+
+
+def _recover_locked(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: dict[str, Any] | None, margin_mm: float,
+                    advice: "Advice | None", enlarge) -> tuple[Page, v1.RecoveryStats, dict]:
+    kw = dict(paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box, margin_mm=margin_mm, advice=advice,
+              enlarge=enlarge)
+    first = _recover_page(data, **kw)
+    if advice is None:
         return first
+    first[2]["advice"] = record = advice.summary()
+    expected = record["expected_marks"]
+    record["marks_found"] = first[2]["marks"]
+    if not MARKS_CHECK or expected < MARKS_MIN or first[2]["marks"] >= MARKS_SHARE * expected:
+        return first
+    # many accents of the words the advisor read are missing as marks: once more, letting fainter ink in. The second
+    # result is still only what the photo holds; it is kept when it found more marks without flooding the page
+    try:
+        second = _recover_page(data, faint_alpha=MARKS_FAINT_ALPHA, **kw)
+    except AppError:
+        second = None
+    better = (second is not None and second[2]["marks"] > first[2]["marks"]
+              and second[1].n_strokes <= MARKS_MAX_GROWTH * first[1].n_strokes)
+    record["marks_retry"] = {"first": first[2]["marks"], "second": None if second is None else second[2]["marks"],
+                             "kept": "second" if better else "first"}
+    if better:
+        second[2]["advice"] = record
+        return second
+    return first
 
 
 def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: dict[str, Any] | None,
