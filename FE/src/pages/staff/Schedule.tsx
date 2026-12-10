@@ -1,5 +1,5 @@
 import { MagnifyingGlass, X } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Shell from '../../components/ws/Shell'
 import type { Job as JobFn } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
@@ -44,17 +44,19 @@ export default function Schedule({ id }: { id?: number }) {
   const rows = searchQueue(all, q)
   const locale = useLocale()
   const [version, setVersion] = useState(0)
-  // The order's details open over the page, only on request; another order closes them.
-  const [detailFor, setDetailFor] = useState<number | null>(null)
+  // The order's details open over the page, only on request; opening another order closes them.
+  // Any order: "View details" opens the one being booked, a block on the calendar opens its own (owner 2026-12-09).
+  const [detailFor, setDetailFor] = useState<{ id: number; code: string } | null>(null)
   const changed = () => {
     setVersion((v) => v + 1)
     void queue.reload()
   }
   const current = all.find((r) => r.orderId === id)
+  useEffect(() => { setDetailFor(null) }, [id])
   return (
     <Shell
       area="manager" active="schedule" loading={!queue.data && !queue.error} title={t('wk.scheduleTitle')} lede={t('wk.scheduleLede')}
-      tools={id ? <button type="button" className="vh-btn vh-btn--primary vh-btn--md sd-brief-open" onClick={() => setDetailFor(id)}>{t('wk.sched.viewDetail')}</button> : undefined}
+      tools={id ? <button type="button" className="vh-btn vh-btn--primary vh-btn--md sd-brief-open" onClick={() => setDetailFor({ id, code: current?.code ?? t('wk.orderN', { id }) })}>{t('wk.sched.viewDetail')}</button> : undefined}
     >
       <div className="wk-layout">
         <aside className="wk-list" aria-label={t('wk.scheduleQueue')}>
@@ -99,6 +101,7 @@ export default function Schedule({ id }: { id?: number }) {
               key={`cal-${id ?? 'all'}`}
               order={id ? { id, code: current?.code ?? t('wk.orderN', { id }) } : undefined}
               version={version}
+              onOpenOrder={setDetailFor}
               onBooked={() => {
                 changed()
                 navigate('/staff/schedule')
@@ -108,8 +111,8 @@ export default function Schedule({ id }: { id?: number }) {
           </div>
         </section>
       </div>
-      {id && detailFor === id && (
-        <ScheduleOrderBrief key={id} id={id} code={current?.code ?? t('wk.orderN', { id })} onClose={() => setDetailFor(null)} />
+      {detailFor && (
+        <ScheduleOrderBrief key={detailFor.id} id={detailFor.id} code={detailFor.code} onClose={() => setDetailFor(null)} />
       )}
     </Shell>
   )

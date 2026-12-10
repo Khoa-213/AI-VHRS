@@ -34,7 +34,7 @@ interface Draft {
  * A week (one technician) or a day (every technician) of jobs from the API (migration 0032: the Manager books a technician and a
  * time; the robot is optional and must be one of theirs). With `order`, a click on a free time opens the booking form for it.
  */
-export default function ScheduleCalendar({ order, version, onBooked }: { order?: ScheduleTarget; version: number; onBooked: () => void }) {
+export default function ScheduleCalendar({ order, version, onBooked, onOpenOrder }: { order?: ScheduleTarget; version: number; onBooked: () => void; onOpenOrder: (o: ScheduleTarget) => void }) {
   const t = useT()
   const config = useAsync(scheduleConfig, [])
   if (config.error) {
@@ -46,10 +46,10 @@ export default function ScheduleCalendar({ order, version, onBooked }: { order?:
     )
   }
   if (!config.data) return <section className="wk-block"><p className="sd-sub" role="status">{t('co.loading')}</p></section>
-  return <Calendar config={config.data} order={order} version={version} onBooked={onBooked} />
+  return <Calendar config={config.data} order={order} version={version} onBooked={onBooked} onOpenOrder={onOpenOrder} />
 }
 
-function Calendar({ config: c, order, version, onBooked }: { config: ScheduleConfig; order?: ScheduleTarget; version: number; onBooked: () => void }) {
+function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config: ScheduleConfig; order?: ScheduleTarget; version: number; onBooked: () => void; onOpenOrder: (o: ScheduleTarget) => void }) {
   const t = useT()
   const locale = useLocale()
   const techs = useAsync(listTechnicians, [version])
@@ -300,15 +300,17 @@ function Calendar({ config: c, order, version, onBooked }: { config: ScheduleCon
                     const b = block(seg.from, seg.minutes)
                     const robot = j.robotCode || t('tw.noRobot')
                     return (
-                      <Link
+                      // Opens the order's details over the schedule (owner 2026-12-09), not the order page.
+                      <button
+                        type="button"
                         key={j.id}
-                        to={`/staff/review/${j.orderId}`}
+                        onClick={() => onOpenOrder({ id: j.orderId, code: j.orderCode })}
                         className={`wc-ev ${j.status === 'SCHEDULED' ? 'sched' : 'run'}${b.compact ? ' compact' : ''}${j.robotId === null ? ' norobot' : ''}`}
                         style={b.style}
                         title={`${j.orderCode} · ${robot} · ${t(`js.${j.status}`)} · ${span(Date.parse(j.slotStart), Date.parse(j.slotEnd))}`}
                       >
                         <b>{j.orderCode}</b><span>{robot}</span>
-                      </Link>
+                      </button>
                     )
                   })}
                   {!draft && sug.data?.suggestions.filter((s) => s.technicianId === col.tech.id).map((s) => {

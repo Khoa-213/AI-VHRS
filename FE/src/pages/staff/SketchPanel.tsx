@@ -189,6 +189,7 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
             }}
           >
             <img src={u} alt={t('opv.sketch', { n: i + 1 })} onError={onExpired} />
+            {s.imageUrls.length > 1 && <span className="wk-sketch-pageno vh-mono" aria-hidden="true">{t('oa.page', { n: i + 1, total: s.imageUrls.length })}</span>}
           </button>
         ))}
         {large && <PaperLightbox sheets={large} onClose={() => setLarge(null)} />}
