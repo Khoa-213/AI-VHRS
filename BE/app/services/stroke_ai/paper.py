@@ -197,6 +197,29 @@ def _ruling_runs_out(bgr: np.ndarray, mask: np.ndarray) -> bool:
     return d_in >= RULED_MIN and d_out >= GRID_OUT_SHARE * d_in
 
 
+COLOURED_SHEET_AB = 30.0     # a sheet this far from grey (Lab a, b) is a COLOURED sheet ...
+COLOUR_OUT_SHARE = 0.5       # ... and when this share of what lies outside its outline has its colour, the outline is wrong
+
+
+def _colour_runs_out(bgr: np.ndarray, mask: np.ndarray) -> bool:
+    """A coloured sheet whose colour continues outside the outline GrabCut found: the "background" is more of the sheet.
+
+    A pink sheet filling the photo (owner's photo, 2026-12-10): GrabCut kept its brighter middle, the outline passed
+    between two words (so `cut_letters` saw nothing) and the end of the line, "nên kim", was never traced. Compared by
+    colour without lightness, which a shadow leaves nearly alone; only for a sheet far from grey, since white paper on a
+    pale table has the table's colour too (a red sheet on a wooden table: nothing outside has its colour)."""
+    bgr, mask = _detect_copy(bgr, mask)
+    inside = mask > 0
+    if not inside.any() or inside.all():
+        return False
+    lab = cv2.cvtColor(cv2.GaussianBlur(bgr, (0, 0), 3), cv2.COLOR_BGR2LAB).astype(np.float32)
+    sheet = np.median(lab[inside][:, 1:], axis=0)
+    if float(np.linalg.norm(sheet - 128.0)) < COLOURED_SHEET_AB:
+        return False
+    same = np.linalg.norm(lab[..., 1:] - sheet, axis=2) <= SAME_SHEET_AB
+    return float(same[~inside].mean()) >= COLOUR_OUT_SHARE
+
+
 def bright_mask(bgr: np.ndarray) -> np.ndarray | None:
     """The sheet as the bright region of the photo (Otsu on the blurred grey copy), holes filled; pieces as in
     `paper_mask`. 2026-12-01, for when GrabCut's outline cuts through the writing (`cut_letters`): on a letter photographed
@@ -232,7 +255,7 @@ def find_paper(bgr: np.ndarray, mask: np.ndarray | None = None) -> PaperFind | N
         mask = paper_mask(bgr)
         if mask is None:
             return None
-        if _ruling_runs_out(bgr, mask):
+        if _ruling_runs_out(bgr, mask) or _colour_runs_out(bgr, mask):
             return None
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     share = float((mask > 0).mean())

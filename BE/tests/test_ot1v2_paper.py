@@ -170,3 +170,26 @@ def test_an_outline_running_through_a_line_of_words_warns(monkeypatch):
         _, stats, _ = R2.recover_page(_jpg(img), paper_size="A4")
         warned[name] = "PAPER_EDGE_UNSURE" in stats.warnings
     assert warned == {"whole": False, "cut": True}
+
+
+def test_a_coloured_sheet_whose_colour_continues_outside_the_outline_fills_the_photo():
+    """2026-12-10 (owner's pink sheet): the sheet filled the photo, GrabCut kept its brighter middle, the outline passed
+    between two words and the end of the line was never traced."""
+    h, w = 900, 700
+    pink = np.empty((h, w, 3), np.uint8)
+    pink[:] = (110, 70, 235)
+    shade = np.linspace(1.0, 0.72, w, dtype=np.float32)[None, :, None]       # the same sheet, dimmer to the right
+    pink = np.clip(pink * shade, 0, 255).astype(np.uint8)
+    half = np.zeros((h, w), np.uint8)
+    half[60:840, 60:400] = 255                                               # an outline that kept only the bright half
+    assert P._colour_runs_out(pink, half)
+
+    table = np.empty((h, w, 3), np.uint8)
+    table[:] = (60, 90, 120)                                                 # a red sheet on a wooden table
+    table[100:800, 100:600] = (60, 50, 220)
+    sheet = np.zeros((h, w), np.uint8)
+    sheet[100:800, 100:600] = 255
+    assert not P._colour_runs_out(table, sheet)
+
+    white = np.full((h, w, 3), 236, np.uint8)                                # white paper on a pale table: not decided by colour
+    assert not P._colour_runs_out(white, half)
