@@ -30,6 +30,7 @@ import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
 import EstimateTicket from './EstimateTicket'
 import CloseUp from './CloseUp'
+import PreviewPager from './PreviewPager'
 import PaperShelf from './PaperShelf'
 import PenShelf from './PenShelf'
 import InkShelf from './InkShelf'
@@ -712,7 +713,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   // Paragraph settings only fit the text they were stored with; the styles of parts are the form's own, cut to the text drawn.
   const previewLayout = JSON.stringify(layoutWithPlace(withSpans(storedText?.text === dPreview ? storedText.layout : null, spans, dPreview.slice(0, 2000)), dPlaceView))
   // With materials chosen the picture is drawn on that paper, in that pen and ink, as the order's sketch (BE 7z-15).
-  const { src: previewSrc, problem: previewProblem } = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
+  const { src: previewSrc, problem: previewProblem, page: previewPage, pages: previewPages, setPage: setPreviewPage } = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
   useEffect(() => {
     if (loading) return
     let live = true
@@ -1256,6 +1257,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             <span className="co-hint">{t('co.previewWait')}</span>
                           )}
                         </div>
+                        {previewSrc && <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} />}
                         {previewSrc && <span className="co-sub-hint">{t('co.place.sheet', { size: sheet })}</span>}
                         {previewSrc && previewProblem && <span className="co-sub-hint co-preview-stale" role="status">{t('co.place.lastGood')}</span>}
                         <PaperPhoto paper={paper} />
@@ -1533,6 +1535,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     // paper or ink picked in step 2 shows here at once, as it does in the manual preview.
                     <div className="oa-view">
                       <img className="oa-view-img" src={previewSrc} alt={t('co.previewAlt')} />
+                      <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} />
                       <PaperPhoto paper={paper} />
                     </div>
                   ) : mode === 'text' && styleId && quick?.strokes.length ? (
@@ -1616,6 +1619,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 {mode === 'text' && styleId && !(order && sketch) && quick?.strokes.length ? (
                   <span className="co-hint co-rail-note" role="status" aria-busy={restoring}>{t(restoring ? 'co.src.drawing' : 'co.src.quickNote')}</span>
                 ) : null}
+                {/* Words that take more than one sheet: the box shows one sheet, these turn to the others. */}
+                {!(order && sketch) && mode === 'text' && previewSrc && (
+                  <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} className="co-rail-note co-rail-pager" />
+                )}
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
                 {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
