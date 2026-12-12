@@ -59,19 +59,16 @@ FAINT_ALPHA = 0.5       # second threshold half-way between Otsu and the paper l
 FAINT_FILL_MAX = 0.5    # a faint piece must look like a pen line (thin), not a blotch / shadow
 
 
-def _binarise(gray: np.ndarray, faint_alpha: float | None = None, max_threshold: float | None = None) -> np.ndarray:
+def _binarise(gray: np.ndarray) -> np.ndarray:
     """Otsu on the flattened image, plus FAINT ink: pieces darker than a second, lighter threshold that do not touch the
     strong ink, are big enough and thin like a pen line. Without them washed-out words vanished silently (U3: 91% of the
     regions in a faded box were lost); kept, they come out of recovery with low `contrast` and so are labelled RESTORED."""
     flat = _flatten(gray)
     t, strong = cv2.threshold(flat, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-    if max_threshold is not None and t > max_threshold:     # the caller knows Otsu's cut lies inside the paper's texture
-        t = float(max_threshold)
-        strong = ((flat <= t) * 255).astype(np.uint8)
     if not strong.any() or strong.all():
         return strong
     paper = float(np.median(flat[strong == 0]))
-    weak = ((flat < t + (paper - t) * (FAINT_ALPHA if faint_alpha is None else faint_alpha)) & (cv2.dilate(strong, np.ones((5, 5), np.uint8)) == 0)).astype(np.uint8)
+    weak = ((flat < t + (paper - t) * FAINT_ALPHA) & (cv2.dilate(strong, np.ones((5, 5), np.uint8)) == 0)).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(weak, connectivity=8)
     h, w = gray.shape
     min_area = max(12, int(0.00003 * h * w))

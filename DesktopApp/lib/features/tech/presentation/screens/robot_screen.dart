@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -548,6 +549,21 @@ Map<String, dynamic>? workstationMotion(AgentInfo? info) {
   }
 }
 
+/// `start_point_mm` of this workstation's `agent.json` (the fixed point the pen waits at), or null when it has none.
+List<double>? workstationStartPoint(AgentInfo? info) {
+  if (info == null) return null;
+  try {
+    final f = File('${info.dir}${Platform.pathSeparator}agent.json');
+    if (!f.existsSync()) return null;
+    final text = f.readAsStringSync();
+    final j = jsonDecode(text.startsWith('﻿') ? text.substring(1) : text);
+    final v = j is Map<String, dynamic> ? j['start_point_mm'] : null;
+    return v is List && v.length == 3 && v.every((e) => e is num) ? [for (final e in v) (e as num).toDouble()] : null;
+  } on Object {
+    return null;
+  }
+}
+
 /// Reads the four corners P0 to P3 from the robot through the agent on this computer (read only, the arm does not move),
 /// checks them against the sheet size and saves them with the workstation's motion settings.
 ///
@@ -629,12 +645,16 @@ class MeasurePaperDialogState extends ConsumerState<MeasurePaperDialog> {
     }
   }
 
-  Future<void> _save(Map<String, dynamic>? motion) async {
+  Future<void> _save(Map<String, dynamic>? fileMotion) async {
     final t = ref.read(tProvider);
     setState(() {
       _saving = true;
       _error = null;
     });
+    // owner 2026-12-10: the safe box (x, y) follows the fitted sheet instead of the fixed box of calibration.json
+    final fitted = _check?.fitted;
+    final motion = motionForSheet(fileMotion, fitted != null && fitted.length >= 4 ? fitted : [for (final p in _points) p!],
+        startPoint: workstationStartPoint(ref.read(agentControllerProvider).info));
     try {
       if (widget.saveForJob case final forJob?) {
         await forJob([for (final p in _points) p!], motion);

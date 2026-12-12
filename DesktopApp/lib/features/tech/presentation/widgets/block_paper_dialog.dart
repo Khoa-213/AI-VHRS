@@ -120,7 +120,11 @@ class _BlockPaperDialogState extends ConsumerState<BlockPaperDialog> {
         if (check != null && !check.ok) {
           throw t('dk.blk.fitOff', {'size': sheetName(t, p.size), 'max': check.maxDeviationMm.toStringAsFixed(1)});
         }
-        await api.savePaperPosition(widget.data.robotId, paperSize: p.size, points: corners, frameTransform: motion, note: note);
+        // owner 2026-12-10: each sheet gets a safe box (x, y) around its own fitted corners
+        final fitted = check?.fitted;
+        final sheetMotion = motionForSheet(motion, fitted != null && fitted.length >= 4 ? fitted : corners,
+            startPoint: workstationStartPoint(_info));
+        await api.savePaperPosition(widget.data.robotId, paperSize: p.size, points: corners, frameTransform: sheetMotion, note: note);
         if (mounted) setState(() => _done.add(p.size));
       }
       _writeFile(f, paperZ, stop);

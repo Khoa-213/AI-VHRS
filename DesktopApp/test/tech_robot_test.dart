@@ -273,6 +273,41 @@ void main() {
       expect(readMotionBlock(jsonEncode({'probe_points': []})), isNull);
       expect(readMotionBlock('not json'), isNull);
     });
+
+    test('the safe box follows the sheet corners (owner 2026-12-10)', () {
+      final motion = {
+        'schema': 'vhrs-motion/1',
+        'motion': {'speed_pct': 20},
+        'workspace': {'box_min_mm': [-133.0, 263.0, -7.0], 'box_max_mm': [90.0, 575.0, 135.0], 'edge_margin_mm': 5.0},
+      };
+      // the sheet of job 6389, 2026-12-10: three of its corners were outside the fixed box
+      const corners = [
+        (x: -116.883, y: 557.448, z: 9.483),
+        (x: 93.045, y: 552.309, z: 7.578),
+        (x: -124.185, y: 260.561, z: 5.772),
+        (x: 85.743, y: 255.422, z: 3.867),
+      ];
+      final out = motionForSheet(motion, corners, startPoint: [-27.4, 379.863, 130.16])!;
+      expect(out['workspace'], {
+        'box_min_mm': [-134.19, 245.42, -7.0],                // x, y: corners - 10 mm; z as the file gives it
+        'box_max_mm': [103.05, 567.45, 135.0],
+        'edge_margin_mm': 5.0,
+      });
+      expect(out['motion'], motion['motion']);
+      expect((motion['workspace'] as Map)['box_max_mm'], [90.0, 575.0, 135.0], reason: 'the file block is not changed');
+
+      // a start point outside the sheet's band widens the box just to it
+      final far = motionForSheet(motion, corners, startPoint: [150.0, 600.0, 130.0])!['workspace'] as Map;
+      expect(far['box_max_mm'], [150.0, 600.0, 135.0]);
+      expect(far['box_min_mm'], [-134.19, 245.42, -7.0]);
+
+      // nothing to build on: left as it is
+      expect(motionForSheet(null, corners), isNull);
+      expect(motionForSheet({'schema': 'vhrs-motion/1'}, corners), {'schema': 'vhrs-motion/1'});
+      expect(motionForSheet(motion, corners.sublist(0, 3)), same(motion));
+      final noZ = {'workspace': {'box_min_mm': null, 'box_max_mm': null}};
+      expect(motionForSheet(noZ, corners), same(noZ));
+    });
   });
 
   group('Robot page', () {
