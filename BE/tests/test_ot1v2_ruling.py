@@ -177,36 +177,3 @@ def test_a_cross_left_where_two_grid_lines_meet_goes():
     ink, out, ru = _run(img)
     assert (ink[cy - 14:cy + 15, cx - 14:cx + 15] > 0).sum() > 40
     assert not (out[cy - 14:cy + 15, cx - 14:cx + 15] > 0).any()
-
-
-def test_a_dot_written_on_a_light_grid_line_is_kept():
-    """The dot under "chị" on a squared letter (2026-12-09): small, washed out by the photo, on a line's continuation.
-    It went as a stray bit of ruling; its darkest pixels are pen ink, which the light grid never reaches."""
-    import cv2
-    import numpy as np
-
-    from app.services.stroke_ai import ruling
-
-    flat = np.full((600, 800), 245, np.uint8)
-    for y in range(60, 600, 60):
-        cv2.line(flat, (0, y), (799, y), 205, 1)
-    for x in range(60, 800, 60):
-        cv2.line(flat, (x, 0), (x, 599), 205, 1)
-    for y in (150, 330, 510):                                 # writing between the lines
-        pts = np.array([[x, y + 14 * np.sin(x / 17)] for x in range(90, 700, 3)], np.int32)
-        cv2.polylines(flat, [pts.reshape(-1, 1, 2)], False, 40, 3, cv2.LINE_AA)
-    flat[238:243, 260:330] = 245                              # a stretch of the line the photo lost,
-    cv2.circle(flat, (290, 240), 2, 70, -1, cv2.LINE_AA)      # and the dot on it: small, lighter than the strokes
-    flat = cv2.GaussianBlur(flat, (3, 3), 0)
-    ink = ((flat < 150) * 255).astype(np.uint8)
-    assert ink[240, 290] == 255
-    out, found = ruling.remove_ruling(ink, flat)
-    assert out[240, 290] == 255                               # the dot stays
-    assert out.sum() > 0.5 * ink.sum()            # (and the writing is still there)
-    old = ruling.DOT_DARK
-    try:
-        ruling.DOT_DARK = 0
-        gone, _ = ruling.remove_ruling(ink, flat)
-    finally:
-        ruling.DOT_DARK = old
-    assert gone[240, 290] == 0                                # what it did before

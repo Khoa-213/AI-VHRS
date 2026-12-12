@@ -47,14 +47,8 @@ DARKER = 30              # band ink this much darker (0-255) than the line itsel
 LIGHT_LINE = 50          # ruling this much lighter (0-255) than the pen: band pixels are judged by darkness alone
 LIGHT_MIN_PX = 50        # ... measured on at least this many ruling pixels away from writing
 LIGHT_FAINT = 0.05       # under this share of the lines binarised as ink: the lines are faint, measured on all their pixels
-LIGHT_BETWEEN = 0.85      # ... and a band pixel with no ink right beside it across the line stays only at this share
 LIGHT_ALONE = 0.85       # ... or, touching no ink off the lines, by this share (as dark as the pen)
 STRAY_DARK = 0.75        # a thin piece along a found line, lighter than this share of the pen's darkness, is ruling
-DOT_DARK = 0.75          # ... but a round piece (at most DOT_ROUND times longer than wide, at most 2 pens, DOT_MIN_PX
-DOT_ROUND = 1.6          # pixels or more) whose darkest pixel reaches this share of the pen's darkness is a written dot
-DOT_MIN_PX = 4
-DOT_LINE = 0.65          # ... on a page whose ruling, at its dark end, is under this share of the pen's darkness
-STRAY_RUN = 0.5          # a straight run of ink this share of a line's least length, that light, is ruling too
 LINE_ON = 0.9            # "along a line": this share of the piece on the continuation of found lines
 CROSS_PENS = 8.0         # ... or a small piece (at most this many pens across) where a found row and column cross: the '+'
                          # left where two grid lines meet, thick in both directions so not 'thin'
@@ -259,18 +253,6 @@ def remove_ruling(ink: np.ndarray, flat: np.ndarray) -> tuple[np.ndarray, Ruling
                 # ... and darker than its own line (the notebook's main lines are darker than its fine grid)
                 own = dark.astype(np.int16) - np.maximum(hlevel, vlevel).astype(np.int16)
                 bridge = (hb | vb) & (((dark > cut) & (own > DARKER)).astype(np.uint8) * 255)
-                if LIGHT_BETWEEN:
-                    # the stretch of a line BETWEEN two letters of a word written on it (thick pen, 2026-12-09): the
-                    # blur of the letters on both sides darkens it past the cut, and it was traced as a stroke joining
-                    # their feet. A band pixel with no letter ink right above or below it (left / right for a vertical
-                    # line) stays only when it is about as dark as the pen itself: the bottom of a bowl lying on the
-                    # line is, the darkened line is not
-                    t = 2 * max(TOUCH_PX, 1) + 1
-                    beside = (cv2.dilate(rest, np.ones((t, 1), np.uint8)) & hb) | (cv2.dilate(rest, np.ones((1, t), np.uint8)) & vb)
-                    full = (dark > line_dark + LIGHT_BETWEEN * (pen_dark - line_dark)).astype(np.uint8) * 255
-                    # ... with its own soft edge (the anti-aliased rim of a stem lying on a grid line is lighter)
-                    strong = bridge & (beside | full)
-                    bridge &= cv2.dilate(strong, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
                 # a kept bit standing alone on a line (touching no ink off the lines) must be as dark as the pen itself:
                 # an uneven stretch of a main line or show-through from the back passes the cut, a hyphen written on
                 # the line is full pen ink
@@ -324,46 +306,9 @@ def remove_ruling(ink: np.ndarray, flat: np.ndarray) -> tuple[np.ndarray, Ruling
         # dot is shorter; a faint WORD is not thin)
         dash = thin & (long_ >= 4 * pen) & (long_ >= 4 * short)
         small = long_ <= CROSS_PENS * pen
-        pen_dark = float(np.median(dark[rest > 0]))
-        drop = ((on >= LINE_ON) & (thin | small) | dash) & (mean < STRAY_DARK * pen_dark)
-        if DOT_DARK:
-            # a dot written on a line (the dot under "chị", 2026-12-09: on a squared page every dot lies on some line's
-            # continuation, and a dot of a few pixels is washed out, so its MEAN is light): round, and its darkest pixels
-            # are still pen ink, which a bit of a light ruling never is. Only where the ruling's own dark end (90th
-            # percentile away from writing: its main lines, the blobs where two of them cross) stays clearly under the
-            # pen: 0.48 of it on that letter; on a grid printed nearly as dark as the pen (real_12 of the tracing bench,
-            # 0.84) the same test kept a dozen crossings
-            peak = np.zeros(n)
-            np.maximum.at(peak, lab[m], dark[m].astype(np.float64))
-            r = int(np.ceil(DARKER_NEAR_PENS * pen))
-            away = core & ~cv2.dilate(rest | extra, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
-            line_top = float(np.percentile(dark[away > 0], 90)) if (away > 0).sum() >= LIGHT_MIN_PX else 255.0
-            floor = DOT_DARK * pen_dark if line_top <= DOT_LINE * pen_dark else 256.0
-            drop &= ~((long_ <= DOT_ROUND * short) & (long_ <= 2 * pen) & (cnt >= DOT_MIN_PX) & (peak >= floor))
+        drop = ((on >= LINE_ON) & (thin | small) | dash) & (mean < STRAY_DARK * float(np.median(dark[rest > 0])))
         drop[0] = False
         extra = (drop[lab] * 255).astype(np.uint8)
         rest = rest & ~extra
-        if STRAY_RUN:
-            # ... and a long straight stretch of a line the search missed, JOINED to writing (the line under "Task",
-            # 2026-12-09: a bent stretch 700 px long hanging from the foot of the k, traced as an underline): ink in
-            # straight runs along the lines' direction, as light as ruling over the whole run
-            floor = STRAY_DARK * pen_dark
-            for horizontal, length, found in ((True, hl, nh), (False, vl, nv)):
-                if not found:
-                    continue
-                runs = np.zeros_like(ink)
-                for angle in angles + bent:
-                    runs |= _along(rest, max(MIN_RUN_PX, int(STRAY_RUN * length)), horizontal, angle)
-                n2, lab2 = cv2.connectedComponents(runs, connectivity=8)
-                if n2 > 1:
-                    m2 = lab2 > 0
-                    mean2 = np.bincount(lab2[m2], dark[m2].astype(np.float64), n2) / np.maximum(np.bincount(lab2[m2], minlength=n2), 1)
-                    gone = mean2 < floor
-                    gone[0] = False
-                    stretch = (gone[lab2] * 255).astype(np.uint8)
-                    # with its halo, but never ink as dark as the pen (the foot of the letter it hangs from)
-                    stretch = _halo(stretch, horizontal, pen) & rest & ((dark < floor).astype(np.uint8) * 255)
-                    extra |= stretch
-                    rest = rest & ~stretch
     removed = ((hb | vb) & ~bridge) | extra
     return rest | bridge, Ruling(removed, bridge, nh, nv, base)
