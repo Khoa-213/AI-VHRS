@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react'
+import { useT } from '../../i18n'
+
+/**
+ * A small bar under "Preview restoration" while the backend draws the sketch from the photos (owner 2026-12-09: "so that
+ * people know how far it has got"). `POST /orders/{id}/sketch/generate` is one request that answers at the end and reports
+ * nothing on the way, so the step named here is an ESTIMATE from the time passed, in the order the backend works (photo in,
+ * the vision model, the super-resolution model, the tracing; times seen on the workshop's machine 2026-12-09), and the text
+ * says "estimated". The bar slows down as it goes and never reaches the end by itself: the sketch arriving ends it.
+ */
+const STEPS = [
+  { from: 0, key: 'co.restore.step.send' },
+  { from: 4, key: 'co.restore.step.look' },
+  { from: 30, key: 'co.restore.step.sharpen' },
+  { from: 65, key: 'co.restore.step.trace' },
+] as const
+const LONG_AFTER_S = 120
+const EASE_S = 45
+
+export function RestoreProgress() {
+  const t = useT()
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const started = Date.now()
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  let step = 0
+  STEPS.forEach((s, i) => {
+    if (seconds >= s.from) step = i
+  })
+  const pct = Math.round(95 * (1 - Math.exp(-seconds / EASE_S)))
+  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
+  return (
+    <div className="co-progress" role="status">
+      <div className="co-progress-bar" role="progressbar" aria-label={t('co.restore.progress.label')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+        <span className="co-progress-fill" style={{ width: `${Math.max(pct, 3)}%` }} />
+      </div>
+      <p className="co-progress-step">{t(seconds >= LONG_AFTER_S ? 'co.restore.step.long' : STEPS[step].key)}</p>
+      <p className="co-progress-meta">{t('co.restore.progress.meta', { n: step + 1, total: STEPS.length, time })}</p>
+    </div>
+  )
+}

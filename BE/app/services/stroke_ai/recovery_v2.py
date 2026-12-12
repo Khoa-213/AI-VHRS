@@ -384,11 +384,21 @@ def _fine_ink(ink: np.ndarray, gray: np.ndarray, f: float, noise: np.ndarray | N
 _ONE_AT_A_TIME = threading.Lock()
 
 
+class RecoveryBusy(Exception):
+    """`recover_page(wait=False)` found another recovery running (2026-12-10, QuangLee `c9b8cc0`: a photo's upload waited a
+    minute or more behind a restoration; the upload only wanted a character count)."""
+
+
 def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_box: dict[str, Any] | None = None,
-                 margin_mm: float = 10.0) -> tuple[Page, v1.RecoveryStats, dict]:
-    """Like `recovery.recover_page`; the third value describes the geometry (benchmark: map strokes back to the photo)."""
-    with _ONE_AT_A_TIME:
+                 margin_mm: float = 10.0, wait: bool = True) -> tuple[Page, v1.RecoveryStats, dict]:
+    """Like `recovery.recover_page`; the third value describes the geometry (benchmark: map strokes back to the photo).
+    `wait=False`: raise `RecoveryBusy` at once when another recovery holds the lock instead of queueing behind it."""
+    if not _ONE_AT_A_TIME.acquire(blocking=wait):
+        raise RecoveryBusy
+    try:
         return _recover_page(data, paper_size=paper_size, rotation_deg=rotation_deg, crop_box=crop_box, margin_mm=margin_mm)
+    finally:
+        _ONE_AT_A_TIME.release()
 
 
 def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: dict[str, Any] | None,

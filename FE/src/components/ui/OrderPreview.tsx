@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useStyledPreview } from '../../hooks/useStyledPreview'
 import { useT } from '../../i18n'
 import { getSketchInfo, sketchPreviewUrl } from '../../services/orderAi'
@@ -104,6 +104,18 @@ function TemplatePicture({ order, input, alt }: { order: Order; input: OrderInpu
   return <img className="opv-img" src={src} alt={alt} onError={() => setFailed(src)} />
 }
 
+/** One sheet of a stack of several, with its number under it (2026-12-09). A single sheet has no caption. */
+function PageSheet({ n, total, children }: { n: number; total: number; children: ReactNode }) {
+  const t = useT()
+  if (total <= 1) return <>{children}</>
+  return (
+    <figure className="opv-sheet">
+      {children}
+      <figcaption className="vh-mono">{t('oa.page', { n, total })}</figcaption>
+    </figure>
+  )
+}
+
 /**
  * The pages of the sketch the customer sent with the order (`BE/docs/FE_API_GUIDE.md` 7z-20), drawn by the backend in the
  * order's paper, pen and ink, as object URLs. Read by the customer (`/orders/{id}/sketch`) or the workshop
@@ -170,10 +182,14 @@ export default function OrderPreview({ order, sketchUrls, inkColor, paperTone, p
 
   let body
   if (sketchUrls?.length) {
-    body = sketchUrls.map((u, i) => <img key={u} className="opv-img" src={u} alt={t('opv.sketch', { n: i + 1 })} />)
+    body = sketchUrls.map((u, i) => (
+      <PageSheet key={u} n={i + 1} total={sketchUrls.length}><img className="opv-img" src={u} alt={t('opv.sketch', { n: i + 1 })} /></PageSheet>
+    ))
   } else if (sent.length) {
     body = [
-      ...sent.map((u, i) => <img key={u} className="opv-img" src={u} alt={t('opv.sent', { n: i + 1 })} />),
+      ...sent.map((u, i) => (
+        <PageSheet key={u} n={i + 1} total={sent.length}><img className="opv-img" src={u} alt={t('opv.sent', { n: i + 1 })} /></PageSheet>
+      )),
       ...originals.map((o) => <Original key={o.id} orderId={order.id} input={o} />),
     ]
   } else {

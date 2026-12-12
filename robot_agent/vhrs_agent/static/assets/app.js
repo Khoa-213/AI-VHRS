@@ -913,15 +913,27 @@ function toPaper(tcp) {
   const [a, b, c] = f.height_coeffs;
   return { u, v, lift: h - (a * u + b * v + c) };
 }
+/** The page that holds stroke `stroke` (counted across all pages) and how many strokes come before that page. */
+function pageOfStroke(pages, stroke) {
+  let index = 0, before = 0;
+  while (index < pages.length - 1 && stroke >= before + pages[index].strokes.length) { before += pages[index].strokes.length; index++; }
+  return { index, before };
+}
+window.pageOfStroke = pageOfStroke;                                         // twin.js follows the same sheet
 function draw() {
   const job = S.localJob, snap = S.snap;
   if (!job || !job.pages || !job.pages.length) return;
-  const pg = job.pages[0], cv = $('cv'), g = cv.getContext('2d');
+  // 2026-12-09: a job of several sheets shows the sheet being written. `snap.stroke` counts strokes across every page, so the
+  // sheet is the one holding the next stroke (the last one once all are written); waiting for paper shows the new, empty one.
+  const { index: pi, before } = pageOfStroke(job.pages, snap ? snap.stroke : 0);
+  const pg = job.pages[pi], cv = $('cv'), g = cv.getContext('2d');
   cv.hidden = false;                                                       // shown only once this machine has a job to draw
+  $('cvpage').hidden = job.pages.length < 2;
+  $('cvpage').textContent = `Trang ${pi + 1}/${job.pages.length} (tờ đang viết)`;
   const s = Math.min(700 / pg.width_mm, 990 / pg.height_mm);
   cv.height = Math.round(pg.height_mm * s); cv.width = Math.round(pg.width_mm * s);
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.strokeStyle = '#bbb'; g.strokeRect(0.5, 0.5, cv.width - 1, cv.height - 1);
-  const done = snap ? snap.stroke : 0;
+  const done = (snap ? snap.stroke : 0) - before;
   pg.strokes.forEach((st, i) => {
     g.beginPath(); st.forEach((p, j) => (j ? g.lineTo(p[0] * s, p[1] * s) : g.moveTo(p[0] * s, p[1] * s)));
     g.strokeStyle = i < done ? '#1f4e79' : '#b9b7ae'; g.lineWidth = i < done ? 2 : 1.2; g.stroke();

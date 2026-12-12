@@ -15,7 +15,7 @@ import { useUser } from '../../store/store'
 import type { InputMode } from '../../types'
 import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
-import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
+import { aiStatus, emptySelection, getSketchInfo, redrawSketch, sketchDrawn, type AiSelection, type SketchInfo } from '../../services/orderAi'
 import { getMyStyles, previewStyle as writeWithStyle } from '../../services/styles'
 import { StyleStrokes, type StylePreviewData } from '../../components/handwriting/StylePreview'
 import { draftPathFor, drawPathFor } from './draft'
@@ -25,10 +25,12 @@ import AiPolicyDialog from './ai/AiPolicyDialog'
 import SketchView from './ai/SketchView'
 import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
+import { RestoreProgress } from './RestoreProgress'
 import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
 import EstimateTicket from './EstimateTicket'
 import CloseUp from './CloseUp'
+import PreviewPager from './PreviewPager'
 import PaperShelf from './PaperShelf'
 import PenShelf from './PenShelf'
 import InkShelf from './InkShelf'
@@ -148,6 +150,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const [selection, setSelection] = useState<AiSelection>(emptySelection)
   // Upload mode: the customer asks the backend to restore the photos (OT-1 engine) and sees the result before sending.
   const [restoring, setRestoring] = useState(false)
+  const [redrawing, setRedrawing] = useState(false)     // the page draws the sketch again by itself after a change
   // The photos (ids, rotation, crop) the shown restoration was drawn from; null when it was only read back from the server.
   const [restoredFor, setRestoredFor] = useState<string | null>(null)
 
@@ -175,7 +178,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   // ---------- saving: one queue, so changes reach the server in the order they were made ----------
 
-  const { enqueue, idle, pending } = useSaveQueue()
+  // A save waits for the drawing of the sketch under way: the backend keeps the order locked for all of it (over a minute
+  // for a restoration) and would refuse the save after 20 s (409 RESOURCE_BUSY), which left the next steps stuck.
+  const { enqueue, idle, pending } = useSaveQueue(() => sketchDrawn(orderRef.current?.id))
   const creating = useRef<PromiseLike<Order> | null>(null)
   const loaded = useRef(false)
   const lastSaved = useRef<string>('')
@@ -708,7 +713,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   // Paragraph settings only fit the text they were stored with; the styles of parts are the form's own, cut to the text drawn.
   const previewLayout = JSON.stringify(layoutWithPlace(withSpans(storedText?.text === dPreview ? storedText.layout : null, spans, dPreview.slice(0, 2000)), dPlaceView))
   // With materials chosen the picture is drawn on that paper, in that pen and ink, as the order's sketch (BE 7z-15).
-  const { src: previewSrc, problem: previewProblem } = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
+  const { src: previewSrc, problem: previewProblem, page: previewPage, pages: previewPages, setPage: setPreviewPage } = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
   useEffect(() => {
     if (loading) return
     let live = true
@@ -762,7 +767,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const blockedPhotos = photos.map((p, i) => ({ n: i + 1, codes: photoBlocking(p) })).filter((b) => b.codes.length > 0)
   const photoBlocked = blockedPhotos.length > 0
   const photoSig = photos.map((p) => `${p.id}:${p.rotation}:${JSON.stringify(p.cropBox)}`).join('|')
-  const canRestore = !!order && !restoring && !busy && uploading === 0 && !hasPdf && !photoBlocked && photos.some((p) => p.quality !== null)
+  const canRestore = !!order && !restoring && !redrawing && !busy && uploading === 0 && !hasPdf && !photoBlocked && photos.some((p) => p.quality !== null)
   // The server's own flag covers a reload; the local one covers photos changed in this visit.
   const restoreStale = !!sketch && !sketch.inputsChanged && restoredFor !== null && restoredFor !== photoSig
 
@@ -779,7 +784,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
       setSketch(await redrawSketch(id, true))
       setRestoredFor(sig)
     } catch (e) {
-      fail(e)
+      // Not the "server is waking up" line of the other calls: this one waited four minutes for the workshop's AI.
+      if (e instanceof ApiError && e.code === 'TIMEOUT') setErr('co.restore.timeout')
+      else fail(e)
     } finally {
       setRestoring(false)
     }
@@ -812,7 +819,6 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         i.id, i.kind, i.text, i.templateId, i.styleId, i.fontSizeMm, i.alignment, i.layout, i.canvas, i.rotation, i.cropBox, i.quality !== null,
       ])])
     : ''
-  const [redrawing, setRedrawing] = useState(false)
   const hasSketch = sketch !== null
   const photoSigRef = useRef(photoSig)
   photoSigRef.current = photoSig
@@ -1251,6 +1257,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             <span className="co-hint">{t('co.previewWait')}</span>
                           )}
                         </div>
+                        {previewSrc && <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} />}
                         {previewSrc && <span className="co-sub-hint">{t('co.place.sheet', { size: sheet })}</span>}
                         {previewSrc && previewProblem && <span className="co-sub-hint co-preview-stale" role="status">{t('co.place.lastGood')}</span>}
                         <PaperPhoto paper={paper} />
@@ -1320,16 +1327,16 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                               <p className="co-hint">{t(sketch ? 'co.restore.ready' : 'co.restore.intro')}</p>
                             </div>
                             <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
-                              {t(restoring ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
+                              {t(restoring || redrawing ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
                             </button>
                           </div>
                           {hasPdf && <p className="co-hint">{t('co.restore.pdf')}</p>}
                           {photoBlocked && <p className="co-hint">{t('co.restore.blocked')}</p>}
-                          {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
+                          {(restoring || redrawing) && <RestoreProgress />}
                           {sketch && (
                             <div className="co-restore-stage">
                               <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} outdatedKey="co.restore.stale" />
-                              {restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
+                              {restoreStale && !restoring && !redrawing && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
                             </div>
                           )}
                           {sketch && sketch.warnings.length > 0 && (
@@ -1528,6 +1535,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     // paper or ink picked in step 2 shows here at once, as it does in the manual preview.
                     <div className="oa-view">
                       <img className="oa-view-img" src={previewSrc} alt={t('co.previewAlt')} />
+                      <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} />
                       <PaperPhoto paper={paper} />
                     </div>
                   ) : mode === 'text' && styleId && quick?.strokes.length ? (
@@ -1603,22 +1611,27 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 </div>
                 {/* What is said about the sketch sits under the box, never over the picture. */}
                 {order && sketch && (mode !== 'upload' || step > 0) && (redrawing ? (
-                  <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
+                  // upload mode has the progress bar of the restoration just below instead
+                  mode === 'upload' ? null : <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
                 ) : sketch.inputsChanged || (mode === 'upload' && restoreStale) ? (
                   <span className="oa-stale oa-stale--flow co-rail-note" role="status">{t(mode === 'upload' ? 'co.restore.stale' : 'oa.outdated')}</span>
                 ) : null)}
                 {mode === 'text' && styleId && !(order && sketch) && quick?.strokes.length ? (
                   <span className="co-hint co-rail-note" role="status" aria-busy={restoring}>{t(restoring ? 'co.src.drawing' : 'co.src.quickNote')}</span>
                 ) : null}
+                {/* Words that take more than one sheet: the box shows one sheet, these turn to the others. */}
+                {!(order && sketch) && mode === 'text' && previewSrc && (
+                  <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} className="co-rail-note co-rail-pager" />
+                )}
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
                 {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
                     {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
-                    {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
+                    {(restoring || redrawing) && <RestoreProgress />}
                     {(!sketch || restoreStale || sketch.inputsChanged) && (
                       <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
-                        {t(restoring ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
+                        {t(restoring || redrawing ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
                       </button>
                     )}
                   </div>

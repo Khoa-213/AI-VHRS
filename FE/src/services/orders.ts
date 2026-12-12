@@ -179,10 +179,16 @@ export interface PreviewMaterials {
   inkId: number | null
 }
 
+/** One sheet of the previewed words, and how many sheets the words take (`X-Page-Count`). */
+export interface StyledPreview {
+  blob: Blob
+  pages: number
+}
+
 export async function fetchStyledPreview(
   id: number, text: string, alignment: Alignment | null, fontSizeMm: number | null, signal: AbortSignal,
-  layout: TextLayout | null = null, paperSize: SheetSize = 'A5', materials: PreviewMaterials | null = null,
-): Promise<Blob> {
+  layout: TextLayout | null = null, paperSize: SheetSize = 'A5', materials: PreviewMaterials | null = null, page = 1,
+): Promise<StyledPreview> {
   const res = await fetch(`${API_BASE}/catalog/templates/${id}/preview`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -196,6 +202,7 @@ export async function fetchStyledPreview(
       ...(materials?.inkId ? { ink_color_id: materials.inkId } : {}),
       ...(layout ? { layout } : {}),
       ...(fontSizeMm && fontSizeMm >= 4 && fontSizeMm <= 100 ? { font_size_mm: fontSizeMm } : {}),
+      ...(page > 1 ? { page } : {}),
     }),
   })
   if (!res.ok) {
@@ -203,7 +210,9 @@ export async function fetchStyledPreview(
     const body = await res.json().catch(() => null) as { error?: { code?: string; message?: string; details?: unknown } } | null
     throw new ApiError(res.status, body?.error?.code ?? `HTTP_${res.status}`, body?.error?.message ?? `preview ${res.status}`, body?.error?.details)
   }
-  return res.blob()
+  // A backend that does not say (older than 2026-12-10) draws the first page only.
+  const pages = Number(res.headers.get('X-Page-Count'))
+  return { blob: await res.blob(), pages: Number.isInteger(pages) && pages > 0 ? pages : 1 }
 }
 
 // ---------- estimate ----------

@@ -143,7 +143,10 @@ async def unexpected_errors(request: Request, call_next):
 
 app.add_middleware(CORSMiddleware, allow_origins=_settings.cors_origins,
                    allow_origin_regex=_settings.cors_origin_regex,
-                   allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
+                   allow_methods=["*"], allow_headers=["*"], allow_credentials=True,
+                   # A browser on another origin only reads the response headers named here: the template preview says
+                   # how many sheets the text takes in this one (2026-12-10).
+                   expose_headers=["X-Page-Count"])
 register_error_handlers(app)
 
 _DOC_PATHS = ("/docs", "/redoc", "/openapi.json")
