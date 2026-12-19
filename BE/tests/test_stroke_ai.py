@@ -286,8 +286,12 @@ def test_canvas_strokes_are_validated_and_deduplicated():
 # ---- trajectory model ------------------------------------------------------------------------------
 def test_metrics_time_estimate():
     page = tj.Page("A5", [tj.Stroke([(0, 0), (48, 0)])])
-    m = tj.compute_metrics([page], v_max_mm_s=40)            # 48 mm / (40 * 0.6) = 2 s + 0.5 s lift cycle
-    assert m.total_stroke_mm == 48.0 and m.pen_lift_count == 1 and m.estimated_writing_sec == 3
+    m = tj.compute_metrics([page], v_max_mm_s=40)            # 48 mm / 5.89 mm/s (measured) = 8.15 s + 0.96 s lift cycle
+    assert m.total_stroke_mm == 48.0 and m.pen_lift_count == 1 and m.estimated_writing_sec == 10
+    slow = tj.compute_metrics([page], v_max_mm_s=2)          # a pen slower than the robot binds: 48 / 2 = 24 s + 0.96 s
+    assert slow.estimated_writing_sec == 25
+    two = tj.Page("A5", [tj.Stroke([(0, 0), (48, 0)]), tj.Stroke([(48, 51), (0, 51)])])     # + 51 mm of pen-up travel = 1 s
+    assert tj.compute_metrics([two], v_max_mm_s=40).estimated_writing_sec == 20             # 16.30 + 1.00 + 1.92 = 19.22
 
 
 def test_metrics_include_pen_up_travel():

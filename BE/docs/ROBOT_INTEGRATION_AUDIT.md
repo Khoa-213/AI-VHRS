@@ -43,7 +43,7 @@ SRS (FR-46, mục 3.6, NFR-10) đã chốt: **Robot Agent là tiến trình Pyth
 | C | Hoàn tiền 4d, thông báo 4e, scheduler 5, cổng MoMo/GHN/GHTK thật | chưa/đang chờ | C | **không đụng** |
 | D1 | `simulation_passed` tin lời client | rủi ro an toàn | D | validator phía BE (dòng 9) |
 | D2 | Mô hình lực trong SRS (loadcell 500 Hz, F>F_hard dừng ≤100 ms) mâu thuẫn tài liệu gripper (lò xo + Hall + ADS1115, 100 Hz, dừng nếu mất gói >100 ms) | mâu thuẫn tài liệu | D | câu hỏi 3 |
-| D3 | Hằng số thời gian viết (`AVG_SPEED_FACTOR`…) là giả định, ảnh hưởng giá/lịch | ước tính | D | thay bằng số từ profile vận tốc thật khi có S6 |
+| D3 | Hằng số thời gian viết (`AVG_SPEED_FACTOR`…) là giả định, ảnh hưởng giá/lịch | ước tính | D | **đã xử lý 2026-12-19**: khớp với 9 lượt viết REAL (`scripts/calibrate_writing_time.py`, `docs/PRICING_MODEL.md` mục 5); mới có số đo của một loại bút |
 | D4 | Mốc test toàn suite trên Supabase còn ở 411 test cũ | tồn đọng | D | ngoài phase, chỉ ghi nhận |
 
 ## 4. Mâu thuẫn tài liệu cần chủ dự án chốt (xem mục 7)

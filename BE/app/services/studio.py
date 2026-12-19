@@ -444,7 +444,7 @@ class StudioService:
                 text or None, c.get("canvas"), font_uri=tpl.font_uri if tpl else None,
                 font_size_mm=c.get("font_size_mm"), alignment=c.get("alignment") or text_layout.DEFAULT_ALIGNMENT,
                 paper_size=size, seed=None, v_max_mm_s=v_max, pen_category=category, chars=chars,
-                font_loader=self.storage.read if self.storage else None, layout=layout,
+                font_loader=self.storage.read if self.storage else None, layout=layout, k_levels=self.catalog.k_levels(),
                 grid=paper_look.grid_of(self.catalog.paper(c["paper_type_id"])) if c.get("paper_type_id") else None)
         if photo_gate.enforced(self.catalog):                          # no preview from a refused photo (owner 2026-12-01)
             photo_gate.refuse((n, i.get("quality_result")) for n, i in enumerate(c.get("images") or [], 1))
@@ -458,6 +458,7 @@ class StudioService:
                 raise AppError(409, "FILE_MISSING", "Không đọc được ảnh gốc từ kho lưu trữ.")
             sources.append(engine.ImageSource(data, img.get("rotation_deg") or 0, img.get("crop_box")))
         gen = engine.generate_ot1(sources, paper_size=size, v_max_mm_s=v_max, pen_category=category, chars=chars,
+                                  k_levels=self.catalog.k_levels(),
                                   recovery_engine=self.catalog.setting("ot1_recovery_engine", "v2"))   # OT-1 v2, R4
         if c.get("region_edits"):
             gen.regions, _, _ = rg.apply_edits(gen.pages, gen.regions, c["region_edits"],
