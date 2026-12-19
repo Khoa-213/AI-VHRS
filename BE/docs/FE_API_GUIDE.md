@@ -1987,6 +1987,8 @@ Chi tiết: `docs/FORCE_MONITORING.md`. Lực được đo và tính ở máy tr
 
 ### 7z-26. Lực đầu bút trực tiếp qua WebSocket (2026-12-09, không đổi DB)
 
+**Bổ sung 2026-12-09 (chế độ chỉ ngưỡng dừng):** `calibration` có thêm giá trị `THRESHOLD_ONLY` và `state` có thêm `THRESHOLD_WATCH`. Máy trạm khi đó chỉ theo dõi hai ngưỡng của tín hiệu thô, không đo lực: `force_n` luôn null, `HIGH_FORCE` nghĩa là quá ngưỡng cảnh báo, `CRITICAL_FORCE` nghĩa là quá ngưỡng dừng. FE hiện tín hiệu thô và lời giải thích (`mgr.fl.why.THRESHOLD_ONLY`), không hiện Newton.
+
 Robot Agent chuyển tín hiệu Hall lên BE; BE đổi ra Newton bằng hồ sơ hiệu chuẩn đang dùng và phát cho người xem. Chỉ để hiển thị. Bảng đầy đủ: `docs/FORCE_MONITORING.md`, mục "Kênh trực tiếp qua BE".
 
 - `WS /api/v1/manager/robots/{id}/force/stream` (Manager), `WS /api/v1/technician/robots/{id}/force/stream` (kỹ thuật viên của robot). **Tin nhắn đầu tiên phải là** `{"type":"auth","token":"<access token>"}`; không đặt token trong URL.

@@ -25,7 +25,7 @@
 
 #include <Wire.h>
 
-#define FW_VERSION "1.0.1"
+#define FW_VERSION "1.0.3"
 #define PROTO 2
 
 static const int PIN_SDA = 21;
@@ -37,7 +37,9 @@ static const uint16_t CFG_BASE = 0x8000 | 0x0200 | 0x0100 | 0x00E0 | 0x0003;
 static const uint16_t MUX_A0 = 0x4000;
 static const uint16_t MUX_A1 = 0x5000;
 static const int16_t RAW_PER_VOLT = 8000;          // 1 V = 8000 đơn vị ở PGA ±4,096 V
-static const int16_t CLIP_HIGH = 24000;            // 3,0 V: theo bước kiểm tra 4 trong sơ đồ đấu dây
+// Trần của 49E đi theo nguồn: đo 2026-12-09 hai lần, a1 - a0 lúc bão hoà = 5779 (a1 26225) và 5775 (a1 26030),
+// tức đầu ra dừng dưới nguồn khoảng 0,72 V. Ngưỡng cố định trượt khi nguồn đổi 1%, nên so với a1 của cùng khung.
+static const int16_t CLIP_HEADROOM = 5950;         // a1 - a0 <= 5950 (0,744 V): cách trần đo được khoảng 170 đơn vị
 static const int16_t CLIP_LOW = 1600;              // 0,2 V: theo cảnh báo của sketch thử mạch
 static const int16_t SUPPLY_MIN = 24000, SUPPLY_MAX = 28800;   // 3,0–3,6 V
 
@@ -227,7 +229,7 @@ void loop() {
   }
   if (!adsOk) { flags |= F_INVALID; a0 = 0; a1 = 0; }
   else {
-    if (a0 >= CLIP_HIGH || a0 <= CLIP_LOW) flags |= F_CLIP;
+    if ((int32_t)a1 - (int32_t)a0 <= CLIP_HEADROOM || a0 <= CLIP_LOW) flags |= F_CLIP;
     if (a1 < SUPPLY_MIN || a1 > SUPPLY_MAX) flags |= F_SUPPLY;
   }
 

@@ -109,6 +109,7 @@ async def force_ingest(ws: WebSocket, robot_id: int) -> None:
             kind = msg.get("type") if isinstance(msg, dict) else None
             if kind == "hello":
                 hello = {k: msg.get(k) for k in ("device_id", "firmware", "calibration_version", "simulated", "rate_hz")}
+                hello["mode"] = msg.get("mode") if msg.get("mode") in ("FORCE", "THRESHOLD") else None
                 # the workstation may just have saved a new calibration: read ours again before comparing versions
                 table = await run_in_threadpool(_agent_robot, token, robot_id)
                 force_live.hub.source_opened(robot_id, hello, table)
@@ -172,7 +173,8 @@ ManagerDep = Annotated[Account, Depends(require_roles(RoleCode.MANAGER.value))]
 LIVE_DOC = ("Lực đầu bút do Robot Agent của robot chuyển lên qua WebSocket, BE đổi ra Newton bằng hồ sơ hiệu chuẩn đang dùng. Chỉ để HIỂN "
             "THỊ: luật dừng chạy tại máy trạm. `connected=false` = agent chưa gửi; `fresh=false` = dữ liệu cũ hơn 2 giây; "
             "`calibration` khác `VALID` thì `force_n` là null (không bao giờ là 0): CALIBRATION_REQUIRED, CALIBRATION_MISMATCH "
-            "(máy trạm đang dùng hồ sơ khác hồ sơ trên BE), SIMULATED. `series`: [t_unix, seq, signal, force_n|null, state, phase].")
+            "(máy trạm đang dùng hồ sơ khác hồ sơ trên BE), SIMULATED, THRESHOLD_ONLY (máy trạm chỉ theo dõi hai ngưỡng của tín hiệu thô, "
+            "không đo lực: state là THRESHOLD_WATCH, HIGH_FORCE = quá ngưỡng cảnh báo, CRITICAL_FORCE = quá ngưỡng dừng). `series`: [t_unix, seq, signal, force_n|null, state, phase].")
 
 
 @router.get("/manager/robots/{robot_id}/force", summary="Lực đầu bút hiện tại của một robot (Manager)", description=LIVE_DOC)

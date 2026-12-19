@@ -11,10 +11,10 @@ import { API_BASE, getTokens, refreshTokens } from './api'
 export type ForceState =
   | 'NORMAL' | 'LOW_FORCE' | 'HIGH_FORCE' | 'CRITICAL_FORCE' | 'NO_CONTACT' | 'MEASURED'
   | 'CALIBRATION_REQUIRED' | 'CALIBRATION_MISMATCH' | 'SIMULATED' | 'SENSOR_INVALID' | 'SENSOR_SATURATED'
-  | 'SENSOR_STALE' | 'OFFLINE'
+  | 'SENSOR_STALE' | 'OFFLINE' | 'THRESHOLD_WATCH'
 
 const STATES: readonly string[] = ['NORMAL', 'LOW_FORCE', 'HIGH_FORCE', 'CRITICAL_FORCE', 'NO_CONTACT', 'MEASURED', 'CALIBRATION_REQUIRED',
-  'CALIBRATION_MISMATCH', 'SIMULATED', 'SENSOR_INVALID', 'SENSOR_SATURATED', 'SENSOR_STALE', 'OFFLINE']
+  'CALIBRATION_MISMATCH', 'SIMULATED', 'SENSOR_INVALID', 'SENSOR_SATURATED', 'SENSOR_STALE', 'OFFLINE', 'THRESHOLD_WATCH']
 /** A state the backend may add later is shown as "sensor data not usable" rather than as a raw code. */
 const toState = (s: unknown): ForceState => (STATES.includes(String(s)) ? (s as ForceState) : 'SENSOR_INVALID')
 
@@ -28,7 +28,8 @@ export interface ForceStatus {
   deviceId: string | null
   firmware: string | null
   simulated: boolean
-  calibration: 'VALID' | 'CALIBRATION_REQUIRED' | 'CALIBRATION_MISMATCH' | 'SIMULATED'
+  /** THRESHOLD_ONLY: the workstation watches a warning and a stop level of the raw signal and measures no force. */
+  calibration: 'VALID' | 'CALIBRATION_REQUIRED' | 'CALIBRATION_MISMATCH' | 'SIMULATED' | 'THRESHOLD_ONLY'
   calibrationVersion: string | null
   maxForceN: number | null
   limits: ForceLimits | null
