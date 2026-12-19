@@ -25,11 +25,24 @@ MAX_PAGES = 10
 MAX_POINTS = 400_000
 STROKE_KINDS = {"base", "mark", "canvas", "manual", "watermark"}   # watermark: U8 physical line (physical_mark.py)
 
-# ESTIMATE constants for the writing-time figure (used by price and scheduling). The robot speed
-# profile (S6) is not implemented yet, so these are assumptions to be replaced by measured values.
-AVG_SPEED_FACTOR = 0.6        # average writing speed = factor x pen v_max (curvature slows the pen)
-TRAVEL_SPEED_MM_S = 100.0     # pen-up travel between strokes
-PEN_CYCLE_SEC = 0.5           # lift + lower per stroke
+# Writing-time model (used by scheduling, ETA and the K_cx suggestion). MEASURED 2026-12-19 on the real FR3: least-squares fit
+# to the 9 REAL runs of 2026-12-09/10 (robot_runs 1385..1535, the motion settings in force since 2026-12-09), reproduced by
+# `scripts/calibrate_writing_time.py --since-run 1385`; the fitted model is 0.83..1.08 of the real duration (mean 0.98).
+# Limits of the data: one pen only (fineliner, v_max 25 mm/s), OT-3 text, one robot. Before, these were assumptions
+# (0.6 x v_max, 100 mm/s, 0.5 s) and the estimate was 2.0..2.6 times too short.
+WRITE_SPEED_MM_S = 5.89       # pen-down speed the robot really reaches on handwriting (many short segments); 5.44..6.77 per run
+TRAVEL_SPEED_MM_S = 51.0      # pen-up travel between strokes (fit; weakly determined: travel and lift count rise together)
+PEN_CYCLE_SEC = 0.96          # lift + lower per stroke (fit)
+
+
+def writing_speed_mm_s(v_max_mm_s: float) -> float:
+    """The pen's own limit (pen_types.v_max_mm_s) only binds when it is below what the robot reaches. The measured speed
+    did not rise with the pen's limit (ballpoint 40 mm/s wrote at 6.3..6.5 mm/s on 2026-12-08), so it is not scaled by it."""
+    return max(min(float(v_max_mm_s), WRITE_SPEED_MM_S), 1e-6)
+
+
+def estimate_seconds(total_stroke_mm: float, travel_mm: float, pen_lifts: int, v_max_mm_s: float) -> float:
+    return total_stroke_mm / writing_speed_mm_s(v_max_mm_s) + travel_mm / TRAVEL_SPEED_MM_S + pen_lifts * PEN_CYCLE_SEC
 
 
 # 0041 (owner 2026-11-30): the size classes a Manager files a paper under, nominal and upright (width, height). The common
@@ -154,8 +167,7 @@ def compute_metrics(pages: list[Page], v_max_mm_s: float) -> Metrics:
             if prev_end is not None:
                 travel += math.dist(prev_end, s.points[0])
             prev_end = s.points[-1]
-    writing = total / max(v_max_mm_s * AVG_SPEED_FACTOR, 1e-6)
-    seconds = writing + travel / TRAVEL_SPEED_MM_S + lifts * PEN_CYCLE_SEC
+    seconds = estimate_seconds(total, travel, lifts, v_max_mm_s)
     return Metrics(round(total, 2), lifts, round(travel, 2), int(math.ceil(seconds)))
 
 

@@ -6,7 +6,7 @@ Usage (from BE/):  .venv/Scripts/python scripts/benchmark_path_order.py [--image
 * OT-3: fixed Vietnamese texts with the bundled Hershey fonts, several sizes / alignments, one with a drawing.
 For each page it checks that the result keeps every stroke exactly once, keeps every word whole and in its own order,
 and changes no point of a stroke that was not reversed; then reports travel (mm, exact on the paper) and the time it
-saves under trajectory.TRAVEL_SPEED_MM_S (an ASSUMED pen-up speed, not measured on the robot).
+saves under trajectory.TRAVEL_SPEED_MM_S (fitted to real runs 2026-12-19, scripts/calibrate_writing_time.py).
 """
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def main() -> int:
              f"Lệnh: `.venv/Scripts/python scripts/benchmark_path_order.py` ({len(imgs)} ảnh OT-1 trong `{a.images}`, "
              f"{len(rows) - len(imgs)} trang OT-3). Quãng nhấc bút = tổng khoảng cách thẳng trên giấy từ cuối nét này tới đầu nét kế "
              "(cùng số với `trajectory.compute_metrics`), **không** phải mô phỏng robot. Thời gian tiết kiệm tính theo tốc độ "
-             f"nhấc bút giả định {TRAVEL_SPEED_MM_S:g} mm/s (`TRAVEL_SPEED_MM_S`, chưa đo trên robot).", "",
+             f"di chuyển khi nhấc bút {TRAVEL_SPEED_MM_S:g} mm/s (`TRAVEL_SPEED_MM_S`, khớp từ 9 lượt viết thật, 2026-12-19).", "",
              f"Kiểm tra toàn vẹn (đủ nét, mỗi từ liền và giữ thứ tự, nét không đảo thì không đổi điểm): "
              f"**{len(rows) - len(bad)}/{len(rows)} trang đạt**" + (f"; lỗi: {[(r['name'], r['errors']) for r in bad]}" if bad else "."), ""]
     for kind in ("OT-1", "OT-3"):

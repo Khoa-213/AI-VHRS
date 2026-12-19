@@ -76,6 +76,21 @@ def canvas_chars(total_stroke_length_mm: float, mm_per_char: Decimal) -> int:
     return int((Decimal(str(total_stroke_length_mm)) / mm_per_char).to_integral_value(rounding=ROUND_CEILING))
 
 
+def u_from_hourly_rate(rate_per_hour: Decimal, t_ktc_sec: Decimal) -> Decimal:
+    """u_type as the machine cost of one standard character: R_hour x t_KTC / 3600, rounded to 1 d (the column holds whole
+    dong). t_KTC comes from stroke_ai/reference.py; the Manager enters the result as u_type (FR-30)."""
+    if rate_per_hour < 0 or t_ktc_sec <= 0:
+        raise ValueError("rate_per_hour must be >= 0 and t_ktc_sec > 0")
+    return (rate_per_hour * t_ktc_sec / Decimal(3600)).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+
+
+def hourly_rate_of_u(u_per_char: Decimal, t_ktc_sec: Decimal) -> Decimal:
+    """The machine rate a given u_type stands for (the inverse of u_from_hourly_rate), rounded to 100 d."""
+    if t_ktc_sec <= 0:
+        raise ValueError("t_ktc_sec must be > 0")
+    return round_money(u_per_char * Decimal(3600) / t_ktc_sec)
+
+
 def compute_price(params: PricingParams, *, chars: int, quantity: int, complexity: str,
                   materials: MaterialPrices = MaterialPrices()) -> PriceBreakdown:
     if chars < 0 or quantity < 1:
