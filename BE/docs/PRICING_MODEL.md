@@ -155,10 +155,12 @@ Cỡ chữ, mẫu chữ, số dấu, số lần nhấc bút đều đã nằm tr
 
 Chữ to gấp đôi không tốn gấp đôi thời gian, vì số lần nhấc bút không đổi; chỉ độ dài nét và quãng di chuyển tăng.
 
-Hai quy tắc trong lời văn của FR-29 được giữ làm **mức sàn** (chỉ nâng mức, không hạ):
+Các quy tắc không nói về thời gian được giữ làm **mức sàn** (chỉ nâng mức, không hạ):
 
 - Có hình vẽ trang trí (canvas), hoặc bút máy / bút lông: Phức tạp.
 - Đơn chép ảnh dùng bộ phục dựng v1 mà độ giống thấp ("bản gốc cần chỉnh nhiều"): dưới 70 % là Phức tạp, dưới 85 % ít nhất Trung bình. Bộ phục dựng v2 (đang dùng) không áp quy tắc này, theo quyết định ngày 2026-11-22.
+
+- Đơn viết theo nét chữ học được (OT-2): ít nhất Trung bình, như trước khi đổi (không có mẫu chữ để so sánh).
 
 Khi đơn chưa có số ký tự (`N = 0`) thì không lập được tỉ số; hệ thống đề xuất Trung bình và ghi rõ lý do.
 

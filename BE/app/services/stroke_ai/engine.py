@@ -75,9 +75,10 @@ def judge_complexity(*, order_type: OrderType, pen_category: str | None, metrics
 
     i.e. how many times longer the order takes than N standard characters, and the level is the one whose K is nearest to
     it. Letter size, font, diacritics and pen lifts are all inside the time, so there is no separate threshold for them
-    (`font_size_mm` and `order_type` are kept for the callers; they no longer decide anything). Two rules of FR-29's own
-    wording stay as FLOORS: decoration (canvas) and fountain / brush pens are COMPLEX, and with the v1 similarity an
-    original that needs much correction is at least MEDIUM. Without a character count the ratio cannot be formed: MEDIUM.
+    (`font_size_mm` is kept for the callers; it no longer decides anything). The rules that are not about time stay as
+    FLOORS: decoration (canvas) and fountain / brush pens are COMPLEX (FR-29's wording), with the v1 similarity an original
+    that needs much correction is at least MEDIUM, and a learned style (OT-2) is at least MEDIUM as before (there is no
+    template to compare it with). Without a character count the ratio cannot be formed: MEDIUM.
     The Staff confirm the level; the record says how it was reached."""
     k = {lv: float((k_levels or DEFAULT_K_LEVELS)[lv]) for lv in _LEVELS}
     t_ktc = reference.t_ktc_sec()
@@ -98,6 +99,8 @@ def judge_complexity(*, order_type: OrderType, pen_category: str | None, metrics
         floor, reason = "COMPLEX", "pen"
     elif limits is not None and similarity is not None and similarity < limits[1]:
         floor, reason = ("COMPLEX" if similarity < limits[0] else "MEDIUM"), "similarity"
+    elif order_type == OrderType.OT2_LEARNED_STYLE:
+        floor, reason = "MEDIUM", "learned-style"
     if _LEVELS.index(floor) > _LEVELS.index(level):
         level, record["floor"] = floor, reason
     return level, record

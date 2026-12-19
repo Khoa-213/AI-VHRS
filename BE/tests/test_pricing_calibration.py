@@ -70,6 +70,9 @@ def test_floors_of_fr29_wording_only_raise_the_level():
     assert level == "MEDIUM" and rec["floor"] == "similarity"
     assert _judge(easy, similarity=90.0, **kw)[0] == "SIMPLE"
     assert _judge(easy, similarity=10.0, order_type=OrderType.OT1_COPY_RESTORE, similarity_method="ink-f1-v2")[0] == "SIMPLE"
+    level, rec = _judge(easy, order_type=OrderType.OT2_LEARNED_STYLE)                         # OT-2 is never SIMPLE
+    assert level == "MEDIUM" and rec["floor"] == "learned-style" and rec["by_ratio"] == "SIMPLE"
+    assert _judge(round(T * 100 * 2), order_type=OrderType.OT2_LEARNED_STYLE)[0] == "COMPLEX"
     hard = round(T * 100 * 2)                                                                 # a floor never lowers
     level, rec = _judge(hard, similarity=80.0, **kw)
     assert level == "COMPLEX" and "floor" not in rec
