@@ -23,7 +23,7 @@ from typing import Any, Callable
 import numpy as np
 
 from vhrs_agent.gripper import (CalibrationError, CalibrationProfile, Fault, ForceLimits, GripperPort, RawFrame, SafetyMonitor,
-                                Sample, SerialGripper, build_profile, classify)
+                                Sample, SerialGripper, StopThreshold, build_profile, classify)
 
 WATCH_PERIOD_S = 0.005        # how often the watch thread looks: half the device's 10 ms period, so a new sample waits < 5 ms
 
@@ -173,7 +173,7 @@ class HallStation:
 
     RING = 3000                                                   # ~30 s at 100 Hz for the live chart
 
-    def __init__(self, port: str, *, profile_path: Path, expected_device: str | None = None,
+    def __init__(self, port: str, *, profile_path: Path, threshold_path: Path | None = None, expected_device: str | None = None,
                  opener: Callable[[str, int], Any] | None = None, clock: Callable[[], float] = time.monotonic,
                  start: bool = True):
         self.profile_path, self.clock = Path(profile_path), clock
@@ -191,11 +191,20 @@ class HallStation:
                 profile = CalibrationProfile.load(self.profile_path)
         except CalibrationError as exc:                           # a broken file: stay uncalibrated and say why
             self.profile_error = exc.message
+        # Threshold-only supervision (gripper.StopThreshold): used when there is no valid newton profile. Never for the pretend device.
+        self.threshold_path = Path(threshold_path) if threshold_path is not None else None
+        self.threshold_error: str | None = None
+        threshold = None
+        if self.threshold_path is not None and not self.simulated:
+            try:
+                threshold = StopThreshold.load(self.threshold_path)
+            except CalibrationError as exc:                       # a broken file is not half-used: no threshold, and say why
+                self.threshold_error = exc.message
         self.ring: deque[tuple[float, int, float | None, float | None, int]] = deque(maxlen=self.RING)
         self.context: dict[str, Any] = {"phase": "idle", "stroke": None, "job_id": None, "run_id": None, "mode": None, "limits": None}
         self.recorder: ForceRecorder | None = None
         self.relay: Any = None                                    # force_relay.ForceRelay: a copy of the signal for the backend (display only)
-        self.gripper = SerialGripper(port, profile=profile, expected_device=expected_device, opener=opener, clock=clock,
+        self.gripper = SerialGripper(port, profile=profile, threshold=threshold, expected_device=expected_device, opener=opener, clock=clock,
                                      on_sample=self._on_sample, start=start)
 
     # ---- samples
@@ -245,6 +254,9 @@ class HallStation:
         s, now = g.latest(), self.clock()
         if st["connection"] != "CONNECTED":
             state = "SENSOR_LOST" if st["connection"] == "DISCONNECTED" else st["connection"]
+        elif st["calibration"] != "VALID" and st.get("mode") == "THRESHOLD":
+            # no newtons, but the two measured levels are watched: the state comes from the sample's flags, limits not needed
+            state = classify(s, limits or ForceLimits(0.0, 0.0, 0.0, 0.0), phase=self.context["phase"], now=now)
         elif st["calibration"] != "VALID":
             state = st["calibration"] if s is not None and now - s.rx_time <= g_stale() else "SENSOR_STALE"
         elif limits is not None:
@@ -252,7 +264,7 @@ class HallStation:
         else:
             state = "UNKNOWN" if s is None else ("SENSOR_STALE" if now - s.rx_time > g_stale() else "READY")
         return {**st, "state": state, "simulated": self.simulated, "phase": self.context["phase"],
-                "profile_error": self.profile_error, "recording": self.recorder.path.name if self.recorder else None,
+                "profile_error": self.profile_error, "threshold_error": self.threshold_error, "recording": self.recorder.path.name if self.recorder else None,
                 "relay": self.relay.status() if self.relay is not None else None}
 
     # ---- calibration profile

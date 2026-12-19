@@ -58,7 +58,9 @@ class ForceRelay:
         g = self.hall.gripper
         return {"type": "hello", "device_id": g.hello.device_id if g.hello else None, "firmware": g.hello.firmware if g.hello else None,
                 "rate_hz": g.hello.rate_hz if g.hello else None, "simulated": bool(self.hall.simulated),
-                "calibration_version": g.profile.version if g.profile is not None and not self.hall.simulated else None}
+                "calibration_version": g.profile.version if g.profile is not None and not self.hall.simulated else None,
+                # THRESHOLD: no newtons at this station, the samples' flags carry "past the warning / stop level" (gripper.StopThreshold)
+                "mode": g.mode() if hasattr(g, "mode") and not self.hall.simulated else None}
 
     def _drop(self, why: str | None) -> None:
         ws, self._ws, self._hello = self._ws, None, None

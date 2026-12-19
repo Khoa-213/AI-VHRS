@@ -37,7 +37,7 @@ $R,0,312,13250,26410,0*..                     ← 100 dòng mỗi giây
 | a1 (cột 5) | nguồn 3,3 V | khoảng 26 400; ngoài 24 000–28 800 thì cờ = 4 |
 | flags (cột 6) | 0 = tốt | 1 = không đọc được ADS1115; 2 = a0 sát trần/sàn; 4 = nguồn sai; 8 = vòng lặp trễ |
 
-Ấn bút bằng tay: a0 phải đổi **một chiều** và trở về gần giá trị cũ khi nhả. Nén hết hành trình mà a0 ≥ 24 000 (cờ 2) thì nam châm quá gần hoặc quá mạnh: tăng khe hở trước khi hiệu chuẩn. Ghi lại a0 lúc nhấc và lúc nén hết hành trình.
+Ấn bút bằng tay: a0 phải đổi **một chiều** và trở về gần giá trị cũ khi nhả. Nén hết hành trình mà cờ 2 bật (firmware từ 1.0.3: a0 lên tới cách a1 không quá 5 950 đơn vị, tức 0,744 V) thì nam châm quá gần hoặc quá mạnh: tăng khe hở trước khi hiệu chuẩn, nhắm a0 khoảng 19 000–19 500 khi nén hết. Lý do: đầu ra của 49E dừng dưới nguồn khoảng 0,72 V (đo trên mạch này ngày 2026-12-09: a1 − a0 = 5 779 khi a1 = 26 225 và 5 775 khi a1 = 26 030; nam châm rời áp sát cũng không lên cao hơn); chạm trần thì lực tăng mà tín hiệu không tăng. Trần đi theo nguồn nên firmware so với a1 của cùng khung, không dùng một con số cố định. Đổi cảm biến thì đo lại khoảng cách này. Ghi lại a0 lúc nhấc và lúc nén hết hành trình.
 
 Lệnh gõ vào Serial Monitor (đặt "Newline"): `?` in lại `$H`; `r50` đổi tần số (10–200 Hz); `i` quét bus I2C; `d` tự kiểm tra ADS1115.
 
@@ -103,6 +103,43 @@ Agent **từ chối lưu** khi: thiếu điểm nghỉ, dưới 3 mức, có m�
 **Phải hiệu chuẩn lại khi**: đổi cảm biến, nam châm, lò xo, ESP32, vị trí gá; sau va chạm; lực lúc nhấc bút lệch quá 0,05 N (`GRIPPER_ZERO_DRIFT`); tín hiệu lúc nhấc bút lệch khỏi điểm nghỉ quá độ nhiễu đã đo (`GRIPPER_INVALID_READING`).
 
 Bảng chỉ dùng trong dải đã đo. Tín hiệu vượt mức lực lớn nhất đã hiệu chuẩn được coi là quá lực (dừng), không ngoại suy.
+
+## 5b. Chế độ chỉ ngưỡng dừng (khi chưa hiệu chuẩn được ra Newton)
+
+Chủ dự án quyết định 2026-12-09: lò xo của gripper đang bị nén sẵn, nên dưới lực nén sẵn đó con trượt không lún và tín hiệu Hall không đổi. Vùng viết của bút bi nằm trong vùng "mù" này, vì vậy chưa đo được bảng Hall → Newton. Trong lúc chờ sửa cơ khí, agent theo dõi **hai ngưỡng của tín hiệu thô** (a0 / a1), đo trên chính gripper này:
+
+| Tình huống | Agent làm gì |
+|---|---|
+| tín hiệu vượt **ngưỡng dừng** (hoặc cảm biến kịch trần, cờ 2) | dừng phần mềm ngay, `OVER_FORCE` |
+| tín hiệu vượt **ngưỡng cảnh báo** | báo người vận hành một lần (`FORCE_HIGH`), robot viết tiếp |
+| mất tín hiệu quá 100 ms, khung lỗi, lỗi nguồn | dừng, `SENSOR_LOST` (như chế độ đo lực) |
+| tín hiệu lệch về phía "nhả" quá dải nghỉ | dừng, `SENSOR_LOST`: nam châm hoặc cảm biến đã xê dịch |
+| lúc nhấc bút, tín hiệu nằm ngoài dải nghỉ | từ chối bắt đầu viết, `GRIPPER_ZERO_DRIFT` |
+| không có file ngưỡng, file hỏng, hoặc file của thiết bị khác | từ chối, `GRIPPER_UNCALIBRATED` |
+
+**Chế độ này không đo lực.** Không có số Newton nào được hiện hay ghi lại; hai luật cần Newton (mất tiếp xúc bút-giấy, lực cao hơn vùng viết) không chạy. Màn hình ghi trạng thái "Đang theo dõi ngưỡng dừng" và tín hiệu thô. Bản tóm tắt lượt viết ghi `force_data: THRESHOLD_ONLY`. Đây vẫn là dừng bằng phần mềm, không thay cho E-Stop.
+
+Có hồ sơ hiệu chuẩn Newton hợp lệ (`gripper_calibration.json`) thì hồ sơ đó được dùng, không phải file ngưỡng.
+
+### Đo ngưỡng
+
+Cần cân điện tử. Ấn bút lên cân **bằng tay hoặc trên đồ gá**, không dùng robot. Nam châm, bo cảm biến và lò xo phải đã cố định.
+
+1. Đọc điểm nghỉ (bút nhấc) **ít nhất 3 lần**, giữa các lần ấn hết hành trình rồi nhả. Dải nghỉ phải gồm cả việc con trượt về lại tốt đến đâu, không chỉ nhiễu điện.
+2. Giữ ở mức con trượt **vừa bắt đầu lún**, ghi số cân: đó là ngưỡng cảnh báo.
+3. Giữ ở mức **phải dừng**, ghi số cân: đó là ngưỡng dừng. Mức này phải nằm dưới trần của cảm biến (không bật cờ 2) và dưới `f_hard` của bút.
+4. Ghi các khung `$R` của từng bước vào một file (mẫu ở đầu `scripts/build_gripper_threshold.py`) rồi chạy:
+
+```
+../BE/.venv/Scripts/python.exe scripts/build_gripper_threshold.py hall_threshold_readings.txt           # chỉ kiểm tra
+../BE/.venv/Scripts/python.exe scripts/build_gripper_threshold.py hall_threshold_readings.txt --write   # ghi gripper_threshold.json
+```
+
+Script từ chối khi: thiếu lần đọc điểm nghỉ, tay giữ chưa yên, có khung lỗi hoặc kịch trần, hoặc ngưỡng cảnh báo cách điểm nghỉ chưa tới 3 lần độ dao động của điểm nghỉ (sẽ báo nhầm). Số gam chỉ được lưu làm bằng chứng; agent không dùng nó để tính.
+
+**Đo lại ngưỡng khi**: đổi hoặc xê dịch nam châm, cảm biến, lò xo, ESP32; sau va chạm; hoặc agent báo `GRIPPER_ZERO_DRIFT` lặp lại.
+
+**Giới hạn cần biết**: dưới lực nén sẵn của lò xo, gripper cứng như không có lò xo, nên lực viết do độ cao Z của robot quyết định và có thể cao hơn vùng viết của bút mà chưa tới ngưỡng cảnh báo. Ngưỡng bắt được việc ấn quá tay, không giữ cho nét viết nhẹ.
 
 ## 6. Mã lỗi
 

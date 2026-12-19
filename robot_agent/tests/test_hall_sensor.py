@@ -577,3 +577,206 @@ def test_a_refused_or_dead_relay_never_touches_the_sensor_path(tmp_path):
     assert st.gripper.latest().seq == 2 and st.status()["relay"]["state"] == "DOWN"   # the reader goes on as if nothing happened
     st.relay = ForceRelay("wss://be.test/x", lambda: "vhrs_ak_k", st, connect=lambda url: FakeSocket(refuse=True), start=False)
     assert st.relay.step() == 5.0 and "AGENT_WRONG_ROBOT" in st.relay.error
+
+
+# ---------------------------------------------------------------- threshold-only mode (no newtons, owner 2026-12-09)
+from vhrs_agent.gripper import FLAG_HIGH, FLAG_OVERFORCE, FLAG_THRESHOLD, RAW_CLIP, StopThreshold, build_threshold  # noqa: E402
+
+THR = StopThreshold(DEV, 0.5570, 0.0010, 0.5800, 0.5950, {"reference": "test scale"})
+
+
+def test_threshold_judges_two_levels_and_refuses_a_signal_beyond_rest():
+    assert THR.judge(0.5575) == FLAG_THRESHOLD                                        # in the rest band
+    assert THR.judge(0.5700) == FLAG_THRESHOLD                                        # moved, not yet at the warning level
+    assert THR.judge(0.5800) == FLAG_THRESHOLD | FLAG_HIGH | FLAG_TOUCH
+    assert THR.judge(0.5950) & FLAG_OVERFORCE and THR.judge(0.70) & FLAG_OVERFORCE
+    assert THR.judge(0.5555) == FLAG_THRESHOLD | FLAG_INVALID                         # further "released" than the pen lifted
+    assert THR.judge(0.5600, RAW_CLIP) & FLAG_OVERFORCE                               # a clipped sensor counts as past the stop level
+    down = StopThreshold(DEV, 0.60, 0.001, 0.58, 0.55)                                # a magnet mounted the other way round
+    assert down.judge(0.57) & FLAG_HIGH and down.judge(0.54) & FLAG_OVERFORCE and down.judge(0.605) & FLAG_INVALID
+    assert THR.at_rest(0.5579) and not THR.at_rest(0.5585)
+
+
+@pytest.mark.parametrize("args", [(0.557, 0.001, 0.60, 0.58), (0.557, 0.001, 0.5585, 0.60), (0.557, 0.0, 0.58, 0.60),
+                                  (0.557, 0.001, 0.55, 0.60), (0.557, float("nan"), 0.58, 0.60)])
+def test_a_threshold_out_of_order_or_inside_the_rest_noise_is_refused(args):
+    with pytest.raises(CalibrationError) as exc:
+        StopThreshold(DEV, *args)
+    assert exc.value.code == "THRESHOLD_INVALID"
+
+
+def test_threshold_file_round_trips_and_a_wrong_file_is_never_half_used(tmp_path):
+    path = tmp_path / "gripper_threshold.json"
+    assert StopThreshold.load(path) is None
+    import json
+    path.write_text(json.dumps(THR.as_dict()), encoding="utf-8")
+    back = StopThreshold.load(path)
+    assert back.version == THR.version and back.meta["reference"] == "test scale"
+    assert StopThreshold(DEV, 0.5570, 0.0010, 0.5800, 0.5960).version != THR.version
+    path.write_text(json.dumps({**THR.as_dict(), "kind": "calibration"}), encoding="utf-8")     # a profile is not a threshold file
+    with pytest.raises(CalibrationError):
+        StopThreshold.load(path)
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(CalibrationError):
+        StopThreshold.load(path)
+
+
+def test_build_threshold_needs_repeated_rest_reads_and_steady_holds():
+    rng = np.random.default_rng(1)
+    rest = lambda m: list(m + rng.uniform(-0.0002, 0.0002, 100))       # noqa: E731
+    hold = lambda m, w=0.0002: list(m + rng.uniform(-w, w, 100))       # noqa: E731
+    with pytest.raises(CalibrationError) as exc:
+        build_threshold(DEV, [rest(0.557), rest(0.557)], hold(0.58), hold(0.595))
+    assert exc.value.code == "THRESHOLD_INCOMPLETE"                    # two rest reads do not show how well the slider comes back
+    with pytest.raises(CalibrationError) as exc:
+        build_threshold(DEV, [rest(0.557)] * 3, hold(0.58)[:10], hold(0.595))
+    assert exc.value.code == "THRESHOLD_INCOMPLETE"
+    with pytest.raises(CalibrationError) as exc:
+        build_threshold(DEV, [rest(0.557)] * 3, hold(0.58, 0.02), hold(0.595))
+    assert exc.value.code == "THRESHOLD_FAILED"                        # the hand was moving
+    with pytest.raises(CalibrationError) as exc:
+        build_threshold(DEV, [rest(0.557), rest(0.565), rest(0.573)], hold(0.58), hold(0.595))
+    assert exc.value.code == "THRESHOLD_INVALID"                       # a rest point that wanders that much swallows the warning level
+    t = build_threshold(DEV, [rest(0.5570), rest(0.5574), rest(0.5567)], hold(0.58), hold(0.595), {"reference": "scale"})
+    assert 0.0004 < t.rest_tol < 0.0008 and abs(t.rest - 0.5570) < 0.0003 and abs(t.stop - 0.595) < 0.0002
+    assert t.meta["quality"]["rest_reads"] == 3 and t.meta["reference"] == "scale"
+
+
+def test_reader_in_threshold_mode_flags_levels_and_never_gives_newtons():
+    g = reader(profile=None, threshold=THR)
+    g.feed(hall_sim.hello(DEV))
+    assert g.mode() == "THRESHOLD" and g.calibration_state() == "CALIBRATION_REQUIRED"
+    g.feed(raw(1, 0.5572))
+    s = g.latest()
+    assert s.flags == FLAG_THRESHOLD and not s.force_known and s.force_mn == 0 and g.status()["force_n"] is None
+    g.feed(raw(2, 0.585))
+    assert g.latest().flags & FLAG_HIGH and not g.latest().flags & FLAG_OVERFORCE and g.latest().touching
+    g.feed(raw(3, 0.60))
+    assert g.latest().flags & FLAG_OVERFORCE
+    g.feed(raw(4, 0.5572, flags=1))                                    # the ADC could not be read
+    assert g.latest().flags & FLAG_INVALID and not g.latest().flags & FLAG_THRESHOLD
+    st = g.status()
+    assert st["mode"] == "THRESHOLD" and st["threshold"]["version"] == THR.version and st["threshold"]["stop"] == 0.5950
+
+
+def test_a_threshold_of_another_device_is_not_used_and_a_valid_profile_wins():
+    g = reader(profile=None, threshold=StopThreshold("esp32-OTHER", 0.557, 0.001, 0.58, 0.595))
+    g.feed(hall_sim.hello(DEV))
+    g.feed(raw(1, 0.5572))
+    assert g.mode() is None and g.latest().flags & FLAG_UNCAL
+    g = reader(profile=PROFILE, threshold=THR)
+    g.feed(hall_sim.hello(DEV))
+    g.feed(raw(1, 0.60))
+    assert g.mode() == "FORCE" and g.latest().force_known and not g.latest().flags & FLAG_THRESHOLD
+
+
+def T(flags=0, seq=1, rx=0.0, signal=0.5572):
+    return Sample(seq, seq * 10, 0, 0, FLAG_THRESHOLD | flags, rx, signal)
+
+
+def test_monitor_in_threshold_mode_stops_at_the_stop_level_and_warns_once_at_the_warning_level():
+    now = [0.0]
+    m = SafetyMonitor(LIMITS, lambda: now[0])
+    assert m.evaluate(T(), writing=True) is None                       # at rest while "writing": no lost-contact rule without newtons
+    now[0] = 1.0
+    assert m.evaluate(T(seq=2, rx=1.0), writing=True) is None
+    f = m.evaluate(T(FLAG_HIGH | FLAG_TOUCH, seq=3, rx=1.0), writing=True)
+    assert f.code == "FORCE_HIGH" and f.warn and not f.stop
+    assert m.evaluate(T(FLAG_HIGH | FLAG_TOUCH, seq=4, rx=1.0), writing=True) is None     # once, not per sample
+    assert m.evaluate(T(seq=5, rx=1.0), writing=True) is None
+    assert m.evaluate(T(FLAG_HIGH, seq=6, rx=1.0), writing=False).code == "FORCE_HIGH"   # again after it came back; any phase
+    f = m.evaluate(T(FLAG_OVERFORCE | FLAG_HIGH, seq=7, rx=1.0), writing=False)
+    assert f.code == "OVER_FORCE" and f.stop
+    assert m.evaluate(Sample(8, 80, 0, 0, FLAG_INVALID, 1.0, None), writing=True).code == "SENSOR_LOST"
+    now[0] = 1.5
+    assert m.evaluate(T(seq=9, rx=1.0), writing=True).code == "SENSOR_LOST"              # stale: fail closed as before
+    assert classify(T(), LIMITS, phase="write", now=0.0) == "THRESHOLD_WATCH"
+    assert classify(T(FLAG_HIGH), LIMITS, phase="write", now=0.0) == "HIGH_FORCE"
+    assert classify(T(FLAG_OVERFORCE | FLAG_HIGH), LIMITS, phase="travel", now=0.0) == "CRITICAL_FORCE"
+
+
+class ThresholdStream(Stream):
+    """A streaming gripper double in threshold-only mode: the test sets the signal."""
+
+    def __init__(self, signal=0.5572, clock=time.monotonic):
+        super().__init__(clock=clock)
+        self.signal, self.threshold = signal, THR
+
+    def latest(self):
+        if self.silent:
+            return None
+        self.seq += 1
+        return Sample(self.seq, self.seq * 10, 0, 0, THR.judge(self.signal), self.clock(), self.signal)
+
+    def status(self):
+        return {"source": "TEST_DOUBLE", "device_id": DEV, "firmware": "t", "calibration": "CALIBRATION_REQUIRED", "mode": "THRESHOLD",
+                "threshold": {"version": THR.version}}
+
+
+def test_threshold_run_writes_at_rest_and_reports_that_force_was_not_measured(tmp_path):
+    closed = {}
+    r, robot = runner(tmp_path, gripper=ThresholdStream())
+    r.ops.close_run = lambda run_id, **kw: closed.update(kw)
+    r.ops.bridge = object()
+    r.ops.open_run = lambda *a, **k: True
+    r.ops.start_heartbeat = lambda *a, **k: None
+    res = run(r)
+    s = closed["summary"]
+    assert res.state == "DONE" and robot.stopped == 0
+    assert s["force_data"] == "THRESHOLD_ONLY" and s["gripper"]["mode"] == "THRESHOLD" and "f_mean" not in s
+    assert s["threshold_counts"] == {"stop": 0, "warning": 0, "sensor_lost": 0}
+
+
+def test_threshold_run_is_refused_when_the_pen_is_lifted_but_the_signal_is_not_at_rest(tmp_path):
+    for signal, code in ((0.5700, "GRIPPER_ZERO_DRIFT"), (0.5850, "GRIPPER_ZERO_DRIFT"), (0.5500, "GRIPPER_INVALID_READING")):
+        r, robot = runner(tmp_path / str(signal), gripper=ThresholdStream(signal))
+        with pytest.raises(Exception) as exc:
+            run(r)
+        assert exc.value.code == code and robot.stopped == 0
+
+
+def test_threshold_stop_level_stops_a_blocked_arm_and_a_quiet_sensor_fails_closed(tmp_path):
+    def blocked(change):
+        robot = BlockedRobot(START, speed_factor=None)
+        robot.entered = threading.Event()
+        g = ThresholdStream()
+        r, _ = runner(tmp_path / change.__name__, robot=robot, gripper=g)
+        threading.Thread(target=lambda: (robot.entered.wait(5.0), time.sleep(0.05), change(g)), daemon=True).start()
+        return run(r), robot, r
+
+    def pressed(g):
+        g.signal = 0.60
+
+    def quiet(g):
+        g.silent = True
+
+    def shifted(g):
+        g.signal = 0.54
+
+    res, robot, r = blocked(pressed)
+    assert res.state == "FAULT" and res.fault == "OVER_FORCE" and robot.stopped >= 1 and res.completed_strokes == 0
+    res, robot, _ = blocked(quiet)
+    assert res.fault == "SENSOR_LOST" and robot.stopped >= 1
+    res, robot, _ = blocked(shifted)                                    # the magnet or the sensor moved mid-run
+    assert res.fault == "SENSOR_LOST" and robot.stopped >= 1
+
+
+def test_station_loads_the_threshold_file_and_says_why_a_broken_one_is_not_used(tmp_path):
+    import json
+    (tmp_path / "gripper_threshold.json").write_text(json.dumps(
+        StopThreshold(DEV, hall_sim.REST, 0.002, hall_sim.REST + 0.02, hall_sim.REST + 0.05).as_dict()), encoding="utf-8")
+    st = station(tmp_path, threshold_path=tmp_path / "gripper_threshold.json")
+    try:
+        assert _wait(lambda: st.gripper.latest() is not None)
+        s = st.status()
+        assert s["mode"] == "THRESHOLD" and s["state"] == "THRESHOLD_WATCH" and s["force_n"] is None and s["threshold_error"] is None
+    finally:
+        st.close()
+    (tmp_path / "gripper_threshold.json").write_text("{broken", encoding="utf-8")
+    st = station(tmp_path, threshold_path=tmp_path / "gripper_threshold.json")
+    try:
+        assert _wait(lambda: st.gripper.latest() is not None)
+        s = st.status()
+        assert s["mode"] is None and s["state"] == "CALIBRATION_REQUIRED" and s["threshold_error"]
+    finally:
+        st.close()

@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.force_convert import SAMPLE_INVALID, ForceTable, force_state
+from app.domain.force_convert import SAMPLE_INVALID, ForceTable, force_state, threshold_state
 from app.models.ops import GripperCalibration
 
 RING = 1200                  # samples kept per robot (~60 s at 20 Hz)
@@ -45,6 +45,9 @@ class _Robot:
     def calibration(self) -> tuple[str, str | None]:
         if self.hello.get("simulated"):
             return "SIMULATED", None
+        if self.hello.get("mode") == "THRESHOLD":
+            # the workstation watches two levels of the raw signal and converts nothing: no newtons, whatever table is on record
+            return "THRESHOLD_ONLY", None
         if self.table is None:
             return "CALIBRATION_REQUIRED", None
         if self.hello.get("calibration_version") != self.table.version:
@@ -120,6 +123,8 @@ class ForceHub:
                 force, problem = r.table.force_n(signal)
                 state = problem or force_state(force, limits, phase)
                 force = None if force is None else round(force, 3)
+            elif cal == "THRESHOLD_ONLY":
+                state = threshold_state(flags)
             out.append([t, seq, signal, force, state, phase])
         with self._lock:
             changed, r.limits = limits != r.limits, limits

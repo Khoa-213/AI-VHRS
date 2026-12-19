@@ -65,6 +65,7 @@ const _desktopEn = {
   'dk.force.st.CONNECTING': 'Connecting',
   'dk.force.st.UNKNOWN': 'Unknown',
   'dk.force.st.NO_SENSOR': 'No sensor',
+  'dk.force.st.THRESHOLD_WATCH': 'Watching the stop levels',
   'dk.force.cal.open': 'Calibrate (Hall to newtons)',
   'dk.force.cal.title': 'Force calibration',
   'dk.force.cal.intro': 'You need a reference force: a scale or a force gauge under the pen tip. Without one the sensor can only show the raw signal. Press the pen on the reference by hand or on a bench; this screen never moves the robot.',
@@ -733,7 +734,6 @@ const _desktopEn = {
   'dk.ref.offline': 'Quantities and the preview are not available from the server yet.',
   'dk.ref.guide': 'Instructions',
   'dk.ref.noGuide': 'No instructions for this job.',
-};
   'dk.val.OUTSIDE_WORKSPACE': 'Part of the writing falls outside the robot\'s safe working area, so the robot will not write. The saved paper position does not match the workstation\'s working area. Check the sheet sits where it was measured, measure the four corners again in Calibrate, then load again. If it still fails, tell the person who set up the workstation.',
   'dk.val.OUT_OF_REACH': 'Some points are too far for the robot to reach. Put the sheet closer to the robot, measure the four corners again in Calibrate, then load again.',
   'dk.val.OUTSIDE_PAPER': 'Some strokes fall outside the sheet. Check the paper size of the order and ask the workshop to prepare the writing again.',
@@ -744,6 +744,7 @@ const _desktopEn = {
   'dk.val.EMPTY_TRAJECTORY': 'The job package has nothing to write. Download the package again; if it still fails, tell the workshop.',
   'dk.val.other': 'The path the system computed is faulty; this is not caused by what you did. Load once more; if it still fails, report it with the error code.',
   'dk.val.line': '{text} (Error code {code}, {n} places)',
+};
 
 const _desktopJa = {
   'dk.force.relay.CONNECTED': 'サーバーへ送信中',
@@ -787,6 +788,7 @@ const _desktopJa = {
   'dk.force.st.CONNECTING': '接続中',
   'dk.force.st.UNKNOWN': '不明',
   'dk.force.st.NO_SENSOR': 'センサーなし',
+  'dk.force.st.THRESHOLD_WATCH': '停止しきい値を監視中',
   'dk.force.cal.open': '校正（ホールからニュートンへ）',
   'dk.force.cal.title': '力の校正',
   'dk.force.cal.intro': '基準となる力が必要です：ペン先の下に置くはかり、またはフォースゲージ。ない場合、センサーは生信号しか表示できません。手または治具でペンを基準器に押し当ててください。この画面がロボットを動かすことはありません。',
@@ -1455,8 +1457,6 @@ const _desktopJa = {
   'dk.ref.offline': 'サーバーから数量とプレビューをまだ取得できません。',
   'dk.ref.guide': '作業メモ',
   'dk.ref.noGuide': 'このジョブには作業メモがありません。',
-};
-
   'dk.val.OUTSIDE_WORKSPACE': '文字の一部がロボットの安全な作業範囲の外に出るため、ロボットは書きません。保存された用紙位置がワークステーションの作業範囲と合っていません。用紙が測定した位置にあるか確認し、校正で四隅を測り直してから、もう一度読み込んでください。直らない場合はワークステーションの設置担当者に知らせてください。',
   'dk.val.OUT_OF_REACH': 'ロボットが届かない点があります。用紙をロボットに近づけ、校正で四隅を測り直してから、もう一度読み込んでください。',
   'dk.val.OUTSIDE_PAPER': '用紙の外に出るストロークがあります。注文の用紙サイズを確認し、工房に原稿の作り直しを依頼してください。',
@@ -1467,6 +1467,8 @@ const _desktopJa = {
   'dk.val.EMPTY_TRAJECTORY': 'ジョブパッケージに書く内容がありません。パッケージをもう一度ダウンロードし、直らない場合は工房に知らせてください。',
   'dk.val.other': 'システムが計算した軌跡に誤りがあります。あなたの操作が原因ではありません。もう一度読み込み、直らない場合はエラーコードを添えて報告してください。',
   'dk.val.line': '{text}(エラーコード {code}、{n}か所)',
+};
+
 const _desktopVi = {
   'dk.force.relay.CONNECTED': 'Đang gửi lên máy chủ',
   'dk.force.relay.DOWN': 'Chưa gửi được lên máy chủ (không ảnh hưởng robot)',
@@ -1509,6 +1511,7 @@ const _desktopVi = {
   'dk.force.st.CONNECTING': 'Đang kết nối',
   'dk.force.st.UNKNOWN': 'Không xác định',
   'dk.force.st.NO_SENSOR': 'Không có cảm biến',
+  'dk.force.st.THRESHOLD_WATCH': 'Đang theo dõi ngưỡng dừng',
   'dk.force.cal.open': 'Hiệu chuẩn (Hall ra Newton)',
   'dk.force.cal.title': 'Hiệu chuẩn lực',
   'dk.force.cal.intro': 'Cần một lực tham chiếu: cân điện tử hoặc force gauge đặt dưới đầu bút. Không có thì cảm biến chỉ hiện được tín hiệu thô. Ấn bút lên thiết bị đo bằng tay hoặc trên đồ gá; màn này không bao giờ cho robot chuyển động.',
@@ -2177,9 +2180,6 @@ const _desktopVi = {
   'dk.ref.offline': 'Máy chủ chưa trả số lượng và ảnh xem trước.',
   'dk.ref.guide': 'Hướng dẫn',
   'dk.ref.noGuide': 'Job này không có hướng dẫn.',
-};
-
-final Map<Lang, Map<String, String>> _dict = {
   'dk.val.OUTSIDE_WORKSPACE': 'Một phần nét chữ rơi ra ngoài vùng làm việc an toàn của robot nên robot sẽ không viết. Vị trí giấy đã lưu không khớp vùng làm việc của máy trạm. Kiểm tra tờ giấy có nằm đúng chỗ đã đo không, đo lại bốn góc ở bước Hiệu chuẩn rồi nạp lại. Nếu vẫn lỗi, báo người cài đặt máy trạm.',
   'dk.val.OUT_OF_REACH': 'Có điểm quá xa, robot không với tới. Đặt giấy gần robot hơn, đo lại bốn góc ở bước Hiệu chuẩn rồi nạp lại.',
   'dk.val.OUTSIDE_PAPER': 'Có nét nằm ngoài tờ giấy. Kiểm tra khổ giấy của đơn và báo xưởng soạn lại bản viết.',
@@ -2190,6 +2190,9 @@ final Map<Lang, Map<String, String>> _dict = {
   'dk.val.EMPTY_TRAJECTORY': 'Gói job không có gì để viết. Tải lại gói job; nếu vẫn lỗi, báo xưởng.',
   'dk.val.other': 'Quỹ đạo do hệ thống tính ra bị lỗi, không phải do thao tác của bạn. Nạp lại một lần; nếu vẫn lỗi, báo người phụ trách kèm mã lỗi.',
   'dk.val.line': '{text} (Mã lỗi {code}, {n} chỗ)',
+};
+
+final Map<Lang, Map<String, String>> _dict = {
   Lang.en: {...enStrings, ..._desktopEn},
   Lang.ja: {...jaStrings, ..._desktopJa},
   Lang.vi: {...viStrings, ..._desktopVi},
