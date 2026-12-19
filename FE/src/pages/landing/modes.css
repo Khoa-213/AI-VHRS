@@ -215,8 +215,6 @@
 .lp-bn-tile--ink svg{width:70%;height:auto;overflow:visible}
 .lp-bn-sign{fill:none;stroke:currentColor;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1}
 .lp-modes[data-on] .lp-bn-sign{animation:lp-bn-trace 1.8s cubic-bezier(.45,.05,.4,1) 1.2s forwards}
-.lp-ac-item--on:hover .lp-bn-sign{animation:lp-bn-again 1.8s cubic-bezier(.45,.05,.4,1) forwards}
-@keyframes lp-bn-again{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 
 @media (max-width:900px){
   /* One column under the other; the open one shows its scene, copy and link. */

@@ -123,15 +123,10 @@ function FirstArt() {
   )
 }
 
-/** Card 2: every time after. The list of messages already written, and in front a new one writing itself, again and again. */
-function AgainArt({ on }: { on: boolean }) {
+/** Card 2: every time after. The list of messages already written, and in front a new one writing itself. */
+function AgainArt() {
   const t = useT()
-  const [turn, setTurn] = useState(0)
-  useEffect(() => {
-    if (!on || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const every = window.setInterval(() => setTurn((n) => n + 1), 3600)
-    return () => window.clearInterval(every)
-  }, [on])
+  const turn = 0      // the note writes itself once, when the section comes into view (owner 2026-12-19: no replay)
   const states = ['done', 'done', 'writing', 'draft'] as const
   return (
     <>
@@ -243,9 +238,9 @@ const TOP = 64
 const FOOT = 176
 const GAP = 12
 
-function Scene({ kind, on }: { kind: Kind; on: boolean }) {
+function Scene({ kind }: { kind: Kind }) {
   if (kind === 'learn') return <FirstArt />
-  if (kind === 'again') return <AgainArt on={on} />
+  if (kind === 'again') return <AgainArt />
   if (kind === 'text') return <TextArt />
   if (kind === 'upload') return <UploadArt />
   return <DrawArt />
@@ -278,15 +273,13 @@ export default function Modes() {
 
   // Columns side by side, one open (owner 2026-12-08, after a reference of numbered columns with a cut picture in each):
   // the column under the pointer, or focused, or tapped, opens and turns to the other colour of the page (black on the light
-  // page, white on the dark one), lifts a little, and its scene comes up in full colour and plays again. The last one opened
+  // page, white on the dark one), lifts a little, and its scene comes up in full colour, as it stands: the scenes play once,
+  // when the section comes into view, never again when a column opens (owner 2026-12-19). The last one opened
   // stays open. Widths and the scene's scale are worked out from the row's size, so the words keep their lines while a
   // column opens.
   const [active, setActive] = useState(0)
-  const [plays, setPlays] = useState(0)
   const open = (i: number) => {
-    if (i === active) return
-    setActive(i)
-    setPlays((n) => n + 1)
+    if (i !== active) setActive(i)
   }
   // A column opens when the pointer rests on it for a moment, so sweeping across the row does not open each one in turn.
   const intent = useRef(0)
@@ -343,8 +336,8 @@ export default function Modes() {
                     <span className="lp-bn-flag lp-ac-tag" aria-hidden="true">{t(`lp.mode.${m.kind}.tag`)}</span>
                   </div>
                   <div className="lp-ac-art" aria-hidden="true">
-                    <div key={on ? `on-${plays}` : 'off'} className="lp-ac-scene" style={{ width: w, height: h }}>
-                      <Scene kind={m.kind} on={on} />
+                    <div className="lp-ac-scene" style={{ width: w, height: h }}>
+                      <Scene kind={m.kind} />
                     </div>
                   </div>
                   <div className="lp-ac-foot">
