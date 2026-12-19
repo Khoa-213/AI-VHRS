@@ -244,3 +244,57 @@ def test_identical_webhooks_arriving_together_settle_exactly_once(client, cust, 
     assert results == ["ALREADY_PROCESSED", "ALREADY_PROCESSED", "PROCESSED"]
     assert _ostat(oid) == "CONFIRMED"
     assert _sql("select count(*) from status_histories where order_id=:o and to_status='CONFIRMED'", o=oid) == 1
+
+
+# ---- the customer comes back to the web address they paid from (2026-12-19) ---------------------------------------------------
+WWW, VERCEL = "https://www.shop.example.test", "https://shop.example.test"
+
+
+@pytest.fixture
+def two_sites(monkeypatch):
+    """The web app answers under two addresses; PAYMENT_RETURN_URL names a third one (the fixture's RETURN_URL)."""
+    s = get_settings()
+    monkeypatch.setattr(s, "cors_origins", [WWW, VERCEL + "/"])
+    monkeypatch.setattr(s, "cors_origin_regex", r"https://preview-[a-z0-9]+\.example\.test")
+
+
+def _start_from(client, cust, oid, origin):
+    r = client.post(f"{API}/orders/{oid}/payments/deposit", headers={**cust, "Origin": origin}, json={"gateway": "PAYOS"})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_the_payos_link_returns_to_the_web_address_the_customer_pays_from(client, cust, staff, wcat, payos, two_sites):
+    oid, q, order = _approved(client, cust, staff[0], wcat)
+    p = _start_from(client, cust, oid, WWW)
+    sent = payos.links[int(p["gateway_txn_id"])]
+    assert sent["returnUrl"] == f"{WWW}/payment/result?order_id={oid}"         # the path of PAYMENT_RETURN_URL, their address
+    assert sent["cancelUrl"].startswith(f"{WWW}/payment/result?") and "cancelled=1" in sent["cancelUrl"]
+    assert _start_from(client, cust, oid, WWW)["id"] == p["id"]                 # same address: the open link is reused
+    assert _start(client, cust, oid)["id"] == p["id"]                           # no Origin (not a browser): reused too
+
+    other = _start_from(client, cust, oid, VERCEL)                              # the same customer on our other address
+    assert other["id"] != p["id"] and _pstat(p["id"]) == "CANCELLED"
+    assert payos.cancelled == [int(p["gateway_txn_id"])]                        # the first QR is dead at payOS
+    assert payos.links[int(other["gateway_txn_id"])]["returnUrl"] == f"{VERCEL}/payment/result?order_id={oid}"
+
+    preview = _start_from(client, cust, oid, "https://preview-ab12.example.test")     # CORS_ORIGIN_REGEX counts as ours
+    assert payos.links[int(preview["gateway_txn_id"])]["returnUrl"].startswith("https://preview-ab12.example.test/payment/")
+
+
+def test_an_address_that_is_not_ours_never_becomes_the_return_address(client, cust, staff, wcat, payos, two_sites):
+    oid, q, order = _approved(client, cust, staff[0], wcat)
+    p = _start_from(client, cust, oid, "https://evil.example.test")
+    assert payos.links[int(p["gateway_txn_id"])]["returnUrl"] == f"{RETURN_URL}?order_id={oid}"
+    for origin in ("null", "https://www.shop.example.test.evil.test", "https://preview-ab12.example.test.evil.test"):
+        assert _start_from(client, cust, oid, origin)["id"] == p["id"]          # still the configured address: link reused
+    assert len(payos.links) == 1
+
+
+def test_final_payment_returns_to_the_web_address_too(client, cust, staff, mgr, wcat, robot, tech, store, payos, two_sites):
+    oid = _final_stage(client, cust, staff, mgr, wcat, robot, tech, store)
+    _put(client, cust, oid, _delivery())
+    r = client.post(f"{API}/orders/{oid}/payments/final", headers={**cust, "Origin": VERCEL}, json={"gateway": "PAYOS"})
+    assert r.status_code == 201, r.text
+    final = r.json()["payments"][0]
+    assert payos.links[int(final["gateway_txn_id"])]["returnUrl"] == f"{VERCEL}/payment/result?order_id={oid}"

@@ -101,7 +101,8 @@ def list_payments(order_id: int, session: SessionDep, customer: CustomerDep) -> 
              responses={409: {"model": ErrorOut, "description": "DEPOSIT_NOT_EXPECTED / DEPOSIT_ALREADY_PAID"}})
 def start_deposit(order_id: int, body: StartDepositIn, session: SessionDep, customer: CustomerDep,
                   request: Request) -> PaymentOut:
-    return payment_out(PaymentService(session, customer, client_ip(request)).start_deposit(order_id, body.gateway))
+    svc = PaymentService(session, customer, client_ip(request), request.headers.get("origin"))
+    return payment_out(svc.start_deposit(order_id, body.gateway))
 
 
 @router.post("/payments/{payment_id}/mock-checkout", response_model=WebhookResult,
