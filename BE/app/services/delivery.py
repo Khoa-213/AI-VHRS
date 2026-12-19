@@ -48,8 +48,9 @@ def _rule_error(exc: dr.DeliveryRuleError) -> AppError:
 
 
 class DeliveryService:
-    def __init__(self, session: Session, customer: Account, ip: str | None = None):
+    def __init__(self, session: Session, customer: Account, ip: str | None = None, origin: str | None = None):
         self.session, self.customer, self.ip = session, customer, ip
+        self.origin = origin                  # the request's Origin header: where the customer returns after paying
         self.orders = OrderRepository(session)
         self.payments = PaymentRepository(session)
         self.jobs = JobRepository(session)
@@ -235,7 +236,7 @@ class DeliveryService:
                         ((PaymentType.FINAL, due.final), (PaymentType.SHIPPING, due.shipping)) if amount > 0)
         open_rows = self.payments.pending_final(order.id)
         if open_rows and sorted((p.type.value, p.amount) for p in open_rows) == wanted and all(
-                p.gateway == gateway and checkout.usable(p) for p in open_rows):
+                p.gateway == gateway and checkout.usable(p, self.origin) for p in open_rows):
             return open_rows, due, order                              # same intent: reuse the open transaction
         for stale in open_rows:
             stale.status = PaymentStatus.CANCELLED
@@ -261,7 +262,7 @@ class DeliveryService:
             rows.append(self.payments.add(Payment(
                 order_id=order.id, type=ptype, amount=amount, gateway=gateway, gateway_txn_id=txn_id,
                 status=PaymentStatus.PENDING, gateway_payload={"mode": mode, "group_txn": txn})))
-        checkout.attach(rows, gateway, order, total=due.total, ip=self.ip)
+        checkout.attach(rows, gateway, order, total=due.total, ip=self.ip, origin=self.origin)
         audit.record(self.session, actor_id=self.customer.id, action="PAYMENT_START", entity_type="payment",
                      entity_id=rows[0].id, new={"order_id": order.id, "final": str(due.final), "shipping": str(due.shipping),
                                                 "gateway": gateway.value, "mode": mode}, ip=self.ip)
