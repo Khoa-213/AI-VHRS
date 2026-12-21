@@ -54,3 +54,41 @@ def test_decoration_past_the_lines_is_not_ruling():
     assert r is not None
     assert abs(r["right_mm"] - _mm(W - 1 - RIGHT)) < 1.5, r
     assert abs(r["left_mm"] - _mm(LEFT)) < 1.5, r
+
+
+def _bend(img: np.ndarray) -> float:
+    """How far the most bent printed line strays from its row in the middle of the sheet (px)."""
+    dark, level, first, pitch, lines = sheet_reading._grid(img)
+    mid = slice(int(W * 0.3), int(W * 0.7))
+    worst = 0.0
+    for i in range(lines):
+        path = sheet_reading._line_path(dark, int(round(first + i * pitch)), pitch, level)
+        if path is not None:
+            worst = max(worst, float(np.abs(path - np.median(path[mid])).max()))
+    return worst
+
+
+def test_flatten_straightens_a_photographed_sheet():
+    """Owner 2026-12-21: the stored sheet picture has straight, level lines, so the reading and the sketch agree with it."""
+    bent = _sheet(slope_px=10, bow_px=6, stamps=True)
+    assert _bend(bent) > 6
+    flat, moved = sheet_reading.flatten(bent)
+    assert moved > 6 and flat.shape == bent.shape
+    assert _bend(flat) <= 1.5
+    r = sheet_reading.ruling_of(flat, SHEET)
+    assert abs(r["left_mm"] - _mm(LEFT)) < 1.5 and abs(r["right_mm"] - _mm(W - 1 - RIGHT)) < 1.5
+    assert (flat[0] == bent[0]).all() and (flat[-1] == bent[-1]).all()      # the sheet's top and bottom edges stay put
+
+
+def test_flatten_leaves_straight_and_unruled_pictures_alone():
+    straight = _sheet()
+    same, moved = sheet_reading.flatten(straight)
+    assert moved == 0 and same is straight
+    plain = np.full((H, W, 3), 205, np.uint8)
+    assert sheet_reading.flatten(plain) == (plain, 0.0)
+
+
+def test_flatten_keeps_an_alpha_channel():
+    bent = cv2.cvtColor(_sheet(slope_px=10), cv2.COLOR_BGR2BGRA)
+    flat, moved = sheet_reading.flatten(bent)
+    assert moved > 5 and flat.shape == bent.shape
