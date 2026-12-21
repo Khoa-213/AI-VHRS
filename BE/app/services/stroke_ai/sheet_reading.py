@@ -67,14 +67,77 @@ def ruling_of(face: np.ndarray, size: str) -> dict | None:
         return None
     idx = np.arange(len(run))
     pitch_px, first_px = np.polyfit(idx, np.array(run, np.float64), 1)       # the evenly spaced grid closest to the lines
-    rows = dark[[int(round(first_px + i * pitch_px)) for i in idx]]
-    inked = np.median(rows, axis=0) >= max(level * 0.5, 1.0)                 # columns where most of the lines are printed
-    xs = np.where(inked)[0]
+    rows = np.stack([_along_line(dark, int(round(first_px + i * pitch_px)), pitch_px, level) for i in idx])
+    ends = _line_ends(np.median(rows, axis=0), max(level * 0.5, 1.0))       # where most of the lines are printed
     mm = h_mm / h
+    left, right = ends if ends else (None, None)
     return {"pitch_mm": round(float(pitch_px * mm), 2), "first_mm": round(float(first_px * mm), 1),
             "last_mm": round(float((first_px + (len(run) - 1) * pitch_px) * mm), 1), "lines": len(run),
-            "left_mm": round(float(xs[0]) * w_mm / w, 1) if len(xs) else None,
-            "right_mm": round((w - 1 - float(xs[-1])) * w_mm / w, 1) if len(xs) else None}
+            "left_mm": round(left * w_mm / w, 1) if left is not None else None,
+            "right_mm": round((w - 1 - right) * w_mm / w, 1) if right is not None else None}
+
+
+def _along_line(dark: np.ndarray, y0: int, pitch_px: float, level: float) -> np.ndarray:
+    """How dark one printed line is in every column, read along the line itself.
+
+    A photographed sheet is never quite flat: its printed lines slope and bow by a few pixels from one side to the other
+    (paper 5270, 2026-12-21: 5 to 12 px across 1200 px, for lines 3 px thick). Read on one exact row, a line is missed over
+    part of the width and that part was taken for a margin (35 mm on the left of a sheet ruled from 18 mm). So the line is
+    found again in short pieces of the width, in a band of a fifth of the pitch around its row (the next line stays out),
+    a smooth curve is fitted through the pieces where it shows, starting from the middle of the sheet and taking in the
+    pieces that lie on it (a decoration at the side is not on it), and the darkness is read along that curve."""
+    h, w = dark.shape
+    reach = max(2, int(round(pitch_px * 0.2)))
+    top, bottom = max(0, y0 - reach), min(h, y0 + reach + 1)
+    band = dark[top:bottom]
+    piece = max(8, w // 60)
+    xs, ys = [], []
+    for x0 in range(0, w - piece + 1, piece):
+        profile = band[:, x0:x0 + piece].mean(axis=1)
+        j = int(profile.argmax())
+        if profile[j] >= level * 0.5:
+            xs.append(x0 + piece / 2)
+            ys.append(top + j)
+    cols = np.arange(w)
+    path = np.full(w, float(y0))
+    if len(xs) >= 3:
+        x, y = np.array(xs), np.array(ys, np.float64)
+        keep = (x >= w * 0.3) & (x <= w * 0.7)        # the middle is ruling (ruling_of found the line there); grow from it
+        if keep.sum() < 3:
+            keep = np.ones(len(x), bool)
+        for _ in range(4):
+            deg = 2 if keep.sum() >= 6 else 1
+            fit = np.polyfit(x[keep], y[keep], deg)
+            off = np.abs(np.polyval(fit, x) - y)
+            new = off <= max(2.0, reach * 0.25)
+            if new.sum() < 3 or (new == keep).all():
+                break
+            keep = new
+        path = np.clip(np.polyval(fit, cols), top, bottom - 1)
+    r = np.rint(path).astype(int)
+    return np.max([dark[np.clip(r + d, 0, h - 1), cols] for d in (-1, 0, 1)], axis=0)
+
+
+def _line_ends(along: np.ndarray, threshold: float) -> tuple[int, int] | None:
+    """First and last column of the ruling, given how dark most lines are in each column: from the middle of the sheet
+    outwards, as long as the lines go on. Gaps up to 1% of the width are bridged (printed lines are not perfectly even); a
+    decoration past the end of the lines, beyond such a gap, is not ruling (with every dark column counted, the stamps at
+    the ends of the lines of paper 5270 were read as ruling, 2026-12-21). None when the middle of the sheet is not ruled."""
+    w = len(along)
+    middle = along[int(w * 0.3):int(w * 0.7)]
+    # also against the lines' own darkness: the paper's grain is near the plain threshold, and grain a few pixels apart
+    # would carry the line on past its end once the gaps are bridged
+    on = (along >= max(threshold, 0.4 * float(np.median(middle)))).astype(np.uint8)
+    gap = max(3, int(round(w * 0.01)))
+    on = cv2.morphologyEx(on.reshape(1, -1), cv2.MORPH_CLOSE, np.ones((1, gap), np.uint8)).ravel()
+    printed = np.where(on[int(w * 0.3):int(w * 0.7)])[0]
+    if not len(printed):
+        return None
+    seed = int(w * 0.3) + int(printed[np.argmin(np.abs(printed + int(w * 0.3) - w // 2))])
+    off = np.where(on == 0)[0]
+    left = int(off[off < seed].max()) + 1 if (off < seed).any() else 0
+    right = int(off[off > seed].min()) - 1 if (off > seed).any() else w - 1
+    return left, right
 
 
 def specs_from(ruling: dict, size: str) -> dict[str, float]:
