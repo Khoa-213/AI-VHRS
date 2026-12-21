@@ -9,16 +9,19 @@ const num = (v: unknown): number | null => (typeof v === 'number' ? v : null)
  * `onEdit` sends the change; the backend analyses the photo again, so the quality and the price follow.
  */
 export default function PhotoRow({
-  orderId, input, index, busy, onEdit, onRemove,
+  orderId, input, index, busy: working, locked = null, onEdit, onRemove,
 }: {
   orderId: number
   input: OrderInput
   index: number
   busy: boolean
+  /** Why the tools are off for now (a photo is uploading, the restoration is being drawn); shown under the pointer. */
+  locked?: string | null
   onEdit: (patch: { rotation_deg?: 0 | 90 | 180 | 270; crop_box?: CropBox | null }) => void
   onRemove: () => void
 }) {
   const t = useT()
+  const busy = working || !!locked
   const pdf = input.mime === 'application/pdf'
   const [url, setUrl] = useState<string | null>(null)
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null)
@@ -64,7 +67,7 @@ export default function PhotoRow({
   }
 
   return (
-    <div className="co-photo">
+    <div className={`co-photo${locked ? ' is-locked' : ''}`} title={locked ?? undefined} aria-busy={!!locked}>
       <div className="co-photo-head">
         <div className="co-file-text">
           <span className="co-file-name">{t('co.photoN', { n: index })}</span>
@@ -127,7 +130,7 @@ export default function PhotoRow({
             {(['l', 't', 'r', 'b'] as const).map((k) => (
               <label key={k} className="co-photo-slider">
                 <span>{t(`co.trim.${k}`)} <b className="vh-mono">{trim[k]}%</b></span>
-                <input type="range" min={0} max={80} step={1} value={trim[k]} onChange={(e) => setEdge(k, Number(e.target.value))} />
+                <input type="range" min={0} max={80} step={1} value={trim[k]} disabled={busy} onChange={(e) => setEdge(k, Number(e.target.value))} />
               </label>
             ))}
             <div className="co-photo-rot">

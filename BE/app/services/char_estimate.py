@@ -48,7 +48,7 @@ def from_photo(data: bytes, *, rotation_deg: int = 0, crop_box: dict | None = No
     then it is None too, and the rough count stands until the restoration prices the order again."""
     try:
         page, _, _ = recovery_v2.recover_page(data, paper_size="A5", rotation_deg=rotation_deg, crop_box=crop_box,
-                                              wait=False)
+                                              wait=False, options=recovery_v2.Options(feet=False))
     except (AppError, cv2.error, recovery_v2.RecoveryBusy):
         return None
     est = from_page(page)

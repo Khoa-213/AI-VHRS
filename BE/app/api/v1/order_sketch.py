@@ -69,6 +69,12 @@ class WorkingSketchOut(BaseModel):
     limits: dict[str, Any] = Field(description="how far one edit may go for this order type (FE sliders)")
     document: dict[str, Any] = Field(description="vhrs-sketch/2: pages -> strokes {id, kind, points, word, provenance} + words "
                                                  "+ lines {id, word_ids, bbox, paragraph} + paragraphs {id, line_ids, bbox, source}")
+    restored: list[dict[str, str]] | None = Field(default=None, description=(
+        "OT-1, 2026-12-20: how each photo was restored, in the photos' order: {by: SYSTEM | SYSTEM_AI, ai: NONE (the AI "
+        "was not asked) | UNAVAILABLE | FAILED | ERROR (asked, gave nothing: the system restored it alone) | "
+        "PICTURE_FAILED | PICTURE_UNFIT (it read the photo, its clean picture did not come or did not fit) | CHECKED "
+        "(it read the photo, the system's result was kept) | READING | PICTURE (the AI's reading / clean picture shaped "
+        "the strokes)}. null for a sketch drawn before this field, or not from photos. Say \"AI\", never a model's name."))
     warnings: list[str] = []
     report: dict[str, Any] | None = Field(default=None, description="edit: the Geometry Engine report, with Phase F "
                                                                     "affected {strokes, words, lines}")
@@ -139,6 +145,13 @@ def _proposal_map(svc: SketchWorkService, order_id: int) -> dict[Any, Any]:
     return m
 
 
+def _restored(document: dict[str, Any]) -> list[dict[str, str]] | None:
+    engine = document.get("engine") if isinstance(document, dict) else None
+    pages = engine.get("pages") if isinstance(engine, dict) else None
+    out = [p["restored"] for p in pages or [] if isinstance(p, dict) and isinstance(p.get("restored"), dict)]
+    return out or None
+
+
 def _out(svc: SketchWorkService, order_id: int, *, revision_id: int | None = None, warnings: list[str] | None = None,
          report: dict[str, Any] | None = None, inputs_restored: bool = False,
          redraw: dict[str, Any] | None = None) -> WorkingSketchOut:
@@ -148,6 +161,7 @@ def _out(svc: SketchWorkService, order_id: int, *, revision_id: int | None = Non
     return WorkingSketchOut(revision=_rev_out(data["revision"], _proposal_map(svc, data["order"].id)),
                             is_current=data["is_current"], can_undo=data["can_undo"], can_redo=data["can_redo"],
                             inputs_changed=data["inputs_changed"], limits=lim.__dict__, document=data["document"],
+                            restored=_restored(data["document"]),
                             warnings=warnings or [], report=report, inputs_restored=inputs_restored, text_hints=hints,
                             redraw=redraw)
 

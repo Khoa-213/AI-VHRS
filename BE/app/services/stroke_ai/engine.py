@@ -10,6 +10,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+import logging
+
 from app.core.errors import AppError
 import unicodedata
 
@@ -17,7 +19,10 @@ from app.domain import text_layout
 from app.models.order import OrderType
 from app.services.stroke_ai import outline_font, path_order, recovery, recovery_v2, style_source, styled_text, text_to_stroke
 from app.services.stroke_ai import regions as regions_mod
+from app.services.stroke_ai import ai_guide
 from app.services.stroke_ai.trajectory import Metrics, Page, compute_metrics
+
+logger = logging.getLogger(__name__)
 
 ENGINE_VERSION = "1"
 OT1_ENGINES = ("v1", "v2")             # Admin setting `ot1_recovery_engine` (OT-1 v2, R4); product default "v2" (owner, 2026-11-22)
@@ -59,6 +64,8 @@ class ImageSource:
     data: bytes
     rotation_deg: int = 0
     crop_box: dict[str, Any] | None = None
+    guide: Any = None                  # ai_guide.Guide: what the AI said about this photo (with the customer's consent)
+    ai_state: str = "NONE"             # `ai_guide.ai_state` of the photo: why there is, or is not, a guide
 
 
 def suggest_complexity(*, order_type: OrderType, pen_category: str | None, metrics: Metrics, chars: int,
@@ -94,11 +101,12 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
                        f"Phục dựng tự động tối đa {MAX_AI_PAGES} ảnh mỗi lần; hãy tải phác thảo thủ công.")
     v2 = recovery_engine == "v2"
     pages, stats, regions, geos = [], [], [], []
+    guided: list[dict[str, Any] | None] = []
     for page_no, src in enumerate(images, start=1):
         if v2:
-            page, st, g = recovery_v2.recover_page(src.data, paper_size=paper_size, rotation_deg=src.rotation_deg,
-                                                   crop_box=src.crop_box)
+            page, st, g, ai = _recover_guided(src, paper_size)
             geos.append(g)
+            guided.append(ai)
         else:
             page, st = recovery.recover_page(src.data, paper_size=paper_size, rotation_deg=src.rotation_deg,
                                              crop_box=src.crop_box)
@@ -121,6 +129,14 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
     for info, g in zip(engine["pages"], geos):            # v2 only: what was found / removed on each photo
         info.update({"paper": g["paper"], "placement": g["placement"], "noise_removed": g["noise_removed"],
                      "tone": g.get("tone")})                # 2026-12-09: coloured paper, ink told by the pen's colour
+    for info, src, ai in zip(engine["pages"], images, guided):
+        info["restored"] = ai_guide.restored(src.ai_state, ai)      # 2026-12-20: by the system alone, or with the AI
+    for info, ai in zip(engine["pages"], guided):         # 2026-12-19: what the AI said, what was tried, what is missing
+        if ai is not None:
+            info["ai"] = ai
+            if ai["words_missing"] and ai["tried"][ai["chosen"]]["coverage"] < ai_guide.GOOD:
+                warnings.append("AI_WORDS_MISSING")
+    warnings = sorted(set(warnings))
     complexity = suggest_complexity(order_type=OrderType.OT1_COPY_RESTORE, pen_category=pen_category, metrics=metrics,
                                     chars=chars, has_canvas=False, similarity=similarity, font_size_mm=None,
                                     similarity_method=method)
@@ -130,6 +146,64 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
                          "uncertain_below": regions_mod.UNCERTAIN_BELOW}
     engine["path_order"] = order_summary
     return Generated(pages, engine, metrics, similarity, complexity, warnings, regions)
+
+
+def _recover_guided(src: ImageSource, paper_size: str):
+    """One photo through recovery v2. With a Guide (`ai_guide.py`): the recovery as measured first; when the AI's reading
+    finds words without ink (or sitting badly on their ink), the settings its analysis suggests are tried and the result covering the reading best is kept.
+    Returns (page, stats, geometry, the page's `ai` record or None)."""
+    def run(options):
+        return recovery_v2.recover_page(src.data, paper_size=paper_size, rotation_deg=src.rotation_deg,
+                                        crop_box=src.crop_box, options=options,
+                                        ink_hint=src.guide.ink if options is not None and options.ink == "ai" else None)
+    best = run(None)
+    guide = src.guide
+    if guide is None:
+        return (*best, None)
+    try:
+        return _guided(run, best, guide)
+    except Exception:                                       # noqa: BLE001
+        # the AI's answer is help, never a condition (owner 2026-12-20): whatever goes wrong with it (a broken
+        # picture, an answer in a shape nobody foresaw, a fault in the guided steps), the system's own recovery stands
+        logger.exception("OT-1 guided recovery failed; the system's own recovery is kept")
+        return (*best, None)
+
+
+def _guided(run, best, guide):
+    cov = ai_guide.score(best[1].regions, guide.transcript, ai_guide.pieces(best[0]))
+    tried = [(recovery_v2.DEFAULT, cov)]
+    chosen = 0
+    if cov is not None or guide.ink:
+        for options in ai_guide.plan(guide, tone_used=best[2].get("tone") is not None):
+            if cov is None and options.ink != "ai":         # nothing to score against: only the AI's picture is tried
+                continue
+            if cov is not None and tried[chosen][1].good and not ai_guide.always(options):
+                continue
+            try:
+                res = run(options)
+            except AppError:
+                tried.append((options, None))           # this setting finds nothing: not a result
+                continue
+            except Exception:                           # noqa: BLE001  one setting that breaks is not a result either
+                logger.exception("OT-1 guided recovery: the setting %s failed", options.summary())
+                tried.append((options, None))
+                continue
+            if options.ink == "ai" and (res[2].get("ink_map") or {}).get("status") != "USED":
+                tried.append((options, None))           # the map was not usable: the same recovery as without it
+                continue
+            c = ai_guide.score(res[1].regions, guide.transcript, ai_guide.pieces(res[0]))
+            tried.append((options, c))
+            if options.ink == "ai" and (res[2].get("ink_map") or {}).get("mode") == "follow":
+                # the AI's picture is the master (owner 2026-12-19): strokes traced from it are the result, whatever
+                # the score of the recovery's own reading; nothing else is tried after it
+                best, chosen = res, len(tried) - 1
+                break
+            if ai_guide.better(c, tried[chosen][1], preferred=ai_guide.rank(options) > ai_guide.rank(tried[chosen][0])):
+                best, chosen = res, len(tried) - 1
+    rec = ai_guide.record(guide, tried, chosen)
+    if guide.ink:
+        rec["ink_map"] = best[2].get("ink_map") or {"status": "NOT_USED"}
+    return (*best, rec)
 
 
 def _order_ot1(pages: list[Page], regions: list) -> dict[str, Any]:
