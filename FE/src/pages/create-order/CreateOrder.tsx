@@ -820,7 +820,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   // One step at a time (owner 2026-12-21: a click while the photo was uploading or being restored was sent on top of that
   // work and the page looked frozen). While either runs, the AI box, the drop zone and every photo's tools are off and
   // say why under the pointer; they come back when the step ends.
-  const photoLock = mode !== 'upload' ? null : uploading > 0 ? t('co.lock.uploading') : working ? t('co.lock.restoring') : null
+  // The restoration already made is being drawn again because what it is drawn from changed (a paper of another size
+  // or with printed lines, a rotation, a crop). Not called "restoring" (owner 2026-12-21: on Materials the page said
+  // the photo was being restored after the restoration was there).
+  const redrawOnly = redrawing && !restoring
+  const photoLock = mode !== 'upload' ? null : uploading > 0 ? t('co.lock.uploading') : redrawOnly ? t('co.lock.redrawing') : working ? t('co.lock.restoring') : null
   // The same reason holds everything that would start another step on top of this one: the three ways to enter the
   // content, the assistant switch, Back, the step dots and Next; and, while the words are drawn in the customer's own
   // handwriting, the row that picks whose handwriting it is. Typing stays free: the sketch follows the words.
@@ -1366,12 +1370,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                               <p className="co-hint">{t(sketch ? 'co.restore.ready' : 'co.restore.intro')}</p>
                             </div>
                             <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
-                              {t(working ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
+                              {t(redrawOnly ? 'co.restore.updating' : working ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
                             </button>
                           </div>
                           {hasPdf && <p className="co-hint">{t('co.restore.pdf')}</p>}
                           {photoBlocked && <p className="co-hint">{t('co.restore.blocked')}</p>}
-                          {working && <RestoreProgress />}
+                          {working && <RestoreProgress redraw={redrawOnly} />}
                           {sketch && (
                             <div className="co-restore-stage">
                               <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} outdatedKey="co.restore.stale" />
@@ -1667,8 +1671,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
                     {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
-                    {working && <RestoreProgress />}
-                    {(!sketch || restoreStale || sketch.inputsChanged) && (
+                    {working && <RestoreProgress redraw={redrawOnly} />}
+                    {!redrawOnly && (!sketch || restoreStale || sketch.inputsChanged) && (
                       <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
                         {t(working ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
                       </button>

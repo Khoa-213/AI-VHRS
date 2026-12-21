@@ -155,6 +155,10 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
     for info, g in zip(engine["pages"], geos):            # v2 only: what was found / removed on each photo
         info.update({"paper": g["paper"], "placement": g["placement"], "noise_removed": g["noise_removed"],
                      "tone": g.get("tone")})                # 2026-12-09: coloured paper, ink told by the pen's colour
+        # where the photo's frame lies on the sheet: enough to lay the same strokes on a sheet of another size without
+        # recovering them again (`sketch_geometry.refit`, owner 2026-12-21)
+        info["frame"] = {"size_px": [float(g["size"][0]), float(g["size"][1])],
+                         "offset_mm": [float(g["offset_mm"][0]), float(g["offset_mm"][1])], "margin_mm": 10.0}
     for info, src, ai in zip(engine["pages"], images, guided):
         info["restored"] = ai_guide.restored(src.ai_state, ai)      # 2026-12-20: by the system alone, or with the AI
     for info, ai in zip(engine["pages"], guided):         # 2026-12-19: what the AI said, what was tried, what is missing

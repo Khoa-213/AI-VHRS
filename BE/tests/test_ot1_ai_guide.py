@@ -302,3 +302,30 @@ def test_whatever_the_ai_check_does_the_upload_goes_on_with_the_systems_check(mo
     svc.auto(SimpleNamespace(id=1), row)
     assert row.quality_result["ai"]["status"] == "FAILED" and row.quality_result["blocking"] == []
     assert G.ai_state(row.quality_result) == "FAILED" and G.from_quality(row.quality_result) is None
+
+
+def test_a_restoration_is_laid_on_another_sheet_without_recovering_it_again():
+    """Owner 2026-12-21: choosing the paper at the materials step drew the photo again, and the customer got another
+    restoration than the one seen at step 1. The strokes already drawn are moved to the new sheet exactly where the
+    recovery itself would have put them."""
+    from app.services import sketch_geometry as geo
+    data = _photo()
+
+    def doc(size):
+        gen = engine.generate_ot1([engine.ImageSource(data)], paper_size=size, v_max_mm_s=40.0, pen_category="GEL",
+                                  chars=40, recovery_engine="v2")
+        return geo.from_generated(gen.pages, gen.engine, gen.regions)
+
+    a4, a5 = doc("A4"), doc("A5")
+    moved = geo.refit(a4, "A5")
+    assert moved is not None and moved["pages"][0]["paper_size"] == "A5"
+    assert (moved["pages"][0]["width_mm"], moved["pages"][0]["height_mm"]) == (a5["pages"][0]["width_mm"], a5["pages"][0]["height_mm"])
+    assert [s["id"] for s in moved["pages"][0]["strokes"]] == [s["id"] for s in a4["pages"][0]["strokes"]]   # the same strokes
+    for got, want in zip(moved["pages"][0]["strokes"], a5["pages"][0]["strokes"]):
+        assert len(got["points"]) == len(want["points"])
+        assert max(abs(g[i] - w[i]) for g, w in zip(got["points"], want["points"]) for i in (0, 1)) <= 0.03
+    for got, want in zip(moved["pages"][0]["words"], a5["pages"][0]["words"]):
+        assert max(abs(g - w) for g, w in zip(got["bbox"], want["bbox"])) <= 0.05
+    assert moved["engine"]["pages"][0]["placement"] == a5["engine"]["pages"][0]["placement"]
+    assert a4["pages"][0]["paper_size"] == "A4"                                    # the drawing it came from is untouched
+    assert geo.refit({**a4, "engine": {**a4["engine"], "pages": [{}]}}, "A5") is None      # no frame recorded: draw again
