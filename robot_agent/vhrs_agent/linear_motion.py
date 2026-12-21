@@ -309,6 +309,7 @@ class LinearExecutor:
             starved = 0                                     # looks at the arm with nothing queued beyond the chord it is on
             anchor, stable_at, worst_off = None, None, 0.0
             moving_seen, farthest = False, 0.0
+            drained_from, drained_at, drained = None, None, 0   # see "ran everything it was sent" below
             seen: dict = {}
             while True:
                 halt_check()
@@ -357,6 +358,22 @@ class LinearExecutor:
                 if done == 0:
                     moving_seen = True
                 now = time.perf_counter()
+                # The controller ran everything it was sent, and more is left to send. `reached` only moves on when the arm
+                # is SEEN clearly nearer a later chord, and a stroke that comes back over its own line can be missed: the
+                # arm is found on the first chord's line again, still counted as on it, nothing more is sent, and both sides
+                # wait until the timeout with the pen on the paper (job 6728, order 20771 stroke 194, 2026-12-21). The
+                # controller's own word settles it: idle, after the arm was seen moving, and standing still within the
+                # arrival tolerance of the end of the last MoveL sent. No limit is loosened: the lookahead still holds from
+                # there, and the timeout, the off-path limit and every other check are as before.
+                if (done == 1 and moving_seen and reached < sent - 1 and sent < len(plan)
+                        and float(np.linalg.norm(p - b_pts[sent - 1])) <= tol):
+                    if drained_from is None or np.linalg.norm(p - drained_from) > SETTLE_JITTER_MM:
+                        drained_from, drained_at = p.copy(), now
+                    elif now - drained_at >= settle_s:
+                        reached, drained = sent - 1, drained + 1
+                        drained_from, drained_at = None, None
+                else:
+                    drained_from, drained_at = None, None
                 dist = float(np.linalg.norm(p - target))
                 seen = {"last_pose_mm": [round(float(v), 3) for v in p], "distance_to_target_mm": round(dist, 4),
                         "last_motion_done_flag": done, "elapsed_s": round(now - started, 3)}
@@ -380,7 +397,7 @@ class LinearExecutor:
                                   # the same names as stop-and-go where they mean the same thing: the checks before the arm
                                   # moves (here once per stroke), and where it really stopped compared with where it was told to
                                   "gap_mean_s": round(pre_check_s, 3), "gap_max_s": round(pre_check_s, 3),
-                                  "queue_starved_looks": starved,
+                                  "queue_starved_looks": starved, "queue_drained_recoveries": drained,
                                   "end_error_z_mean_mm": round(float(p[2] - target[2]), 3),
                                   "end_error_z_max_mm": round(abs(float(p[2] - target[2])), 3),
                                   "end_error_xy_max_mm": round(float(np.linalg.norm(p[:2] - target[:2])), 3),
