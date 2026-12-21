@@ -329,3 +329,21 @@ def test_a_restoration_is_laid_on_another_sheet_without_recovering_it_again():
     assert moved["engine"]["pages"][0]["placement"] == a5["engine"]["pages"][0]["placement"]
     assert a4["pages"][0]["paper_size"] == "A4"                                    # the drawing it came from is untouched
     assert geo.refit({**a4, "engine": {**a4["engine"], "pages": [{}]}}, "A5") is None      # no frame recorded: draw again
+
+
+def test_an_ai_picture_that_breaks_the_recovery_leaves_its_reason_on_the_order(monkeypatch):
+    """Owner 2026-12-21 (orders 20766, 20770): on the server the AI's picture was there and the system's own drawing came
+    back, with nothing on the order saying why. The reason is kept beside the attempts."""
+    from app.services.stroke_ai import recovery_v2
+    real = recovery_v2.recover_page
+
+    def broken(data, **kw):
+        if kw.get("ink_hint"):
+            raise MemoryError("Unable to allocate 32.0 MiB")
+        return real(data, **kw)
+
+    monkeypatch.setattr(recovery_v2, "recover_page", broken)
+    gen = _gen(engine.ImageSource(_photo(), guide=G.Guide(TEXT, {"sheet": "FILLS_PHOTO"}, ink=b"not used here")))
+    ai = gen.engine["pages"][0]["ai"]
+    assert ai["chosen"] == 0 and ai["ink_map"]["status"] == "NOT_USED"
+    assert ai["ink_map"]["why"] == {"status": "ERROR", "detail": "MemoryError: Unable to allocate 32.0 MiB"}

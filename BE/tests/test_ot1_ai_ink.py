@@ -409,3 +409,28 @@ def test_a_stem_is_drawn_down_to_its_foot():
     assert V._to_corners(path, cross, 9.0, 60.0)[0][:, 1].max() < 140
     bend = np.stack([np.linspace(20, 180, 161), 100 + 10 * np.sin(np.linspace(0, 3, 161))], axis=1)
     assert V._to_corners(bend, np.full((200, 200), 255, np.uint8), 9.0, 22.0)[1] == 0
+
+
+def test_the_recovery_imports_nothing_the_server_does_not_install():
+    """2026-12-21: `ink_hint` imported scikit-image inside a function. It was on the developer's machine, not in
+    requirements.txt, so on the server every AI picture broke the recovery and the system's own drawing came back."""
+    import ast
+    import pathlib
+    import sys
+    root = pathlib.Path(__file__).resolve().parents[1]
+    named = {ln.split("==")[0].split(">=")[0].split("[")[0].strip().lower().replace("_", "-")
+             for ln in (root / "requirements.txt").read_text().splitlines() if ln.strip() and not ln.startswith("#")}
+    known = {"cv2": "opencv-python-headless", "fpdf": "fpdf2", "HersheyFonts": "hershey-fonts",
+             "PIL": "fpdf2", "fontTools": "fpdf2"}     # Pillow and fontTools are installed by fpdf2
+    bad = []
+    for f in (root / "app" / "services" / "stroke_ai").glob("*.py"):
+        for node in ast.walk(ast.parse(f.read_text())):
+            mods = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                    else [node.module] if isinstance(node, ast.ImportFrom) and node.module and not node.level else [])
+            for m in mods:
+                top = m.split(".")[0]
+                if top in ("app", "__future__") or top in sys.stdlib_module_names:
+                    continue
+                if known.get(top, top).lower().replace("_", "-") not in named:
+                    bad.append(f"{f.name}: {m}")
+    assert not bad, bad
