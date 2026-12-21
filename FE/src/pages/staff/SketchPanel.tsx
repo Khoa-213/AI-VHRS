@@ -9,7 +9,6 @@ import {
   COMPLEXITIES, editSketchStrokes, finalizeSketch, generateSketch, listSketches, patchSketch, sketchBackdrops, sketchForEdit, uploadTrajectory,
   type Complexity, type Sketch, type WorkOrder,
 } from '../../services/workshop'
-import { sketchNote } from '../../utils/sketchNotes'
 import SketchEditor from './SketchEditor'
 import PaperLightbox, { type LightboxSheet } from '../../components/ui/PaperLightbox'
 import { blankPage, pagesFromDocument, pagesFromTrajectory, removedOnly, trajectoryFromPages, type EditorPage, type PaperSize } from './sketchPages'
@@ -208,7 +207,7 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
             {s.writingSec !== null && <div><dt>{t('wk.writingTime')}</dt><dd>{t('wk.minutes', { n: Math.max(1, Math.round(s.writingSec / 60)) })}</dd></div>}
           </dl>
         )}
-        {s.warnings.map((w) => <p key={w} className="wk-warn">{sketchNote(t, w)}</p>)}
+        {s.warnings.map((w) => <p key={w} className="wk-warn">{w}</p>)}
         <label className="vh-label">
           {t('wk.complexity')}
           <select

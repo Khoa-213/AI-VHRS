@@ -300,13 +300,6 @@ export function photoAiNotes(input: { quality: Record<string, unknown> | null })
   return ai.issue_texts.filter((x): x is string => typeof x === 'string')
 }
 
-/** The AI took part for this photo: the customer ticked the box before the upload AND the AI answered. Its answer then
- *  goes into the restoration (`restored` of the sketch says what came of it). Without it the system restores alone. */
-export function photoAiAnswered(input: { quality: Record<string, unknown> | null }): boolean {
-  const ai = input.quality?.ai as { status?: string } | undefined
-  return input.quality?.ai_consent === true && ai?.status === 'CHECKED'
-}
-
 export interface OrderInput {
   id: number
   kind: InputKind

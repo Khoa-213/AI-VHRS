@@ -24,7 +24,7 @@ from app.repositories.workshop import SketchRepository
 from app.services import audit, material_profiles, paper_look, sketch_compare
 from app.services import sketch_geometry as geo
 from app.services.certificates import CertificateService
-from app.services.stroke_ai import ai_guide, backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
+from app.services.stroke_ai import backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
 from app.services.workshop_access import WorkshopAccess
 
 DEFAULT_V_MAX = 30.0   # mm/s, used when the order has no pen yet ("để xưởng đề xuất")
@@ -521,7 +521,6 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
         style = learned_style(session, store, order, inputs)    # OT-2 Phase O3: only with an approved style (O3-a)
     if order.order_type == OrderType.OT1_COPY_RESTORE:
         images = [r for r in inputs if r.kind == OrderInputKind.ORIGINAL_IMAGE]
-        guided = bool(catalog.setting("ot1_ai_guide_enabled", True))       # 2026-12-19: the AI's answer steers the recovery
         if any(r.mime_type == "application/pdf" for r in images):
             raise AppError(422, "PDF_NOT_SUPPORTED_AI",
                            "Chưa phục dựng tự động từ file PDF; hãy yêu cầu khách tải ảnh jpg/png.")
@@ -532,18 +531,7 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
             data = store.read(r.file_url) if r.file_url else None
             if data is None:
                 raise AppError(409, "FILE_MISSING", "Không đọc được ảnh gốc từ kho lưu trữ.")
-            guide = None
-            state = ai_guide.ai_state(r.quality_result) if guided else "NONE"
-            if guided:
-                try:                                        # the AI's clean picture, a map only; unreadable = none
-                    uri = ai_guide.ink_uri(r.quality_result)
-                    picture = store.read(uri) if uri else None
-                    if uri and picture is None:
-                        state = "PICTURE_FAILED"
-                    guide = ai_guide.from_quality(r.quality_result, picture)
-                except Exception:                           # noqa: BLE001  the AI's part never stops the sketch
-                    guide, state = None, "FAILED"
-            sources.append(engine.ImageSource(data, r.rotation_deg or 0, r.crop_box, guide, state))
+            sources.append(engine.ImageSource(data, r.rotation_deg or 0, r.crop_box))
         return engine.generate_ot1(sources, paper_size=size, v_max_mm_s=v_max, pen_category=category,
                                    chars=order.char_count or 0, k_levels=catalog.k_levels(),
                                    recovery_engine=catalog.setting("ot1_recovery_engine", "v2"))   # OT-1 v2, R4

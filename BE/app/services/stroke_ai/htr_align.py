@@ -168,8 +168,7 @@ def units_of(regions) -> list[Unit]:
 
 def match(regions, text: str) -> dict:
     """Return {"regions": {region_no: {"text", "word", "status": READ|UNREAD}}, "words": [...], "cost": page cost,
-    "refused": None | "TOO_MANY_WORDS", "skipped": [word index, ...], "stray": n}. `skipped`: the words of the reading
-    that were given no ink (2026-12-19, `ai_guide.py`: writing the recovery lost); `stray`: the units of ink given no word."""
+    "refused": None | "TOO_MANY_WORDS"}."""
     units = units_of(regions)
     words, starts = [], []
     for tl in (text or "").splitlines():
@@ -178,10 +177,9 @@ def match(regions, text: str) -> dict:
         starts += [True] + [False] * (len(ws) - 1) if ws else []
     out = {r.region_no: {"text": None, "word": None, "status": "UNREAD"} for r in regions}
     if not units or not words:
-        return {"regions": out, "words": words, "cost": None, "refused": None,
-                "skipped": [j for j, w in enumerate(words) if not placeholder(w)], "stray": len(units)}
+        return {"regions": out, "words": words, "cost": None, "refused": None}
     if sum(not placeholder(w) for w in words) > MAX_WORDS_PER_UNIT * len(units):
-        return {"regions": out, "words": words, "cost": None, "refused": "TOO_MANY_WORDS", "skipped": [], "stray": 0}
+        return {"regions": out, "words": words, "cost": None, "refused": "TOO_MANY_WORDS"}
     hs = sorted(u.y1 - u.y0 for u in units)
     ref_h = max(hs[len(hs) // 2], 0.5)
     lw = sum(letters(w) for w in words)
@@ -262,8 +260,6 @@ def match(regions, text: str) -> dict:
         st = back[i][j]
         steps.append(st)
         i, j = st[1], st[2]
-    skipped = sorted(st[2] for st in steps if st[0] == "sw" and not placeholder(words[st[2]]))
-    stray = sum(st[0] == "su" and not tiny[st[1]] for st in steps)
     for st in steps:
         if st[0] in ("w", "w2"):
             _, i, j, k, sc = st
@@ -274,5 +270,4 @@ def match(regions, text: str) -> dict:
                 for rn in u.regions:
                     out[rn] = {"text": text_ if status == "READ" else None, "word": j, "status": status,
                                "cost": round(sc, 3), "guess": text_}
-    return {"regions": out, "words": words, "cost": round(cost[n][m], 3), "refused": None, "skipped": skipped,
-            "stray": int(stray)}
+    return {"regions": out, "words": words, "cost": round(cost[n][m], 3), "refused": None}

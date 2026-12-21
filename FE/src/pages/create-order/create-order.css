@@ -58,30 +58,10 @@
 .co-font-sample{font-size:30px;line-height:1.1;color:var(--t1)}
 .co-font-name{font-size:12px;font-weight:700;color:var(--t5)}
 
-/* AI check of photos: one row to press. The box is drawn here (a square that fills with ink), the name carries a small
-   square "Recommended" tag, and the consent sentence under it is short and shown in full. Theme tokens only. */
-.co-ai-consent{display:flex;align-items:flex-start;gap:12px;margin:0 0 12px;padding:12px 14px;border:1px solid var(--line-strong);border-radius:14px;cursor:pointer;transition:border-color .2s,background-color .2s}
-.co-ai-consent:hover{border-color:var(--t3)}
-.co-ai-consent.is-on{border-color:var(--t1);background:color-mix(in srgb,var(--t1) 4%,transparent)}
-.co-ai-consent input{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin:1px 0 0;border:1.5px solid var(--t3);border-radius:5px;background:transparent;cursor:pointer;display:grid;place-content:center;transition:background-color .2s,border-color .2s}
-.co-ai-consent input::after{content:"";width:9px;height:5px;margin-top:-2px;border-left:2px solid var(--bg);border-bottom:2px solid var(--bg);transform:rotate(-45deg) scale(0);transition:transform .18s}
-.co-ai-consent input:checked{background:var(--t1);border-color:var(--t1)}
-.co-ai-consent input:checked::after{transform:rotate(-45deg) scale(1)}
-.co-ai-consent input:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
-.co-ai-consent:active input{transform:scale(.94)}
-.co-ai-consent-body{display:flex;flex-direction:column;gap:4px;min-width:0}
-.co-ai-consent-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.co-ai-consent-title{font-size:14px;font-weight:600;line-height:1.4;color:var(--t1)}
-.co-ai-consent-tag{padding:1px 7px;border:1px solid var(--t1);border-radius:4px;font-size:10.5px;font-weight:600;letter-spacing:.04em;line-height:1.5;color:var(--t1);white-space:nowrap}
-.co-ai-consent-text{max-width:78ch;font-size:13px;line-height:1.5;color:var(--t3);text-wrap:pretty}
-@media (prefers-reduced-motion:reduce){.co-ai-consent,.co-ai-consent input,.co-ai-consent input::after{transition:none}}
-/* one step at a time: while a photo uploads or the restoration is drawn these are off (the reason is the title) */
-.co-ai-consent.is-locked,.co-drop.is-locked{opacity:.55;cursor:progress}
-.co-ai-consent.is-locked:hover{border-color:var(--line-strong)}
-.co-ai-consent.is-locked input{cursor:progress}
-.co-drop.is-locked:hover,.co-drop.is-locked:focus-within{background:linear-gradient(135deg,transparent,var(--tray))}
-.co-photo.is-locked{cursor:progress}
-.co-photo.is-locked .co-photo-tools,.co-photo.is-locked .co-photo-head .vh-btn{opacity:.55}
+.co-ai-consent{display:flex;flex-direction:column;gap:4px;margin:0 0 12px}
+.co-ai-consent-row{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.co-ai-consent-row input{width:16px;height:16px;margin:0;accent-color:var(--ink,currentColor)}
+.co-ai-consent .co-meta{margin:0 0 0 24px}
 .co-drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:220px;padding:24px;box-sizing:border-box;background:linear-gradient(135deg,transparent,var(--tray));cursor:pointer;text-align:center}
 .co-drop:hover,.co-drop:focus-within{background:linear-gradient(135deg,transparent,var(--tray-on))}
 .co-file{position:absolute;width:1px;height:1px;opacity:0}
@@ -259,24 +239,6 @@
 .co-restore-copy .co-hint{margin:0}
 .co-restore-stage{position:relative;display:flex;justify-content:center;min-height:160px;border-radius:12px;background:var(--tray)}
 .co-restore-stage .oa-view-img{max-height:min(60vh,520px);max-width:100%}
-/* How the restoration below was made (system alone, or system with the AI): a caption on a hairline between the photos
-   and the restoration. Labels only. The mark is a ring for the system, filled when the AI took part, and turns while the
-   restoration is drawn; the words say the same, so the state is never the mark alone. */
-.co-made-list{display:flex;flex-direction:column;gap:8px;margin:2px 0;padding:0;list-style:none}
-.co-made{display:flex;align-items:center;gap:10px;min-width:0;font-size:12.5px;line-height:1.4;letter-spacing:.01em;color:var(--t3)}
-.co-made::after{content:"";flex:1 1 24px;height:1px;background:var(--line-strong);opacity:.7}
-.co-made-mark{flex:none;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--t1);box-sizing:border-box}
-.co-made--ai .co-made-mark{background:var(--t1);box-shadow:0 0 0 3px color-mix(in srgb,var(--t1) 14%,transparent)}
-.co-made--busy .co-made-mark{border-color:var(--line-strong);border-top-color:var(--t1);animation:co-made-turn .9s linear infinite}
-.co-made-by{font-weight:600;color:var(--t1)}
-.co-made-photo{font-variant-numeric:tabular-nums;color:var(--t3)}
-.co-made-photo::after,.co-made-tag::before{content:"";display:inline-block;width:1px;height:10px;background:var(--line-strong);vertical-align:-1px}
-.co-made-photo::after{margin-left:10px}
-.co-made-tag::before{margin-right:10px}
-.co-made-tag{font-weight:500;color:var(--t3)}
-@keyframes co-made-turn{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.co-made--busy .co-made-mark{animation:none}}
-@media (max-width:480px){.co-made{flex-wrap:wrap;row-gap:2px}.co-made::after{display:none}}
 .co-restore-notes{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--t3)}
 .co-restore-notes ul{margin:0;padding-left:18px}
 

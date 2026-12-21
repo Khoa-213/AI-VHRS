@@ -46,17 +46,6 @@ _ISSUE_RULES = ("\"issues\": các mã sau, CHỈ khi thấy rõ trong ảnh (kh�
                 "NOT_HANDWRITING (không có chữ viết tay). Ảnh tốt thì để [].")
 CUSTOMER_PROMPT = ("Bạn kiểm tra một ảnh chụp chữ viết tay tiếng Việt. Chỉ trả về MỘT đối tượng JSON, không thêm gì khác: "
                    "{\"issues\": [...], \"transcript\": \"...\"}. " + _ISSUE_RULES + " \"transcript\": " + _RULES)
-# 2026-12-19 (owner QuangLee): the customer's OT-1 photo. The same two answers as CUSTOMER_PROMPT, word for word, plus a
-# few questions about the sheet that steer the recovery (`stroke_ai/ai_guide.py`). Not measured either.
-OT1_PROMPT = ("Bạn kiểm tra một ảnh chụp chữ viết tay tiếng Việt. Chỉ trả về MỘT đối tượng JSON, không thêm gì khác: "
-              "{\"issues\": [...], \"analysis\": {...}, \"transcript\": \"...\"}. " + _ISSUE_RULES +
-              " \"analysis\": một đối tượng mô tả tờ giấy, với đúng các khoá sau (khoá nào không chắc thì bỏ): "
-              "\"paper\": WHITE (giấy trắng hoặc xám nhạt), COLOURED (giấy màu, giấy kraft), AGED (giấy cũ ố vàng); "
-              "\"ruled\": true nếu giấy có dòng kẻ hoặc ô ly in sẵn, false nếu giấy trơn; "
-              "\"sheet\": FILLS_PHOTO (tờ giấy chiếm trọn ảnh, không thấy nền xung quanh), ON_BACKGROUND (thấy trọn tờ giấy "
-              "nằm trên mặt bàn hoặc nền khác), CUT_OFF (thấy nền nhưng tờ giấy bị cắt ở mép ảnh); "
-              "\"damage\": NONE (giấy phẳng), FOLDED (có nếp gấp hoặc nhàu), TORN (rách); "
-              "\"lines\": số dòng chữ viết tay (số nguyên). \"transcript\": " + _RULES)
 QC_PROMPT = ("Bạn kiểm tra ảnh chụp một tờ giấy mà robot vừa viết tay tiếng Việt lên. Chỉ trả về MỘT đối tượng JSON, không thêm "
              "gì khác: {\"issues\": [...], \"view\": \"...\", \"transcript\": \"...\"}. " + _ISSUE_RULES +
              " \"view\": OVERALL nếu thấy trọn cả tờ giấy, CLOSE_UP nếu chỉ thấy một phần tờ giấy. \"transcript\": " + _RULES)
@@ -68,7 +57,6 @@ class Check:
     issues: list[str] = field(default_factory=list)
     view: str | None = None
     transcript: str | None = None
-    analysis: dict[str, Any] | None = None      # OT1_PROMPT only: what the AI said about the sheet (cleaned)
     provider: str | None = None
     model: str | None = None
     input_tokens: int | None = None
@@ -78,7 +66,6 @@ class Check:
     def summary(self) -> dict[str, Any]:
         return {"method": METHOD, "status": self.status, "issues": self.issues,
                 "issue_texts": [ISSUE_VI[c] for c in self.issues], "view": self.view, "transcript": self.transcript,
-                **({"analysis": self.analysis} if self.analysis is not None else {}),
                 "provider": self.provider, "model": self.model, "advisory": ADVISORY}
 
 
@@ -106,9 +93,5 @@ def check(jpeg: bytes, readers: list[Any], prompt: str, *, feature: str = "photo
         return Check("UNREADABLE_ANSWER", **base)
     issues = [c for c in ISSUES if c in {str(x).upper() for x in (data.get("issues") or []) if isinstance(x, str)}]
     view = str(data.get("view") or "").upper()
-    analysis = None
-    if "analysis" in data:
-        from app.services.stroke_ai.ai_guide import clean_analysis      # keeps only the keys and values asked for
-        analysis = clean_analysis(data.get("analysis"))
     return Check("CHECKED", issues=issues, view=view if view in VIEWS else None,
-                 transcript=(data.get("transcript") or "").strip(), analysis=analysis, **base)
+                 transcript=(data.get("transcript") or "").strip(), **base)
