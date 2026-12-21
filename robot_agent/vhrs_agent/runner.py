@@ -29,7 +29,7 @@ from app.services.motion.validate import Workspace, validate
 from app.services.stroke_ai.trajectory import Page
 
 from vhrs_agent.force_watch import ForceRecorder, ForceStats, ForceWatch
-from vhrs_agent.gripper import FLAG_TOUCH, STALE_AFTER_S, Fault, ForceLimits, GripperPort, SafetyMonitor, classify
+from vhrs_agent.gripper import FLAG_INVALID, FLAG_OVERFORCE, FLAG_THRESHOLD, FLAG_TOUCH, STALE_AFTER_S, Fault, ForceLimits, GripperPort, SafetyMonitor, classify
 from vhrs_agent import __version__, proc
 from vhrs_agent.ops import OpsReporter
 from vhrs_agent.port import CommunicationLost, Control, Mode, RobotError, RobotPort, StopRequested, not_ready
@@ -416,7 +416,10 @@ class JobRunner:
             self._raise("STOP_NOT_EFFECTIVE", {"moved_mm": round(moved, 2), "after_stop": reason})
         elif self.gripper is not None:
             s = self.gripper.latest()
-            if s is not None and s.force_n > self.limits.f_hard:
+            if s is not None and s.flags & FLAG_THRESHOLD:
+                if s.flags & FLAG_OVERFORCE:                       # threshold-only mode: still pushed in past the stop level
+                    self._raise("OVER_FORCE_STILL", {"signal": s.signal, "mode": "THRESHOLD"})
+            elif s is not None and s.force_n > self.limits.f_hard:
                 self._raise("OVER_FORCE_STILL", {"force_n": round(s.force_n, 3)})
 
     def stop(self, reason: str = "operator stop") -> None:
@@ -515,8 +518,21 @@ class JobRunner:
                 fail("GRIPPER_NO_DATA", "Chưa nhận dữ liệu từ gripper." + (f" {st['error']}" if st.get("error") else ""),
                      {k: st.get(k) for k in ("connection", "device_id", "expected_device", "port")} if st else None)
             elif s.flags & 8:
-                fail("GRIPPER_UNCALIBRATED", "Gripper chưa hiệu chuẩn lực (bảng Hall -> N)."
+                fail("GRIPPER_UNCALIBRATED", "Gripper chưa hiệu chuẩn lực (bảng Hall -> N) và chưa có file ngưỡng dừng."
                      + (" Hồ sơ hiệu chuẩn thuộc thiết bị khác." if st.get("calibration") == "CALIBRATION_INVALID" else ""))
+            elif s.flags & FLAG_THRESHOLD:
+                # Threshold-only mode: no newtons. With the pen lifted the signal must sit in the measured rest band.
+                thr = getattr(self.gripper, "threshold", None)
+                if s.flags & FLAG_INVALID or s.signal is None or thr is None:
+                    fail("GRIPPER_INVALID_READING", "Số đo cảm biến Hall lúc nhấc bút không hợp lệ (lỗi đọc, nguồn, hoặc tín hiệu "
+                         "lệch ra ngoài điểm nghỉ): kiểm tra dây, nam châm, rồi đo lại ngưỡng.", {"flags": s.flags, "signal": s.signal})
+                elif not thr.at_rest(s.signal):
+                    fail("GRIPPER_ZERO_DRIFT", f"Tín hiệu Hall lúc nhấc bút {s.signal:.5f} lệch khỏi điểm nghỉ {thr.rest:.5f} quá "
+                         f"{thr.rest_tol:.5f}: con trượt chưa về hết, hoặc nam châm / cảm biến đã xê dịch. Kiểm tra rồi đo lại ngưỡng.",
+                         {"signal": s.signal, "rest": thr.rest, "rest_tol": thr.rest_tol})
+                elif self.log:
+                    self.log.write("threshold_only", version=thr.version, rest=thr.rest, warn=thr.warn, stop=thr.stop,
+                                   note="force is NOT measured in this run: only the warning and stop levels of the Hall signal are watched")
             elif not s.force_known:
                 fail("GRIPPER_INVALID_READING", "Số đo cảm biến Hall lúc nhấc bút không hợp lệ hoặc ngoài dải đã hiệu chuẩn: "
                      "kiểm tra dây, nam châm, rồi hiệu chuẩn lại.", {"flags": s.flags, "signal": s.signal})
@@ -975,9 +991,15 @@ class JobRunner:
             return {"force_data": "NO_SENSOR"}
         st = self.gripper.status() if hasattr(self.gripper, "status") else {}
         lim = self.limits
-        return {"force_data": "NOT_WRITING" if dry_run else ("OK" if result.force_summary else "INSUFFICIENT_DATA"),
+        threshold = st.get("mode") == "THRESHOLD"                # no newtons in this run: only two levels of the raw signal were watched
+        data = "NOT_WRITING" if dry_run else "THRESHOLD_ONLY" if threshold else ("OK" if result.force_summary else "INSUFFICIENT_DATA")
+        counts = self._monitor.counts if threshold and self._monitor is not None else None
+        return {"force_data": data,
                 "force_source": st.get("source"),
-                "gripper": {k: st.get(k) for k in ("device_id", "firmware", "calibration", "calibration_version", "stats") if k in st},
+                "gripper": {k: st.get(k) for k in ("device_id", "firmware", "calibration", "calibration_version", "mode", "threshold", "stats")
+                            if k in st},
+                **({"threshold_counts": {"stop": counts["over_force"], "warning": counts["force_high"],
+                                         "sensor_lost": counts["sensor_lost"]}} if counts else {}),
                 "force_limits": {"f_min_n": lim.f_min, "f_target_n": lim.f_target, "f_max_n": lim.f_max, "f_hard_n": lim.f_hard},
                 **({"force_record": record} if record else {})}
 

@@ -178,3 +178,16 @@ def test_watching_needs_a_login_with_the_right_role_and_robot(client, mgr, tech,
         assert ws.receive_json()["type"] == "snapshot"
     assert client.get(f"{API}/technician/robots/{mine}/force", headers=stranger[0]).status_code == 404
     assert client.get(f"{API}/manager/robots/{mine}/force", headers=tech[0]).status_code == 403
+
+
+def test_a_threshold_only_workstation_is_shown_by_level_and_never_in_newtons():
+    """No database: the hub alone. The workstation has no newton profile and watches two levels of the raw signal."""
+    hub = force_live.hub
+    hub.source_opened(7, {"device_id": "esp32-A1B2C3", "mode": "THRESHOLD", "calibration_version": None}, ForceTable(PROFILE))
+    hub.ingest(7, {"items": [[1.0, 1, 0.557, 32, "write"], [1.1, 2, 0.585, 32 | 64 | 1, "write"], [1.2, 3, 0.60, 32 | 64 | 2 | 1, "write"],
+                             [1.3, 4, None, 16, "write"]], "limits": LIMITS})
+    r = hub.robot(7)
+    rows = list(r.ring)
+    assert [x[4] for x in rows] == ["THRESHOLD_WATCH", "HIGH_FORCE", "CRITICAL_FORCE", "SENSOR_INVALID"]
+    assert all(x[3] is None for x in rows)                       # a table on record is NOT used: the workstation converts nothing
+    assert r.status()["calibration"] == "THRESHOLD_ONLY" and r.status()["latest"]["force_n"] is None

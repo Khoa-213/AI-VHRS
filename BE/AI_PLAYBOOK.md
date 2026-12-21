@@ -305,3 +305,13 @@ Chi tiết, sơ đồ và endpoint từng bước: `docs/FE_API_GUIDE.md` mục 
 - Chế độ dựa vào màu chỉ được bật khi giấy có màu rõ và mực khác màu giấy. Thư ngả vàng có dòng kẻ cùng màu mực thì bật là hỏng (dòng kẻ thành nét): luôn chạy lại các ảnh thật cũ sau khi đổi ngưỡng bật.
 - Bộ lọc "khe rách" và "dòng kẻ ra ngoài tờ giấy" giả định nền xung quanh khác giấy; nền có lưới / mảng loang tối cần kiểm tra thêm màu.
 
+### 2026-12-19 · "Cần đo trên robot" – tra `robot_runs` trước khi nói vậy
+- Robot Agent đã ghi `writing_s` (bút chạm giấy), `pen_up_s`, `wait_s` trong `robot_runs.summary` của mọi lượt REAL từ 2026-12-03. Hằng số thời gian viết bị coi là "giả định chưa đo" suốt nhiều tuần trong khi số đo nằm sẵn trong DB.
+- Khớp mô hình chỉ trên các lượt của **cài đặt chuyển động hiện tại** (`--since-run`): gộp lượt cũ làm phép khớp hai tham số cho hệ số âm.
+- Một hằng số dùng ở cả tử và mẫu của một tỉ số (ở đây `t_KTC` và `T_máy`) phải được **tính lại từ cùng mô hình**, không nhập tay, nếu không lần hiệu chỉnh sau làm lệch tỉ số.
+
+### 2026-12-19 · Pooler Supabase chỉ có 15 chỗ cho CẢ dự án: test không được ngồi lên đó
+- `EMAXCONNSESSION` không chỉ làm test fail: nó từ chối luôn backend thật và máy người khác. Trước khi chạy lượt dài, xem `pg_stat_activity` (`application_name = 'Supavisor'`); `tests/db_room.py` nay làm việc này và dừng khi thiếu chỗ.
+- Pool của test = 1 kết nối giữ sẵn + overflow. Kết nối giữ suốt phiên (khoá suite) phải nằm **ngoài** pool, nếu không mọi request thành overflow và mở kết nối mới mỗi lần.
+- Dừng một lượt test giữa chừng: chạy `scripts/recover_after_interrupted_tests.py` ngay sau đó.
+

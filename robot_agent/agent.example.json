@@ -21,6 +21,8 @@
  "gripper_port": null,
  "gripper_device_id": null,
  "gripper_calibration_file": "gripper_calibration.json",
+ "_gripper_threshold": "Chế độ chỉ ngưỡng dừng (khi chưa hiệu chuẩn được ra Newton): file do scripts/build_gripper_threshold.py ghi, cạnh agent.json. Có hồ sơ hiệu chuẩn hợp lệ thì hồ sơ đó được dùng, không phải file này.",
+ "gripper_threshold_file": "gripper_threshold.json",
  "record_force": false,
  "_force_relay": "Gửi một bản sao tín hiệu Hall (force_relay_hz mẫu/giây) lên máy chủ qua WebSocket để Manager xem lực từ xa. Chỉ để hiển thị: luật dừng chạy tại máy trạm và không chờ đường này. Cần robot_id và liên kết máy chủ đang bật.",
  "force_relay": true,

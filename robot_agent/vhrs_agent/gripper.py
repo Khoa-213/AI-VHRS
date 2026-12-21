@@ -24,6 +24,7 @@ from typing import Any, Callable
 import numpy as np
 
 FLAG_TOUCH, FLAG_OVERFORCE, FLAG_SATURATED, FLAG_UNCAL, FLAG_INVALID = 1, 2, 4, 8, 16
+FLAG_THRESHOLD, FLAG_HIGH = 32, 64   # threshold-only mode (no newtons): 32 = judged by StopThreshold, 64 = past its warning level
 RAW_INVALID, RAW_CLIP, RAW_SUPPLY, RAW_LATE = 1, 2, 4, 8     # flags of a $R frame (firmware/gripper_hall)
 PROTO = 2
 STALE_AFTER_S = 0.100            # docs 5: the agent stops if frames are missing for more than 100 ms
@@ -62,7 +63,7 @@ class Sample:
     def force_known(self) -> bool:
         """False: `force_n` is NOT a measurement (no calibration, bad reading, outside the calibrated range). Show the raw
         signal and the state instead; never show or average the number."""
-        return not self.flags & (FLAG_UNCAL | FLAG_INVALID | FLAG_SATURATED)
+        return not self.flags & (FLAG_UNCAL | FLAG_INVALID | FLAG_SATURATED | FLAG_THRESHOLD)
 
     @property
     def touching(self) -> bool:
@@ -231,6 +232,121 @@ class CalibrationProfile:
         return cls.from_dict(raw)
 
 
+@dataclass(frozen=True)
+class StopThreshold:
+    """Threshold-only supervision (owner, 2026-12-09): the gripper's spring is preloaded, so the Hall signal does not move in
+    the writing band and a signal -> newton table cannot be measured yet. What CAN be measured is how far the slider has been
+    pushed in. Two levels of the signal (a0 / a1), read on THIS gripper while a reference scale showed a known load:
+
+    `warn`: the slider has started to move (tell the operator, keep writing); `stop`: software stop.
+    `rest` +- `rest_tol`: where the signal sits with the pen lifted, over several press-and-release cycles. Outside that
+    band with the pen lifted, or on the far side of rest at any time, the magnet or the sensor moved: refused.
+
+    Nothing here is a force. `reference` in `meta` records what the scale showed at each level, as evidence only."""
+    device_id: str
+    rest: float
+    rest_tol: float
+    warn: float
+    stop: float
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.device_id:
+            raise CalibrationError("THRESHOLD_INVALID", "File ngưỡng thiếu device_id.")
+        vals = (self.rest, self.rest_tol, self.warn, self.stop)
+        if not all(isinstance(v, (int, float)) and np.isfinite(v) for v in vals) or not self.rest_tol > 0:
+            raise CalibrationError("THRESHOLD_INVALID", "File ngưỡng có số không hợp lệ (rest, rest_tol, warn, stop).")
+        sign = 1.0 if self.stop > self.rest else -1.0
+        warn_d, stop_d = (self.warn - self.rest) * sign, (self.stop - self.rest) * sign
+        if not 0 < warn_d < stop_d:
+            raise CalibrationError("THRESHOLD_INVALID", "Ngưỡng cảnh báo phải nằm giữa điểm nghỉ và ngưỡng dừng.")
+        if warn_d < THRESHOLD_MIN_SEPARATION * self.rest_tol:
+            raise CalibrationError("THRESHOLD_INVALID", f"Ngưỡng cảnh báo cách điểm nghỉ chưa tới {THRESHOLD_MIN_SEPARATION:g} lần "
+                                   "độ dao động của điểm nghỉ: sẽ báo nhầm. Đo lại, hoặc cố định nam châm cho điểm nghỉ lặp lại.")
+        object.__setattr__(self, "_sign", sign)
+
+    @property
+    def version(self) -> str:
+        blob = json.dumps({"device_id": self.device_id, "rest": self.rest, "rest_tol": self.rest_tol, "warn": self.warn,
+                           "stop": self.stop}, sort_keys=True)
+        return hashlib.sha256(blob.encode()).hexdigest()[:12]
+
+    def travel(self, signal: float) -> float:
+        """How far the signal is from rest, positive towards "pressed in"."""
+        return (signal - self.rest) * self._sign
+
+    def at_rest(self, signal: float) -> bool:
+        return abs(signal - self.rest) <= self.rest_tol
+
+    def judge(self, signal: float, raw_flags: int = 0) -> int:
+        """Sample flags for one reading. Fail-closed: a clipped sensor counts as past the stop level."""
+        d = self.travel(signal)
+        flags = FLAG_THRESHOLD
+        if d < -self.rest_tol:
+            return flags | FLAG_INVALID                    # further "released" than the pen lifted: something moved
+        if raw_flags & RAW_CLIP or d >= self.travel(self.stop):
+            return flags | FLAG_OVERFORCE | FLAG_HIGH | FLAG_TOUCH
+        if d >= self.travel(self.warn):
+            return flags | FLAG_HIGH | FLAG_TOUCH
+        return flags
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"schema": 1, "kind": "stop_threshold", "device_id": self.device_id, "rest": self.rest, "rest_tol": self.rest_tol,
+                "warn": self.warn, "stop": self.stop, "version": self.version, **self.meta}
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "StopThreshold":
+        try:
+            if raw.get("kind") != "stop_threshold":
+                raise ValueError("kind != stop_threshold")
+            meta = {k: v for k, v in raw.items() if k not in ("schema", "kind", "device_id", "rest", "rest_tol", "warn", "stop", "version")}
+            return cls(str(raw["device_id"]), float(raw["rest"]), float(raw["rest_tol"]), float(raw["warn"]), float(raw["stop"]), meta)
+        except (KeyError, TypeError, ValueError) as exc:
+            if isinstance(exc, CalibrationError):
+                raise
+            raise CalibrationError("THRESHOLD_INVALID", f"Không đọc được file ngưỡng: {exc}") from exc
+
+    @classmethod
+    def load(cls, path: Path) -> "StopThreshold | None":
+        """None = no file. A file that exists but is wrong raises: it is never half-used."""
+        path = Path(path)
+        if not path.exists():
+            return None
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            raise CalibrationError("THRESHOLD_INVALID", f"Không đọc được {path.name}: {exc}") from exc
+        return cls.from_dict(raw)
+
+
+THRESHOLD_MIN_SEPARATION = 3.0   # the warning level must clear the rest band by this many times its half-width
+THRESHOLD_MIN_SAMPLES = 50       # per hold: half a second at 100 Hz
+
+
+def build_threshold(device_id: str, rests: list[list[float]], warn: list[float], stop: list[float],
+                    meta: dict[str, Any] | None = None) -> StopThreshold:
+    """Make the two levels from measurements, or raise saying what is missing.
+
+    `rests`: the signal with the pen lifted, read at least 3 times with a full press and release in between, so the band
+    includes how well the slider comes back (friction), not only the electrical noise. `warn` / `stop`: the signal while the
+    slider was held at the chosen positions. `rest_tol` is the widest distance of any rest sample from the mean rest."""
+    if len(rests) < 3 or any(len(r) < THRESHOLD_MIN_SAMPLES for r in rests):
+        raise CalibrationError("THRESHOLD_INCOMPLETE", f"Cần ít nhất 3 lần đọc điểm nghỉ (mỗi lần {THRESHOLD_MIN_SAMPLES} mẫu trở lên), "
+                               "giữa các lần có ấn hết rồi nhả.")
+    if len(warn) < THRESHOLD_MIN_SAMPLES or len(stop) < THRESHOLD_MIN_SAMPLES:
+        raise CalibrationError("THRESHOLD_INCOMPLETE", f"Mỗi ngưỡng cần ít nhất {THRESHOLD_MIN_SAMPLES} mẫu lúc đang giữ.")
+    every = np.concatenate([np.asarray(r, dtype=float) for r in rests])
+    rest = float(every.mean())
+    rest_tol = float(np.max(np.abs(every - rest)))
+    hold_spread = max(float(np.ptp(warn)), float(np.ptp(stop)))
+    w, s = float(np.mean(warn)), float(np.mean(stop))
+    if hold_spread > abs(s - w):
+        raise CalibrationError("THRESHOLD_FAILED", "Tay giữ chưa yên: dao động trong một lần giữ lớn hơn khoảng cách giữa hai ngưỡng. Đo lại.")
+    return StopThreshold(device_id, rest, rest_tol, w, s, {
+        **(meta or {}), "quality": {"rest_reads": len(rests), "rest_means": [round(float(np.mean(r)), 6) for r in rests],
+                                    "hold_spread": round(hold_spread, 6)}})
+
+
 MAX_CHECK_ERROR_MN = 50.0     # same 0.05 N the docs use for "recalibrate" (zero drift): a check point further off fails the profile
 
 
@@ -363,6 +479,18 @@ class SafetyMonitor:
             return self._fault("sensor_lost", "SENSOR_LOST", "Số đo cảm biến Hall không hợp lệ (lỗi đọc, nguồn, hoặc lệch điểm nghỉ)", True)
         if sample.flags & FLAG_SATURATED:
             return self._fault("over_force", "OVER_FORCE", "Tín hiệu Hall vượt dải đã hiệu chuẩn: lò xo nén quá mức đã đo", True)
+        if sample.flags & FLAG_THRESHOLD:
+            # Threshold-only mode: the signal is compared with two measured levels, there is no force in newtons to judge.
+            if sample.flags & FLAG_OVERFORCE:
+                return self._fault("over_force", "OVER_FORCE", "Con trượt của gripper lún quá ngưỡng dừng (chế độ chỉ ngưỡng, không đo lực)", True)
+            if sample.flags & FLAG_HIGH:
+                if not self._high_told:
+                    self._high_told = True                         # once until the slider is back under the level
+                    return self._fault("force_high", "FORCE_HIGH", "Con trượt của gripper bắt đầu lún: bút đang bị ép mạnh hơn "
+                                       "lực nén sẵn của lò xo (chế độ chỉ ngưỡng), chưa tới ngưỡng dừng", False, warn=True)
+            else:
+                self._high_told = False
+            return None
         if sample.flags & FLAG_OVERFORCE or sample.force_n > lim.f_hard:
             return self._fault("over_force", "OVER_FORCE", f"Lực {sample.force_n:.2f} N vượt F_hard {lim.f_hard:.2f} N", True)
         if writing:
@@ -402,6 +530,8 @@ def classify(sample: Sample | None, limits: ForceLimits, *, phase: str, now: flo
         return "SENSOR_INVALID"
     if sample.flags & FLAG_SATURATED:
         return "SENSOR_SATURATED"
+    if sample.flags & FLAG_THRESHOLD:
+        return "CRITICAL_FORCE" if sample.flags & FLAG_OVERFORCE else "HIGH_FORCE" if sample.flags & FLAG_HIGH else "THRESHOLD_WATCH"
     f = sample.force_n
     if sample.flags & FLAG_OVERFORCE or f > limits.f_hard:
         return "CRITICAL_FORCE"
@@ -474,10 +604,11 @@ class SerialGripper(GripperPort):
     not look fresh."""
 
     def __init__(self, port: str, baud: int = 115200, *, profile: CalibrationProfile | None = None,
-                 expected_device: str | None = None, opener: Callable[[str, int], Any] | None = None,
+                 threshold: StopThreshold | None = None, expected_device: str | None = None, opener: Callable[[str, int], Any] | None = None,
                  clock: Callable[[], float] = time.monotonic, retry_s: float = 1.0, touch_mn: float | None = None,
                  on_sample: Callable[[Sample, RawFrame], None] | None = None, start: bool = True):
         self.port, self.baud, self.profile, self.expected_device = port, baud, profile, expected_device
+        self.threshold = threshold
         self._open, self.clock, self.retry_s, self.touch_mn = opener or _open_serial, clock, retry_s, touch_mn
         self.on_sample = on_sample
         self._lock = threading.Lock()
@@ -577,6 +708,16 @@ class SerialGripper(GripperPort):
             return "CALIBRATION_INVALID"                            # the profile was measured on another device
         return "VALID"
 
+    def mode(self) -> str | None:
+        """FORCE: newtons from a calibration profile. THRESHOLD: two measured signal levels, no newtons. None: neither is
+        usable for the connected device (the runner refuses to write). A valid profile wins."""
+        if self.calibration_state() == "VALID":
+            return "FORCE"
+        t = self.threshold
+        if t is not None and (self.hello is None or t.device_id == self.hello.device_id):
+            return "THRESHOLD"
+        return None
+
     def _on_raw(self, r: RawFrame) -> None:
         now = self.clock()
         with self._lock:
@@ -597,7 +738,12 @@ class SerialGripper(GripperPort):
                 flags |= FLAG_INVALID
                 self.stats["invalid"] += 1
             elif self.calibration_state() != "VALID":
-                flags |= FLAG_UNCAL
+                if self.mode() == "THRESHOLD":
+                    flags |= self.threshold.judge(signal, r.flags)
+                    if flags & FLAG_INVALID:
+                        self.stats["invalid"] += 1
+                else:
+                    flags |= FLAG_UNCAL
             else:
                 est, f = self.profile.convert(signal)
                 flags |= f
@@ -629,6 +775,12 @@ class SerialGripper(GripperPort):
                     "calibration_version": self.profile.version if self.profile else None,
                     "calibrated_at": self.profile.meta.get("calibrated_at") if self.profile else None,
                     "valid_force_n": [0.0, self.profile.max_mn / 1000.0] if self.profile else None,
+                    "mode": self.mode(),
+                    "threshold": None if self.threshold is None else {
+                        "version": self.threshold.version, "device_id": self.threshold.device_id, "rest": self.threshold.rest,
+                        "rest_tol": self.threshold.rest_tol, "warn": self.threshold.warn, "stop": self.threshold.stop,
+                        "measured_at": self.threshold.meta.get("measured_at"), "reference": self.threshold.meta.get("reference"),
+                        "travel": None if s is None or s.signal is None else round(self.threshold.travel(s.signal), 5)},
                     "age_s": None if s is None else round(now - s.rx_time, 3),
                     "a0": r.a0 if r else None, "a1": r.a1 if r else None,
                     "signal": None if s is None or s.signal is None else round(s.signal, 5),

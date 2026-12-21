@@ -89,7 +89,7 @@ class GripperView {
 /// Green only for a state that was measured and is fine; red for "stop / cannot trust the sensor"; amber for the rest.
 Color forceStateColor(String state) => switch (state) {
   'NORMAL' || 'READY' => AppColors.success,
-  'NO_CONTACT' => AppColors.info,
+  'NO_CONTACT' || 'THRESHOLD_WATCH' => AppColors.info,   // THRESHOLD_WATCH: two signal levels are watched, no force is measured
   'LOW_FORCE' || 'HIGH_FORCE' || 'CALIBRATION_REQUIRED' || 'CONNECTING' || 'UNKNOWN' => AppColors.warning,
   'NO_SENSOR' => AppColors.textSecondary,
   _ => AppColors.error,

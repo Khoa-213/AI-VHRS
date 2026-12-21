@@ -51,6 +51,11 @@ class CatalogRepository:
     def active_pricing(self) -> PricingConfig | None:
         return self.s.scalar(select(PricingConfig).where(PricingConfig.is_active))
 
+    def k_levels(self) -> dict[str, Any] | None:
+        """K_cx of the three levels in the active price list (FR-30); None without one (the engine then uses FR-29's values)."""
+        cfg = self.active_pricing()
+        return None if cfg is None else {"SIMPLE": cfg.k_simple, "MEDIUM": cfg.k_medium, "COMPLEX": cfg.k_complex}
+
     def setting(self, key: str, default: Any = None) -> Any:
         row = self.s.get(SystemSetting, key)
         return default if row is None else row.value

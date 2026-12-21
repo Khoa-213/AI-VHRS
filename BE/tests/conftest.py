@@ -15,10 +15,23 @@ if not os.environ.get("PRODUCTION_SIGNING_KEY"):
     os.environ["PRODUCTION_SIGNING_KEY"] = generate_private_key()
     os.environ["PRODUCTION_SIGNING_KEY_ID"] = "pytest"
 
+# 2026-12-19: the suite keeps few connections open on the shared database. Supabase's session pooler serves 15 clients in
+# all (the deployed backend and every developer included); a run that sat on 13 of them blocked everybody else
+# (EMAXCONNSESSION). Tests run one request at a time, so ONE pooled connection does the work; the overflow serves the few
+# moments a test needs more (a second transaction, the concurrent tests) and is closed as soon as it is returned.
+# Explicit DB_POOL_SIZE / DB_MAX_OVERFLOW in the environment (scripts/run_tests_sharded.py sets them) still win.
+os.environ.setdefault("DB_POOL_SIZE", "1")
+os.environ.setdefault("DB_MAX_OVERFLOW", "3")
+
+from sqlalchemy import create_engine, event  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
+
+from app.core.config import get_settings  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.db.session import get_engine
 from app.integrations.mailer import ConsoleMailer
 from app.main import app
+from tests import db_room
 
 PASSWORD = "Passw0rd!x"
 ROLE_ID = {"CUSTOMER": 1, "STAFF": 2, "TECHNICAL_STAFF": 3, "MANAGER": 4, "ADMIN": 5}
@@ -165,6 +178,36 @@ def _cleanup() -> None:
             f.write(f"{PREFIX}: kept {kept}\n")
 
 
+# How many connections the session really opened and held (printed at the end of the run, and in the shard logs).
+_CONN = {"peak_open": 0, "peak_out": 0, "connects": 0}
+
+
+def _watch_pool() -> None:
+    engine = get_engine()
+
+    @event.listens_for(engine, "connect")
+    def _opened(*_):                                           # noqa: ANN002
+        _CONN["connects"] += 1
+
+    @event.listens_for(engine, "checkout")
+    def _out(*_):                                              # noqa: ANN002  the pool's own counts, read at every checkout
+        out = engine.pool.checkedout()
+        _CONN["peak_out"] = max(_CONN["peak_out"], out)
+        _CONN["peak_open"] = max(_CONN["peak_open"], out + engine.pool.checkedin())
+
+
+_watch_pool()
+
+
+def pytest_terminal_summary(terminalreporter):                 # noqa: ANN001
+    s = get_settings()
+    lock = 0 if os.environ.get("VHRS_TEST_RUNNER_LOCK") == "1" else 1
+    terminalreporter.write_line(
+        f"DB connections: pool {s.db_pool_size} + overflow {s.db_max_overflow}; opened {_CONN['connects']} in all, "
+        f"at most {_CONN['peak_open']} open and {_CONN['peak_out']} in use at once"
+        + (" (+1 for the suite lock)" if lock else ""))
+
+
 # An ordinary session deletes ALL 'pytest_' rows at its start and end (a shard only its own prefix, see above), so two sessions on the same database destroy each other's
 # data mid-test (2026-11-17: 6 U6/U8 tests failed with 422 / 409 / missing ids that way). A session-level Postgres advisory
 # lock lets only one session in; a second one stops at once instead of corrupting the first. The lock dies with its
@@ -179,11 +222,19 @@ def _db_clean():
         yield
         _cleanup()
         return
-    lock = get_engine().connect()
+    # its own connection, outside the pool: held for the whole session, it must not take the pool's only place
+    lock_engine = create_engine(get_settings().sqlalchemy_url, poolclass=NullPool)
+    lock = lock_engine.connect()
     if not lock.execute(text("select pg_try_advisory_lock(:k)"), {"k": _SUITE_LOCK_KEY}).scalar():
         lock.close()
         pytest.exit("Another pytest session is already running on this database; wait for it to finish "
                     "(two sessions delete each other's pytest_ data).", returncode=3)
+    lock.commit()
+    space = db_room.room(lock)                             # never push the shared pooler over its limit (tests/db_room.py)
+    need = get_settings().db_pool_size + 1                 # the pooled connection(s) and one overflow
+    if space is not None and space[1] < need:
+        lock.close()
+        pytest.exit(db_room.full_message(space[0], need), returncode=4)
     lock.commit()
     try:
         _cleanup()
@@ -198,6 +249,7 @@ def _db_clean():
             pass
         finally:
             lock.close()
+            lock_engine.dispose()
 
 
 @pytest.fixture(scope="session", autouse=True)

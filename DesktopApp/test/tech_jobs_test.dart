@@ -112,12 +112,12 @@ const _broken = RobotStatus(
 class _Api implements TechApi {
   final chosen = <(int, int)>[];
   final calibrations = <Map<String, dynamic>>[];
-  final issues = <(int, int, bool, int)>[];
+  final prepared = <int>[];
 
   @override
-  Future<JobStock> issueStock(int id, {required int paper, bool newPen = false, required int seenIssued}) async {
-    issues.add((id, paper, newPen, seenIssued));
-    return const JobStock(issued: true, canIssue: true);
+  Future<TechJob> prepare(int id) async {
+    prepared.add(id);
+    return _jobs.firstWhere((j) => j.id == id);
   }
 
   @override
@@ -149,7 +149,6 @@ Future<GoRouter> _pump(
   String lang = 'en',
   TechApi? api,
   JobReference? reference,
-  JobStock? stock,
   CustomerOriginal original = const CustomerOriginal(),
 }) async {
   final my = mine ?? status;
@@ -212,9 +211,6 @@ Future<GoRouter> _pump(
       // What the customer sent: nothing unless the test gives it, and its pictures are a 1x1 PNG.
       jobCustomerOriginalProvider.overrideWith((ref, id) async => original),
       customerPictureProvider.overrideWith((ref, k) async => _pixel),
-      // An older server has no stock sheet either (0033): Prepare is then left to the server.
-      jobStockProvider.overrideWith(
-          (ref, id) => stock == null ? Stream<JobStock>.error(const NotFoundException('x', 'NOT_FOUND')) : Stream.value(stock)),
     ],
     child: MaterialApp.router(routerConfig: router),
   ));
@@ -370,12 +366,6 @@ void main() {
       approachNote: 'Write the signature lower right.',
     );
 
-    const taken = JobStock(issued: true, canIssue: true, pages: 2, lines: [
-      StockLine(kind: 'PAPER', itemId: 1, name: 'Art A5', unit: 'tờ', need: 4, issued: 4, stock: 1),
-      StockLine(kind: 'PEN', itemId: 2, name: 'Gel 0.5', unit: 'cây', need: 0, issued: 0, stock: 12),
-      StockLine(kind: 'INK', itemId: 3, name: 'Black', unit: 'cây', need: 0, issued: 0, stock: 30),
-    ]);
-
     testWidgets('robot control is one button in the header: shown always, open only at a robot step', (tester) async {
       const t = T(Lang.en);
       TechButton control() => tester.widget<TechButton>(find.widgetWithText(TechButton, t('rb.title')));
@@ -387,7 +377,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await _pump(tester, const Size(1440, 2000), '/tech/jobs/276',
           detail: (id) => Stream.value(_detail(id, calibration: Calibration(id: 9, isValid: true, createdAt: DateTime.utc(2026)))));
-      expect(find.text('Step 5 of 12'), findsOneWidget);
+      expect(find.text('Step 3 of 8'), findsOneWidget);
       expect(control().onPressed, isNotNull);
       expect(find.text(t('dk.ctl.here')), findsOneWidget);
       final open = tester.widget<TechButton>(find.widgetWithText(TechButton, t('dk.ws.openControl')));
@@ -399,9 +389,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the current step opens, its materials light up, and what was taken shows', (tester) async {
-      await _pump(tester, const Size(1440, 2000), '/tech/jobs/276', reference: ref, stock: taken);
-      expect(find.text('Step 4 of 12'), findsOneWidget, reason: 'a preparing job without calibration is on Calibrate');
+    testWidgets('the current step opens and its materials light up; nothing is taken from stock here', (tester) async {
+      await _pump(tester, const Size(1440, 2000), '/tech/jobs/276', reference: ref);
+      expect(find.text('Step 2 of 8'), findsOneWidget, reason: 'a preparing job without calibration is on Calibrate');
       expect(find.text('Final sketch'), findsOneWidget);
       expect(find.text('Approved · v3'), findsOneWidget);
       expect(find.text('2 page(s) per copy'), findsOneWidget);
@@ -410,18 +400,16 @@ void main() {
       expect(find.text('Pen · Used in this step'), findsOneWidget);
       expect(find.text('Ink'), findsWidgets);
       expect(find.text('Write the signature lower right.'), findsOneWidget);
-      expect(find.text('Paper taken'), findsOneWidget);
-      expect(find.text('Taken 4/4'), findsOneWidget);
-      expect(find.text('On pen change'), findsNWidgets(2), reason: 'pens and ink are taken only when the pen is replaced (Q1)');
+      expect(find.text('Paper taken'), findsNothing, reason: 'materials are managed by people (owner 2026-12-21)');
 
       await tester.tap(find.text('Choose the robot').first);
       await tester.pumpAndSettle();
-      expect(find.text('Step 2 of 12'), findsOneWidget);
+      expect(find.text('Step 1 of 8'), findsOneWidget);
       expect(find.text('This step is done.'), findsOneWidget);
       expect(find.text('Paper · Used in this step'), findsNothing);
       await tester.tap(find.byTooltip('Next step'));
       await tester.pumpAndSettle();
-      expect(find.text('Step 3 of 12'), findsOneWidget);
+      expect(find.text('Step 2 of 8'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -456,46 +444,20 @@ void main() {
       expect(find.text('The customer sent no sketch or photo with this order.'), findsOneWidget);
     });
 
-    testWidgets('Prepare: take the paper (plus spare) before preparing, never twice from one screen', (tester) async {
+    testWidgets('no Prepare step: a scheduled job goes from the robot to calibration, nothing to take from stock', (tester) async {
       final api = _Api();
-      const waiting = JobStock(issued: false, canIssue: true, pages: 2, lines: [
-        StockLine(kind: 'PAPER', itemId: 1, name: 'Art A5', unit: 'tờ', need: 4, issued: 0, stock: 50),
-        StockLine(kind: 'PEN', itemId: 2, name: 'Gel 0.5', unit: 'cây', need: 0, issued: 0, stock: 0),
-      ]);
-      await _pump(tester, const Size(1440, 2400), '/tech/jobs/282', api: api, stock: waiting, mine: const [_danger, _writer]);
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/282', api: api, mine: const [_danger, _writer]);
+      expect(find.text('Take materials from stock'), findsNothing);
       await tester.tap(find.text('Choose the robot').first);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Next step'));
       await tester.pumpAndSettle();
-      expect(find.text('Take materials from stock'), findsOneWidget);
-      expect(find.text('Need 4 sheets · taken 0 · in stock 50'), findsOneWidget);
-      expect(find.text('Take the paper in the card above first.'), findsOneWidget);
-      expect(find.text('Paper not taken'), findsOneWidget);
-      await tester.tap(find.byTooltip('One more'));
-      await tester.pumpAndSettle();
-      // a new pen with no pen in stock cannot be taken
-      await tester.tap(find.byType(Checkbox).first);
-      await tester.pumpAndSettle();
-      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Take 5 sheets and a new pen')).onPressed, isNull);
-      await tester.tap(find.byType(Checkbox).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TechButton, 'Take 5 sheets'));
-      await tester.pumpAndSettle();
-      expect(api.issues, [(282, 5, false, 0)], reason: 'need + 1 spare, with the issued count the screen showed');
+      expect(find.text('Step 2 of 8'), findsOneWidget);
+      // the package is not verified on this screen yet: the job cannot move on, and says how it will
+      expect(find.text(const T(Lang.en)('dk.ws.downloadFirst')), findsOneWidget);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Go to calibration')).onPressed, isNull);
+      expect(api.prepared, isEmpty);
       expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('short stock blocks the issue and says to ask the manager', (tester) async {
-      const short = JobStock(issued: false, canIssue: true, lines: [
-        StockLine(kind: 'PAPER', itemId: 1, name: 'Art A5', unit: 'tờ', need: 4, issued: 0, stock: 3),
-      ]);
-      await _pump(tester, const Size(1440, 2400), '/tech/jobs/282', stock: short, mine: const [_danger, _writer]);
-      await tester.tap(find.text('Choose the robot').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Next step'));
-      await tester.pumpAndSettle();
-      expect(find.text('Only 3 sheets left in stock. Ask the Manager to receive more.'), findsOneWidget);
-      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Take 4 sheets')).onPressed, isNull);
     });
 
     for (final w in [1000.0, 390.0]) {
@@ -541,10 +503,7 @@ void main() {
       await _pump(tester, const Size(1440, 2400), '/tech/jobs/282', mine: const [_danger, _writer, _broken], api: api);
       expect(find.text('No robot chosen'), findsWidgets);
       expect(find.text('Download the job package first.'), findsOneWidget, reason: 'the step list says why Prepare waits');
-      // The rail opens the current step (the package); the robot choice is the work of step 2.
-      expect(find.widgetWithText(TechButton, 'Choose this robot'), findsNothing);
-      await tester.tap(find.text('Choose the robot').first);
-      await tester.pumpAndSettle();
+      // The robot choice is the first step now (owner 2026-12-21: the package is fetched by itself): it opens at once.
       final choose = find.widgetWithText(TechButton, 'Choose this robot');
       expect(tester.widget<TechButton>(choose).onPressed, isNull);
 
@@ -559,9 +518,10 @@ void main() {
       await tester.tap(choose);
       await tester.pumpAndSettle();
       expect(api.chosen, [(282, 46)]);
+      expect(api.prepared, isEmpty, reason: 'no verified package yet: the job stays SCHEDULED');
     });
 
-    testWidgets('one robot in service: no robot to pick, Prepare attaches it (owner 2026-11-30)', (tester) async {
+    testWidgets('one robot in service: no robot to pick, preparing attaches it (owner 2026-11-30)', (tester) async {
       await _pump(tester, const Size(1440, 2400), '/tech/jobs/282', mine: const [_writer, _broken], api: _Api());
       final steps = jobSteps(_detail(282), verified: true, soleRobot: _writer);
       expect(steps.firstWhere((s) => s.key == 'robot').done, isTrue);
@@ -684,18 +644,18 @@ void main() {
     RobotCommand cmd(CommandKind k, DateTime at) =>
         RobotCommand(id: '$k', robotId: 46, jobId: 276, kind: k, params: const {}, status: CommandStatus.done, createdAt: at, expiresAt: at);
     final none = jobSteps(_detail(282), verified: false);
-    expect(none.map((s) => s.key), ['package', 'robot', 'prepare', 'calibrate', 'load', 'preflight', 'real', 'simulate', 'dryRun', 'write', 'finish', 'photos']);
+    expect(none.map((s) => s.key), ['robot', 'calibrate', 'load', 'real', 'dryRun', 'write', 'finish', 'photos']);
     expect(none.firstWhere((s) => s.key == 'robot').done, isFalse);
-    expect(none.firstWhere((s) => s.key == 'prepare').why, 'tw.why.download');
+    expect(none.firstWhere((s) => s.key == 'calibrate').why, 'tw.why.download');
 
     final preparing = jobSteps(_detail(276, calibration: cal), verified: true, commands: [
       cmd(CommandKind.load, DateTime.utc(2026, 11, 26, 0)), // before the calibration: asked again
       cmd(CommandKind.preflight, DateTime.utc(2026, 11, 26, 2)),
     ]);
     bool done(String k) => preparing.firstWhere((s) => s.key == k).done;
-    expect([done('package'), done('robot'), done('prepare'), done('calibrate'), done('load')], [true, true, true, true, false]);
+    expect([done('robot'), done('calibrate'), done('load')], [true, true, false], reason: 'LOAD before the calibration is asked again');
     expect(preparing.firstWhere((s) => s.key == 'real').manual, isTrue);
-    expect(preparing.firstWhere((s) => s.key == 'dryRun').why, 'tw.why.simulate');
+    expect(preparing.firstWhere((s) => s.key == 'dryRun').why, 'tw.why.load');
     expect(preparing.firstWhere((s) => s.key == 'finish').why, 'tw.why.finish');
     expect(realEnableCommand(276), 'real-enable --config agent.json --job 276 --minutes 120');
   });

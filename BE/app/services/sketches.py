@@ -545,7 +545,7 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
                     guide, state = None, "FAILED"
             sources.append(engine.ImageSource(data, r.rotation_deg or 0, r.crop_box, guide, state))
         return engine.generate_ot1(sources, paper_size=size, v_max_mm_s=v_max, pen_category=category,
-                                   chars=order.char_count or 0,
+                                   chars=order.char_count or 0, k_levels=catalog.k_levels(),
                                    recovery_engine=catalog.setting("ot1_recovery_engine", "v2"))   # OT-1 v2, R4
     else:
         text_rows = [r for r in inputs if r.kind == OrderInputKind.TEXT_CONTENT]
@@ -561,7 +561,7 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
             seed=seed, v_max_mm_s=v_max, pen_category=category,
             chars=order.char_count or 0, font_loader=store.read,
             layout=first.layout if first else None,             # the first text row starts the joined text: offsets hold
-            style=style,
+            style=style, k_levels=catalog.k_levels(),
             # the printed sheet of the order's paper: the text keeps out of its decoration and stands on its lines
             grid=paper_look.grid_of(catalog.paper(order.paper_type_id)) if order.paper_type_id else None)
 

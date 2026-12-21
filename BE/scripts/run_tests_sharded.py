@@ -12,7 +12,9 @@ How it stays safe:
   * `order_types_enabled` is lifted once here and put back at the end (the shards and the serial phase leave it alone);
   * SERIAL_FILES (they change pricing / settings / alert catalog, read whole-system totals, compare robot suggestions or
     measure speed) run after the shards, as one ordinary session whose start and end cleanup remove every `pytest_` row;
-  * each shard keeps at most DB_POOL_SIZE + DB_MAX_OVERFLOW connections (Supabase's session pooler caps clients).
+  * each shard keeps ONE pooled connection and opens at most one more when a test needs it (--pool-size 1 --max-overflow 1);
+    before starting, the runner counts the pooler's clients and runs fewer shards, or none, rather than fill the pooler
+    (tests/db_room.py: 15 clients in all on Supabase's session pooler, shared with the live site and every developer).
 
 If the run is killed, run scripts/recover_after_interrupted_tests.py (restores `order_types_enabled`, removes leftovers).
 
@@ -38,6 +40,7 @@ from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
+from tests import db_room  # noqa: E402
 
 SUITE_LOCK_KEY = 0x56485253      # same key as tests/conftest.py
 SERIAL_FILES = {
@@ -126,7 +129,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--shards", type=int, default=3)
     ap.add_argument("--tag", default=date.today().isoformat())
-    ap.add_argument("--pool-size", type=int, default=3)
+    # 2026-12-19: 1 + 1 per shard (was 3 + 1). A shard runs one request at a time; the concurrent tests are in SERIAL_TESTS.
+    ap.add_argument("--pool-size", type=int, default=1)
     ap.add_argument("--max-overflow", type=int, default=1)
     args = ap.parse_args()
 
@@ -143,6 +147,21 @@ def main() -> int:
         print("Another pytest session is running on this database; try again when it has finished.")
         return 3
     lock.commit()
+    # Never push the shared pooler over its limit (tests/db_room.py): run fewer shards when there is little room, none when
+    # there is not enough for one. The serial phase is one ordinary session: the conftest default pool, 1 + 3.
+    per_shard = args.pool_size + args.max_overflow
+    space = db_room.room(lock)
+    lock.commit()
+    if space is not None:
+        fit = min(args.shards, space[1] // per_shard)
+        if fit < 1 or space[1] < 4:
+            print(db_room.full_message(space[0], max(per_shard, 4)))
+            lock.close()
+            return 4
+        if fit < args.shards:
+            print(f"pooler: {space[0]} of {db_room.LIMIT} clients in use, room for {space[1]} -> {fit} shard(s) instead of {args.shards}")
+            shards = [s for s in _split(parallel, fit) if s]
+        print(f"connections: at most {len(shards)} x {per_shard} + 1 (lock) = {len(shards) * per_shard + 1} during the shards")
     saved = None
     started = time.time()
     try:

@@ -6,7 +6,7 @@ import { Chip, Panel, type Tone } from './managerKit'
 const TONE: Record<ForceState, Tone> = {
   NORMAL: 'good', MEASURED: 'good', NO_CONTACT: 'info', LOW_FORCE: 'warn', HIGH_FORCE: 'warn', CRITICAL_FORCE: 'bad',
   CALIBRATION_REQUIRED: 'warn', CALIBRATION_MISMATCH: 'warn', SIMULATED: 'info', SENSOR_INVALID: 'bad', SENSOR_SATURATED: 'bad',
-  SENSOR_STALE: 'mute', OFFLINE: 'mute',
+  SENSOR_STALE: 'mute', OFFLINE: 'mute', THRESHOLD_WATCH: 'info',
 }
 const WINDOW_S = 60
 const H = 200

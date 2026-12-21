@@ -10,6 +10,12 @@ from bisect import bisect_right
 from typing import Any
 
 SAMPLE_INVALID, SAMPLE_UNCAL = 16, 8            # robot_agent gripper.py FLAG_INVALID / FLAG_UNCAL
+SAMPLE_OVERFORCE, SAMPLE_HIGH = 2, 64           # FLAG_OVERFORCE / FLAG_HIGH: in threshold-only mode, past the stop / warning level
+
+
+def threshold_state(flags: int) -> str:
+    """Threshold-only workstation (no newtons, robot_agent gripper.StopThreshold): the state is what the workstation judged."""
+    return "CRITICAL_FORCE" if flags & SAMPLE_OVERFORCE else "HIGH_FORCE" if flags & SAMPLE_HIGH else "THRESHOLD_WATCH"
 
 
 class ForceTable:

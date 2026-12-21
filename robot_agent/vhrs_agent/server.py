@@ -129,6 +129,7 @@ class ServerConfig:
     gripper_port: str | None = None                       # COMx of the ESP32 Hall module; "sim:<scenario>" = a pretend device (never for REAL)
     gripper_device_id: str | None = None                  # the ESP32 this workstation expects ("esp32-XXXXXX"); another device on the port is refused
     gripper_calibration_file: str = "gripper_calibration.json"   # Hall -> N profile measured on THIS gripper (next to agent.json)
+    gripper_threshold_file: str = "gripper_threshold.json"       # warning / stop levels of the raw signal, used when there is no N profile
     force_relay: bool = True                              # send a copy of the Hall signal to the backend over WebSocket (display for the Manager; never part of the stop rules)
     force_relay_hz: float = 20.0                          # samples a second sent up (the sensor's own rate stays local)
     record_force: bool = False                            # keep every force sample of a writing run as CSV under runs/ (research)
@@ -474,6 +475,7 @@ class AgentService:
                 from vhrs_agent.force_watch import HallStation
                 base = self.cfg.config_path.parent if self.cfg.config_path else Path(".")
                 self.hall = HallStation(self.cfg.gripper_port, profile_path=base / self.cfg.gripper_calibration_file,
+                                        threshold_path=base / self.cfg.gripper_threshold_file,
                                         expected_device=self.cfg.gripper_device_id, opener=self._hall_opener)
                 if self.cfg.force_relay and self.cfg.robot_id is not None and self.transport is None:
                     from vhrs_agent.force_relay import ForceRelay, ingest_url

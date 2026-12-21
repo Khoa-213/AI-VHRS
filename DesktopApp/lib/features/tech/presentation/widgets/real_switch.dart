@@ -27,7 +27,18 @@ class RealSwitch extends ConsumerStatefulWidget {
 
   /// Told whether REAL is on for THIS job with the pen-up dry run waived (the robot control page then skips that step).
   final ValueChanged<bool>? onWaived;
-  const RealSwitch({super.key, required this.jobId, required this.robotId, required this.fallback, this.onChanged, this.onWaived});
+
+  /// The paper position already wrote a copy for real (owner 2026-12-21): "skip the dry run" starts ticked.
+  final bool suggestWaive;
+  const RealSwitch({
+    super.key,
+    required this.jobId,
+    required this.robotId,
+    required this.fallback,
+    this.onChanged,
+    this.onWaived,
+    this.suggestWaive = false,
+  });
 
   @override
   ConsumerState<RealSwitch> createState() => _RealSwitchState();
@@ -101,7 +112,7 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
 
   Future<void> _on(AgentLocalApi api) async {
     final t = ref.read(tProvider);
-    var waive = false;
+    var waive = widget.suggestWaive;
     // null = cancelled; otherwise whether the pen-up dry run is skipped (owner 2026-11-27: the dry run may be skipped here)
     final choice = await showDialog<bool>(
       context: context,
@@ -121,6 +132,8 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
                 onChanged: (v) => setLocal(() => waive = v ?? false),
                 title: Text(t('dk.real.waive')),
               ),
+              if (widget.suggestWaive)
+                Text(t('dk.real.waiveProven'), style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary)),
               if (waive)
                 Text(t('dk.real.waiveWarn'), style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.error)),
             ],

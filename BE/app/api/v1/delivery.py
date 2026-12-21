@@ -22,7 +22,7 @@ STATE = {409: {"model": ErrorOut, "description": "FINAL_PAYMENT_NOT_EXPECTED / F
 
 
 def _svc(session: SessionDep, customer: CustomerDep, request: Request) -> DeliveryService:
-    return DeliveryService(session, customer, client_ip(request))
+    return DeliveryService(session, customer, client_ip(request), request.headers.get("origin"))
 
 
 Svc = Annotated[DeliveryService, Depends(_svc)]

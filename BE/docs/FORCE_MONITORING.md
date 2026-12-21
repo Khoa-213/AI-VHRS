@@ -60,6 +60,19 @@ Những gì bảng **không** bù: nhiệt độ cảm biến, từ trường ng
 
 Mô hình lò xo `F = k·Δx` vẫn được dùng ở chỗ khác: lập kế hoạch độ sâu viết (`motion/plan.py`) và `SimGripper` của chế độ SIM. Đó là **mô hình**, có nhãn SIMULATED, không phải số đo.
 
+### Chế độ chỉ ngưỡng dừng (2026-12-09, chủ dự án quyết định)
+
+Gripper hiện tại có lò xo nén sẵn: dưới lực nén sẵn con trượt không lún, tín hiệu Hall không đổi, nên chưa đo được bảng Hall → N cho vùng viết. Khi **không có hồ sơ hiệu chuẩn hợp lệ** nhưng có `gripper_threshold.json` của đúng thiết bị (`gripper.StopThreshold`: điểm nghỉ ± dải nghỉ, ngưỡng cảnh báo, ngưỡng dừng, đều là tín hiệu a0/a1 đo trên gripper này), agent chạy ở chế độ `THRESHOLD`:
+
+- Mẫu mang cờ `FLAG_THRESHOLD` (32); `force_known` là false, không có Newton nào được hiện, ghi hay lấy trung bình.
+- Quá ngưỡng dừng hoặc cảm biến kịch trần → `FLAG_OVERFORCE` → dừng phần mềm `OVER_FORCE`. Quá ngưỡng cảnh báo → `FLAG_HIGH` (64) → cảnh báo `FORCE_HIGH`, viết tiếp. Tín hiệu lệch về phía "nhả" quá dải nghỉ → `FLAG_INVALID` → `SENSOR_LOST`.
+- Hai luật cần Newton (mất tiếp xúc, lực cao hơn vùng viết) không chạy. Fail-safe (mất dữ liệu, khung lỗi, nguồn) giữ nguyên.
+- Preflight: lúc nhấc bút tín hiệu phải nằm trong dải nghỉ, nếu không `GRIPPER_ZERO_DRIFT`.
+- Tóm tắt lượt viết: `force_data = THRESHOLD_ONLY`, `gripper.mode`, `gripper.threshold`, `threshold_counts`.
+- Kênh trực tiếp: `hello.mode = "THRESHOLD"`; BE trả `calibration = THRESHOLD_ONLY`, `force_n` luôn null, `state` là `THRESHOLD_WATCH` / `HIGH_FORCE` (quá ngưỡng cảnh báo) / `CRITICAL_FORCE` (quá ngưỡng dừng), kể cả khi BE đang có một hồ sơ hiệu chuẩn.
+
+File ngưỡng do `robot_agent/scripts/build_gripper_threshold.py` dựng từ số đo; cách đo ở `robot_agent/GRIPPER_HALL_INSTALL.md` mục 5b. Chế độ này không đo lực và không giữ lực viết trong vùng viết.
+
 ## 4. Giám sát và phản ứng
 
 Ngưỡng lấy từ loại bút của job (`pen_types`: `f_min_n`, `f_target_n`, `f_max_n`, `f_hard_n`), đã nằm trong production snapshot. Không có bộ ngưỡng thứ hai. Giới hạn cơ khí (`station_limits.max_press_mm`, `max_spring_travel_mm`) và dải hợp lệ của cảm biến (hồ sơ hiệu chuẩn) là các giới hạn riêng, kiểm tra riêng.

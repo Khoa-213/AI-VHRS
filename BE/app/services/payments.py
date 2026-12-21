@@ -105,8 +105,10 @@ class QuotationApprovalService:
 # deposit payment
 # ---------------------------------------------------------------------------------------------
 class PaymentService:
-    def __init__(self, session: Session, customer: Account | None = None, ip: str | None = None):
+    def __init__(self, session: Session, customer: Account | None = None, ip: str | None = None,
+                 origin: str | None = None):
         self.session, self.customer, self.ip = session, customer, ip
+        self.origin = origin                  # the request's Origin header: where the customer returns after paying
         self.orders = OrderRepository(session)
         self.payments = PaymentRepository(session)
         self.gateway = gw.get_gateway()
@@ -133,7 +135,7 @@ class PaymentService:
         if self.payments.success(order.id, PaymentType.DEPOSIT) is not None:
             raise AppError(409, "DEPOSIT_ALREADY_PAID", "Đơn đã được đặt cọc.")
         for old in self.payments.pending(order.id, PaymentType.DEPOSIT):
-            if old.gateway == gateway and old.amount == order.deposit_amount and checkout.usable(old):
+            if old.gateway == gateway and old.amount == order.deposit_amount and checkout.usable(old, self.origin):
                 return old                                              # same intent: reuse the open transaction
             old.status = PaymentStatus.CANCELLED
             checkout.close(old)
@@ -142,7 +144,7 @@ class PaymentService:
         row = self.payments.add(Payment(
             order_id=order.id, type=PaymentType.DEPOSIT, amount=order.deposit_amount, deposit_pct=order.deposit_pct,
             gateway=gateway, gateway_txn_id=txn_ref, status=PaymentStatus.PENDING, gateway_payload={"mode": mode}))
-        checkout.attach([row], gateway, order, total=order.deposit_amount, ip=self.ip)
+        checkout.attach([row], gateway, order, total=order.deposit_amount, ip=self.ip, origin=self.origin)
         audit.record(self.session, actor_id=self.customer.id if self.customer else None, action="PAYMENT_START",
                      entity_type="payment", entity_id=row.id,
                      new={"order_id": order.id, "amount": str(row.amount), "gateway": gateway.value, "mode": mode}, ip=self.ip)
