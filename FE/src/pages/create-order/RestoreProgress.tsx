@@ -19,8 +19,7 @@ const STEPS = [
 const LONG_AFTER_S = 60
 const EASE_S = 10
 
-/** `redraw`: the restoration is there and is only drawn again after a change (paper, rotation, crop): one line, no steps. */
-export function RestoreProgress({ redraw = false }: { redraw?: boolean }) {
+export function RestoreProgress() {
   const t = useT()
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
@@ -42,8 +41,8 @@ export function RestoreProgress({ redraw = false }: { redraw?: boolean }) {
       <div className="co-progress-bar" role="progressbar" aria-label={t('co.restore.progress.label')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
         <span className="co-progress-fill" style={{ width: `${Math.max(pct, 3)}%` }} />
       </div>
-      <p className="co-progress-step">{t(seconds >= LONG_AFTER_S ? 'co.restore.step.long' : redraw ? 'co.restore.step.redraw' : steps[step].key)}</p>
-      {!redraw && <p className="co-progress-meta">{t('co.restore.progress.meta', { n: step + 1, total: steps.length, time })}</p>}
+      <p className="co-progress-step">{t(seconds >= LONG_AFTER_S ? 'co.restore.step.long' : steps[step].key)}</p>
+      <p className="co-progress-meta">{t('co.restore.progress.meta', { n: step + 1, total: steps.length, time })}</p>
     </div>
   )
 }

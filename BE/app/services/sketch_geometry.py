@@ -162,61 +162,6 @@ def from_generated(pages: list[tj.Page], engine_info: dict[str, Any], regions: l
     return build_structure(doc, para_of)
 
 
-def refit(doc: dict[str, Any], sheet: str) -> dict[str, Any] | None:
-    """A restoration (OT-1, recovery v2) laid on a sheet of another size WITHOUT recovering it again (owner 2026-12-21:
-    choosing the paper at the materials step drew the photo again and the customer got another restoration than the one
-    seen at step 1). The strokes are the same ones, moved and scaled the way the recovery itself would have placed the
-    photo's frame on the new sheet (`recovery_v2`: the sheet at its true size when it was found and the orientations
-    match, otherwise fitted inside the margins). None when the drawing does not say where its frame lies (drawn before
-    this was recorded, or not a restoration): the caller then draws it again."""
-    infos = (doc.get("engine") or {}).get("pages") or []
-    pages = doc.get("pages") or []
-    if not pages or len(infos) != len(pages) or any(not isinstance(i.get("frame"), dict) for i in infos):
-        return None
-    try:
-        pw, ph = tj.sheet_mm(sheet)
-    except KeyError:
-        return None
-    new = copy.deepcopy(doc)
-    for page, info in zip(new["pages"], new["engine"]["pages"]):
-        frame = info["frame"]
-        w, h = frame["size_px"]
-        ox, oy = frame["offset_mm"]
-        margin = float(frame.get("margin_mm", 10.0))
-        if w <= 0 or h <= 0 or float(page["width_mm"]) - 2 * ox <= 0:
-            return None
-        old = (float(page["width_mm"]) - 2 * ox) / w            # mm per pixel of the frame on the sheet it was drawn on
-        if info.get("paper") is not None and (w >= h) == (pw >= ph):
-            s, placement = min(pw / w, ph / h), "sheet"
-        else:
-            s, placement = min((pw - 2 * margin) / w, (ph - 2 * margin) / h), "fit"
-        if s <= 0:
-            return None
-        k, nx, ny = s / old, (pw - w * s) / 2, (ph - h * s) / 2
-
-        def at(x: float, y: float) -> list[float]:
-            return [_r(nx + (float(x) - ox) * k), _r(ny + (float(y) - oy) * k)]
-
-        def box(b: list[float]) -> list[float]:
-            return at(b[0], b[1]) + at(b[2], b[3])
-
-        for st in page["strokes"]:
-            st["points"] = [at(q[0], q[1]) + list(q[2:]) for q in st["points"]]
-        for group in ("words", "lines", "paragraphs"):
-            for item in page.get(group) or []:
-                if item.get("bbox"):
-                    item["bbox"] = box(item["bbox"])
-        page.update({"paper_size": sheet, "width_mm": pw, "height_mm": ph})
-        for piece in (info.get("noise_removed") or {}).get("pieces") or []:
-            if piece.get("bbox_mm"):
-                piece["bbox_mm"] = box(piece["bbox_mm"])
-        info.update({"placement": placement, "mm_per_px": round(s, 5),
-                     "frame": {**frame, "offset_mm": [nx, ny]}})
-        if info.get("stroke_width_mm") is not None:
-            info["stroke_width_mm"] = round(float(info["stroke_width_mm"]) * k, 3)
-    return new
-
-
 def to_pages(doc: dict[str, Any]) -> list[tj.Page]:
     """Trajectory pages in document order (word ids become U7 groups so path optimisation keeps words whole)."""
     pages = []
