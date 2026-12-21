@@ -14,6 +14,7 @@ import { ErrorLine, decOnly, intOnly, refusedOrders } from './catalogKit'
 import { faceOffShape, pictureErrorKey, usePicture } from './paperPictures'
 import PictureDrop from './PictureDrop'
 import SheetFields from './SheetFields'
+import { SheetFace } from './SheetMargins'
 import { emptySheet, n, nominal, sheetBody, sheetFromPaper, sheetProblem } from './sheetDraft'
 import './materials.css'
 
@@ -363,7 +364,15 @@ function PaperView({ c, paper }: { c: Ctx; paper: AdminPaper }) {
       {(paper.imageUrl || paper.faceUrl) && (
         <div className="mt-shots">
           {paper.imageUrl && <figure><img src={paper.imageUrl} alt={t('mg.pic.photo')} /><figcaption>{t('mg.pic.photo')}</figcaption></figure>}
-          {paper.faceUrl && <figure><img src={paper.faceUrl} alt={t('mg.pic.face')} /><figcaption>{t('mg.pic.face')}</figcaption></figure>}
+          {paper.faceUrl && !(w > 0 && h > 0) && <figure><img src={paper.faceUrl} alt={t('mg.pic.face')} /><figcaption>{t('mg.pic.face')}</figcaption></figure>}
+          {paper.faceUrl && w > 0 && h > 0 && (
+            <figure>
+              <SheetFace picture={paper.faceUrl} w={w} h={h} label={t('mg.sh.drawing', { w, h })}
+                margins={[paper.writing.marginTop, paper.writing.marginBottom, paper.writing.marginLeft, paper.writing.marginRight]}
+                firstLine={paper.writing.firstLine} pitch={paper.writing.linePitch} />
+              <figcaption>{t('mg.sh.faceRead')}</figcaption>
+            </figure>
+          )}
         </div>
       )}
       <div className="mt-facts">

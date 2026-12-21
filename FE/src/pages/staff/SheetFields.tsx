@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { useT } from '../../i18n'
 import { PAPER_SIZES, PAPER_SIZE_MM, SHEET_MIN_MM, SHEET_SLACK_MM } from '../../services/manage'
 import { decOnly } from './catalogKit'
 import { n, nominal, sheetProblem, withMeasure, type SheetDraft } from './sheetDraft'
 import PictureDrop from './PictureDrop'
+import SheetMargins from './SheetMargins'
 import { faceOffShape, type PictureDraft } from './paperPictures'
 import './sheet-fields.css'
 
@@ -24,6 +26,7 @@ export default function SheetFields({ value: d, onChange, measureRequired, face 
   const problem = sheetProblem(d, measureRequired)
   const measured = n(d.w) !== null && n(d.h) !== null
   const offShape = faceOffShape(face, n(d.w) || nw, n(d.h) || nh)
+  const [adjusting, setAdjusting] = useState(false)
 
   return (
     <div className="sh">
@@ -59,6 +62,9 @@ export default function SheetFields({ value: d, onChange, measureRequired, face 
             <SheetDrawing d={d} picture={face.shown} />
             <b>{t(face.shown ? 'mg.pic.change' : 'mg.pic.face')}</b>
           </PictureDrop>
+          {face.shown && !offShape && (
+            <button type="button" className="vh-btn vh-btn--ghost vh-btn--sm sh-adjust" onClick={() => setAdjusting(true)}>{t('mg.sh.adjust')}</button>
+          )}
           <p className="sd-sub">{t('mg.pic.faceHint')}</p>
         </div>
       </div>
@@ -83,6 +89,9 @@ export default function SheetFields({ value: d, onChange, measureRequired, face 
       </details>
 
       {problem && <p className="wk-warn" role="status">{t(problem, { size: d.size, min: SHEET_MIN_MM })}</p>}
+      {adjusting && face.shown && (
+        <SheetMargins d={d} picture={face.shown} onApply={(m) => onChange({ ...d, ...m })} onClose={() => setAdjusting(false)} />
+      )}
     </div>
   )
 }
