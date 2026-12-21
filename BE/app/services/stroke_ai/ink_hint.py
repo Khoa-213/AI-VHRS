@@ -178,8 +178,11 @@ def drawn(hint: np.ndarray) -> np.ndarray:
 def _on_map(hint: np.ndarray, pen: float) -> np.ndarray:
     """uint8 0/255: within `NEAR_PENS` of the CENTRE LINE of a stroke of the map. The model draws its lines as thick as it
     likes; taken whole and widened, a thick line would let the low threshold look at a band several pen widths wide."""
-    from skimage.morphology import skeletonize
-    centre = (skeletonize(drawn(hint) > 0) * 255).astype(np.uint8)
+    # the project's own thinning: scikit-image was on the developer's machine only, never in requirements.txt, so on the
+    # server every AI picture failed here with ModuleNotFoundError and the system's own drawing came back (orders 20766,
+    # 20770, found 2026-12-21)
+    from app.services.stroke_ai.recovery import zhang_suen
+    centre = ((zhang_suen(drawn(hint)) > 0) * 255).astype(np.uint8)
     r = max(3, int(round(NEAR_PENS * pen)))
     return cv2.dilate(centre, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
 

@@ -204,6 +204,9 @@ def _guided(run, best, guide):
     cov = ai_guide.score(best[1].regions, guide.transcript, ai_guide.pieces(best[0]))
     tried = [(recovery_v2.DEFAULT, cov)]
     chosen = 0
+    # why the AI's picture was not followed, kept on the order (owner 2026-12-21: on the server the picture was there and
+    # the drawing was the system's own, with nothing saying why; the same photo and picture were followed on a laptop)
+    unused: dict[str, Any] | None = None
     if cov is not None or guide.ink:
         for options in ai_guide.plan(guide, tone_used=best[2].get("tone") is not None):
             if cov is None and options.ink != "ai":         # nothing to score against: only the AI's picture is tried
@@ -212,15 +215,21 @@ def _guided(run, best, guide):
                 continue
             try:
                 res = run(options)
-            except AppError:
+            except AppError as exc:
                 tried.append((options, None))           # this setting finds nothing: not a result
+                if options.ink == "ai":
+                    unused = {"status": "REFUSED", "detail": exc.code}
                 continue
-            except Exception:                           # noqa: BLE001  one setting that breaks is not a result either
+            except Exception as exc:                    # noqa: BLE001  one setting that breaks is not a result either
                 logger.exception("OT-1 guided recovery: the setting %s failed", options.summary())
                 tried.append((options, None))
+                if options.ink == "ai":
+                    unused = {"status": "ERROR", "detail": f"{type(exc).__name__}: {exc}"[:300]}
                 continue
             if options.ink == "ai" and (res[2].get("ink_map") or {}).get("status") != "USED":
                 tried.append((options, None))           # the map was not usable: the same recovery as without it
+                unused = {k: v for k, v in (res[2].get("ink_map") or {"status": "NO_RECORD"}).items()
+                          if isinstance(v, (str, int, float, bool)) or v is None}
                 continue
             c = ai_guide.score(res[1].regions, guide.transcript, ai_guide.pieces(res[0]))
             tried.append((options, c))
@@ -233,7 +242,7 @@ def _guided(run, best, guide):
                 best, chosen = res, len(tried) - 1
     rec = ai_guide.record(guide, tried, chosen)
     if guide.ink:
-        rec["ink_map"] = best[2].get("ink_map") or {"status": "NOT_USED"}
+        rec["ink_map"] = best[2].get("ink_map") or {"status": "NOT_USED", **({"why": unused} if unused else {})}
     return (*best, rec)
 
 
