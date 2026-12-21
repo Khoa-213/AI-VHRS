@@ -456,8 +456,7 @@ def _assemble(edges, pair, removed) -> list[np.ndarray]:
 # ---------------------------------------------------------------------------------------------
 # 5. polish
 # ---------------------------------------------------------------------------------------------
-def _rejoin(raw: list[np.ndarray], sk: np.ndarray, reach: float, tip_reach: float = 0.0,
-            max_turn: float = 0.0, look: int = 6) -> tuple[list[np.ndarray], int]:
+def _rejoin(raw: list[np.ndarray], sk: np.ndarray, reach: float, tip_reach: float = 0.0) -> tuple[list[np.ndarray], int]:
     """Fewer pen lifts inside a letter: two path ends that the INK itself joins within `reach` pixels become one path,
     the pen going back over the line between them, as the hand does (up to the tip of an "i" and down again, twice along
     the wall an "o" and an "a" share). Pairing at a junction (`_pair_edges`) only lets a path run straight on, so every
@@ -465,25 +464,8 @@ def _rejoin(raw: list[np.ndarray], sk: np.ndarray, reach: float, tip_reach: floa
     The pen only goes where ink is, so nothing is added to the drawing. Returns the paths and how many joins were made.
     `tip_reach` (at least `reach`): how far the pen goes back when one of the two ends is the free tip of a line, the
     stem of a "u" or an "n": up to its top and down again on the same line (owner 2026-12-19: the second stem of every
-    "u" was a path of its own, begun at the top).
-    `max_turn` (degrees, 0 = off): a join is refused when the pen would turn more than this at either end of it, read
-    over `look` pixels: going back over the line it has just drawn. The robot stops at such a turn, inks the line
-    twice and, in blended writing, rounds the tip off (order 20778, 2026-12-21: 266 such turns on one page, against none
-    in the strokes of typed text, which the robot writes well). With it the pen makes no out-and-back at all, so
-    `_detours` is skipped as well: such a line is a stroke of its own."""
+    "u" was a path of its own, begun at the top)."""
     tip_reach = max(tip_reach, reach)
-    cos_min = math.cos(math.radians(max_turn)) if max_turn > 0 else None
-
-    def turns_back(first: np.ndarray, way: np.ndarray, second: np.ndarray) -> bool:
-        """`first` ends where `way` starts, `way` ends where `second` starts: does the pen turn back at either joint?"""
-        whole = np.concatenate([first, way[1:-1], second]) if len(way) > 2 else np.concatenate([first, second])
-        for k in (len(first) - 1, len(whole) - len(second)):
-            a, b = whole[max(k - look, 0)], whole[min(k + look, len(whole) - 1)]
-            u, v = whole[k] - a, b - whole[k]
-            nu, nv = float(np.linalg.norm(u)), float(np.linalg.norm(v))
-            if nu > 1e-9 and nv > 1e-9 and float(u @ v) / (nu * nv) < cos_min:
-                return True
-        return False
     h, w = sk.shape
 
     def pixel(p: np.ndarray) -> tuple[int, int] | None:
@@ -548,15 +530,11 @@ def _rejoin(raw: list[np.ndarray], sk: np.ndarray, reach: float, tip_reach: floa
         ra, rb = root(ends[a][0]), root(ends[b][0])
         if ra == rb:
             continue
-        way = np.array([(x, y) for y, x in path], np.float64)
-        if cos_min is not None:
-            (i, si, _), (j, sj, _) = ends[a], ends[b]
-            if turns_back(raw[i] if si == 1 else raw[i][::-1], way, raw[j] if sj == 0 else raw[j][::-1]):
-                continue
         chain[ra] = rb
+        way = np.array([(x, y) for y, x in path], np.float64)
         link[a], link[b] = (b, way), (a, way[::-1])
     if not link:
-        return (list(raw), 0) if cos_min is not None else _detours(list(raw), set(range(len(raw))), tip_reach, 0)
+        return _detours(list(raw), set(range(len(raw))), tip_reach, 0)
     end_of = {(i, side): k for k, (i, side, _) in enumerate(ends)}
     out: list[np.ndarray] = []
     done: set[int] = set()
@@ -579,7 +557,7 @@ def _rejoin(raw: list[np.ndarray], sk: np.ndarray, reach: float, tip_reach: floa
             parts += [way[1:-1], raw[j] if s == 0 else raw[j][::-1]]
             k = end_of.get((j, 1 - s), -1)
         out.append(np.concatenate([q for q in parts if len(q)]))
-    return (out, len(link) // 2) if cos_min is not None else _detours(out, single, tip_reach, len(link) // 2)
+    return _detours(out, single, tip_reach, len(link) // 2)
 
 
 def _detours(out: list[np.ndarray], single: set[int], reach: float, joins: int) -> tuple[list[np.ndarray], int]:
@@ -851,8 +829,7 @@ def _reading_order(strokes: list[np.ndarray], comp_of: list[int]) -> list[tuple[
 # ---------------------------------------------------------------------------------------------
 def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7, rejoin: float = 0.0, rejoin_tip: float = 0.0,
           tips: float = 0.0, note: dict[str, Any] | None = None,
-          spur: float = 1.2, corners: float = 0.0, covered: float = 0.0,
-          no_back: float = 0.0) -> tuple[list[np.ndarray], list[int], float]:
+          spur: float = 1.2, corners: float = 0.0, covered: float = 0.0) -> tuple[list[np.ndarray], list[int], float]:
     """Binary ink (uint8, ink > 0) -> (pen paths in pixels, skeleton component of each path, pen width in pixels).
 
     Steps 2-5 of the module docstring. Shared by the page recovery (OT-1) and the OT-2 sample sheet reader (one box).
@@ -880,8 +857,7 @@ def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7, re
     raw = [p for p in raw if len(p) >= 2]
     if rejoin > 0 and raw:                                  # `rejoin`: how far the pen may go back over a line, in pen widths
         lifts = len(raw)
-        raw, joins = _rejoin(raw, sk, rejoin * width_px, rejoin_tip * width_px, no_back,
-                             max(6, int(round(1.3 * width_px))))
+        raw, joins = _rejoin(raw, sk, rejoin * width_px, rejoin_tip * width_px)
         if note is not None:
             note.update({"paths_before_joining": lifts, "joins": joins})
     if tips > 0 and raw:                                    # `tips`: how far an end may be drawn on to the tip, in pen widths

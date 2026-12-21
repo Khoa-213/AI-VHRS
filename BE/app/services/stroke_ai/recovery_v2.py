@@ -480,23 +480,17 @@ def _crisp(big: np.ndarray, zone: np.ndarray, note: dict[str, Any] | None = None
 
 FOLLOW_FINE = 2.0         # a followed map is traced on a copy this much enlarged (as far as FINE_MAX_PIXELS allows): at 1.5 the
                           # small letters of order 20752 (12 px high) lost their bowls and humps; at 3 every line broke into more paths (2026-12-19)
-# owner 2026-12-21: paths are split, the pen put down and the points spaced as before the AI picture came in (2026-12-10): the robot wrote those well. Joining (3.5 / 9 line widths) sent the pen back over its own line, 266 times on order 20778
-FOLLOW_REJOIN = 0.0       # the pen goes back over a line up to this many pen widths rather than lift (`v1._rejoin`);
+FOLLOW_REJOIN = 3.5       # the pen goes back over a line up to this many pen widths rather than lift (`v1._rejoin`);
                           # on 1 500 real letters (UJI) the number of paths matches the writer's strokes most often here
-# owner 2026-12-21: off with FOLLOW_REJOIN
-FOLLOW_REJOIN_TIP = 0.0   # ... and up to this many along a line that ends in a free tip: a stem as tall as the small
+FOLLOW_REJOIN_TIP = 9.0   # ... and up to this many along a line that ends in a free tip: a stem as tall as the small
                           # letters (the count on UJI is the same from 3.5 to 9; cursive stems need the longer one)
-NO_BACK = 120.0           # a join that turns the pen more than this many degrees (back over the line just drawn) is not made
-                          # (`v1._rejoin(max_turn=...)`, owner 2026-12-21: the robot writes such turns badly; 0 = as before)
 TIPS = 1.5                # an end is drawn on to the tip of its line, at most this many line widths (`v1._to_tips`)
-# owner 2026-12-21: off as for a followed map (was 3.5)
-OWN_REJOIN = 0.0          # the recovery's own ink (no AI picture): the pen goes back over a line this many widths rather than lift
+OWN_REJOIN = 3.5          # the recovery's own ink (no AI picture): the pen goes back over a line this many widths rather than lift
                           # (order 20757, a 620 px letter: 1,088 paths -> 667, the same similarity)
 FOLLOW_EDGE = 0.2         # `_even`: the edge of a followed line is evened over this share of the line's width
 FOLLOW_SMOOTH = 0.6       # a followed path is averaged over this share of the line's width (odd, at least 5 points)
 FOLLOW_COVERED = 0.6      # a short twig whose tip lies this close (line widths) to another line is dropped (`v1._prune_covered`)
-# owner 2026-12-21: the value of before (SIMPLIFY_EPS): 2.4 points a millimetre on order 20778 instead of 3.9, the same number of corners; above 0.6 curves break into straight pieces
-FOLLOW_EPS = 0.4         # (0.6 left 9 points a stroke: curves came out as a few straight pieces, owner 2026-12-19)
+FOLLOW_EPS = 0.15         # (0.6 left 9 points a stroke: curves came out as a few straight pieces, owner 2026-12-19)
 
 
 def _even(out: np.ndarray, width: float) -> np.ndarray:
@@ -960,8 +954,8 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
             traced,
             *((max(5, int(round(FOLLOW_SMOOTH * float(hint_info.get("line_px") or 6))) | 1), FOLLOW_EPS)
               if map_grey is not None and "line_px" in hint_info else (SMOOTH_WINDOW, SIMPLIFY_EPS)),
-            **({"rejoin": FOLLOW_REJOIN, "rejoin_tip": FOLLOW_REJOIN_TIP, "tips": TIPS, "note": hint_info, "spur": FOLLOW_SPUR, "corners": FOLLOW_CORNERS, "covered": FOLLOW_COVERED, "no_back": NO_BACK}
-               if map_grey is not None else {"rejoin": OWN_REJOIN, "rejoin_tip": OWN_REJOIN, "tips": TIPS, "spur": OWN_SPUR, "no_back": NO_BACK,
+            **({"rejoin": FOLLOW_REJOIN, "rejoin_tip": FOLLOW_REJOIN_TIP, "tips": TIPS, "note": hint_info, "spur": FOLLOW_SPUR, "corners": FOLLOW_CORNERS, "covered": FOLLOW_COVERED}
+               if map_grey is not None else {"rejoin": OWN_REJOIN, "rejoin_tip": OWN_REJOIN, "tips": TIPS, "spur": OWN_SPUR,
                      "corners": OWN_CORNERS if opts.feet else 0.0}))
         if map_grey is not None:
             strokes_px, comp_of = _dots(traced, strokes_px, comp_of, width_px)

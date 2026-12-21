@@ -434,32 +434,3 @@ def test_the_recovery_imports_nothing_the_server_does_not_install():
                 if known.get(top, top).lower().replace("_", "-") not in named:
                     bad.append(f"{f.name}: {m}")
     assert not bad, bad
-
-
-def test_the_pen_does_not_go_back_over_the_line_it_has_just_drawn():
-    """Owner 2026-12-21 (orders 20771, 20778): joined to save pen lifts, the paths went out along a line and back over it,
-    266 times on one page. The robot stops at such a turn, inks the line twice and rounds the tip off, and the page it
-    wrote looked worse than the restoration. With `no_back` a join that turns the pen back is not made."""
-    from app.services.motion.plan import _dedupe, turn_angles_deg
-    from app.services.stroke_ai import recovery as v1
-    img = np.zeros((420, 1500), np.uint8)
-    cv2.putText(img, "nhuong nhin tu xua", (30, 190), cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 4.0, 255, 9, cv2.LINE_AA)
-    cv2.putText(img, "dat danh het cho cay", (30, 360), cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 4.0, 255, 9, cv2.LINE_AA)
-    ink = ((img > 127) * 255).astype(np.uint8)
-
-    def backs(paths):
-        return sum(int((turn_angles_deg(_dedupe(p)) > 150).sum()) for p in paths if len(p) > 2)
-
-    def drawn(paths):
-        out = np.zeros(ink.shape, np.uint8)
-        for p in paths:
-            cv2.polylines(out, [np.round(p).astype(np.int32)], False, 255, 9)
-        return out
-
-    old = v1.trace(ink, 5, 0.3, rejoin=3.5, rejoin_tip=9.0)[0]
-    new = v1.trace(ink, 5, 0.3, rejoin=3.5, rejoin_tip=9.0, no_back=120.0)[0]
-    assert backs(old) >= 6                                      # the fault is there without the rule
-    assert backs(new) <= backs(old) // 4
-    lost = ((drawn(old) > 0) & (drawn(new) == 0)).sum() / (drawn(old) > 0).sum()
-    assert lost < 0.01                                          # the same ink is drawn
-    assert len(new) < 2.5 * len(old)                            # at the price of pen lifts, not of an explosion of pieces
