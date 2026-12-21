@@ -290,3 +290,28 @@ Chi tiết, sơ đồ và endpoint từng bước: `docs/FE_API_GUIDE.md` mục 
 ### 2026-11-30 · Ảnh của nhà bán không phải số đo: vật tư lấy từ ảnh phải ghi nguồn ASSUMED
 **Bối cảnh:** chủ dự án muốn phác thảo vẽ trên chính tờ giấy đã chọn và chữ đứng trên dòng kẻ in sẵn, trong khi chỉ có ảnh sản phẩm của shop (xấp giấy chụp nghiêng, ảnh có chữ ký của shop). Nắn phẳng theo viền của cả xấp giấy cho ra ảnh nhìn đúng, nhưng tỉ lệ có thể lệch vài phần trăm; lệch 3% ở khoảng cách dòng là lệch 5 mm ở dòng thứ 20, tức robot viết trượt khỏi dòng kẻ của tờ giấy thật dù phác thảo trông khớp.
 **Cách làm đúng:** mọi giá trị suy ra từ ảnh (`tone_hex`, `line_pitch_mm`, `first_line_mm`, lề) ghi `source = ASSUMED` kèm ghi chú nguồn; script nạp không bao giờ ghi đè giá trị `MEASURED` / `SUPPLIER`; báo rõ cho chủ dự án rằng phải đo và scan giấy thật trước khi sản xuất. Kiểu nét theo loại bút cũng vậy: giá trị minh hoạ nằm ở một chỗ (`render_image.PEN_STYLES`), có ghi là minh hoạ, và nhường cho số đo của hồ sơ vật tư khi có.
+
+### 2026-12-09 · Mô hình "thinking": token suy nghĩ tính tiền như token ra và nằm trong `maxOutputTokens`; tra đúng trang tài liệu của endpoint đang gọi
+**Bối cảnh:** chuyển mọi chức năng AI sang `gemini-4-hydrogen`. Trang hướng dẫn "Thinking" của Google mô tả **Interactions API** (`generation_config.thinking_level`, `total_thought_tokens`), trong khi BE gọi **`generateContent`**, nơi trường là `generationConfig.thinkingConfig.thinkingLevel` và số token nằm ở `usageMetadata.thoughtsTokenCount`. Chép theo trang hướng dẫn thì gửi sai trường. Lần gọi thật đầu tiên (câu hỏi một dòng, mức `low`): 11 token trả lời, **175 token thinking**: thinking chiếm phần lớn tiền ra, và `candidatesTokenCount` không gồm nó.
+**Cách làm đúng:** (1) tên trường lấy từ trang **API reference của đúng endpoint**, rồi xác nhận bằng một lần gọi thật nhỏ in `usageMetadata` (không in khoá); ghi ngày đọc tài liệu cạnh hằng số; (2) chi phí = token vào + (token trả lời + token thinking), có test; bảng giá là hằng số có nguồn + ngày, mọi con số USD ghi rõ là ước tính; (3) `maxOutputTokens` phải đủ cho cả thinking, và `finishReason = MAX_TOKENS` là **lỗi có log** (`TRUNCATED`), không bao giờ là kết quả: nửa trang chữ đọc được mà coi là cả trang thì gợi ý sai; lần gọi bị cụt vẫn bị tính tiền nên vẫn ghi token; (4) mức thinking là công tắc Admin, mặc định thấp: mặc định của chính mô hình (Hydrogen: `high`) đắt hơn nhiều.
+
+### 2026-12-09 · Hạn mức toàn hệ thống (ngân sách, trần ngày) và test trên DB dùng chung
+**Bối cảnh:** ngân sách AI cộng dồn trên mọi dòng của DB. Test cần "đã tiêu 0 USD" trong khi DB có thể chứa chi tiêu thật của hôm nay, và hạ trần mặc định (20 tin / khách, 300 lần gọi, 50 ảnh / ngày) làm cả suite vượt trần trong một ngày.
+**Cách làm đúng:** (1) hạn mức đọc qua một hàm riêng (`usage._setting`) để test vá trong bộ nhớ, không ghi `system_settings`; (2) test trừ số đã tiêu lúc bắt đầu (vá `usage.spent`) thay vì giả định DB trống; (3) dấu mốc 50 / 80 / 100 % ghi bằng AuditLog có khoá (ngày bắt đầu + số tiền), test dùng một số tiền không ai đặt (`3.0007`) và chỉ xoá dòng mang số đó; (4) người nhận thông báo đi qua một hàm (`usage._admin_ids`) để test không viết cho Admin thật; (5) `conftest._wide_ai_limits` nới trần cho mọi test khác, test kiểm mặc định thật đánh dấu `@pytest.mark.real_ai_limits`.
+
+### 2026-12-09 · Ảnh giấy màu: màu cho biết CHỖ nào là mực, độ sáng cho biết HÌNH nét
+- JPEG lưu màu ở nửa độ phân giải: nét mảnh gần như mất màu. Lọc từng điểm theo màu sẽ mất nét; dùng màu làm hạt giống (hai ngưỡng, nới vài px) rồi lấy hình nét theo độ sáng.
+- Màu giấy tham chiếu phải là màu giấy **quanh** điểm đó, và bỏ dải mép: nền màu (tấm kê xanh, bàn gỗ) hắt màu lên mép giấy.
+- Chế độ dựa vào màu chỉ được bật khi giấy có màu rõ và mực khác màu giấy. Thư ngả vàng có dòng kẻ cùng màu mực thì bật là hỏng (dòng kẻ thành nét): luôn chạy lại các ảnh thật cũ sau khi đổi ngưỡng bật.
+- Bộ lọc "khe rách" và "dòng kẻ ra ngoài tờ giấy" giả định nền xung quanh khác giấy; nền có lưới / mảng loang tối cần kiểm tra thêm màu.
+
+### 2026-12-19 · "Cần đo trên robot" – tra `robot_runs` trước khi nói vậy
+- Robot Agent đã ghi `writing_s` (bút chạm giấy), `pen_up_s`, `wait_s` trong `robot_runs.summary` của mọi lượt REAL từ 2026-12-03. Hằng số thời gian viết bị coi là "giả định chưa đo" suốt nhiều tuần trong khi số đo nằm sẵn trong DB.
+- Khớp mô hình chỉ trên các lượt của **cài đặt chuyển động hiện tại** (`--since-run`): gộp lượt cũ làm phép khớp hai tham số cho hệ số âm.
+- Một hằng số dùng ở cả tử và mẫu của một tỉ số (ở đây `t_KTC` và `T_máy`) phải được **tính lại từ cùng mô hình**, không nhập tay, nếu không lần hiệu chỉnh sau làm lệch tỉ số.
+
+### 2026-12-19 · Pooler Supabase chỉ có 15 chỗ cho CẢ dự án: test không được ngồi lên đó
+- `EMAXCONNSESSION` không chỉ làm test fail: nó từ chối luôn backend thật và máy người khác. Trước khi chạy lượt dài, xem `pg_stat_activity` (`application_name = 'Supavisor'`); `tests/db_room.py` nay làm việc này và dừng khi thiếu chỗ.
+- Pool của test = 1 kết nối giữ sẵn + overflow. Kết nối giữ suốt phiên (khoá suite) phải nằm **ngoài** pool, nếu không mọi request thành overflow và mở kết nối mới mỗi lần.
+- Dừng một lượt test giữa chừng: chạy `scripts/recover_after_interrupted_tests.py` ngay sau đó.
+

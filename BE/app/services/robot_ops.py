@@ -26,7 +26,7 @@ from app.models.ops import (ACTIVE_JOB_STATUSES, AlertCatalog, Calibration, Inci
                             ProductionJob, Robot, RobotAlert, RobotCommand, RobotRun, RobotStatus, TechnicianRobot)
 from app.db.session import set_actor
 from app.models.order import Order, ProductionStatus
-from app.services import audit
+from app.services import audit, notifications
 
 log = logging.getLogger("app.robot_ops")
 
@@ -35,23 +35,24 @@ SAFETY_STOP_EVENTS = (JobEventType.ESTOP, JobEventType.OVER_FORCE, JobEventType.
 EMAIL_REPEAT_AFTER = timedelta(minutes=5)   # a still-open red alert is e-mailed again at most this often
 DRY_RUN_STATUSES = (JobStatus.PREPARING, JobStatus.PAUSED)   # a pen-up rehearsal writes nothing, so it may also run on a job paused after an abort
 WRITE_RUN_STATUSES = (JobStatus.WRITING, JobStatus.PAUSED)
-RED_LEVEL = 4                               # "press the E-Stop": only a Manager closes it, after checking the robot
+RED_LEVEL = 4                               # "press the E-Stop": holds the robot until closed; a technician closing it notifies every Manager
 MOTION_ROBOT_STATUSES = (RobotStatus.AVAILABLE, RobotStatus.BUSY)   # a robot in MAINTENANCE / BROKEN is not moved
 
 
 def require_motion_allowed(session: Session, robot: Robot) -> None:
     """TP-02: nothing may put the arm in motion while the robot is out of service or a red alert is still open.
 
-    "Only a Manager closes a red alert" means nothing unless the alert also holds the robot: without this a technician could send
-    RUN / RESUME seconds after an E-Stop alert, before anybody looked at the machine. Halting (PAUSE, STOP) never passes here."""
+    The red alert holds the robot until someone closes it with a note: since 2026-12-08 the technician may close it after checking
+    the robot (the owner: an E-Stop is cleared by the person at the machine, the Managers are told). Without this hold a RUN /
+    RESUME could go out seconds after an E-Stop alert, before anybody looked at the machine. Halting (PAUSE, STOP) never passes here."""
     if robot.status not in MOTION_ROBOT_STATUSES:
         raise AppError(409, "ROBOT_UNAVAILABLE", f"Robot {robot.code} đang {robot.status.value}: không gửi lệnh chuyển động.",
                        {"robot_id": robot.id, "robot_status": robot.status.value})
     red = session.scalar(select(RobotAlert).where(RobotAlert.robot_id == robot.id, RobotAlert.resolved_at.is_(None),
                                                   RobotAlert.level >= RED_LEVEL).order_by(RobotAlert.raised_at).limit(1))
     if red is not None:
-        raise AppError(409, "RED_ALERT_OPEN", "Robot còn cảnh báo đỏ chưa được Quản lý kiểm tra và đóng. Không cho robot chạy lại "
-                       "cho tới khi cảnh báo được đóng.", {"robot_id": robot.id, "alert_id": red.id, "code": red.code})
+        raise AppError(409, "RED_ALERT_OPEN", "Robot còn cảnh báo đỏ chưa đóng. Kiểm tra robot an toàn rồi đóng cảnh báo "
+                       "(kèm ghi chú) trước khi cho robot chạy lại.", {"robot_id": robot.id, "alert_id": red.id, "code": red.code})
 
 
 def require_real_write_ready(job: ProductionJob) -> None:
@@ -465,14 +466,31 @@ class RobotOpsService:
         alert = self._alert(alert_id)
         if alert.resolved_at is not None:
             return alert
-        if alert.level >= 4 and not self.is_manager:
-            raise AppError(403, "RED_ALERT_NEEDS_MANAGER", "Cảnh báo đỏ chỉ Manager đóng được, sau khi kiểm tra robot an toàn.")
         if alert.level >= 3 and alert.acknowledged_at is None:
             alert.acknowledged_by, alert.acknowledged_at = self.actor.id, _now()
         alert.resolved_by, alert.resolved_at, alert.resolution_note = self.actor.id, _now(), note
+        by_tech = alert.level >= RED_LEVEL and not self.is_manager
         audit.record(self.session, actor_id=self.actor.id, action="ROBOT_ALERT_RESOLVE", entity_type="robot_alert",
-                     entity_id=alert.id, new={"code": alert.code, "level": alert.level}, reason=note, ip=self.ip)
+                     entity_id=alert.id, new={"code": alert.code, "level": alert.level, "by_technician": by_tech},
+                     reason=note, ip=self.ip)
+        if by_tech:
+            self._notify_managers_red_closed(alert, note)
         return alert
+
+    def _notify_managers_red_closed(self, alert: RobotAlert, note: str) -> None:
+        """Owner 2026-12-08: a technician clears an E-Stop (red) alert on their own robot; every active Manager is told, in the app and
+        by e-mail, with who closed it and the note, so the check happens after the fact instead of holding the robot."""
+        robot = self.session.get(Robot, alert.robot_id)
+        job = self.session.get(ProductionJob, alert.job_id) if alert.job_id is not None else None
+        order_id = job.order_id if job is not None else None
+        order = self.session.get(Order, order_id) if order_id is not None else None
+        managers = self.session.scalars(select(Account.id).join(Role, Role.id == Account.role_id).where(
+            Role.code == RoleCode.MANAGER.value, Account.status == AccountStatus.ACTIVE))
+        for mid in managers:
+            notifications.notify(self.session, account_id=mid, order_id=order_id, msg_code="RED_ALERT_CLEARED_BY_TECH",
+                                 code=order.code if order is not None else "", robot=robot.code if robot else str(alert.robot_id),
+                                 title=alert.title_vi, alert_code=alert.code, tech=self.actor.full_name, note=note,
+                                 at=alert.resolved_at.isoformat())
 
     # ------------------------------------------------------------------ heartbeat and status
     def heartbeat(self, robot_id: int, *, mode: str, controller_version: str | None, firmware_version: str | None,

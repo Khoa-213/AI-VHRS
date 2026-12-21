@@ -33,6 +33,7 @@ const Approvals = lazy(() => import('./pages/staff/Approvals'))
 const Reports = lazy(() => import('./pages/staff/Reports'))
 const Robots = lazy(() => import('./pages/staff/Robots'))
 const Reviews = lazy(() => import('./pages/staff/Reviews'))
+const ShowcaseManager = lazy(() => import('./pages/staff/ShowcaseManager'))
 const Catalog = lazy(() => import('./pages/staff/Catalog'))
 const Pricing = lazy(() => import('./pages/staff/Pricing'))
 const Schedule = lazy(() => import('./pages/staff/Schedule'))
@@ -56,6 +57,7 @@ const workshopScreens = () => Promise.all([
   import('./pages/staff/Reports'),
   import('./pages/staff/Robots'),
   import('./pages/staff/Reviews'),
+  import('./pages/staff/ShowcaseManager'),
   import('./pages/staff/Catalog'),
   import('./pages/staff/Pricing'),
   import('./pages/staff/Schedule'),
@@ -115,7 +117,7 @@ function Routes() {
   if (styleWriter) return <StyleWriter key={styleWriter[1]} id={Number(styleWriter[1])} />
   const account = /^\/account(?:\/([^/]+))?\/?$/.exec(path)
   if (account) {
-    const known: Section[] = ['orders', 'drafts', 'styles', 'preferences', 'profile']
+    const known: Section[] = ['orders', 'tracking', 'drafts', 'styles', 'preferences', 'profile']
     const section = known.find((s) => s === account[1]) ?? 'overview'
     return <Account section={section} />
   }
@@ -132,6 +134,7 @@ function Routes() {
   const fulfillment = /^\/staff\/fulfillment(?:\/(\d+))?\/?$/.exec(path)
   if (fulfillment) return <RequireStaff><Workbench key="fulfillment" fulfillment id={fulfillment[1] ? Number(fulfillment[1]) : undefined} /></RequireStaff>
   if (path === '/staff/refunds') return <RequireStaff><Refunds /></RequireStaff>
+  if (path === '/staff/showcase') return <RequireStaff><ShowcaseManager /></RequireStaff>
   if (path === '/staff/catalog') return <RequireStaff manager><Catalog /></RequireStaff>
   if (path === '/staff/pricing') return <RequireStaff manager><Pricing /></RequireStaff>
   if (path === '/staff/approvals') return <RequireStaff manager><Approvals /></RequireStaff>

@@ -54,8 +54,9 @@ AUTHORS = ("ENGINE", "CUSTOMER", "AI", "STAFF")
 DEFAULT_V_MAX = 30.0
 
 
-def inputs_hash(session: Session, order: Order) -> str:
-    """What the geometry depends on. Pen / ink / quantity are not in it (they change the look or the price, not the strokes)."""
+def inputs_hash(session: Session, order: Order, *, sheet: str | None = None) -> str:
+    """What the geometry depends on. Pen / ink / quantity are not in it (they change the look or the price, not the strokes).
+    `sheet`: the hash the same inputs would have on a sheet of that size (to tell "only the paper size changed")."""
     catalog = CatalogRepository(session)
     paper = catalog.paper(order.paper_type_id) if order.paper_type_id else None
     rows = []
@@ -70,7 +71,7 @@ def inputs_hash(session: Session, order: Order) -> str:
             rows.append({"k": "canvas", "c": r.canvas_data})
         elif r.kind == OrderInputKind.ORIGINAL_IMAGE and r.quality_result is not None:
             rows.append({"k": "image", "f": r.file_url, "rot": r.rotation_deg, "crop": r.crop_box})
-    key = {"type": order.order_type.value, "paper": paper.sheet if paper else "A4",
+    key = {"type": order.order_type.value, "paper": sheet or (paper.sheet if paper else "A4"),
            "restoration_mode": order.restoration_mode, "inputs": rows}
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -222,6 +223,14 @@ class SketchWorkService:
         current = self._rev(order, order.current_sketch_revision_id)
         old = load_geometry(self._store(), current) if current is not None else None
         ops = self._edits_since_drawing(current)
+        if order.order_type == OrderType.OT1_COPY_RESTORE:      # the gate (Admin switch) and what AI + system agreed on
+            photos = sorted((r for r in OrderRepository(self.session).inputs(order.id)
+                             if r.kind == OrderInputKind.ORIGINAL_IMAGE), key=lambda r: (r.sort_order, r.id))
+            photo_gate.refuse(((n, r.quality_result) for n, r in enumerate(photos, 1)), gate_on=photo_gate.enforced(self.catalog))     # 422 PHOTO_UNUSABLE
+        paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
+        moved = self._same_restoration(order, current, old, paper.sheet if paper else "A4")
+        if moved is not None:
+            return moved
         if old is not None and not discard_edits:                      # D-b: say what a new drawing would replace
             summary = geo.edit_summary(old)
             if summary["edited"]:
@@ -233,11 +242,6 @@ class SketchWorkService:
                                {"edited_strokes": summary["edited"], "current_revision_id": current.id,
                                 "by": {k: summary[k] for k in geo.EDITORS},
                                 "edits": len(ops), "reapplicable_edits": back})
-        if order.order_type == OrderType.OT1_COPY_RESTORE:      # the gate (Admin switch) and what AI + system agreed on
-            photos = sorted((r for r in OrderRepository(self.session).inputs(order.id)
-                             if r.kind == OrderInputKind.ORIGINAL_IMAGE), key=lambda r: (r.sort_order, r.id))
-            photo_gate.refuse(((n, r.quality_result) for n, r in enumerate(photos, 1)), gate_on=photo_gate.enforced(self.catalog))     # 422 PHOTO_UNUSABLE
-        paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
         gen = run_engine(self.session, self._store(), order, paper_size=paper.sheet if paper else "A4", seed=None)
         regions = gen.regions if order.order_type == OrderType.OT1_COPY_RESTORE else None
         doc = geo.from_generated(gen.pages, gen.engine, regions, self._word_texts(order),
@@ -254,6 +258,31 @@ class SketchWorkService:
                          complexity=gen.complexity, in_hash=inputs_hash(self.session, order),
                          snapshot=inputs_snapshot(self.session, order))
         return rev, doc, gen.warnings
+
+    def _same_restoration(self, order: Order, current: SketchRevision | None, old: dict[str, Any] | None,
+                          sheet: str) -> tuple[SketchRevision, dict[str, Any], list[str]] | None:
+        """The restoration the customer already has, laid on the sheet now chosen (owner 2026-12-21: "use the one of
+        step 1"). Only when nothing but the paper's size changed since it was drawn: same photos, rotation, crop and
+        mode (the hash it was drawn from is the one these inputs have on its own sheet). Edits made on it move with it.
+        A recovery run again is not the same recovery: the AI's picture may be refused the second time, and the customer
+        would be sent another drawing than the one seen. None = draw it again as before."""
+        if order.order_type != OrderType.OT1_COPY_RESTORE or current is None or old is None or not current.inputs_hash:
+            return None
+        was = (old.get("pages") or [{}])[0].get("paper_size")
+        if not was or was == sheet or any(p.get("paper_size") != was for p in old["pages"]):
+            return None
+        if current.inputs_hash != inputs_hash(self.session, order, sheet=was):
+            return None
+        doc = geo.refit(old, sheet)
+        if doc is None:
+            return None
+        warnings = list((current.validation or {}).get("warnings") or [])
+        self.last_redraw = None
+        rev = self._save(order, doc, author="ENGINE", parent=current, note="Đặt bản phục hồi lên khổ giấy đã chọn",
+                         operation={"op": "refit", "from": was, "to": sheet},
+                         validation={"warnings": warnings, "refit": {"from": was, "to": sheet}},
+                         in_hash=inputs_hash(self.session, order), snapshot=inputs_snapshot(self.session, order))
+        return rev, doc, warnings
 
     def _edits_since_drawing(self, rev: SketchRevision | None) -> list[dict[str, Any]]:
         """The edits on the way from the last drawing to `rev` (undone ones are not on that path), oldest first."""
@@ -386,7 +415,10 @@ class SketchWorkService:
         rev = self._current(order)
         return rev, load_geometry(self._store(), rev)
 
-    def render(self, order: Order, doc: dict[str, Any], page: int, materials: dict[str, Any] | None = None) -> bytes:
+    def render(self, order: Order, doc: dict[str, Any], page: int, materials: dict[str, Any] | None = None,
+               *, mark_code: bool = True) -> bytes:
+        """One page drawn in the order's paper, pen and ink, with the AI mark. `mark_code=False` leaves the order code out
+        of the mark (the home page showcase names no order)."""
         pages = geo.to_pages(doc)
         if not 1 <= page <= len(pages):
             raise AppError(404, "PAGE_NOT_FOUND", f"Phác thảo có {len(pages)} trang.")
@@ -400,7 +432,7 @@ class SketchWorkService:
         if profile is not None and (profile.status not in material_profiles.USABLE or not profile.line_width_mm):
             profile = None
         img = render_image.render_jpeg(pages[page - 1], **paper_look.render_args(paper, pen, ink, profile))
-        return watermark.apply_bytes(img, order.code, fmt="jpg")
+        return watermark.apply_bytes(img, order.code if mark_code else None, fmt="jpg")
 
 
 def _describe(report: dict[str, Any]) -> str:

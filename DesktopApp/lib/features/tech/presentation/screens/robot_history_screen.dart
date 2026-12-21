@@ -9,6 +9,7 @@ import '../../data/providers.dart';
 import '../../domain/activity.dart';
 import '../../i18n/tech_strings.dart';
 import '../widgets/job_widgets.dart';
+import '../widgets/robot_charts.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
 
@@ -16,7 +17,9 @@ import '../widgets/tech_ui.dart';
 /// rehearsal, refused), every pen move to the start or down to a sheet corner, and every run command the agent refused, newest
 /// first, with what the REAL arm did per workshop day. Read from the backend (`GET /technician/robot-activity`).
 class RobotHistoryScreen extends ConsumerStatefulWidget {
-  const RobotHistoryScreen({super.key});
+  /// Open on the charts (`/tech/history?view=charts`) instead of the list.
+  final bool charts;
+  const RobotHistoryScreen({super.key, this.charts = false});
 
   @override
   ConsumerState<RobotHistoryScreen> createState() => _RobotHistoryScreenState();
@@ -27,6 +30,7 @@ const historyDays = [7, 30, 90];
 class _RobotHistoryScreenState extends ConsumerState<RobotHistoryScreen> {
   int _days = 30;
   bool _realOnly = true;
+  late bool _charts = widget.charts;
   ActivityPage? _first;
   final List<ActivityItem> _items = [];
   int _page = 1;
@@ -36,7 +40,15 @@ class _RobotHistoryScreenState extends ConsumerState<RobotHistoryScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load(reset: true));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_charts) _load(reset: true);
+    });
+  }
+
+  /// List or charts; the list is asked for the first time it is shown.
+  void _setView(bool charts) {
+    setState(() => _charts = charts);
+    if (!charts && _first == null) _load(reset: true);
   }
 
   Future<void> _load({required bool reset}) async {
@@ -90,9 +102,19 @@ class _RobotHistoryScreenState extends ConsumerState<RobotHistoryScreen> {
       title: t('dk.hist.title'),
       subtitle: t('dk.hist.subtitle'),
       actions: [
-        TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: _loading ? null : () => _load(reset: true)),
+        SegmentedButton<bool>(
+          segments: [
+            ButtonSegment(value: false, icon: const Icon(Icons.list_rounded, size: 18), label: Text(t('dk.hist.view.list'))),
+            ButtonSegment(value: true, icon: const Icon(Icons.bar_chart_rounded, size: 18), label: Text(t('dk.hist.view.charts'))),
+          ],
+          selected: {_charts},
+          showSelectedIcon: false,
+          onSelectionChanged: (v) => _setView(v.first),
+        ),
+        if (!_charts)
+          TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: _loading ? null : () => _load(reset: true)),
       ],
-      body: Column(
+      body: _charts ? const RobotChartsView() : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           JobFeedback(loading: _loading && first == null, error: _error, retry: () => _load(reset: true)),

@@ -1,0 +1,411 @@
+file,router,method,path,function,roles,summary
+acceptance.py,router,GET,/api/v1/orders/{order_id}/product-photos,product_photos,AUTH,"UC-18 Xem ảnh sản phẩm thật (chỉ ảnh QC đạt), phác thảo đối chiếu, hạn tự nghiệm thu"
+acceptance.py,router,POST,/api/v1/orders/{order_id}/accept,accept,AUTH,UC-18 / FR-28 Nghiệm thu sản phẩm (AWAITING_ACCEPTANCE → AWAITING_FINAL_PAYMENT)
+acceptance.py,router,POST,/api/v1/orders/{order_id}/rewrite,request_rewrite,AUTH,"UC-18 / BR-13 Yêu cầu viết lại miễn phí (1 lần): đơn về CONFIRMED, vào hàng đợi xếp lịch. Lần 2 trả REWRITE_LIMIT_REACHED"
+admin.py,router,GET,/api/v1/admin/accounts,list_accounts,ADMIN,Danh sách tài khoản
+admin.py,router,POST,/api/v1/admin/accounts,create_account,ADMIN,"UC-48 Tạo tài khoản nội bộ (BR-01). Bỏ trống mật khẩu: hệ thống tạo mật khẩu tạm, hiện một lần"
+admin.py,router,PATCH,/api/v1/admin/accounts/{account_id},update_account,ADMIN,"UC-48 Khoá/mở khoá, đổi vai trò"
+admin.py,router,POST,/api/v1/admin/accounts/{account_id}/unlock-login,unlock_login,ADMIN,Mở khoá đăng nhập cho tài khoản bị tạm khoá do nhập sai mật khẩu
+admin.py,router,GET,/api/v1/admin/accounts/{account_id}/sessions,account_sessions,ADMIN,"Các thiết bị đang đăng nhập của một tài khoản (mới nhất trước, tối đa 50)"
+admin.py,router,POST,/api/v1/admin/accounts/{account_id}/sessions/revoke,revoke_sessions,ADMIN,Đăng xuất tài khoản khỏi mọi thiết bị
+admin.py,router,POST,/api/v1/admin/accounts/{account_id}/password-reset-email,password_reset_email,ADMIN,Gửi cho tài khoản email đặt lại mật khẩu (như nút Quên mật khẩu)
+admin.py,router,POST,/api/v1/admin/accounts/{account_id}/password,set_account_password,ADMIN,Đặt mật khẩu mới cho một tài khoản nội bộ
+admin.py,router,GET,/api/v1/admin/audit-logs,audit_logs,ADMIN,UC-51 Nhật ký hoạt động
+admin.py,router,POST,/api/v1/admin/jobs/run,run_jobs,ADMIN,Phase 5a Chạy tác vụ nền ngay
+admin.py,router,GET,/api/v1/admin/jobs/last,last_jobs_run,ADMIN,Phase 5a Kết quả lượt chạy tác vụ nền gần nhất
+admin.py,router,GET,/api/v1/admin/settings,list_settings,ADMIN,UC-50 Tham số hệ thống sửa được
+admin.py,router,PUT,/api/v1/admin/settings/{key},put_setting,ADMIN,UC-50 Sửa một tham số hệ thống
+admin.py,router,GET,/api/v1/admin/runtime-switches,list_switches,ADMIN,"Công tắc hệ thống đổi được khi đang chạy (chế độ thanh toán, vận chuyển, SMS, tác vụ nền...)"
+admin.py,router,PUT,/api/v1/admin/runtime-switches/{key},put_switch,ADMIN,"Đổi một công tắc hệ thống; có hiệu lực ngay, không cần khởi động lại"
+admin.py,router,POST,/api/v1/admin/runtime-switches/{key}/reset,reset_switch,ADMIN,Bỏ giá trị Admin đã đặt: công tắc quay về giá trị trong cấu hình máy chủ
+admin.py,router,GET,/api/v1/admin/integrations,list_integrations,ADMIN,UC-49 Tình trạng tích hợp (không lộ khoá)
+admin.py,router,PUT,/api/v1/admin/integrations/{name},put_integration,ADMIN,UC-49 Bật/tắt một tích hợp
+admin.py,router,GET,/api/v1/admin/announcements,list_announcements,ADMIN,Thông báo chung đã gửi và số người nhận theo vai trò
+admin.py,router,POST,/api/v1/admin/announcements,send_announcement,ADMIN,Gửi một thông báo chung tới mọi tài khoản đang hoạt động của các vai trò đã chọn
+admin.py,router,POST,/api/v1/admin/rate-limits/reset,reset_rate_limits,ADMIN,Xoá bộ đếm giới hạn tốc độ (gỡ chặn 429 cho người bị chặn nhầm)
+admin.py,router,POST,/api/v1/admin/mail/test,mail_test,ADMIN,Gửi một email thử tới địa chỉ của chính Admin để kiểm tra cấu hình SMTP
+admin.py,router,GET,/api/v1/admin/dashboard,system_dashboard,ADMIN,UC-52 Dashboard hệ thống
+ai_chat.py,router,GET,/api/v1/privacy-policy/ai-chat,ai_chat_policy,,Chính sách dữ liệu khi chat với trợ lý AI (không cần đăng nhập)
+ai_chat.py,router,GET,/api/v1/me/assistant/consent,consent,CUSTOMER,Khách đã đồng ý chính sách dữ liệu chat AI chưa
+ai_chat.py,router,POST,/api/v1/me/assistant/consent,give_consent,CUSTOMER,Đồng ý chính sách dữ liệu chat AI (một lần cho tài khoản; hỏi lại khi đổi phiên bản)
+ai_chat.py,router,DELETE,/api/v1/me/assistant/consent,withdraw_consent,CUSTOMER,Rút lại đồng ý: trợ lý AI ngừng trả lời cho tới khi khách đồng ý lại (gọi lại không lỗi)
+ai_chat.py,router,GET,/api/v1/me/assistant/sessions,my_sessions,CUSTOMER,"Mọi cuộc chat với trợ lý AI của khách, mới dùng gần nhất trước (thanh bên kiểu ChatGPT)"
+auth.py,router,POST,/api/v1/auth/register,register,AUTH,UC-05 Đăng ký khách hàng
+auth.py,router,POST,/api/v1/auth/login,login,AUTH,UC-01 Đăng nhập (web và Flutter App)
+auth.py,router,POST,/api/v1/auth/google,login_google,AUTH,UC-01 Đăng nhập bằng Google (khách hàng; gửi Google ID token)
+auth.py,router,POST,/api/v1/auth/token,token,AUTH,Đăng nhập dạng OAuth2 form (dùng cho nút Authorize của Swagger)
+auth.py,router,POST,/api/v1/auth/refresh,refresh,AUTH,Làm mới token
+auth.py,router,POST,/api/v1/auth/logout,logout,AUTH,UC-02 Đăng xuất (thu hồi phiên)
+auth.py,router,POST,/api/v1/auth/password-reset/request,password_reset_request,AUTH,UC-03 Yêu cầu đặt lại mật khẩu qua email
+auth.py,router,POST,/api/v1/auth/password-reset/confirm,password_reset_confirm,AUTH,"UC-03 / UC-54 Đặt mật khẩu mới: {email, code} / {phone, code} / {firebase_id_token} + new_password"
+auth.py,router,POST,/api/v1/auth/phone-reset/request,phone_reset_request,,UC-54 Quên mật khẩu: gửi OTP tới số điện thoại đã xác minh
+catalog.py,router,GET,/api/v1/catalog/papers,papers,,Loại giấy và khổ đang bán (tối đa A4)
+catalog.py,router,GET,/api/v1/catalog/pens,pens,,"Bút, lọc theo giấy đã chọn (BR-05, BR-06)"
+catalog.py,router,GET,/api/v1/catalog/suggest-materials,suggest_materials,,"Gợi ý vật tư theo giấy đã chọn: các bút tương thích kèm màu mực (BR-05, BR-06)"
+catalog.py,router,GET,/api/v1/catalog/pens/{pen_id}/inks,inks,,Màu mực của bút (BR-05)
+catalog.py,router,GET,/api/v1/catalog/templates,templates,,Thư viện mẫu chữ đang bật
+catalog.py,router,GET,/api/v1/catalog/templates/{template_id}/preview,template_preview,,"FR-04 Xem thử mẫu chữ với nội dung tự gõ (ảnh PNG, không cần đăng nhập)"
+catalog.py,router,POST,/api/v1/catalog/templates/{template_id}/preview,template_preview_styled,,"FR-08 Xem thử mẫu chữ với cỡ chữ, căn lề và kiểu chữ theo đoạn (ảnh PNG, không cần đăng nhập)"
+catalog.py,router,GET,/api/v1/catalog/text-styles,text_styles,,FR-08 Cỡ chữ và kiểu chữ được phép (để dựng thanh công cụ soạn chữ)
+catalog.py,router,GET,/api/v1/catalog/my-styles,my_styles,CUSTOMER,UC-09 Bộ nét đã lưu (đã duyệt) của tôi
+conversations.py,customer_router,GET,/api/v1/me/conversations,my_conversations,CUSTOMER,"Danh sách cuộc chat của khách (mỗi đơn đã có tin nhắn một dòng), mới nhất trước"
+conversations.py,customer_router,GET,/api/v1/me/conversations/unread-count,my_unread,CUSTOMER,Số tin chưa đọc của khách trên mọi đơn (cho badge nút chat; một truy vấn đếm)
+conversations.py,workshop_router,GET,/api/v1/workshop/conversations,workshop_conversations,"MANAGER,STAFF","Danh sách cuộc chat phía xưởng (Staff: đơn của mình + đơn chưa ai nhận; Manager: mọi đơn), mới nhất trước"
+conversations.py,workshop_router,GET,/api/v1/workshop/conversations/unread-count,workshop_unread,"MANAGER,STAFF",Số tin chưa đọc phía xưởng (cho badge nút chat của Staff / Manager)
+customer_quotes.py,router,GET,/api/v1/privacy-policy,privacy_policy,,Chính sách riêng tư hiện hành (không cần đăng nhập)
+customer_quotes.py,router,POST,/api/v1/orders/{order_id}/privacy,decide_privacy,AUTH,FR-52 Chấp nhận / từ chối chính sách riêng tư (AWAITING_PRIVACY → QUOTED hoặc CANCELLED)
+customer_quotes.py,router,GET,/api/v1/orders/{order_id}/quotation,view_quotation,AUTH,UC-15 Xem phác thảo và báo giá (chỉ sau khi đã đồng ý chính sách riêng tư)
+customer_quotes.py,router,GET,/api/v1/orders/{order_id}/quotation/compare,compare_quotation_sketch,AUTH,U2 So sánh phác thảo của báo giá hiện tại với phiên bản đã gửi trước đó
+customer_quotes.py,router,POST,/api/v1/orders/{order_id}/quotation/request-changes,request_changes,AUTH,"UC-15 Yêu cầu chỉnh phác thảo/báo giá (QUOTED → ACCEPTED, Staff lập lại)"
+customer_quotes.py,router,POST,/api/v1/orders/{order_id}/quotation/approve,approve_quotation,CUSTOMER,FR-15 Duyệt báo giá và chọn mức cọc (QUOTED → AWAITING_DEPOSIT)
+delivery.py,router,GET,/api/v1/orders/{order_id}/delivery-quote,quote,AUTH,FR-21 Phí nhận hàng của hai cách (giao hàng / nhận tại xưởng) và số tiền phải trả một lần (G − D) + phí ship
+delivery.py,router,POST,/api/v1/orders/{order_id}/delivery-quote,quote_for_address,AUTH,FR-21 Báo phí và dịch vụ vận chuyển của các hãng cho một địa chỉ CHƯA lưu (khách xem rồi mới chọn)
+delivery.py,router,PUT,/api/v1/orders/{order_id}/delivery,choose,AUTH,FR-21/23 Chọn giao hàng (kèm địa chỉ) hoặc nhận tại xưởng (kèm khung giờ hẹn + SĐT). Đổi lựa chọn sẽ huỷ giao dịch thanh toán cuối đang mở
+delivery.py,router,POST,/api/v1/orders/{order_id}/payments/final,start_final,AUTH,FR-18 Thanh toán một lần (G − D) + phí ship: ghi 2 dòng FINAL + SHIPPING (nhận tại xưởng: chỉ FINAL). Giao dịch MOCK
+delivery.py,router,POST,/api/v1/orders/{order_id}/receipt,confirm_receipt,AUTH,"UC-20 Xác nhận đã nhận hàng (chỉ ghi `received_confirmed_at`, không đổi trạng thái đơn)"
+eta.py,router,GET,/api/v1/orders/{order_id}/eta,customer_eta,CUSTOMER,"FR-26 · BR-15/16 Ngày giao dự kiến của đơn, lịch sử dời và quyền huỷ hoàn 100%"
+eta.py,router,GET,/api/v1/workshop/orders/{order_id}/eta,workshop_eta,"MANAGER,STAFF","UC-30 ETA của đơn, lịch sử dời và ETA ước tính theo BR-15 nếu xác nhận lúc này"
+eta.py,router,POST,/api/v1/workshop/orders/{order_id}/eta,set_eta,STAFF,UC-30 · MSG11 Staff đổi ngày giao dự kiến (bắt buộc lý do; dời muộn hơn được cộng vào BR-16)
+locations.py,router,GET,/api/v1/locations/provinces,provinces,,"FR-02 Danh sách tỉnh/thành (mô hình hai cấp, mã của GHN)"
+locations.py,router,GET,/api/v1/locations/provinces/{province_code}/wards,wards,,FR-02 Phường/xã của một tỉnh/thành
+manager.py,router,GET,/api/v1/manager/staff,staff_directory,"AUTH,MANAGER",Danh sách Staff đang hoạt động + số đơn đang xử lý
+manager.py,router,PUT,/api/v1/manager/orders/{order_id}/assignment,assign,"AUTH,MANAGER",UC-47 Phân công / đổi Staff phụ trách đơn
+manager.py,router,GET,/api/v1/manager/quotations/pending-approval,pending,"AUTH,MANAGER",Báo giá có điều chỉnh vượt ngưỡng đang chờ duyệt
+manager.py,router,POST,/api/v1/manager/quotations/{quotation_id}/approve-adjustment,approve,"AUTH,MANAGER",Duyệt điều chỉnh giá vượt ngưỡng (BR-09)
+manager.py,router,POST,/api/v1/manager/quotations/{quotation_id}/reject-adjustment,reject,"AUTH,MANAGER",Từ chối điều chỉnh giá: báo giá quay về giá Pricing Engine
+manager.py,router,GET,/api/v1/manager/orders/{order_id}/close-preview,close_order_preview,MANAGER,"D08 Xem trước khi Quản lý đóng đơn: có đóng được không, và số tiền tối đa có thể hoàn (chỉ đọc)"
+manager.py,router,GET,/api/v1/manager/orders/{order_id}/pickup-followup,pickup_followup,MANAGER,"Đơn chờ nhận tại xưởng: đã chờ bao lâu, đã quá hạn chưa, kết quả liên lạc đã ghi và ngày đơn sẽ tự huỷ (chỉ đọc)"
+manager.py,router,POST,/api/v1/manager/orders/{order_id}/pickup-contact,pickup_contact,MANAGER,Quản lý ghi kết quả liên lạc với khách của một đơn quá hạn nhận tại xưởng; bắt đầu đếm ngược tới ngày tự huỷ
+manager.py,router,POST,/api/v1/manager/orders/{order_id}/close,close_order,MANAGER,"D08 Quản lý đóng một đơn kẹt sau sản xuất (không thanh toán cuối, không đến nhận, giao không được), kèm số tiền hoàn"
+manager_ops.py,router,GET,/api/v1/manager/papers,papers,MANAGER,FR-41 Danh sách giấy (kể cả đã ngừng) + tồn kho
+manager_ops.py,router,POST,/api/v1/manager/papers,create_paper,AUTH,Thêm loại giấy
+manager_ops.py,router,PATCH,/api/v1/manager/papers/{paper_id},update_paper,AUTH,Sửa thông tin / giá / bật-tắt loại giấy
+manager_ops.py,router,PUT,/api/v1/manager/papers/{paper_id}/image,paper_image,AUTH,Tải ảnh thật của loại giấy (thay ảnh cũ)
+manager_ops.py,router,PUT,/api/v1/manager/papers/{paper_id}/face,paper_face,AUTH,"Tải ảnh mặt giấy: ảnh phẳng của một tờ, làm nền cho phác thảo"
+manager_ops.py,router,DELETE,/api/v1/manager/papers/{paper_id}/face,paper_face_remove,AUTH,Gỡ ảnh mặt giấy
+manager_ops.py,router,DELETE,/api/v1/manager/papers/{paper_id}/image,paper_image_remove,AUTH,Gỡ ảnh của loại giấy
+manager_ops.py,router,DELETE,/api/v1/manager/papers/{paper_id},delete_paper,AUTH,Xoá loại giấy thêm nhầm (chưa dùng ở đâu)
+manager_ops.py,router,POST,/api/v1/manager/papers/{paper_id}/stock,paper_stock,AUTH,"Điều chỉnh tồn kho giấy (ghi audit, có lý do)"
+manager_ops.py,router,GET,/api/v1/manager/pens,pens,MANAGER,FR-41 Danh sách bút (kể cả đã ngừng) + hồ sơ lực + tồn kho
+manager_ops.py,router,POST,/api/v1/manager/pens,create_pen,AUTH,Thêm loại bút
+manager_ops.py,router,PATCH,/api/v1/manager/pens/{pen_id},update_pen,AUTH,"Sửa bút (hồ sơ lực, phụ phí, bật-tắt)"
+manager_ops.py,router,POST,/api/v1/manager/pens/{pen_id}/stock,pen_stock,AUTH,Điều chỉnh tồn kho bút
+manager_ops.py,router,PUT,/api/v1/manager/pens/{pen_id}/image,pen_image,AUTH,Tải ảnh thật của bút / nét bút (thay ảnh cũ)
+manager_ops.py,router,DELETE,/api/v1/manager/pens/{pen_id}/image,pen_image_remove,AUTH,Gỡ ảnh của bút
+manager_ops.py,router,DELETE,/api/v1/manager/pens/{pen_id},delete_pen,AUTH,"Xoá loại bút thêm nhầm (cùng các màu mực của nó, khi chưa dùng ở đâu)"
+manager_ops.py,router,GET,/api/v1/manager/inks,inks,MANAGER,Danh sách màu mực (lọc theo bút)
+manager_ops.py,router,POST,/api/v1/manager/pens/{pen_id}/inks,create_ink,AUTH,Thêm màu mực cho một loại bút (BR-05)
+manager_ops.py,router,PATCH,/api/v1/manager/inks/{ink_id},update_ink,AUTH,Sửa màu mực
+manager_ops.py,router,PUT,/api/v1/manager/inks/{ink_id}/image,ink_image,AUTH,Tải ảnh mẫu màu mực thật (thay ảnh cũ)
+manager_ops.py,router,DELETE,/api/v1/manager/inks/{ink_id}/image,ink_image_remove,AUTH,Gỡ ảnh của màu mực
+manager_ops.py,router,DELETE,/api/v1/manager/inks/{ink_id},delete_ink,AUTH,Xoá màu mực thêm nhầm (chưa dùng ở đâu)
+manager_ops.py,router,POST,/api/v1/manager/inks/{ink_id}/stock,ink_stock,AUTH,Điều chỉnh tồn kho mực
+manager_ops.py,router,GET,/api/v1/manager/material-specs/fields,spec_fields,MANAGER,U6 Danh sách trường thông số mở rộng của giấy / bút / mực
+manager_ops.py,router,PUT,/api/v1/manager/papers/{paper_id}/specs,paper_specs,AUTH,U6 Ghi thông số mở rộng của giấy (thay toàn bộ)
+manager_ops.py,router,PUT,/api/v1/manager/pens/{pen_id}/specs,pen_specs,AUTH,U6 Ghi thông số mở rộng của bút (thay toàn bộ)
+manager_ops.py,router,PUT,/api/v1/manager/inks/{ink_id}/specs,ink_specs,AUTH,U6 Ghi thông số mở rộng của mực (thay toàn bộ)
+manager_ops.py,router,GET,/api/v1/manager/material-profiles,material_profiles,AUTH,U6 Hồ sơ hiệu chuẩn giấy + bút + mực
+manager_ops.py,router,POST,/api/v1/manager/material-profiles,create_material_profile,AUTH,"U6 Lập hồ sơ cho một tổ hợp (có line_width_mm = MEASURED, không có = UNCALIBRATED)"
+manager_ops.py,router,PATCH,/api/v1/manager/material-profiles/{profile_id},update_material_profile,AUTH,"U6 Sửa hồ sơ (đổi số đo = lần đo mới, mất xác nhận)"
+manager_ops.py,router,POST,/api/v1/manager/material-profiles/{profile_id}/verify,verify_material_profile,AUTH,U6 Xác nhận hồ sơ đã đo (MEASURED → VERIFIED)
+manager_ops.py,router,GET,/api/v1/manager/compatibility,compat,MANAGER,"Ma trận tương thích giấy – bút (BR-05, BR-06)"
+manager_ops.py,router,PUT,/api/v1/manager/compatibility/{paper_id}/{pen_id},set_compat,AUTH,Đặt tương thích / không tương thích (thiếu dòng = không tương thích)
+manager_ops.py,router,GET,/api/v1/manager/templates,templates,MANAGER,FR-42 Mẫu chữ (kể cả đang tắt)
+manager_ops.py,router,GET,/api/v1/manager/templates/fonts,template_fonts,MANAGER,Font chọn được cho mẫu chữ mới (2026-11-30: chọn từ danh sách thay vì gõ font_uri)
+manager_ops.py,router,POST,/api/v1/manager/templates,create_template,AUTH,Thêm mẫu chữ (font một nét `hershey:<tên>`)
+manager_ops.py,router,PATCH,/api/v1/manager/templates/{template_id},update_template,AUTH,Sửa / bật-tắt mẫu chữ
+manager_ops.py,router,DELETE,/api/v1/manager/templates/{template_id},delete_template,AUTH,Xoá mẫu chữ thêm nhầm (chưa đơn nào dùng)
+manager_ops.py,router,GET,/api/v1/manager/styles,styles,AUTH,FR-42 Bộ nét chờ duyệt (lọc theo trạng thái)
+manager_ops.py,router,GET,/api/v1/manager/styles/{style_id},style_detail,AUTH,"OT-2 O2: bộ nét kèm từng ô của phiếu mẫu (trạng thái, nét đã dò, đã loại)"
+manager_ops.py,router,GET,/api/v1/manager/styles/{style_id}/cells/{cell_id}.png,style_cell_image,AUTH,OT-2 O2: ảnh chụp một ô của phiếu
+manager_ops.py,router,POST,/api/v1/manager/styles/{style_id}/preview,style_preview,AUTH,Viết thử một câu bằng bộ nét trước khi duyệt
+manager_ops.py,router,PUT,/api/v1/manager/styles/{style_id}/samples/{sample_id},style_sample,AUTH,OT-2 O2: loại / lấy lại một mẫu trước khi duyệt
+manager_ops.py,router,POST,/api/v1/manager/styles/{style_id}/approve,approve_style,AUTH,Duyệt bộ nét (cần khách đã xác nhận quyền sử dụng)
+manager_ops.py,router,POST,/api/v1/manager/styles/{style_id}/reject,reject_style,AUTH,Từ chối bộ nét (kèm lý do)
+manager_ops.py,router,GET,/api/v1/manager/robots,robots,MANAGER,FR-39 Danh sách robot
+manager_ops.py,router,POST,/api/v1/manager/robots,create_robot,AUTH,Thêm robot
+manager_ops.py,router,PATCH,/api/v1/manager/robots/{robot_id},update_robot,AUTH,"Sửa robot / đổi trạng thái (MAINTENANCE, BROKEN trả danh sách job cần xếp lại)"
+manager_ops.py,router,GET,/api/v1/manager/pricing-config,pricing_current,AUTH,Bảng giá đang áp dụng
+manager_ops.py,router,GET,/api/v1/manager/pricing-config/versions,pricing_versions,AUTH,Mọi phiên bản bảng giá (mới nhất trước)
+manager_ops.py,router,POST,/api/v1/manager/pricing-config,save_pricing,AUTH,"Lưu bảng giá mới = tạo phiên bản mới và áp dụng ngay (gồm ngưỡng điều chỉnh BR-09, cọc tối thiểu BR-10)"
+manager_ops.py,router,GET,/api/v1/manager/stock,stock,AUTH,"Tồn kho mọi vật tư: tồn, mức tối thiểu, giấy giữ cho job đã lên lịch, trạng thái OK / LOW / SHORT"
+manager_ops.py,router,POST,/api/v1/manager/stock/receipts,create_receipt,AUTH,"Phiếu nhập kho nhiều dòng (cộng tồn kho, ghi sổ kho). Gửi lại cùng `client_ref` trả phiếu cũ (200)"
+manager_ops.py,router,GET,/api/v1/manager/stock/receipts/{receipt_id},get_receipt,AUTH,Một phiếu nhập kho và các dòng của nó
+manager_ops.py,router,GET,/api/v1/manager/stock/movements,movements,AUTH,"Sổ kho: mọi lần nhập, xuất cho job, trả lại, kiểm kê (mới nhất trước)"
+me.py,router,GET,/api/v1/me,get_me,,UC-04 Xem hồ sơ
+me.py,router,PATCH,/api/v1/me,update_me,,UC-04 Sửa hồ sơ và địa chỉ (FR-02)
+me.py,router,POST,/api/v1/me/change-password,change_password,,Đổi mật khẩu (đăng xuất các thiết bị khác)
+me.py,router,POST,/api/v1/me/phone/otp,send_phone_otp,,FR-53 Gửi mã OTP xác minh số điện thoại của hồ sơ
+me.py,router,POST,/api/v1/me/phone/verify,verify_phone,,FR-53 Xác minh số điện thoại bằng mã OTP
+me.py,router,POST,/api/v1/me/phone/verify-firebase,verify_phone_firebase,,FR-53 Xác minh số điện thoại bằng đăng nhập Firebase (Google gửi SMS)
+messages.py,router,GET,/api/v1/orders/{order_id}/messages,list_messages,AUTH,Tin nhắn của đơn + số tin chưa đọc
+messages.py,router,POST,/api/v1/orders/{order_id}/messages,post_message,AUTH,"Gửi tin nhắn (có thể kèm ảnh) hoặc thẻ đơn hàng (`kind: ORDER_CARD`, chỉ khách)"
+messages.py,router,POST,/api/v1/orders/{order_id}/messages/upload-url,upload_url,AUTH,Xin liên kết tải ảnh đính kèm (jpg/png ≤ 5 MB); sau đó gửi `path` trong tin nhắn
+messages.py,router,POST,/api/v1/orders/{order_id}/messages/read,mark_read,AUTH,Đánh dấu đã đọc các tin của bên kia
+notifications.py,router,GET,/api/v1/me/notifications,list_notifications,,FR-27 Thông báo của tôi (mới nhất trước)
+notifications.py,router,GET,/api/v1/me/notifications/unread-count,unread_count,,FR-27 Số thông báo chưa đọc
+notifications.py,router,POST,/api/v1/me/notifications/read-all,read_all,,FR-27 Đánh dấu tất cả đã đọc
+notifications.py,router,POST,/api/v1/me/notifications/{notification_id}/read,read_one,,FR-27 Đánh dấu một thông báo đã đọc
+notifications.py,router,GET,/api/v1/me/notifications/stream,stream,,FR-27 Nhận thông báo mới tức thời (Server-Sent Events)
+order_assistant.py,router,GET,/api/v1/orders/{order_id}/assistant/messages,messages,AUTH,V2 Hội thoại với trợ lý AI của đơn (0031: một cuộc chat; mặc định cuộc chat dùng gần nhất)
+order_assistant.py,router,GET,/api/v1/orders/{order_id}/assistant/sessions,order_sessions,AUTH,"Các cuộc chat với trợ lý AI của đơn, dùng gần nhất trước (cuộc chat đã xoá không có)"
+order_assistant.py,router,PATCH,/api/v1/orders/{order_id}/assistant/sessions/{session_id},rename_session,AUTH,Đổi tên một cuộc chat (1 đến 120 ký tự)
+order_assistant.py,router,DELETE,/api/v1/orders/{order_id}/assistant/sessions/{session_id},delete_session,AUTH,Xoá một cuộc chat khi đơn còn là bản nháp (nội dung bị xoá; cờ cảnh báo vẫn lưu cho xưởng)
+order_assistant.py,router,POST,/api/v1/orders/{order_id}/assistant/messages,send_message,AUTH,V2 Nhắn trợ lý AI của đơn: trợ lý sửa đơn / phác thảo bằng công cụ của hệ thống
+order_assistant.py,router,POST,/api/v1/orders/{order_id}/assistant/messages/stream,send_message_stream,AUTH,"V2 Nhắn trợ lý AI của đơn, nhận tiến trình tức thời (Server-Sent Events)"
+order_assistant.py,router,GET,/api/v1/orders/{order_id}/assistant/proposals,list_proposals,AUTH,"Đề xuất của trợ lý AI trên đơn (FR-08, áp dụng khi khách đồng ý)"
+order_assistant.py,router,POST,/api/v1/orders/{order_id}/assistant/proposals/{proposal_id}/apply,apply_proposal,AUTH,Áp dụng đề xuất của trợ lý AI vào đơn đang tạo
+order_assistant.py,router,POST,/api/v1/orders/{order_id}/assistant/proposals/{proposal_id}/revert,revert_proposal,AUTH,D02 Hoàn lại một đề xuất đã áp dụng: đơn trở về đúng như trước khi áp dụng
+order_assistant.py,router,GET,/api/v1/orders/{order_id}/assistant/proposals/{proposal_id}/preview,proposal_preview,AUTH,"Ảnh phác thảo của đề xuất (đơn sau khi áp dụng, bằng vật tư của đề xuất; có dấu AI)"
+order_assistant.py,router,POST,/api/v1/orders/{order_id}/assistant/proposals/{proposal_id}/reject,reject_proposal,AUTH,Bỏ qua đề xuất của trợ lý AI
+order_sketch.py,router,GET,/api/v1/orders/{order_id}/sketch,get_sketch,AUTH,"V2 Phác thảo làm việc hiện tại của đơn (hoặc một revision cũ, ?revision_id=)"
+order_sketch.py,router,POST,/api/v1/orders/{order_id}/sketch/generate,generate,AUTH,V2 Sinh phác thảo từ nội dung đơn (engine như của xưởng; một revision mới)
+order_sketch.py,router,POST,/api/v1/orders/{order_id}/sketch/edit,edit,AUTH,V2 Một lệnh sửa có cấu trúc (dời / xoay / co giãn / nghiêng / độ cong / mượt / kéo dài / cắt / nối / tách / xoá / tẩy)
+order_sketch.py,router,POST,/api/v1/orders/{order_id}/sketch/undo,undo,AUTH,V2 Hoàn tác
+order_sketch.py,router,POST,/api/v1/orders/{order_id}/sketch/redo,redo,AUTH,V2 Làm lại
+order_sketch.py,router,GET,/api/v1/orders/{order_id}/sketch/revisions,revisions,AUTH,V2 Lịch sử phác thảo làm việc
+order_sketch.py,router,GET,/api/v1/orders/{order_id}/sketch/preview,preview,AUTH,"V2 Ảnh xem trước một trang (màu mực, độ rộng nét, mặt giấy; có dấu AI)"
+order_sketch.py,router,GET,/api/v1/orders/{order_id}/sketch/read-text,read_text_status,AUTH,"V2 E2b Đọc chữ trên ảnh (OT-1): bật chưa, câu xin đồng ý, trang đã đọc"
+order_sketch.py,router,POST,/api/v1/orders/{order_id}/sketch/read-text,read_text,AUTH,V2 E2b Gửi ảnh cho AI đọc chữ (cần consent=true mỗi lần); gợi ý chữ đi kèm phác thảo
+orders.py,router,POST,/api/v1/orders,create_order,AUTH,UC-07 Tạo đơn (bản nháp) với 1 trong 3 loại đơn
+orders.py,router,GET,/api/v1/orders,list_orders,CUSTOMER,Đơn của tôi; lọc status=DRAFT để lấy danh sách bản nháp (FR-56)
+orders.py,router,GET,/api/v1/orders/{order_id},get_order,AUTH,Chi tiết đơn của tôi
+orders.py,router,PATCH,/api/v1/orders/{order_id},update_order,AUTH,"UC-11 Chọn vật tư / số lượng / ghi chú (lưu nháp, FR-55)"
+orders.py,router,DELETE,/api/v1/orders/{order_id},delete_draft,AUTH,Xóa bản nháp (FR-56)
+orders.py,router,PUT,/api/v1/orders/{order_id}/inputs/text,put_text,AUTH,UC-09/10 Nhập nội dung chữ + mẫu/bộ nét
+orders.py,router,PUT,/api/v1/orders/{order_id}/inputs/canvas,put_canvas,AUTH,UC-10 Lưu hình vẽ canvas
+orders.py,router,POST,/api/v1/orders/{order_id}/inputs/upload-url,request_upload,AUTH,"UC-08 Xin liên kết tải ảnh/pdf (jpg/png/pdf ≤ 20 MB, ≤ 10 tệp)"
+orders.py,router,POST,/api/v1/orders/{order_id}/inputs/{input_id}/confirm,confirm_upload,AUTH,UC-08 Xác nhận đã tải lên: kiểm tra chất lượng + đếm ký tự bằng CV (FR-33); có `ai_consent` thì AI xem ảnh luôn
+orders.py,router,PATCH,/api/v1/orders/{order_id}/inputs/{input_id},patch_image,AUTH,UC-08 Xoay / cắt ảnh (phân tích lại)
+orders.py,router,DELETE,/api/v1/orders/{order_id}/inputs/{input_id},delete_input,AUTH,Xóa một nội dung
+orders.py,router,POST,/api/v1/orders/{order_id}/submit,submit,AUTH,UC-13 Gửi đơn cho xưởng (DRAFT → SUBMITTED)
+orders.py,router,POST,/api/v1/orders/{order_id}/provide-info,provide_info,AUTH,UC-14 Gửi lại sau khi bổ sung (NEED_INFO → SUBMITTED)
+orders.py,router,POST,/api/v1/orders/{order_id}/cancel,cancel,AUTH,"UC-21 · BR-14/16 Hủy đơn: chưa cọc (SUBMITTED, NEED_INFO, QUOTED, AWAITING_DEPOSIT) hoặc đã cọc (CONFIRMED, mở yêu cầu hoàn tiền theo GET /orders/{id}/cancel-preview)"
+orders.py,router,GET,/api/v1/orders/{order_id}/inputs/{input_id}/file,input_file,AUTH,"Liên kết xem ảnh đã tải lên (hết hạn sau 10 phút), dùng khi mở lại bản nháp"
+payments.py,router,GET,/api/v1/orders/{order_id}/payments,list_payments,CUSTOMER,Các giao dịch thanh toán của đơn (chỉ chủ đơn)
+payments.py,router,POST,/api/v1/orders/{order_id}/payments/deposit,start_deposit,CUSTOMER,"FR-17 Bắt đầu đặt cọc (AWAITING_DEPOSIT). Giao dịch MOCK, không chuyển tiền thật"
+payments.py,router,POST,/api/v1/payments/{payment_id}/mock-checkout,mock_checkout,CUSTOMER,Cổng thanh toán MOCK: bấm thanh toán thành công / thất bại (phát webhook có chữ ký)
+payments.py,router,POST,/api/v1/webhooks/payments/payos,payos_webhook,,"Webhook của payOS (POST JSON có `signature` HMAC-SHA256). Trả 200 cho mọi webhook hợp lệ, kể cả trùng lặp"
+payments.py,router,POST,/api/v1/webhooks/payments/{gateway},payment_webhook,,"Webhook của cổng thanh toán (xác thực HMAC, idempotent theo txn_id)"
+payments.py,router,GET,/api/v1/payments/gateways,gateways,CUSTOMER,Cổng thanh toán đang dùng được (mode MOCK / SANDBOX / LIVE) để màn thanh toán chỉ hiện cổng đã cấu hình
+payments.py,router,POST,/api/v1/payments/{payment_id}/refresh,refresh_payment,CUSTOMER,"Hỏi cổng thanh toán (VNPay/MoMo) kết quả giao dịch đang PENDING, dùng khi IPN đến trễ hoặc bị mất"
+payments.py,router,GET,/api/v1/webhooks/payments/vnpay/ipn,vnpay_ipn,,"IPN của VNPay (VNPay gọi GET, query `vnp_*` ký HMAC-SHA512). Luôn trả HTTP 200 + {RspCode, Message}"
+payments.py,router,POST,/api/v1/webhooks/payments/momo/ipn,momo_ipn,,IPN của MoMo (POST JSON có `signature` HMAC-SHA256). Trả 204 khi đã xử lý (kể cả trùng lặp)
+photo_ai.py,router,GET,/api/v1/orders/ai-photo-check/info,info,AUTH,AI kiểm tra ảnh khách: đang bật không và câu xin đồng ý hiện trên vùng tải ảnh
+photo_ai.py,router,GET,/api/v1/orders/{order_id}/inputs/{input_id}/ai-check,get_check,AUTH,Kết quả AI kiểm tra một ảnh; mẫu chữ OT-2: chữ cái và dấu nội dung cần mà mẫu chưa có (không gọi AI)
+pricing.py,router,POST,/api/v1/pricing/estimate,estimate,CUSTOMER,UC-12 Giá ước tính tức thời (chưa gồm phí ship)
+quality.py,technician_router,POST,/api/v1/technician/jobs/{job_id}/photos/{photo_id}/evaluate,evaluate,AUTH,"Service G: so ảnh chụp bản viết với phác thảo đã duyệt (mm, độ phủ, Chamfer, Hausdorff, ảnh chồng)"
+quality.py,technician_router,GET,/api/v1/technician/jobs/{job_id}/quality,tech_list,AUTH,Các lần đánh giá chất lượng của job (mới → cũ)
+quality.py,manager_router,GET,/api/v1/manager/jobs/{job_id}/quality,mgr_list,AUTH,Quản lý: các lần đánh giá chất lượng của job
+quality.py,technician_router,GET,/api/v1/technician/ai-check/status,ai_status,AUTH,"AI kiểm tra ảnh thành phẩm: đang bật không, hạn mức hôm nay"
+quality.py,technician_router,POST,/api/v1/technician/jobs/{job_id}/photos/{photo_id}/ai-check,ai_check,AUTH,"AI kiểm tra một ảnh thành phẩm: lỗi ảnh, nhãn toàn cảnh / cận cảnh, chữ đọc được so với nội dung (chỉ gợi ý)"
+quality.py,technician_router,GET,/api/v1/technician/jobs/{job_id}/ai-checks,tech_ai_list,AUTH,Các lần AI kiểm tra ảnh thành phẩm của job (mới → cũ)
+quality.py,manager_router,GET,/api/v1/manager/jobs/{job_id}/ai-checks,mgr_ai_list,AUTH,Quản lý: các lần AI kiểm tra ảnh thành phẩm của job
+refunds.py,router,GET,/api/v1/orders/{order_id}/cancel-preview,customer_preview,CUSTOMER,"UC-21 · BR-14/16 Xem trước khi huỷ: có huỷ được không, hoàn bao nhiêu, có cần tài khoản nhận tiền"
+refunds.py,router,GET,/api/v1/me/refund-account,my_refund_account,CUSTOMER,"Tài khoản nhận hoàn tiền của lần hoàn tiền gần nhất (che số, chỉ để hiện 'dùng tài khoản lần trước')"
+refunds.py,router,PUT,/api/v1/orders/{order_id}/refunds/{refund_id}/account/last,customer_refund_account_last,CUSTOMER,Khách dùng lại tài khoản của lần hoàn tiền trước cho khoản hoàn này (không gõ lại)
+refunds.py,router,PUT,/api/v1/orders/{order_id}/refunds/{refund_id}/account,customer_refund_account,CUSTOMER,FR-19 Khách nhập tài khoản ngân hàng nhận hoàn tiền (khi khoản hoàn còn PENDING)
+refunds.py,router,GET,/api/v1/workshop/orders/{order_id}/cancel-preview,workshop_preview,"MANAGER,STAFF",FR-19 Xưởng xem trước khi huỷ đơn đã cọc (xưởng huỷ = hoàn 100%)
+refunds.py,router,POST,/api/v1/workshop/orders/{order_id}/cancel,workshop_cancel,STAFF,FR-19 · D04 Staff được giao đơn huỷ đơn vì xưởng không làm được: đơn đã cọc (hoàn 100%) hoặc đơn mới tiếp nhận
+refunds.py,router,GET,/api/v1/workshop/refunds,list_refunds,"MANAGER,STAFF","UC-28 · FR-20 Danh sách cần hoàn tiền (Staff: đơn của mình; Manager: tất cả, chỉ đọc)"
+refunds.py,router,POST,/api/v1/workshop/payments/{payment_id}/refund,refund_orphan,STAFF,UC-28 Mở yêu cầu hoàn tiền cho khoản tiền về muộn / sai số tiền (needs_refund)
+refunds.py,router,POST,/api/v1/workshop/refunds/{refund_id}/confirm,confirm_refund,STAFF,UC-28 Staff xác nhận đã chuyển hoàn tiền (kèm mã tham chiếu): PENDING → SUCCESS
+reports.py,router,GET,/api/v1/manager/dashboard,dashboard,MANAGER,UC-45 Dashboard sản xuất
+reports.py,router,GET,/api/v1/manager/reports,report,MANAGER,"UC-46 · FR-50 Báo cáo: doanh thu, sản lượng, tỷ lệ từ chối / viết lại, robot, trễ ETA"
+reports.py,router,GET,/api/v1/manager/reports/export,export,MANAGER,FR-50 Xuất báo cáo ra Excel (mặc định) hoặc PDF (`format=pdf`)
+reviews.py,customer_router,GET,/api/v1/orders/{order_id}/review,get_review,AUTH,FR-58 Đánh giá của đơn (404 REVIEW_NOT_FOUND nếu chưa có)
+reviews.py,customer_router,POST,/api/v1/orders/{order_id}/review/photos/upload-url,review_upload,AUTH,FR-58 Xin liên kết tải ảnh đánh giá (jpg/png ≤ 5 MB; đơn phải COMPLETED). PUT file vào `upload_url`
+reviews.py,customer_router,POST,/api/v1/orders/{order_id}/review,create_review,AUTH,"UC-59 · FR-58 Đánh giá đơn đã hoàn thành: 1–5 sao, nhận xét, tối đa 5 ảnh (mỗi đơn 1 đánh giá)"
+reviews.py,customer_router,PUT,/api/v1/orders/{order_id}/review,update_review,AUTH,"FR-58 Sửa đánh giá trong 30 ngày sau khi đăng (thay toàn bộ: sao, nhận xét, danh sách ảnh)"
+reviews.py,manager_router,GET,/api/v1/manager/reviews,list_reviews,AUTH,"FR-58 Mọi đánh giá (lọc theo đã ẩn, số sao), mới nhất trước"
+reviews.py,manager_router,POST,/api/v1/manager/reviews/{review_id}/hide,hide_review,AUTH,FR-58 Ẩn đánh giá vi phạm khỏi trang công khai (kèm lý do; không xoá)
+reviews.py,manager_router,POST,/api/v1/manager/reviews/{review_id}/unhide,unhide_review,AUTH,FR-58 Hiện lại đánh giá đã ẩn
+reviews.py,showcase_router,POST,/api/v1/workshop/showcase/upload-url,showcase_upload,AUTH,"FR-54 Xin liên kết tải ảnh showcase (jpg/png ≤ 10 MB). PUT file vào `upload_url`, rồi tạo bài với `path`"
+reviews.py,showcase_router,GET,/api/v1/workshop/showcase,showcase_list,AUTH,FR-54 Mọi bài showcase (cả bài đang ẩn)
+reviews.py,showcase_router,POST,/api/v1/workshop/showcase,showcase_create,AUTH,"UC-55 · FR-54 Đăng ảnh sản phẩm mẫu lên trang chủ (tiêu đề, mô tả, loại đơn, ẩn/hiện, thứ tự)"
+reviews.py,showcase_router,PATCH,/api/v1/workshop/showcase/{post_id},showcase_update,AUTH,"FR-54 Sửa bài showcase: chỉ các trường được gửi (ẩn/hiện, thứ tự, ảnh mới...)"
+reviews.py,showcase_router,DELETE,/api/v1/workshop/showcase/{post_id},showcase_delete,AUTH,FR-54 Xoá bài showcase (xoá luôn ảnh trong kho)
+reviews.py,public_router,GET,/api/v1/catalog/reviews,public_reviews,AUTH,"FR-58 Đánh giá công khai: điểm trung bình, số lượt theo sao, đánh giá mới nhất (không cần đăng nhập)"
+reviews.py,public_router,GET,/api/v1/catalog/showcase,public_showcase,AUTH,"FR-54 · FR-04 Sản phẩm mẫu cho trang chủ (bài đang hiện, theo thứ tự; không cần đăng nhập)"
+robot_link.py,technician_router,POST,/api/v1/technician/robot-commands,create_command,AUTH,"Gửi lệnh robot tới Robot Agent: LOAD, PREFLIGHT, DRY_RUN, RUN, PAUSE, RESUME, STOP, PAPER_CHANGED, IDENTIFY"
+robot_link.py,technician_router,GET,/api/v1/technician/robot-commands/{command_id},get_command,AUTH,Trạng thái và kết quả của một lệnh (PENDING → DELIVERED → DONE/FAILED; quá hạn → EXPIRED)
+robot_link.py,technician_router,GET,/api/v1/technician/jobs/{job_id}/robot-commands,job_commands,AUTH,Các lệnh robot gần đây của job (mới → cũ)
+robot_link.py,technician_router,GET,/api/v1/technician/robots/{robot_id}/live,live,AUTH,"Trạng thái sống của robot: kết nối agent, khung hình mới sau `after` (khớp, TCP, lực, mức cảnh báo). Gọi 4–5 lần/giây"
+robot_link.py,technician_router,GET,/api/v1/technician/robots/{robot_id}/scene,scene,AUTH,"Tờ giấy, khung toạ độ và nét của job agent vừa nạp (để vẽ 3D)"
+robot_link.py,technician_router,POST,/api/v1/technician/robots/{robot_id}/agent-session,agent_session,AUTH,"App kỹ thuật viên xin khoá agent theo phiên đăng nhập (vài giờ, gia hạn êm, mỗi robot một app điều khiển)"
+robot_link.py,technician_router,DELETE,/api/v1/technician/robots/{robot_id}/agent-session,release_session,AUTH,App đóng: trả khoá phiên (409 RUN_OPEN khi robot còn lần chạy chưa kết thúc)
+robot_link.py,manager_router,POST,/api/v1/manager/robots/{robot_id}/robot-commands,manager_command,AUTH,"Quản lý: chỉ PAUSE, RESUME, STOP (không bắt đầu chạy)"
+robot_link.py,manager_router,GET,/api/v1/manager/robots/{robot_id}/live,manager_live,AUTH,Quản lý: trạng thái sống của robot
+robot_link.py,manager_router,GET,/api/v1/manager/robots/{robot_id}/scene,manager_scene,AUTH,Quản lý: cảnh 3D của job đã nạp
+robot_link.py,manager_router,GET,/api/v1/manager/robots/{robot_id}/agent,agent_info,AUTH,"Robot Agent của robot: đã có khoá chưa, đang online không"
+robot_link.py,manager_router,POST,/api/v1/manager/robots/{robot_id}/agent-key,issue_key,AUTH,Cấp (hoặc đổi) khoá cho Robot Agent của robot. Khoá cũ bị thu hồi; khoá mới chỉ hiện MỘT LẦN
+robot_link.py,manager_router,DELETE,/api/v1/manager/robots/{robot_id}/agent-key,revoke_key,AUTH,Thu hồi khoá Robot Agent
+robot_link.py,agent_router,POST,/api/v1/agent/sync,sync,AUTH,"Agent gọi ra hệ thống ~1 lần/giây (4 lần/giây khi đang chạy): gửi trạng thái và khung hình sống, nhận lệnh mới"
+robot_link.py,agent_router,POST,/api/v1/agent/commands/{command_id}/result,command_result,AUTH,Agent báo kết quả của một lệnh đã nhận (idempotent)
+robot_link.py,technician_router,POST,/api/v1/technician/robots/{robot_id}/view-ticket,tech_ticket,AUTH,"Vé xem 3D (chỉ đọc, 60 phút) cho trang `/viewer/robot.html` nhúng trong WebView/iframe"
+robot_link.py,manager_router,POST,/api/v1/manager/robots/{robot_id}/view-ticket,manager_ticket,AUTH,Quản lý: vé xem 3D của một robot
+robot_link.py,viewer_router,GET,/api/v1/viewer/{ticket}/live,viewer_live,,Trang 3D: khung hình sống của robot (vé thay cho đăng nhập)
+robot_link.py,viewer_router,GET,/api/v1/viewer/{ticket}/scene,viewer_scene,,"Trang 3D: tờ giấy, khung toạ độ và nét của job đã nạp"
+robot_link.py,viewer_router,GET,/api/v1/robot-model/fairino3_v6.urdf,model_urdf,AUTH,Mô hình URDF của FAIRINO FR3 V6 (file SDK công khai của hãng)
+robot_link.py,viewer_router,GET,/api/v1/robot-model/meshes/fairino3_v6/{name},model_mesh,AUTH,Mesh STL của FR3 V6
+robot_ops.py,technician_router,POST,/api/v1/technician/jobs/{job_id}/runs,open_run,AUTH,Robot Agent mở một lần chạy (cả chạy thử pen-up). Chạy robot THẬT cần `authorized:true`
+robot_ops.py,technician_router,PATCH,/api/v1/technician/runs/{run_id},close_run,AUTH,Robot Agent đóng lần chạy với kết quả (DONE/STOPPED/FAULT/UNKNOWN/DRY_RUN_DONE/REFUSED); gọi lại cùng kết quả là idempotent
+robot_ops.py,technician_router,POST,/api/v1/technician/jobs/{job_id}/runs/backfill,backfill_run,AUTH,"Robot Agent gửi bù một lần chạy chỉ có trong log máy trạm (chỉ để làm lịch sử, không tính là bằng chứng viết xong)"
+robot_ops.py,technician_router,POST,/api/v1/technician/jobs/{job_id}/pen-moves/backfill,backfill_pen_move,AUTH,Robot Agent gửi bù một lần đưa bút làm từ trang điều khiển ở máy trạm (không qua máy chủ)
+robot_ops.py,technician_router,GET,/api/v1/technician/jobs/{job_id}/writing-time,tech_writing_time,AUTH,Thời gian robot viết job của tôi
+robot_ops.py,manager_router,GET,/api/v1/manager/jobs/{job_id}/writing-time,mgr_writing_time,AUTH,Thời gian robot viết một job
+robot_ops.py,technician_router,GET,/api/v1/technician/robot-activity,tech_activity,TECHNICAL_STAFF,Nhật ký robot của tôi (robot được giao và job của tôi)
+robot_ops.py,manager_router,GET,/api/v1/manager/robot-activity,mgr_activity,MANAGER,Nhật ký mọi robot
+robot_ops.py,technician_router,POST,/api/v1/technician/runs/{run_id}/close-orphan,close_orphan_run,TECHNICAL_STAFF,"Kỹ thuật viên đóng lần chạy mà máy trạm không đóng được (kết quả UNKNOWN, bắt buộc lý do)"
+robot_ops.py,manager_router,POST,/api/v1/manager/runs/{run_id}/close-orphan,close_orphan_run_manager,MANAGER,"Quản lý đóng lần chạy mà máy trạm không đóng được (kết quả UNKNOWN, bắt buộc lý do)"
+robot_ops.py,technician_router,POST,/api/v1/technician/alerts,raise_alert,AUTH,"Báo một cảnh báo theo MÃ trong danh mục (mức, câu chữ, việc cần làm lấy từ danh mục). Mức 4 gửi email"
+robot_ops.py,technician_router,GET,/api/v1/technician/alerts,tech_alerts,AUTH,Cảnh báo của các robot tôi đang phụ trách (mặc định: chưa xử lý)
+robot_ops.py,technician_router,POST,/api/v1/technician/alerts/{alert_id}/ack,tech_ack,AUTH,Đã thấy cảnh báo (không đóng cảnh báo)
+robot_ops.py,technician_router,POST,/api/v1/technician/alerts/{alert_id}/resolve,tech_resolve,AUTH,Đóng cảnh báo mức 1..3 kèm ghi chú. Mức 4 (đỏ) chỉ Manager đóng được
+robot_ops.py,technician_router,PUT,/api/v1/technician/robots/{robot_id}/heartbeat,heartbeat,AUTH,"Robot Agent báo còn sống (mỗi 1–5 giây): chế độ, phiên bản controller/SDK/agent"
+robot_ops.py,technician_router,GET,/api/v1/technician/robots/{robot_id}/paper-positions,my_paper_positions,TECHNICAL_STAFF,"Toạ độ giấy đã lưu của một robot của tôi, theo khổ giấy, kèm cờ khổ nào đã đo"
+robot_ops.py,technician_router,POST,/api/v1/technician/robots/{robot_id}/paper-positions,save_paper_position,TECHNICAL_STAFF,Lưu toạ độ một khổ giấy (A4/A5/A6 hoặc RỘNGxCAO) trên robot (4 góc đã đo + khối thông số chuyển động). Bản mới thay bản đang dùng
+robot_ops.py,technician_router,POST,/api/v1/technician/robots/{robot_id}/paper-positions/check,check_paper_position,TECHNICAL_STAFF,"Kiểm 4 góc vừa đo, không lưu: hình chữ nhật đúng khổ giấy khớp nhất và độ lệch từng góc"
+robot_ops.py,technician_router,PUT,/api/v1/technician/papers/{paper_id}/writing-area,set_paper_writing_area,TECHNICAL_STAFF,"0040: kích thước thật, lề 4 cạnh và dòng kẻ in sẵn của một loại giấy, đo trên tờ giấy thật"
+robot_ops.py,manager_router,PUT,/api/v1/manager/papers/{paper_id}/writing-area,manager_set_paper_writing_area,MANAGER,"0040: Manager sửa kích thước thật, lề và dòng kẻ của một loại giấy (như kỹ thuật viên)"
+robot_ops.py,technician_router,POST,/api/v1/technician/paper-positions/{position_id}/retire,retire_my_paper_position,TECHNICAL_STAFF,"Ngừng dùng một toạ độ giấy của robot của tôi (bàn kẹp đã xê dịch, đo sai): job sau phải đo lại"
+robot_ops.py,manager_router,GET,/api/v1/manager/robots/{robot_id}/paper-positions,paper_positions,MANAGER,Toạ độ giấy đã lưu của một robot (Manager xem; `include_retired` để xem cả bản đã ngừng dùng)
+robot_ops.py,manager_router,POST,/api/v1/manager/paper-positions/{position_id}/retire,retire_paper_position,MANAGER,Manager ngừng dùng một toạ độ giấy: job sau trên giấy đó phải đo lại
+robot_ops.py,technician_router,GET,/api/v1/technician/robots,my_robots,AUTH,"Robot Manager đã giao cho tôi: tổng số, số đang kết nối, số đang hoạt động, và trạng thái từng robot"
+robot_ops.py,technician_router,GET,/api/v1/technician/robot-status,tech_status,AUTH,"Tình trạng robot của tôi bằng tiếng thường: trạng thái, mức 1–4, cảnh báo đang mở, hiệu chuẩn cũ bao lâu"
+robot_ops.py,technician_router,GET,/api/v1/technician/robot-charts,tech_charts,TECHNICAL_STAFF,"Biểu đồ của tôi: lần chạy và lệnh tôi bấm, nét của job tôi, cảnh báo robot của tôi; theo ngày và theo 10 phút hôm nay"
+robot_ops.py,manager_router,GET,/api/v1/manager/robot-status,mgr_status,AUTH,Tình trạng mọi robot (bảng robot của Manager)
+robot_ops.py,manager_router,GET,/api/v1/manager/robot-charts,mgr_charts,MANAGER,"Biểu đồ robot: lần chạy, lệnh, nét, cảnh báo theo ngày (7/30/90) và theo 10 phút hôm nay; mọi robot hoặc một robot"
+robot_ops.py,manager_router,GET,/api/v1/manager/robots/{robot_id}/health,health,AUTH,"Sức khoẻ robot trong N ngày: lần chạy, dừng an toàn, cảnh báo, % lực trong dải"
+robot_ops.py,manager_router,GET,/api/v1/manager/runs,runs,AUTH,Các lần chạy của Robot Agent (lọc theo robot/job)
+robot_ops.py,manager_router,GET,/api/v1/manager/jobs/{job_id}/compliance,compliance,AUTH,Job có đi đúng quy trình không: từng bước đạt/không đạt và các ngoại lệ
+robot_ops.py,manager_router,GET,/api/v1/manager/alerts,mgr_alerts,AUTH,"Cảnh báo robot (mặc định: chưa xử lý, nặng nhất trước)"
+robot_ops.py,manager_router,POST,/api/v1/manager/alerts/{alert_id}/ack,mgr_ack,AUTH,Manager đã thấy cảnh báo
+robot_ops.py,manager_router,POST,/api/v1/manager/alerts/{alert_id}/resolve,mgr_resolve,AUTH,Manager đóng cảnh báo (kể cả mức đỏ) sau khi kiểm tra robot an toàn
+robot_ops.py,manager_router,GET,/api/v1/manager/alert-catalog,catalog,AUTH,"Danh mục cảnh báo: mức, câu chữ, việc cần làm, người nhận"
+robot_ops.py,manager_router,PATCH,/api/v1/manager/alert-catalog/{code},patch_catalog,AUTH,"Sửa câu chữ, người nhận, email, ngưỡng, bật/tắt (mức không đổi; cảnh báo đỏ không được tắt)"
+scheduling.py,router,GET,/api/v1/manager/schedule/queue,queue,AUTH,"Đơn đã cọc đang chờ xếp lịch (PENDING_SCHEDULE) + đơn cần xếp lại (FAILED, REWRITE_REQUIRED)"
+scheduling.py,router,GET,/api/v1/manager/schedule/config,schedule_config,AUTH,"Giờ làm việc và tham số xếp lịch, để vẽ lịch và tính mốc hạn giống backend"
+scheduling.py,router,GET,/api/v1/manager/orders/{order_id}/schedule-suggestion,suggestion,AUTH,Gợi ý Technical Staff + robot của họ + khung giờ sớm nhất (mỗi kỹ thuật viên một gợi ý; thời lượng = thời gian viết × SL + 15' + 5')
+scheduling.py,router,POST,/api/v1/manager/orders/{order_id}/schedule,schedule,AUTH,"FR-37 Xếp lịch sản xuất cho một Technical Staff (robot tuỳ chọn, phải là robot của người đó)"
+scheduling.py,router,POST,/api/v1/manager/jobs/{job_id}/reschedule,reschedule,AUTH,"Đổi robot / Technical Staff / giờ của job chưa chuẩn bị (job cũ → CANCELLED, tạo job mới)"
+scheduling.py,router,POST,/api/v1/manager/jobs/{job_id}/unschedule,unschedule,AUTH,"Gỡ job khỏi lịch (SCHEDULED → CANCELLED, đơn quay về PENDING_SCHEDULE)"
+scheduling.py,router,GET,/api/v1/manager/jobs,jobs,AUTH,"Lịch sản xuất: lọc theo trạng thái, robot, kỹ thuật viên, khoảng ngày"
+scheduling.py,router,GET,/api/v1/manager/jobs/{job_id},job_detail,AUTH,"Chi tiết job, kèm số bản robot đã viết xong và lần chạy còn mở (để quyết định ghi nhận viết xong thay)"
+scheduling.py,router,POST,/api/v1/manager/jobs/{job_id}/fail,fail_job,MANAGER,"TP-06 Quản lý tiếp quản một job đã bắt đầu khi kỹ thuật viên không xử lý được: job thành FAILED, đơn về hàng đợi xếp lịch"
+scheduling.py,router,POST,/api/v1/manager/jobs/{job_id}/stock/settle,settle_job_stock,MANAGER,"Quản lý quyết toán giấy của job đã hỏng hoặc đã huỷ: ghi số tờ hỏng, phần còn lại trả về kho (một lần)"
+scheduling.py,router,POST,/api/v1/manager/jobs/{job_id}/finish-override,finish_override,"AUTH,MANAGER","D06 Quản lý ghi nhận job đã viết xong khi máy trạm không báo được lần chạy (bắt buộc lý do, có nhật ký)"
+scheduling.py,router,PUT,/api/v1/manager/robots/{robot_id}/technician,assign_robot,AUTH,Giao cố định robot cho một Technical Staff (mỗi robot thuộc tối đa một người; giao lại = chuyển người)
+scheduling.py,router,DELETE,/api/v1/manager/robots/{robot_id}/technician,unassign_robot,AUTH,Thu hồi robot khỏi Technical Staff đang giữ
+scheduling.py,router,GET,/api/v1/manager/technicians,technicians,AUTH,Technical Staff đang hoạt động + số job đang giữ + robot được giao
+scheduling.py,router,GET,/api/v1/manager/jobs/{job_id}/events,job_events,AUTH,"Nhật ký sự kiện của job (tải gói, hiệu chuẩn, mô phỏng, tiến độ, dừng khẩn cấp, sự cố)"
+scheduling.py,router,GET,/api/v1/manager/incidents,incidents,AUTH,"FR-48 Sự cố robot/vật tư (mới nhất trước); lọc chưa xử lý, theo robot"
+scheduling.py,router,POST,/api/v1/manager/incidents/{incident_id}/resolve,resolve_incident,AUTH,Đóng sự cố đã xử lý (trạng thái robot đổi qua API robot)
+shipments.py,router,GET,/api/v1/orders/{order_id}/shipment,customer_shipments,CUSTOMER,"FR-22 Khách theo dõi vận đơn của đơn (mới nhất trước): mã vận đơn, hãng, trạng thái, trang tra cứu"
+shipments.py,router,GET,/api/v1/workshop/orders/{order_id}/shipment,staff_shipments,"AUTH,MANAGER,STAFF","UC-29 Vận đơn của đơn (mới nhất trước), kèm link nhãn. Staff và Manager (chỉ đọc)"
+shipments.py,router,POST,/api/v1/workshop/orders/{order_id}/shipment,create_shipment,"AUTH,STAFF","UC-29 Tạo vận đơn đúng hãng + dịch vụ khách đã chọn (đơn READY_TO_DELIVER, giao hàng). Chỉ Staff"
+shipments.py,router,POST,/api/v1/workshop/orders/{order_id}/shipment/to-pickup,shipment_to_pickup,STAFF,D08 Giao không thành công: Staff phụ trách chuyển đơn sang nhận tại xưởng (DELIVERING → READY_TO_DELIVER)
+shipments.py,router,POST,/api/v1/workshop/shipments/{shipment_id}/cancel,cancel_shipment,"AUTH,STAFF",Huỷ vận đơn hãng chưa lấy hàng (CREATED → CANCELLED) để tạo lại. Chỉ Staff
+shipments.py,router,POST,/api/v1/workshop/shipments/{shipment_id}/mock-event,mock_event,STAFF,"Hãng MOCK báo trạng thái (phát lại đúng callback có chữ ký) để demo. Chỉ Staff, chỉ vận đơn mô phỏng"
+shipments.py,router,POST,/api/v1/webhooks/shipments/{carrier},carrier_webhook,,Callback của hãng vận chuyển (GHN). Xác thực bằng mã bí mật (địa chỉ hoặc header) hoặc chữ ký; idempotent
+studio.py,router,POST,/api/v1/studio,create_draft,AUTH,U5 Tạo bản nháp studio (chưa phải đơn hàng)
+studio.py,router,GET,/api/v1/studio,list_drafts,AUTH,U5 Bản nháp studio của tôi
+studio.py,router,GET,/api/v1/studio/{draft_id},get_draft,AUTH,"U5 Chi tiết bản nháp: nội dung hiện tại, còn thiếu gì, giá ước tính, hoàn tác / làm lại được không"
+studio.py,router,PATCH,/api/v1/studio/{draft_id},patch_draft,AUTH,U5 Sửa bản nháp (mỗi lần sửa là một revision)
+studio.py,router,POST,/api/v1/studio/{draft_id}/undo,undo,AUTH,U5 Hoàn tác (NOTHING_TO_UNDO khi hết)
+studio.py,router,POST,/api/v1/studio/{draft_id}/redo,redo,AUTH,U5 Làm lại (NOTHING_TO_REDO khi hết)
+studio.py,router,GET,/api/v1/studio/{draft_id}/revisions,revisions,AUTH,U5 Lịch sử sửa của bản nháp
+studio.py,router,POST,/api/v1/studio/{draft_id}/check,check,AUTH,"U5 Kiểm tra bản nháp như khi gửi xưởng (có chạy bộ sinh nét: vừa khổ giấy, ký tự không viết được, số trang)"
+studio.py,router,GET,/api/v1/studio/{draft_id}/preview,preview,AUTH,"U5 Ảnh xem trước một trang (JPEG, có dấu AI; là ước tính, xưởng làm phác thảo chính thức)"
+studio.py,router,POST,/api/v1/studio/{draft_id}/images/upload-url,image_upload_url,AUTH,U5 Xin URL tải ảnh bản gốc (bản nháp RESTORE)
+studio.py,router,POST,/api/v1/studio/{draft_id}/images/confirm,image_confirm,AUTH,"U5 Xác nhận đã tải ảnh: kiểm tra loại file thật, phân tích chất lượng (FR-33), thêm vào bản nháp"
+studio.py,router,PATCH,/api/v1/studio/{draft_id}/images/{image_id},image_patch,AUTH,U5 Xoay / cắt ảnh (phân tích lại)
+studio.py,router,DELETE,/api/v1/studio/{draft_id}/images/{image_id},image_delete,AUTH,U5 Bỏ ảnh khỏi bản nháp
+studio.py,router,GET,/api/v1/studio/{draft_id}/regions,regions,AUTH,"U5 Các vùng (từng chữ) của bản xem trước phục dựng, đã áp chỉnh sửa của khách"
+studio.py,router,PUT,/api/v1/studio/{draft_id}/regions/{page}/{region},set_region,AUTH,"U5 Bỏ một vùng hoặc viết chữ vào vùng (một revision, hoàn tác được; xưởng nhận đúng chỉnh sửa này)"
+studio.py,router,DELETE,/api/v1/studio/{draft_id}/regions/{page}/{region},clear_region,AUTH,U5 Bỏ chỉnh sửa của một vùng (vùng trở lại như bản phục dựng)
+studio.py,router,POST,/api/v1/studio/{draft_id}/submit,submit,AUTH,U5 Gửi xưởng: tạo đơn SUBMITTED từ bản nháp (đi qua đúng luật của đơn hàng)
+studio.py,router,DELETE,/api/v1/studio/{draft_id},abandon,AUTH,U5 Bỏ bản nháp (xoá ảnh đã tải của bản nháp)
+studio.py,router,GET,/api/v1/studio/assistant/status,assistant_status,AUTH,"U5 Trợ lý AI có dùng được không, còn bao nhiêu lượt nhắn hôm nay (không trả khoá hay chi phí)"
+studio.py,router,GET,/api/v1/studio/{draft_id}/messages,messages,AUTH,U5 Hội thoại với trợ lý của bản nháp
+studio.py,router,POST,/api/v1/studio/{draft_id}/messages,send_message,AUTH,U5 Nhắn trợ lý AI: trợ lý chỉ sửa bản nháp bằng công cụ của hệ thống (hoàn tác được)
+studio.py,router,POST,/api/v1/studio/{draft_id}/messages/stream,send_message_stream,AUTH,"U5 Nhắn trợ lý AI, nhận tiến trình tức thời (Server-Sent Events)"
+styles.py,router,GET,/api/v1/styles/sheet.pdf,sheet_pdf,CUSTOMER,"Phiếu mẫu chữ (PDF A4, in ra để viết tay)"
+styles.py,router,GET,/api/v1/styles/sheet-layout,sheet_layout,CUSTOMER,"Các ô của phiếu mẫu để vẽ trên màn hình (mm): trang, ô, chữ, chân chữ, chiều cao chữ"
+styles.py,router,POST,/api/v1/styles,create_style,AUTH,Tạo bộ nét (DRAFT)
+styles.py,router,GET,/api/v1/styles,my_styles,AUTH,Bộ nét của tôi (mọi trạng thái trừ đã xoá)
+styles.py,router,GET,/api/v1/styles/{style_id},get_style,AUTH,"Chi tiết bộ nét: độ phủ, chữ còn thiếu, ô có vấn đề"
+styles.py,router,GET,/api/v1/styles/{style_id}/cells,style_cells,AUTH,"Nét đã đọc của từng ô (ảnh chụp hoặc vẽ trên màn hình), để khách xem bộ chữ của mình"
+styles.py,router,POST,/api/v1/styles/{style_id}/preview,style_preview,AUTH,"Viết thử một câu bằng bộ nét (các ô đã đọc, trừ mẫu bị loại)"
+styles.py,router,POST,/api/v1/styles/{style_id}/pages/{page_no}/upload-url,page_upload_url,AUTH,Xin URL tải ảnh một trang phiếu
+styles.py,router,POST,/api/v1/styles/{style_id}/pages/{page_no}/confirm,page_confirm,AUTH,Xác nhận ảnh trang phiếu: hệ thống đọc từng ô (không gửi ảnh ra ngoài)
+styles.py,router,PUT,/api/v1/styles/{style_id}/pages/{page_no}/drawn,page_drawn,AUTH,"Lưu một trang viết trên màn hình (iPad + Apple Pencil, chuột): nét từng ô theo mm của ô; gửi lại thì thay trang"
+styles.py,router,GET,/api/v1/styles/{style_id}/pages/{page_no}/drawn,page_drawn_get,AUTH,"Nét đã vẽ của một trang, để vẽ tiếp; null: trang chụp ảnh hoặc chưa làm"
+styles.py,router,POST,/api/v1/styles/{style_id}/cells/{cell_id}/confirm,confirm_slip,AUTH,"Khách xác nhận ô bị cảnh báo viết nhầm chữ là viết đúng (Manager vẫn thấy cảnh báo, kèm xác nhận)"
+styles.py,router,POST,/api/v1/styles/{style_id}/submit,submit_style,AUTH,Gửi bộ nét cho xưởng duyệt
+styles.py,router,POST,/api/v1/styles/{style_id}/revise,revise_style,AUTH,Sửa lại bộ nét: bị từ chối thì mở lại; đã duyệt thì tạo bản sửa chép các trang
+styles.py,router,DELETE,/api/v1/styles/{style_id},delete_style,AUTH,Xoá bộ nét và ảnh phiếu
+technician.py,router,GET,/api/v1/technician/jobs,jobs,AUTH,"UC-31 Job được giao cho tôi (lọc theo trạng thái, khoảng ngày)"
+technician.py,router,GET,/api/v1/technician/jobs/{job_id},job_detail,AUTH,"Chi tiết job: đơn, vật tư, hiệu chuẩn hiện hành, sự cố, `can_start`"
+technician.py,router,GET,/api/v1/technician/jobs/{job_id}/reference,reference,AUTH,"Tham chiếu bên cạnh các bước: sketch đã duyệt (ảnh trang 1), vật tư cần dùng / tồn kho, hướng dẫn. Chỉ đọc"
+technician.py,router,GET,/api/v1/technician/jobs/{job_id}/customer-original,customer_original,AUTH,Bản gốc của khách: phác thảo khách gửi kèm đơn và ảnh gốc khách tải lên. Chỉ đọc
+technician.py,router,GET,/api/v1/technician/jobs/{job_id}/customer-original/sketch,customer_original_sketch,AUTH,"Ảnh một trang của phác thảo khách gửi (giấy, bút, mực của đơn; có dấu AI)"
+technician.py,router,GET,/api/v1/technician/jobs/{job_id}/customer-original/photos/{input_id},customer_original_photo,AUTH,"Ảnh gốc của khách, đã xoay và cắt như khách chỉnh"
+technician.py,router,GET,/api/v1/technician/jobs/{job_id}/package,package,AUTH,"UC-32 Tải gói job: liên kết quỹ đạo có chữ ký + SHA-256, hồ sơ bút (BR-20). Ghi sự kiện DOWNLOADED"
+technician.py,router,PUT,/api/v1/technician/jobs/{job_id}/robot,choose_robot,AUTH,Chọn / đổi robot cho job (chỉ robot Manager đã giao cho tôi; job còn SCHEDULED)
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/prepare,prepare,AUTH,UC-33 Bắt đầu chuẩn bị robot (SCHEDULED → PREPARING; cần đã tải gói job và đã chọn robot)
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/calibration,calibration,AUTH,"FR-44 Ghi hiệu chuẩn mặt giấy + lực (checklist, zero lực, điểm dò P0-P2). Bản mới thay bản cũ và xoá kết quả mô phỏng"
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/calibration/saved,calibration_from_saved,AUTH,Hiệu chuẩn job bằng toạ độ đã lưu của loại giấy trong đơn trên robot của job (không đo lại)
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/simulation,simulation,AUTH,FR-45 Ghi kết quả mô phỏng do máy trạm báo (cần đã hiệu chuẩn). Không chạy được khi chưa đạt
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/start,start,AUTH,"UC-35 Bắt đầu viết (PREPARING → WRITING; cần hiệu chuẩn + mô phỏng đạt + hash khớp, MSG14)"
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/events,post_event,AUTH,UC-36 Máy trạm báo PROGRESS / PAUSE / RESUME / ESTOP / OVER_FORCE / STROKE_LOST / SENSOR_LOST / FORCE_SUMMARY
+technician.py,router,GET,/api/v1/technician/jobs/{job_id}/events,events,AUTH,Nhật ký sự kiện của job (cũ → mới)
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/finish,finish,AUTH,UC-39 Viết xong (WRITING → WRITTEN). Giấy đã xuất mà không dùng được trả về kho; `waste` = tờ hỏng (0033). Job chuẩn bị trước khi có xuất kho: trừ giấy như cũ
+technician.py,router,GET,/api/v1/technician/jobs/{job_id}/stock,job_stock,AUTH,"Vật tư của job: giấy cần (số bản × số trang), đã lấy, tồn kho; `issued` = đã đủ giấy để Chuẩn bị"
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/stock/issue,job_issue,AUTH,"Xuất kho cho job: giấy (cần + dự phòng) và, khi thay bút trên robot, 1 bút + 1 mực cùng màu (0033)"
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/stock/settle,job_stock_settle,AUTH,"Quyết toán giấy của job đã hỏng hoặc đã huỷ: ghi số tờ hỏng, phần còn lại trả về kho (một lần)"
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/incidents,incident,AUTH,"UC-37 Báo sự cố: job → FAILED, đơn về hàng đợi xếp lại; tuỳ chọn đưa robot vào bảo trì/hỏng"
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/photos/upload-url,photo_upload_url,AUTH,"UC-38 Xin liên kết tải ảnh sản phẩm lên kho (job phải WRITTEN). PUT file vào `upload_url`, rồi đăng ký ảnh"
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/photos,photo_register,AUTH,"UC-38 Đăng ký ảnh đã tải lên: server đọc lại file, kiểm tra loại/dung lượng/độ phân giải, ghi loại ảnh (toàn cảnh/cận cảnh) và QC"
+technician.py,router,GET,/api/v1/technician/jobs/{job_id}/photos,photo_list,AUTH,Ảnh sản phẩm của job kèm liên kết xem có chữ ký và kết quả QC
+technician.py,router,PATCH,/api/v1/technician/jobs/{job_id}/photos/{photo_id},photo_qc,AUTH,UC-38 Đánh dấu QC đạt / không đạt cho một ảnh (FAIL cần ghi chú)
+technician.py,router,DELETE,/api/v1/technician/jobs/{job_id}/photos/{photo_id},photo_remove,AUTH,Xoá một ảnh (xoá mềm) trước khi nộp ảnh
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/photos/submit,photo_submit,AUTH,"UC-38/39 Nộp ảnh: cần ≥ 2 ảnh (toàn cảnh + cận cảnh), mọi ảnh QC đạt (BR-21). Job → PHOTO_UPLOADED, đơn → AWAITING_ACCEPTANCE"
+technician.py,router,POST,/api/v1/technician/jobs/{job_id}/qc-fail,qc_fail,AUTH,"UC-38 Sản phẩm không đạt QC: job → REWRITE_REQUIRED, đơn về hàng đợi xếp lịch (không tính lượt viết lại miễn phí của khách)"
+verify.py,router,GET,/api/v1/verify/{code},verify,,U8 Xác thực sản phẩm bằng mã trên tờ giấy / thẻ chứng nhận (không cần đăng nhập)
+workshop.py,router,GET,/api/v1/workshop/orders,list_orders,AUTH,UC-23 Hàng đợi đơn (Staff: được giao + pool chưa ai nhận; Manager: toàn xưởng)
+workshop.py,router,GET,/api/v1/workshop/queue-counts,queue_counts,AUTH,UC-23 Số đơn trong pool và số đơn của tôi theo trạng thái
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id},get_order,AUTH,"Chi tiết đơn: nội dung khách gửi, ảnh (liên kết 10 phút), cảnh báo chất lượng"
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/claim,claim,AUTH,FR-12 Staff tự nhận đơn trong pool (nguyên tử: chỉ một người nhận được)
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/accept,accept,AUTH,UC-24 Tiếp nhận (SUBMITTED → ACCEPTED)
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/reject,reject,AUTH,UC-24 Từ chối kèm lý do (SUBMITTED → REJECTED)
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/request-info,request_info,AUTH,UC-24 Yêu cầu khách bổ sung (SUBMITTED → NEED_INFO)
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/sketches/generate,generate_sketch,AUTH,UC-25 Chạy AI tạo phác thảo (OT-1: phục dựng nét từ ảnh; OT-3: sinh nét từ font một nét)
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/sketches,create_manual_sketch,AUTH,UC-25 Lưu quỹ đạo đã chỉnh sửa / vẽ tay thành phiên bản mới
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/customer-sketch,customer_sketch,"AUTH,MANAGER,STAFF","Phác thảo khách gửi kèm đơn (vẽ trên giấy, bút, mực của đơn); null: đơn gửi không kèm phác thảo"
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/customer-sketch/preview,customer_sketch_preview,"AUTH,MANAGER,STAFF","Ảnh một trang của phác thảo khách gửi (màu mực, độ rộng nét, mặt giấy của đơn; có dấu AI)"
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/sketches,list_sketches,AUTH,Các phiên bản phác thảo
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/sketches/compare,compare_sketches,AUTH,"U2 So sánh hai phiên bản phác thảo: chỉ số, nét thêm / bỏ từng trang (ảnh chồng màu), vùng đổi nhãn"
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/sketch-backdrops,sketch_backdrops,AUTH,Ảnh nền cho trình sửa phác thảo: ảnh của khách đặt đúng chỗ engine OT-1 v2 đặt trên trang (ảnh n -> trang n)
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/sketches/{version},get_sketch,AUTH,Một phiên bản: quỹ đạo đầy đủ + liên kết ảnh xem trước từng trang
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/sketches/{version}/edit,edit_sketch_strokes,AUTH,"V2 H Sửa nét bằng Geometry Engine (cùng lệnh / giới hạn với khách) → phiên bản mới, nét ngoài vùng chọn giữ nguyên"
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/sketches/{version}/regions,list_regions,AUTH,"U4 Các vùng phục dựng của một phiên bản (OT-1): nhãn ORIGINAL / RESTORED / INFERRED, độ tin cậy"
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/sketches/{version}/regions/{region_id}/edit,edit_region,AUTH,"U4 Sửa đúng một vùng (vẽ lại / viết chữ / xoá) → phiên bản mới, các vùng khác giữ nguyên nét"
+workshop.py,router,PATCH,/api/v1/workshop/orders/{order_id}/sketches/{version},patch_sketch,AUTH,Sửa ghi chú cách làm / độ phức tạp đề xuất
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/sketches/{version}/finalize,finalize_sketch,AUTH,Chốt phiên bản này là bản gửi khách / dùng sản xuất
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/quotations,create_quotation,AUTH,"UC-26 Lập báo giá từ Pricing Engine (cần phác thảo đã chốt, BR-22)"
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/quotations,list_quotations,AUTH,Các phiên bản báo giá của đơn
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/material-suggestions,material_suggestions,AUTH,"Các tổ hợp giấy-bút-mực Staff còn có thể đề xuất (giữ lựa chọn của khách, đúng luật tương thích)"
+workshop.py,router,GET,/api/v1/workshop/quotations/{quotation_id},get_quotation,AUTH,Chi tiết báo giá
+workshop.py,router,PUT,/api/v1/workshop/quotations/{quotation_id}/adjustment,adjust,AUTH,FR-31 Điều chỉnh tổng giá: trong ±15% ghi lý do; vượt thì chờ Manager duyệt (BR-09)
+workshop.py,router,DELETE,/api/v1/workshop/quotations/{quotation_id}/adjustment,clear_adjustment,AUTH,Bỏ điều chỉnh giá
+workshop.py,router,POST,/api/v1/workshop/quotations/{quotation_id}/send,send,AUTH,"Gửi báo giá cho khách: tạo PDF, hiệu lực 7 ngày; đơn → AWAITING_PRIVACY (hoặc QUOTED nếu đã đồng ý chính sách)"
+workshop.py,router,POST,/api/v1/workshop/quotations/{quotation_id}/cancel,cancel,AUTH,Hủy báo giá chưa gửi
+workshop.py,router,GET,/api/v1/workshop/quotations/{quotation_id}/pdf,pdf,AUTH,FR-32 Liên kết tải PDF báo giá
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/payments,order_payments,"MANAGER,STAFF",Các giao dịch thanh toán của đơn
+workshop.py,router,POST,/api/v1/workshop/orders/{order_id}/pickup/confirm,confirm_pickup,"MANAGER,STAFF",FR-23 Bàn giao tại xưởng: đối chiếu mã đơn + số điện thoại người nhận → đơn COMPLETED (chỉ Staff của đơn)
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/product-photos,order_product_photos,"AUTH,MANAGER,STAFF",FR-49 Ảnh sản phẩm và kết quả QC của mọi job của đơn (chỉ đọc)
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/jobs,order_jobs,"MANAGER,STAFF",Các job sản xuất đã xếp cho đơn
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/certificate,certificate_card,"MANAGER,STAFF","U8 Thẻ chứng nhận (PDF khổ A6, có mã xác thực + QR tới trang xác thực công khai) để in kèm sản phẩm"
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/studio,order_studio,"MANAGER,STAFF","U5 Bản nháp studio đã tạo ra đơn: cờ cảnh báo (vd FORGERY_RISK), lịch sử sửa, hội thoại với trợ lý AI"
+workshop.py,router,GET,/api/v1/workshop/orders/{order_id}/assistant,order_assistant,"MANAGER,STAFF",V2 Trợ lý AI trên đơn: cờ cảnh báo (vd FORGERY_RISK) và hội thoại với khách (đơn không dùng trợ lý: rỗng)

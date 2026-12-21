@@ -172,6 +172,10 @@ class TechJobDetail {
   final String? ink;
   final String? note;
   final bool canStart;
+
+  /// Backend 2026-12-21: the current calibration came from a saved paper position that a REAL run already wrote on: the
+  /// pen-up dry run is offered as skipped when REAL is turned on (the operator still confirms).
+  final bool positionProven;
   final Calibration? calibration;
   final List<Incident> incidents;
 
@@ -195,6 +199,7 @@ class TechJobDetail {
     required this.quantity,
     required this.canStart,
     required this.incidents,
+    this.positionProven = false,
     this.eta,
     this.paper,
     this.pen,
@@ -219,6 +224,7 @@ class TechJobDetail {
         ink: j['ink_name'] as String?,
         note: j['approach_note'] as String?,
         canStart: j['can_start'] as bool? ?? false,
+        positionProven: j['position_proven'] as bool? ?? false,
         calibration: j['calibration'] == null ? null : Calibration.fromJson(j['calibration'] as Map<String, dynamic>),
         incidents: [
           for (final i in (j['incidents'] as List<dynamic>? ?? const [])) Incident.fromJson(i as Map<String, dynamic>),
@@ -661,63 +667,6 @@ class JobReference {
       approachNote: j['approach_note'] as String?,
     );
   }
-}
-
-/// One material of a job's stock sheet (`GET /technician/jobs/{id}/stock`, migration 0033).
-class StockLine {
-  final String kind; // PAPER | PEN | INK
-  final int itemId;
-  final String name, spec, unit;
-  final String? hex;
-  final int need, issued, stock;
-  const StockLine({
-    required this.kind,
-    required this.itemId,
-    required this.name,
-    this.spec = '',
-    required this.unit,
-    this.hex,
-    required this.need,
-    required this.issued,
-    required this.stock,
-  });
-
-  factory StockLine.fromJson(Map<String, dynamic> j) => StockLine(
-        kind: j['item_kind'] as String,
-        itemId: (j['item_id'] as num).toInt(),
-        name: j['name'] as String? ?? '',
-        spec: j['spec'] as String? ?? '',
-        unit: j['unit'] as String? ?? '',
-        hex: j['hex_code'] as String?,
-        need: (j['need'] as num?)?.toInt() ?? 0,
-        issued: (j['issued'] as num?)?.toInt() ?? 0,
-        stock: (j['stock'] as num?)?.toInt() ?? 0,
-      );
-}
-
-/// What a job has taken from the shelf. Prepare opens once [issued] (the paper it needs is taken).
-class JobStock {
-  final int pages;
-  final bool pagesAssumed, issued, canIssue;
-  final List<StockLine> lines;
-  const JobStock({this.pages = 1, this.pagesAssumed = true, required this.issued, required this.canIssue, this.lines = const []});
-
-  StockLine? line(String kind) {
-    for (final l in lines) {
-      if (l.kind == kind) return l;
-    }
-    return null;
-  }
-
-  StockLine? get paper => line('PAPER');
-
-  factory JobStock.fromJson(Map<String, dynamic> j) => JobStock(
-        pages: (j['pages'] as num?)?.toInt() ?? 1,
-        pagesAssumed: j['pages_assumed'] as bool? ?? true,
-        issued: j['issued'] as bool? ?? false,
-        canIssue: j['can_issue'] as bool? ?? false,
-        lines: [for (final l in j['lines'] as List<dynamic>? ?? const []) StockLine.fromJson(l as Map<String, dynamic>)],
-      );
 }
 
 // ─── What the customer sent ──────────────────────────────────────────

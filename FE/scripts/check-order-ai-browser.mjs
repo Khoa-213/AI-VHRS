@@ -14,6 +14,13 @@ import { spawn } from 'node:child_process'
 import { closeBrowserOnStop } from './close-browser-on-stop.mjs'
 import { aiPolicy } from './privacy-fixture.mjs'
 
+// Answering a request the page dropped while it navigated ("Invalid InterceptionId"), or one still pending when the browser
+// closed at the end ("CDP timeout: Fetch.*"), is not a failure of the screen, so it must not stop the check (CI 2026-12-07).
+const harmless = (e) => /Invalid InterceptionId|CDP timeout: Fetch\./.test(String(e?.message))
+process.on('unhandledRejection', (e) => { if (!harmless(e)) throw e })
+// An async WebSocket listener that rejects reaches Node as an uncaught exception, not as an unhandled rejection.
+process.on('uncaughtException', (e) => { if (harmless(e)) return; console.error(e); process.exit(1) })
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const edge = process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 assert.ok(existsSync(edge), 'Set TECH_BROWSER_PATH to an installed Chromium/Edge executable')
@@ -191,7 +198,7 @@ try {
   browser = spawn(edge, ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
   closeBrowserOnStop(browser)
   let debugPort
-  for (let n = 0; n < 300; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
+  for (let n = 0; n < 600; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort, 'Browser did not expose a debugging port')
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   ws = new WebSocket(targets.find((v) => v.type === 'page').webSocketDebuggerUrl)

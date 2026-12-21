@@ -10,22 +10,27 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+import logging
+
 from app.core.errors import AppError
 import unicodedata
 
 from app.domain import text_layout
 from app.models.order import OrderType
-from app.services.stroke_ai import outline_font, path_order, recovery, recovery_v2, style_source, styled_text, text_to_stroke
+from app.services.stroke_ai import (outline_font, path_order, recovery, recovery_v2, reference, style_source, styled_text,
+                                    text_to_stroke)
 from app.services.stroke_ai import regions as regions_mod
+from app.services.stroke_ai import ai_guide
 from app.services.stroke_ai.trajectory import Metrics, Page, compute_metrics
+
+logger = logging.getLogger(__name__)
 
 ENGINE_VERSION = "1"
 OT1_ENGINES = ("v1", "v2")             # Admin setting `ot1_recovery_engine` (OT-1 v2, R4); product default "v2" (owner, 2026-11-22)
-# similarity thresholds of the K_cx suggestion per similarity measure: below the first -> COMPLEX, from the second -> may be
-# SIMPLE (v1 pixel IoU: assumption, U3). None = the similarity is NOT used: the v2 similarity (paths vs cleaned ink) is
-# 96-99 % on every benchmark image and follows the true quality only weakly (r = 0.30, R4 report), so it cannot tell easy
-# from hard pages. Owner's decision 2026-11-22 (option b): with v2 the suggestion rests on pen lifts per character and the
-# pen type only; the engine record says so (`complexity_basis`) and the Staff judge the page themselves.
+# Similarity as a FLOOR of the K_cx suggestion, per similarity measure: below the first -> COMPLEX, below the second -> at
+# least MEDIUM ("the original needs much correction", FR-29; v1 pixel IoU: assumption, U3). None = the similarity is NOT used:
+# the v2 similarity (paths vs cleaned ink) is 96-99 % on every benchmark image and follows the true quality only weakly
+# (r = 0.30, R4 report), so it cannot tell easy from hard pages (owner's decision 2026-11-22, option b).
 SIMILARITY_THRESHOLDS: dict[str, tuple[float, float] | None] = {"ink-iou-v1": (70.0, 85.0), "ink-f1-v2": None}
 MAX_AI_PAGES = 5                       # OT-1 images per generation run (keeps the request within NFR-01 limits)
 EXPENSIVE_PENS = {"FOUNTAIN", "BRUSH"}  # SRS 3.2: fountain / brush pens are "complex" (FR-29)
@@ -59,31 +64,61 @@ class ImageSource:
     data: bytes
     rotation_deg: int = 0
     crop_box: dict[str, Any] | None = None
+    guide: Any = None                  # ai_guide.Guide: what the AI said about this photo (with the customer's consent)
+    ai_state: str = "NONE"             # `ai_guide.ai_state` of the photo: why there is, or is not, a guide
 
 
-def suggest_complexity(*, order_type: OrderType, pen_category: str | None, metrics: Metrics, chars: int,
-                       has_canvas: bool, similarity: float | None, font_size_mm: float | None,
-                       similarity_method: str = "ink-iou-v1") -> str:
-    """K_cx suggestion (FR-29): the SRS defines the levels in words, these thresholds are ASSUMPTIONS
-    that Staff confirm and the Manager can calibrate once real orders exist."""
-    if has_canvas or (pen_category in EXPENSIVE_PENS):
-        return "COMPLEX"
-    lifts_per_char = metrics.pen_lift_count / max(chars, 1)
-    if order_type == OrderType.OT3_TEMPLATE:
-        return "MEDIUM" if (font_size_mm or 8.0) < 6.0 or lifts_per_char > 2.5 else "SIMPLE"
+DEFAULT_K_LEVELS = {"SIMPLE": 1.0, "MEDIUM": 1.3, "COMPLEX": 1.6}   # FR-29; callers pass the active price list's values
+_LEVELS = ("SIMPLE", "MEDIUM", "COMPLEX")
+
+
+def judge_complexity(*, order_type: OrderType, pen_category: str | None, metrics: Metrics, chars: int,
+                     has_canvas: bool, similarity: float | None, font_size_mm: float | None = None,
+                     similarity_method: str = "ink-iou-v1",
+                     k_levels: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
+    """K_cx suggestion (FR-29) as a MEASURED ratio (owner, 2026-12-19; stroke_ai/reference.py):
+
+        ratio = estimated writing time of one copy / (N x t_KTC)
+
+    i.e. how many times longer the order takes than N standard characters, and the level is the one whose K is nearest to
+    it. Letter size, font, diacritics and pen lifts are all inside the time, so there is no separate threshold for them
+    (`font_size_mm` is kept for the callers; it no longer decides anything). The rules that are not about time stay as
+    FLOORS: decoration (canvas) and fountain / brush pens are COMPLEX (FR-29's wording), with the v1 similarity an original
+    that needs much correction is at least MEDIUM, and a learned style (OT-2) is at least MEDIUM as before (there is no
+    template to compare it with). Without a character count the ratio cannot be formed: MEDIUM.
+    The Staff confirm the level; the record says how it was reached."""
+    k = {lv: float((k_levels or DEFAULT_K_LEVELS)[lv]) for lv in _LEVELS}
+    t_ktc = reference.t_ktc_sec()
+    record: dict[str, Any] = {"basis": "time-ratio", "writing_sec": metrics.estimated_writing_sec, "chars": chars,
+                              "t_ktc_sec": t_ktc, "k_levels": k}
+    if chars > 0 and metrics.estimated_writing_sec > 0:
+        ratio = metrics.estimated_writing_sec / (chars * t_ktc)
+        level = min(_LEVELS, key=lambda lv: (abs(k[lv] - ratio), _LEVELS.index(lv)))
+        record["ratio"] = round(ratio, 2)
+    else:
+        level, record["basis"] = "MEDIUM", "no-character-count"
+    record["by_ratio"] = level
+    floor, reason = "SIMPLE", None
     limits = SIMILARITY_THRESHOLDS[similarity_method]
-    if limits is None:                                    # v2: similarity not used (see SIMILARITY_THRESHOLDS)
-        if lifts_per_char > 4.0:
-            return "COMPLEX"
-        return "SIMPLE" if lifts_per_char <= 1.5 else "MEDIUM"
-    complex_below, simple_from = limits
-    if (similarity is not None and similarity < complex_below) or lifts_per_char > 4.0:
-        return "COMPLEX"
-    return "SIMPLE" if lifts_per_char <= 1.5 and (similarity or 0.0) >= simple_from else "MEDIUM"
+    if has_canvas:
+        floor, reason = "COMPLEX", "canvas"
+    elif pen_category in EXPENSIVE_PENS:
+        floor, reason = "COMPLEX", "pen"
+    elif limits is not None and similarity is not None and similarity < limits[1]:
+        floor, reason = ("COMPLEX" if similarity < limits[0] else "MEDIUM"), "similarity"
+    elif order_type == OrderType.OT2_LEARNED_STYLE:
+        floor, reason = "MEDIUM", "learned-style"
+    if _LEVELS.index(floor) > _LEVELS.index(level):
+        level, record["floor"] = floor, reason
+    return level, record
+
+
+def suggest_complexity(**kwargs: Any) -> str:
+    return judge_complexity(**kwargs)[0]
 
 
 def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: float, pen_category: str | None,
-                 chars: int, recovery_engine: str = "v1") -> Generated:
+                 chars: int, recovery_engine: str = "v1", k_levels: dict[str, Any] | None = None) -> Generated:
     """`recovery_engine` "v1" = recovery.py (unchanged); "v2" = recovery_v2.py (docs/OT1_RECOVERY_V2_PLAN.md): sheet found and
     straightened, ruling / creases / edge shadow removed, tolerant-F1 similarity, `noise_removed` per page in the engine
     record. Any other value is treated as "v1"."""
@@ -94,11 +129,12 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
                        f"Phục dựng tự động tối đa {MAX_AI_PAGES} ảnh mỗi lần; hãy tải phác thảo thủ công.")
     v2 = recovery_engine == "v2"
     pages, stats, regions, geos = [], [], [], []
+    guided: list[dict[str, Any] | None] = []
     for page_no, src in enumerate(images, start=1):
         if v2:
-            page, st, g = recovery_v2.recover_page(src.data, paper_size=paper_size, rotation_deg=src.rotation_deg,
-                                                   crop_box=src.crop_box)
+            page, st, g, ai = _recover_guided(src, paper_size)
             geos.append(g)
+            guided.append(ai)
         else:
             page, st = recovery.recover_page(src.data, paper_size=paper_size, rotation_deg=src.rotation_deg,
                                              crop_box=src.crop_box)
@@ -116,19 +152,98 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
               "similarity_method": method,
               "pages": [{"similarity": s.similarity, "mm_per_px": s.mm_per_px, "stroke_width_mm": s.stroke_width_mm,
                          "deskew_deg": s.deskew_deg} for s in stats]}
-    if v2:
-        engine["complexity_basis"] = "pen-lifts-and-pen-type"     # similarity not used for K_cx (owner, 2026-11-22)
     for info, g in zip(engine["pages"], geos):            # v2 only: what was found / removed on each photo
-        info.update({"paper": g["paper"], "placement": g["placement"], "noise_removed": g["noise_removed"]})
-    complexity = suggest_complexity(order_type=OrderType.OT1_COPY_RESTORE, pen_category=pen_category, metrics=metrics,
-                                    chars=chars, has_canvas=False, similarity=similarity, font_size_mm=None,
-                                    similarity_method=method)
+        info.update({"paper": g["paper"], "placement": g["placement"], "noise_removed": g["noise_removed"],
+                     "tone": g.get("tone")})                # 2026-12-09: coloured paper, ink told by the pen's colour
+        # where the photo's frame lies on the sheet: enough to lay the same strokes on a sheet of another size without
+        # recovering them again (`sketch_geometry.refit`, owner 2026-12-21)
+        info["frame"] = {"size_px": [float(g["size"][0]), float(g["size"][1])],
+                         "offset_mm": [float(g["offset_mm"][0]), float(g["offset_mm"][1])], "margin_mm": 10.0}
+    for info, src, ai in zip(engine["pages"], images, guided):
+        info["restored"] = ai_guide.restored(src.ai_state, ai)      # 2026-12-20: by the system alone, or with the AI
+    for info, ai in zip(engine["pages"], guided):         # 2026-12-19: what the AI said, what was tried, what is missing
+        if ai is not None:
+            info["ai"] = ai
+            if ai["words_missing"] and ai["tried"][ai["chosen"]]["coverage"] < ai_guide.GOOD:
+                warnings.append("AI_WORDS_MISSING")
+    warnings = sorted(set(warnings))
+    complexity, engine["complexity"] = judge_complexity(
+        order_type=OrderType.OT1_COPY_RESTORE, pen_category=pen_category, metrics=metrics, chars=chars, has_canvas=False,
+        similarity=similarity, similarity_method=method, k_levels=k_levels)
+    engine["complexity_basis"] = engine["complexity"]["basis"]    # v2: the similarity is not used (owner, 2026-11-22)
     if any(r.label != "ORIGINAL" for r in regions):
         warnings.append("UNCERTAIN_REGIONS")                 # U4: Staff should review the RESTORED regions
     engine["regions"] = {"method": "word-local-ink-f1-v2" if v2 else "word-local-ink-iou-v1",
                          "uncertain_below": regions_mod.UNCERTAIN_BELOW}
     engine["path_order"] = order_summary
     return Generated(pages, engine, metrics, similarity, complexity, warnings, regions)
+
+
+def _recover_guided(src: ImageSource, paper_size: str):
+    """One photo through recovery v2. With a Guide (`ai_guide.py`): the recovery as measured first; when the AI's reading
+    finds words without ink (or sitting badly on their ink), the settings its analysis suggests are tried and the result covering the reading best is kept.
+    Returns (page, stats, geometry, the page's `ai` record or None)."""
+    def run(options):
+        return recovery_v2.recover_page(src.data, paper_size=paper_size, rotation_deg=src.rotation_deg,
+                                        crop_box=src.crop_box, options=options,
+                                        ink_hint=src.guide.ink if options is not None and options.ink == "ai" else None)
+    best = run(None)
+    guide = src.guide
+    if guide is None:
+        return (*best, None)
+    try:
+        return _guided(run, best, guide)
+    except Exception:                                       # noqa: BLE001
+        # the AI's answer is help, never a condition (owner 2026-12-20): whatever goes wrong with it (a broken
+        # picture, an answer in a shape nobody foresaw, a fault in the guided steps), the system's own recovery stands
+        logger.exception("OT-1 guided recovery failed; the system's own recovery is kept")
+        return (*best, None)
+
+
+def _guided(run, best, guide):
+    cov = ai_guide.score(best[1].regions, guide.transcript, ai_guide.pieces(best[0]))
+    tried = [(recovery_v2.DEFAULT, cov)]
+    chosen = 0
+    # why the AI's picture was not followed, kept on the order (owner 2026-12-21: on the server the picture was there and
+    # the drawing was the system's own, with nothing saying why; the same photo and picture were followed on a laptop)
+    unused: dict[str, Any] | None = None
+    if cov is not None or guide.ink:
+        for options in ai_guide.plan(guide, tone_used=best[2].get("tone") is not None):
+            if cov is None and options.ink != "ai":         # nothing to score against: only the AI's picture is tried
+                continue
+            if cov is not None and tried[chosen][1].good and not ai_guide.always(options):
+                continue
+            try:
+                res = run(options)
+            except AppError as exc:
+                tried.append((options, None))           # this setting finds nothing: not a result
+                if options.ink == "ai":
+                    unused = {"status": "REFUSED", "detail": exc.code}
+                continue
+            except Exception as exc:                    # noqa: BLE001  one setting that breaks is not a result either
+                logger.exception("OT-1 guided recovery: the setting %s failed", options.summary())
+                tried.append((options, None))
+                if options.ink == "ai":
+                    unused = {"status": "ERROR", "detail": f"{type(exc).__name__}: {exc}"[:300]}
+                continue
+            if options.ink == "ai" and (res[2].get("ink_map") or {}).get("status") != "USED":
+                tried.append((options, None))           # the map was not usable: the same recovery as without it
+                unused = {k: v for k, v in (res[2].get("ink_map") or {"status": "NO_RECORD"}).items()
+                          if isinstance(v, (str, int, float, bool)) or v is None}
+                continue
+            c = ai_guide.score(res[1].regions, guide.transcript, ai_guide.pieces(res[0]))
+            tried.append((options, c))
+            if options.ink == "ai" and (res[2].get("ink_map") or {}).get("mode") == "follow":
+                # the AI's picture is the master (owner 2026-12-19): strokes traced from it are the result, whatever
+                # the score of the recovery's own reading; nothing else is tried after it
+                best, chosen = res, len(tried) - 1
+                break
+            if ai_guide.better(c, tried[chosen][1], preferred=ai_guide.rank(options) > ai_guide.rank(tried[chosen][0])):
+                best, chosen = res, len(tried) - 1
+    rec = ai_guide.record(guide, tried, chosen)
+    if guide.ink:
+        rec["ink_map"] = best[2].get("ink_map") or {"status": "NOT_USED", **({"why": unused} if unused else {})}
+    return (*best, rec)
 
 
 def _order_ot1(pages: list[Page], regions: list) -> dict[str, Any]:
@@ -154,7 +269,7 @@ def generate_ot3(text: str | None, canvas: dict | None, *, font_uri: str | None,
                  alignment: str | None, paper_size: str, seed: int | None, v_max_mm_s: float, pen_category: str | None,
                  chars: int, font_loader: Callable[[str], bytes | None] | None = None,
                  layout: dict[str, Any] | None = None, style: dict[str, Any] | None = None,
-                 grid: text_layout.PaperGrid | None = None) -> Generated:
+                 grid: text_layout.PaperGrid | None = None, k_levels: dict[str, Any] | None = None) -> Generated:
     """`style` (OT-2, Phase O3): {"id", "sha256", "glyph_set"} of the writer's approved style; it replaces the template font
     (`font_uri` is then ignored and the complexity is judged as OT-2).
     `layout` (domain/text_layout.py) carries sizes and styles of parts of the text and the placement on the page (margins,
@@ -250,7 +365,8 @@ def generate_ot3(text: str | None, canvas: dict | None, *, font_uri: str | None,
     if kind == "outline-centerline-compose" and text:
         engine["stroke_order"] = "reconstructed"          # a person would not write the letters in this order
     judged = compute_metrics(plain_pages, v_max_mm_s) if plain_pages is not None and plain_pages is not pages else metrics
-    complexity = suggest_complexity(order_type=OrderType.OT2_LEARNED_STYLE if style is not None else OrderType.OT3_TEMPLATE,
-                                    pen_category=pen_category, metrics=judged,
-                                    chars=chars, has_canvas=bool(canvas_strokes), similarity=None, font_size_mm=size)
+    complexity, engine["complexity"] = judge_complexity(
+        order_type=OrderType.OT2_LEARNED_STYLE if style is not None else OrderType.OT3_TEMPLATE, pen_category=pen_category,
+        metrics=judged, chars=chars, has_canvas=bool(canvas_strokes), similarity=None, font_size_mm=size, k_levels=k_levels)
+    engine["complexity_basis"] = engine["complexity"]["basis"]
     return Generated(pages, engine, metrics, None, complexity)

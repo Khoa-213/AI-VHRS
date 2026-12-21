@@ -181,25 +181,27 @@ class _AlertListState extends ConsumerState<AlertList> {
                         child: TechButton(t('rb.ack'), small: true, style: CustomButtonStyle.outline, onPressed: _busy == a.id ? null : () => _act(a, resolve: false)),
                       ),
                     if (a.level >= 4)
-                      Text(t('rb.redManagerOnly'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary))
-                    else
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _note(a.id),
-                              onChanged: (_) => setState(() {}),
-                              decoration: InputDecoration(hintText: t('rb.resolveNote'), isDense: true),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          TechButton(
-                            t('rb.resolve'),
-                            small: true,
-                            onPressed: _busy == a.id || _note(a.id).text.trim().length < 3 ? null : () => _act(a, resolve: true),
-                          ),
-                        ],
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(t('rb.redSelfClose'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
                       ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _note(a.id),
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(hintText: t('rb.resolveNote'), isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TechButton(
+                          t('rb.resolve'),
+                          small: true,
+                          onPressed: _busy == a.id || _note(a.id).text.trim().length < 3 ? null : () => _act(a, resolve: true),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),

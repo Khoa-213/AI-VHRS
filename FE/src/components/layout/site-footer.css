@@ -27,7 +27,7 @@
 @media(prefers-reduced-motion:reduce){.sf a,.sf-langs button{transition:none}}
 
 /* Payment: three tiles to a row, like a marketplace footer */
-.sf-pay-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,62px);gap:8px}
+.sf-pay-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,62px);gap:8px}
 .sf-pay-grid li{display:flex}
 .sf .sf-pay-grid .pl-tile{width:62px;height:38px;border-radius:4px;background:#fff;box-shadow:0 0 0 1px color-mix(in srgb,var(--t1) 10%,transparent),0 1px 3px color-mix(in srgb,var(--t1) 12%,transparent)}
 .sf .sf-pay-grid .pl-tile img{max-width:78%;max-height:68%}

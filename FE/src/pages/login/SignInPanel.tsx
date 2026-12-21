@@ -98,7 +98,7 @@ export default function SignInPanel({ onSuccess: finish, onClose, initialMode = 
           {busy && <p className="entry-login-notice" role="status">{t('login.waking')}</p>}
           {GOOGLE_CLIENT_ID && <>
             <div className="entry-login-divider">{t('login.or')}</div>
-            <GoogleButton disabled={busy} onToken={(token) => void google(token)} onError={() => setError(t('auth.err.googleDown'))} />
+            <GoogleButton disabled={busy} onToken={(token) => void google(token)} onError={() => setError(t('auth.err.googleDown'))} onNoReply={() => setError(t('auth.err.googleNoReply'))} />
           </>}
           <button type="button" className="entry-login-link" disabled={busy} onClick={() => { setReset(true); setError(''); setNotice(''); setVisible(false) }}>{t('login.forgot')}</button>
           <p className="entry-login-register">{t('login.noAccount')}{' '}<button type="button" className="entry-register-switch" disabled={busy} onClick={() => { setRegister(true); setVisible(false); setError(''); setNotice('') }}>{t('login.createAccount')}</button></p>

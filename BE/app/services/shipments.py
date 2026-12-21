@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Mapping
 
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -24,7 +25,7 @@ from app.integrations import carrier as cx
 from app.integrations.carrier import SIGNATURE_HEADER
 from app.integrations.payment_gateway import InvalidSignature, MalformedCallback
 from app.integrations.storage import ObjectStorage
-from app.models.account import Account
+from app.models.account import Account, AuditLog
 from app.models.ops import Carrier, PaymentType, Shipment, ShipmentStatus
 from app.models.order import DeliveryMethod, Order, OrderStatus
 from app.repositories.catalog import CatalogRepository
@@ -68,6 +69,37 @@ class ShipmentService:
         if order is None:
             raise AppError(404, "ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.")
         return list(reversed(self.shipments.for_order(order.id)))
+
+    def tracking(self, order_id: int) -> tuple[Order, list[dict[str, Any]]]:
+        """The customer's view of the journey (2026-12-08): each move of the order (the status history the database keeps)
+        and each waybill report (created, the carrier's callbacks, cancelled), newest first. No actor, no internal reason:
+        only the carrier's reason of a failed or returned parcel."""
+        assert self.actor is not None
+        order = self.orders.get_owned(order_id, self.actor.id)
+        if order is None:
+            raise AppError(404, "ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.")
+        events: list[dict[str, Any]] = [
+            {"at": at, "kind": "ORDER", "status": to}
+            for to, at in self.session.execute(text(
+                "select to_status, created_at from status_histories where order_id = :o and state_type = 'ORDER' "
+                "and to_status <> 'DRAFT'"), {"o": order.id})]
+        ships = {s.id: s for s in self.shipments.for_order(order.id)}
+        for s in ships.values():
+            events.append({"at": s.created_at, "kind": "SHIPMENT", "status": ShipmentStatus.CREATED.value,
+                           "waybill_code": s.waybill_code, "carrier": s.carrier.value})
+        if ships:
+            rows = self.session.execute(select(AuditLog.entity_id, AuditLog.action, AuditLog.new_value, AuditLog.created_at)
+                                        .where(AuditLog.entity_type == "shipment", AuditLog.entity_id.in_(ships),
+                                               AuditLog.action.in_(("SHIPMENT_STATUS", "SHIPMENT_CANCEL"))))
+            for sid, action, new, at in rows:
+                status = ShipmentStatus.CANCELLED.value if action == "SHIPMENT_CANCEL" else str((new or {}).get("status") or "")
+                if not status:
+                    continue
+                reason = (new or {}).get("reason") if status in (ShipmentStatus.FAILED.value, ShipmentStatus.RETURNED.value) else None
+                events.append({"at": at, "kind": "SHIPMENT", "status": status, "waybill_code": ships[sid].waybill_code,
+                               "carrier": ships[sid].carrier.value, "reason": reason})
+        events.sort(key=lambda e: e["at"], reverse=True)
+        return order, events
 
     def for_staff(self, order_id: int) -> list[Shipment]:
         assert self.actor is not None

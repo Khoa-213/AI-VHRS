@@ -1,5 +1,5 @@
 import type { Role, User } from '../types'
-import { api, requirePasswordChange, setTokens } from './api'
+import { api, getTokens, requirePasswordChange, setTokens } from './api'
 
 /** Account as the backend returns it (`AccountOut`). */
 export interface Account {
@@ -73,12 +73,15 @@ export const apiRegister = (body: { email: string; password: string; full_name: 
 
 /** `POST /auth/logout`: revokes this session. Local tokens are cleared even if the call fails. */
 export async function apiLogout() {
-  try {
-    await api('/auth/logout', { method: 'POST' })
-  } catch {
-    // Offline or already revoked.
-  }
+  // The tokens go at once: a sign-in made before a slow logout answers (a server waking up) must not lose its new tokens.
+  const access = getTokens()?.access
   setTokens(null)
+  if (!access) return
+  try {
+    await api('/auth/logout', { method: 'POST', token: access })
+  } catch {
+    // Offline, expired or already revoked.
+  }
 }
 
 /** `GET /me` */

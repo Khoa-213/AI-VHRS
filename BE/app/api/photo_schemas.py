@@ -66,6 +66,19 @@ class ProductPhotosOut(BaseModel):
     can_accept: bool
     can_request_rewrite: bool = Field(description="False khi đã dùng lượt viết lại miễn phí (BR-13).")
     free_rewrite_used: bool
+    showcase_consent: bool | None = Field(default=None, description="Cho đưa ảnh sản phẩm lên trang chủ: null = chưa trả lời")
+    showcase_consent_at: datetime | None = None
+
+
+class ShowcaseConsentIn(BaseModel):
+    allow: bool = Field(description="true = xưởng được đưa ảnh sản phẩm này lên trang chủ; false = không (ẩn ngay các bài đã đăng)")
+
+
+class ShowcaseConsentOut(BaseModel):
+    order_id: int
+    showcase_consent: bool | None
+    showcase_consent_at: datetime | None
+    hidden_post_ids: list[int] = Field(description="Bài trang chủ vừa bị ẩn vì khách rút đồng ý")
 
 
 class RewriteIn(BaseModel):

@@ -10,29 +10,39 @@ Reviews
 * The public list shows the shown reviews newest first with the customer's name shortened ("Nguyễn V. A."), never an e-mail.
 
 Showcase
-* Staff and Manager post sample products for the home page: an image they upload themselves (never a customer's product photo:
-  there is no customer consent for that), a title, a description, the order type, visible or not, a sort order.
-* The public list shows the visible posts by `sort_order`, newest first; who posted it is not shown.
+* Staff and Manager post sample products for the home page: an image they upload themselves, a title, a description, the
+  order type, visible or not, a sort order.
+* Or (migration 0044, owner request 2026-12-07) a QC-passed photo of the written product of an accepted order, picked from
+  `candidates`, but only while that order's customer allows it (`orders.showcase_consent`, set on the acceptance page). The
+  post keeps its own copy of the picture (re-encoded WebP, EXIF gone) under `showcase/order-<id>/`, so the customer-photo
+  purge (BR-23) does not empty it. The customer taking the consent back hides every post of that order; such a post cannot be
+  shown again until the customer says yes, and the public list never shows one even if a flag were left on.
+* The public list shows the visible posts by `sort_order`, newest first; who posted it and which order it came from are not
+  shown.
 
 Photos are private in storage: every list hands out signed links (PUBLIC_URL_TTL), signed in one request when the storage can.
 """
 from __future__ import annotations  # a method named `list` would otherwise shadow the builtin in later annotations
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.integrations.storage import ObjectStorage, UploadTarget
 from app.models.account import Account
+from app.models.ops import JobStatus, ProductionJob, ProductPhoto, QcResult
 from app.models.order import Order, OrderStatus, OrderType
 from app.models.review import Review, ReviewPhoto, ShowcasePost
 from app.repositories.orders import OrderRepository
-from app.services import audit, notifications
+from app.services import audit, catalog_media, notifications
 from app.services.handwriting_image import sniff_mime
+
+log = logging.getLogger(__name__)
 
 EDIT_DAYS = 30
 MAX_COMMENT = 2000
@@ -42,6 +52,11 @@ MAX_SHOWCASE_BYTES = 10 * 1024 * 1024
 IMAGE_MIMES = {"image/jpeg": "jpg", "image/png": "png"}
 PUBLIC_URL_TTL = 3600
 PUBLIC_PAGE_MAX = 50
+SHOWCASE_MAX_SIDE = 1600
+SHOWCASE_SOURCE_MAX_BYTES = 50 * 1024 * 1024        # a product photo the system already holds (Technician limit is a setting)
+# The customer has accepted the product (FR-28) and the order is still going: its photos may go on the home page.
+SHOWCASE_ORDER_STATES = (OrderStatus.AWAITING_FINAL_PAYMENT, OrderStatus.READY_TO_DELIVER, OrderStatus.DELIVERING,
+                         OrderStatus.COMPLETED)
 
 
 def _now() -> datetime:
@@ -331,6 +346,8 @@ class ShowcaseService:
         if "description" in data:
             row.description = (data["description"] or "").strip() or None
             changed["description"] = True
+        if data.get("is_visible") and row.order_id is not None and not row.is_visible:
+            self._consented(row.order_id)
         for key in ("order_type", "is_visible", "sort_order"):
             if key in data:
                 setattr(row, key, data[key])
@@ -343,32 +360,190 @@ class ShowcaseService:
                      entity_id=row.id, new=changed, ip=self.ip)
         return row
 
+    # ---------------------------------------------------------------- from a real order (migration 0044)
+    def _consented(self, order_id: int, *, lock: bool = False) -> Order:
+        """`lock`: hold the order row like the customer's answer does, so a post cannot slip in after a "no". Without the
+        lock a race could leave a visible post of an order that just said no; the public list filters it out anyway."""
+        q = select(Order).where(Order.id == order_id).execution_options(populate_existing=True)
+        order = self.session.scalar(q.with_for_update() if lock else q)
+        if order is None or order.showcase_consent is not True:
+            raise AppError(409, "SHOWCASE_CONSENT_REQUIRED", "Khách chưa đồng ý cho đưa ảnh sản phẩm của đơn này lên trang chủ.",
+                           {"order_id": order_id})
+        return order
+
+    def candidates(self, *, limit: int, before_id: int | None) -> tuple[list[dict[str, Any]], int | None]:
+        """QC-passed photos of accepted orders whose customer allows the home page, newest photo first."""
+        q = (select(ProductPhoto, Order)
+             .join(Order, Order.id == ProductPhoto.order_id)
+             .join(ProductionJob, ProductionJob.id == ProductPhoto.job_id)
+             .where(ProductPhoto.deleted_at.is_(None), ProductPhoto.qc_result == QcResult.PASS,
+                    ProductionJob.status == JobStatus.DONE, Order.showcase_consent.is_(True),
+                    Order.order_status.in_(SHOWCASE_ORDER_STATES)))
+        if before_id is not None:
+            q = q.where(ProductPhoto.id < before_id)
+        rows = list(self.session.execute(q.order_by(ProductPhoto.id.desc()).limit(limit + 1)))
+        more = len(rows) > limit
+        rows = rows[:limit]
+        posted: dict[int, list[int]] = {}
+        if rows:
+            for post_id, photo_id in self.session.execute(
+                    select(ShowcasePost.id, ShowcasePost.source_photo_id)
+                    .where(ShowcasePost.source_photo_id.in_([p.id for p, _ in rows])).order_by(ShowcasePost.id)):
+                posted.setdefault(photo_id, []).append(post_id)
+        urls = sign_all(self.storage, [p.url for p, _ in rows])
+        items = [{"photo_id": p.id, "order_id": o.id, "order_code": o.code, "order_type": o.order_type, "kind": p.kind,
+                  "url": urls.get(p.url), "taken_at": p.created_at, "consent_at": o.showcase_consent_at,
+                  "post_ids": posted.get(p.id, [])} for p, o in rows]
+        return items, (rows[-1][0].id if more and rows else None)
+
+    def create_from_photo(self, data: dict[str, Any]) -> ShowcasePost:
+        photo = self.session.get(ProductPhoto, data["photo_id"])
+        if photo is None or photo.deleted_at is not None:
+            raise AppError(404, "PHOTO_NOT_FOUND", "Không tìm thấy ảnh sản phẩm.")
+        order = self._consented(photo.order_id, lock=True)       # the same row lock as the customer's answer
+        job = self.session.get(ProductionJob, photo.job_id)
+        if (photo.qc_result != QcResult.PASS or job is None or job.status != JobStatus.DONE
+                or order.order_status not in SHOWCASE_ORDER_STATES):
+            raise AppError(409, "PHOTO_NOT_SHOWABLE", "Chỉ đăng được ảnh QC đạt của đơn khách đã nghiệm thu.",
+                           {"order_status": order.order_status.value})
+        title = data["title"].strip()
+        if not title:
+            raise AppError(422, "VALIDATION_ERROR", "Tiêu đề không được để trống.")
+        storage = _storage(self.storage)
+        raw = storage.read(photo.url)
+        if raw is None:
+            raise AppError(409, "PHOTO_FILE_GONE", "File ảnh sản phẩm không còn trong kho lưu trữ.")
+        stored, _, _ = catalog_media.normalise(raw, max_side=SHOWCASE_MAX_SIDE, max_bytes=SHOWCASE_SOURCE_MAX_BYTES)
+        path = f"{self.PREFIX}order-{order.id}/{uuid.uuid4().hex}.webp"
+        storage.write(path, stored, catalog_media.CONTENT_TYPE)
+        row = ShowcasePost(image_url=path, title=title, description=(data.get("description") or "").strip() or None,
+                           order_type=data.get("order_type") or order.order_type, posted_by=self.actor.id,
+                           is_visible=data.get("is_visible", True), sort_order=data.get("sort_order", 0),
+                           order_id=order.id, source_photo_id=photo.id)
+        self.session.add(row)
+        try:
+            self.session.flush()
+        except Exception:
+            storage.delete(path)
+            raise
+        audit.record(self.session, actor_id=self.actor.id, action="SHOWCASE_CREATE", entity_type="showcase_post",
+                     entity_id=row.id, new={"title": row.title, "is_visible": row.is_visible, "order_id": order.id,
+                                            "photo_id": photo.id}, ip=self.ip)
+        self.draw_sketch(row, order)
+        return row
+
+    def draw_sketch(self, row: ShowcasePost, order: Order | None = None) -> bool:
+        """Draws and keeps the picture of what the customer sent (page 1 of the order's working sketch, in its paper, pen and
+        ink, with the AI mark but without the order code). False when there is nothing to draw or it fails: the home page
+        then hangs the QC photo, so a post is never refused for it."""
+        path = sketch_path(row)
+        if path is None or self.storage is None:
+            return False
+        order = order or self.session.get(Order, row.order_id)
+        if order is None:
+            return False
+        from app.services.sketch_work import SketchWorkService
+        try:
+            work = SketchWorkService(self.session, self.actor, self.storage)
+            sent = work.sent_sketch(order)
+            if sent is not None:
+                picture = work.render(order, sent[1], 1, mark_code=False)
+            else:
+                picture = self._typed_picture(order)
+                if picture is None:
+                    log.info("showcase post %s: order %s has no sketch and no typed words, the photo hangs", row.id, order.id)
+                    return False
+            self.storage.write(path, picture, "image/jpeg")
+            return True
+        except Exception:   # noqa: BLE001 (a missing or unreadable sketch must not stop the post)
+            log.warning("showcase post %s: could not draw what the customer sent (order %s)", row.id, order.id, exc_info=True)
+            return False
+
+    def _typed_picture(self, order: Order) -> bytes | None:
+        """An order sent without a sketch of its own: what the customer sees under "what you sent" is the first page of
+        their words in the chosen template, on the order's paper with its pen and ink (the catalog's styled preview, the
+        same strokes the robot writes, no margin frame). JPEG; None when the order has no typed words in a template."""
+        from io import BytesIO
+
+        from PIL import Image
+
+        from app.api.v1 import catalog as catalog_api
+        from app.models.order import OrderInput, OrderInputKind
+        from app.repositories.catalog import CatalogRepository
+
+        inp = self.session.scalar(select(OrderInput).where(
+            OrderInput.order_id == order.id, OrderInput.kind == OrderInputKind.TEXT_CONTENT,
+            OrderInput.deleted_at.is_(None)).order_by(OrderInput.sort_order, OrderInput.id).limit(1))
+        if inp is None or inp.template_id is None or not (inp.text_content or "").strip():
+            return None
+        repo = CatalogRepository(self.session)
+        tpl = repo.template(inp.template_id)
+        if tpl is None:
+            return None
+        materials = (repo.paper(order.paper_type_id) if order.paper_type_id else None,
+                     repo.pen(order.pen_type_id) if order.pen_type_id else None,
+                     repo.ink(order.ink_color_id) if order.ink_color_id else None)
+        png = catalog_api._template_preview(
+            tpl, inp.text_content, size=float(inp.font_size_mm or 9), layout=inp.layout,
+            alignment=inp.alignment or "CENTER", materials=materials if any(materials) else None).body
+        out = BytesIO()
+        Image.open(BytesIO(png)).convert("RGB").save(out, "JPEG", quality=90)
+        return out.getvalue()
+
     def delete(self, post_id: int) -> None:
         row = self._get(post_id)
-        path, title = row.image_url, row.title
+        path, sketch, title = row.image_url, sketch_path(row), row.title
         self.session.delete(row)
         self.session.flush()
         if self.storage is not None:
             self.storage.delete(path)
+            if sketch:
+                self.storage.delete(sketch)
         audit.record(self.session, actor_id=self.actor.id, action="SHOWCASE_DELETE", entity_type="showcase_post",
                      entity_id=post_id, old={"title": title}, ip=self.ip)
 
 
-def showcase_out(row: ShowcasePost, urls: dict[str, str], *, staff: bool) -> dict[str, Any]:
+def sketch_path(row: ShowcasePost) -> str | None:
+    """Where the picture of what the customer sent is kept for a post made from an order (owner 2026-12-08: the home page
+    hangs that picture, the order's working sketch drawn in its paper, pen and ink, and keeps the QC photo as the
+    close-up). Beside the post's own copy of the photo, so no column is needed; None for a post the workshop uploaded."""
+    if not row.order_id or not row.image_url.endswith(".webp"):
+        return None
+    return row.image_url[: -len(".webp")] + ".sketch.jpg"
+
+
+def sketch_paths(rows: list[ShowcasePost]) -> dict[int, str]:
+    """Post id -> storage path of its sketch picture (it may not be drawn yet: signing leaves a missing file out)."""
+    return {r.id: p for r in rows if (p := sketch_path(r))}
+
+
+def showcase_out(row: ShowcasePost, urls: dict[str, str], *, staff: bool, sketches: dict[int, str] | None = None) -> dict[str, Any]:
+    sketch = (sketches or {}).get(row.id)
     out = {"id": row.id, "image_url": urls.get(row.image_url), "title": row.title, "description": row.description,
-           "order_type": row.order_type, "sort_order": row.sort_order, "created_at": row.created_at}
+           "order_type": row.order_type, "sort_order": row.sort_order, "created_at": row.created_at,
+           "sketch_url": urls.get(sketch) if sketch else None}
     if staff:
         out.update({"image_path": row.image_url, "is_visible": row.is_visible, "posted_by": row.posted_by,
-                    "updated_at": row.updated_at})
+                    "updated_at": row.updated_at, "order_id": row.order_id, "source_photo_id": row.source_photo_id})
     return out
 
 
 def public_showcase(session: Session, storage: ObjectStorage | None, *, order_type: OrderType | None,
                     limit: int) -> list[dict[str, Any]]:
-    q = select(ShowcasePost).where(ShowcasePost.is_visible.is_(True))
+    q = (select(ShowcasePost).outerjoin(Order, Order.id == ShowcasePost.order_id)
+         .where(ShowcasePost.is_visible.is_(True),
+                or_(ShowcasePost.order_id.is_(None), Order.showcase_consent.is_(True))))   # never without consent
     if order_type is not None:
         q = q.where(ShowcasePost.order_type == order_type)
     rows = list(session.scalars(q.order_by(ShowcasePost.sort_order, ShowcasePost.created_at.desc(), ShowcasePost.id.desc())
                                 .limit(limit)))
-    urls = sign_all(storage, [r.image_url for r in rows])
-    return [showcase_out(r, urls, staff=False) for r in rows if r.image_url in urls]
+    sketches = sketch_paths(rows)
+    urls = sign_all(storage, [r.image_url for r in rows] + list(sketches.values()))
+    return [showcase_out(r, urls, staff=False, sketches=sketches) for r in rows if r.image_url in urls]
+
+
+def hide_order_posts(session: Session, order_id: int) -> list[int]:
+    """The customer took the consent back: every visible post of that order is hidden. Returns the hidden post ids."""
+    return list(session.scalars(update(ShowcasePost).where(ShowcasePost.order_id == order_id,
+                                                           ShowcasePost.is_visible.is_(True))
+                                .values(is_visible=False, updated_at=_now()).returning(ShowcasePost.id)))

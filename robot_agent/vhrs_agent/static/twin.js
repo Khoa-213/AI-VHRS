@@ -55,7 +55,7 @@ export async function startTwin(container, notice) {
   scene.add(penGroup);
 
   // paper, planned strokes and the written trace, placed with the calibrated paper frame
-  let job = null, trace = null, traceN = 0, lastTrace = null, lastKey = '';
+  let job = null, trace = null, traceN = 0, lastTrace = null, lastKey = '', planned = null, shownPage = -1;
   const TRACE_MAX = 60000;
   function place(x, y, lift = 0) {
     const f = job.frame, [a, b, c] = f.height_coeffs, h = a * x + b * y + c + lift;
@@ -64,19 +64,27 @@ export async function startTwin(container, notice) {
       (f.origin[1] + x * f.x_axis[1] + y * f.y_axis[1] + h * f.normal[1]) * MM,
       (f.origin[2] + x * f.x_axis[2] + y * f.y_axis[2] + h * f.normal[2]) * MM);
   }
+  /** The planned strokes of one sheet (2026-12-09: a job of several sheets shows the one being written, not always the first). */
+  function showPage(index) {
+    if (!job || index === shownPage || !job.pages[index]) return;
+    shownPage = index;
+    if (planned) { scene.remove(planned); planned.geometry.dispose(); }
+    const pos = [];
+    job.pages[index].strokes.forEach(st => { for (let i = 0; i + 1 < st.length; i++) { const p = place(st[i][0], st[i][1], 0.1), q = place(st[i + 1][0], st[i + 1][1], 0.1); pos.push(p.x, p.y, p.z, q.x, q.y, q.z); } });
+    planned = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)),
+                                     new THREE.LineBasicMaterial({ color: dark ? 0x777777 : 0xaaa79d }));
+    scene.add(planned);
+  }
   function buildJob(j) {
     if (!j || !j.frame || !j.pages || !j.pages.length) return;      // an error body (not logged in yet) or no job attached yet: try again later
     job = j;
-    const pg = j.pages[0];
+    const pg = j.pages[0];                                            // every sheet of a job lies in the same place, the same size
     const corners = [[0, 0], [pg.width_mm, 0], [pg.width_mm, pg.height_mm], [0, pg.height_mm]].map(([x, y]) => place(x, y, -0.05));
     const geo = new THREE.BufferGeometry().setFromPoints([corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]]);
     geo.computeVertexNormals();
     scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 1 })));
-    const pos = [];
-    pg.strokes.forEach(st => { for (let i = 0; i + 1 < st.length; i++) { const p = place(st[i][0], st[i][1], 0.1), q = place(st[i + 1][0], st[i + 1][1], 0.1); pos.push(p.x, p.y, p.z, q.x, q.y, q.z); } });
-    const planned = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)),
-                                            new THREE.LineBasicMaterial({ color: dark ? 0x777777 : 0xaaa79d }));
-    scene.add(planned);
+    shownPage = -1;
+    showPage(0);
     const tg = new THREE.BufferGeometry();
     tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRACE_MAX * 6), 3));
     tg.setDrawRange(0, 0);
@@ -110,7 +118,10 @@ export async function startTwin(container, notice) {
         tcpColor.set(snap.force_n > lim.f_hard ? 0xc62828 : snap.force_n > lim.f_max ? 0xef6c00 : snap.force_n >= lim.f_min ? 0x2e7d32 : 0x1565c0);
         tip.material.color.copy(tcpColor);
       }
-      const key = snap.job_id + ':' + (snap.state === 'PREFLIGHT' ? 'p' : 'r');
+      // A new sheet: its own planned strokes, and the trace of the sheet before (taken out of the robot) is cleared.
+      const page = job && job.pages && window.pageOfStroke ? window.pageOfStroke(job.pages, snap.stroke || 0).index : 0;
+      const key = snap.job_id + ':' + (snap.state === 'PREFLIGHT' ? 'p' : 'r') + ':' + page;
+      showPage(page);
       if (key !== lastKey) { lastKey = key; traceN = 0; lastTrace = null; if (trace) trace.geometry.setDrawRange(0, 0); }
       if (trace && snap.move_kind === 'write' && snap.touching) {
         if (lastTrace && traceN < TRACE_MAX && lastTrace.distanceTo(p) > 0.0004) {

@@ -6,6 +6,7 @@ intent reuses it until it expires) and the customer is sent there.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -32,18 +33,55 @@ def group_ref(row: Payment) -> str:
     return (row.gateway_txn_id or "").split(":")[0]
 
 
-def attach(rows: list[Payment], gateway: PaymentGateway, order: Order, *, total: Decimal, ip: str | None) -> None:
-    """Create the payment link for the transaction that settles `rows` (no-op while payments are simulated)."""
+def web_origin(origin: str | None) -> str | None:
+    """The web app's address the request came from (its `Origin` header), when it is one of ours: listed in CORS_ORIGINS or
+    matching CORS_ORIGIN_REGEX, exactly what the CORS layer lets through. Anything else (no header, a server-side caller, an
+    address we do not serve) is None, so a payment link can never send a customer to a foreign site."""
+    origin = (origin or "").strip().rstrip("/")
+    if not origin or origin == "null":
+        return None
+    s = get_settings()
+    if origin in {o.rstrip("/") for o in s.cors_origins}:
+        return origin
+    if s.cors_origin_regex and re.fullmatch(s.cors_origin_regex, origin):
+        return origin
+    return None
+
+
+def return_base(origin: str | None) -> str:
+    """PAYMENT_RETURN_URL, moved to the web address the customer is paying from when that is one of ours.
+
+    The web app is served under more than one address (www.ai-vhrs.cloud and ai-vhrs.vercel.app) and the sign-in lives in the
+    browser's storage of ONE address. Sent back to the other one after paying, the customer was shown "sign in" although
+    the session was still good (2026-12-10: payments 12069 and 12073, a new login 31 s and 16 s after the deposit)."""
+    base = get_settings().payment_return_url
+    ours = web_origin(origin)
+    if ours is None:
+        return base
+    there = urlsplit(ours)
+    return urlunsplit(urlsplit(base)._replace(scheme=there.scheme, netloc=there.netloc))
+
+
+def _origin_of(url: str) -> str:
+    u = urlsplit(url)
+    return f"{u.scheme}://{u.netloc}"
+
+
+def attach(rows: list[Payment], gateway: PaymentGateway, order: Order, *, total: Decimal, ip: str | None,
+           origin: str | None = None) -> None:
+    """Create the payment link for the transaction that settles `rows` (no-op while payments are simulated). `origin`: the
+    request's Origin header; the customer comes back to that address when it is one of ours (`return_base`)."""
     adapter = gw.real_adapter(gateway)
     if adapter is None or not rows:
         return
     s = get_settings()
+    base = return_base(origin)
     link = adapter.create_payment(
         txn_ref=group_ref(rows[0]), amount=int(total), order_info=f"Thanh toan don {order.code}", client_ip=ip,
-        return_url=return_url(s.payment_return_url, order), ipn_url=gw.ipn_url(gateway.value), expire_minutes=s.payment_expire_minutes)
+        return_url=return_url(base, order), ipn_url=gw.ipn_url(gateway.value), expire_minutes=s.payment_expire_minutes)
     for row in rows:
         row.gateway_payload = {**(row.gateway_payload or {}), "pay_url": link.url,
-                               "pay_url_expires_at": link.expires_at.isoformat(),
+                               "pay_url_expires_at": link.expires_at.isoformat(), "return_origin": _origin_of(base),
                                "gateway_meta": {**link.meta, "transfer_amount": int(total)}}
 
 
@@ -64,14 +102,22 @@ def close(row: Payment) -> None:
         adapter.cancel(group_ref(row))
 
 
-def usable(row: Payment) -> bool:
-    """A pending payment may be handed to the customer again: always for a mock, until its link expires for a real one."""
+def usable(row: Payment, origin: str | None = None) -> bool:
+    """A pending payment may be handed to the customer again: always for a mock, until its link expires for a real one.
+    With `origin` (the Origin header of a request that starts a payment): a real link that would bring the customer back
+    to another of our web addresses is not reused, a new one is made for the address they are on. A link made before
+    `return_origin` was stored went back to PAYMENT_RETURN_URL."""
     if row.status != PaymentStatus.PENDING:
         return False
     payload = row.gateway_payload or {}
     if payload.get("mode") == "MOCK":
         return True
     try:
-        return bool(payload.get("pay_url")) and datetime.fromisoformat(payload["pay_url_expires_at"]) > datetime.now(timezone.utc)
+        if not payload.get("pay_url") or datetime.fromisoformat(payload["pay_url_expires_at"]) <= datetime.now(timezone.utc):
+            return False
     except (KeyError, ValueError, TypeError):
         return False
+    ours = web_origin(origin)
+    if ours is None:
+        return True
+    return (payload.get("return_origin") or _origin_of(get_settings().payment_return_url)) == ours

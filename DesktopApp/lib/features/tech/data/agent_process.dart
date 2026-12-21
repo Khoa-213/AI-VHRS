@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../auth/domain/models/auth_state.dart';
 import '../../auth/presentation/auth_notifier.dart';
+import 'tool_setup.dart';
 
 /// The Robot Agent on this workstation, run by the app (owner 2026-11-26: the agent lives inside the desktop app).
 ///
@@ -300,7 +301,9 @@ bool agentMustStop(AuthState? prev, AuthState next, String? owner) {
 }
 
 /// One read-only step of "Check the robot connection".
-enum CheckState { waiting, running, ok, failed, skipped }
+/// `warning`: the step answered, but what it found stops a job (the robot answers IDENTIFY while the controller holds an
+/// error or an E-Stop, so PREFLIGHT would refuse with ROBOT_NOT_READY).
+enum CheckState { waiting, running, ok, warning, failed, skipped }
 
 class CheckStep {
   final String key;
@@ -352,7 +355,7 @@ class AgentLocalApi {
       final j = text.isEmpty ? <String, dynamic>{} : jsonDecode(text) as Map<String, dynamic>;
       if (res.statusCode == 401 && auth && retry) {
         _token = null; // the session ended (agent restarted): sign in again once
-        return await _send(method, path, body: body, retry: false);
+        return await _send(method, path, body: body);
       }
       if (res.statusCode >= 400) {
         final e = j['error'] is Map ? j['error'] as Map : const {};
@@ -388,12 +391,60 @@ class AgentLocalApi {
 
   /// Reads where the pen tip is now, in mm in the robot's frame (`POST /api/robot/identify`): read only, the arm does not
   /// move. [mode] is the agent's `real`, `sim` or `mock`. 502 ROBOT_UNREACHABLE, 409 ROBOT_CONFIG_MISMATCH otherwise.
-  Future<({double x, double y, double z})> penTip(String mode) async {
+  /// Read only (2026-12-07): the tool slot, flange-to-TCP length and pen direction the FAIRINO controller has now, as the
+  /// operator taught them. The arm does not move; only at the workstation.
+  Future<ToolReading> toolSetup() async => ToolReading.fromJson(await _send('POST', '/api/robot/tool-setup', body: const {}));
+
+  /// Pure computation (owner 2026-12-08, measure the TCP in the app): the pen tip in the flange frame from flange poses held on
+  /// one fixed point. Nothing is sent to the robot.
+  Future<TcpSolve> tcpSolve(List<List<double>> flangePoses) async =>
+      TcpSolve.fromJson(await _send('POST', '/api/robot/tcp-solve', body: {'flange_poses': flangePoses}));
+
+  /// Writes x, y, z into tool [slot] ON THE CONTROLLER (its rx, ry, rz are kept); the agent keeps the old values, reads the
+  /// slot back and puts the old values back when the read-back differs. The arm does not move; only at the workstation.
+  Future<Map<String, dynamic>> tcpWrite(int slot, List<double> xyzMm, {int loadNum = 2, Map<String, dynamic>? solve}) =>
+      _send('POST', '/api/robot/tcp-write', body: {'slot': slot, 'xyz_mm': xyzMm, 'load_num': loadNum, 'solve': solve});
+
+  Future<List<TcpHistoryEntry>> tcpHistory() async => [
+        for (final e in ((await _send('GET', '/api/robot/tcp-history'))['entries'] as List<dynamic>? ?? const []))
+          TcpHistoryEntry.fromJson(e as Map<String, dynamic>)
+      ];
+
+  /// Puts back the slot values saved before the write [entry].
+  Future<Map<String, dynamic>> tcpRestore(String entry) =>
+      _send('POST', '/api/robot/tcp-restore', body: {'entry': entry});
+
+  Future<({double x, double y, double z})> penTip(String mode) async => (await penReading(mode)).tip;
+
+  /// The gripper's Hall force sensor as the agent sees it (2026-12-09). [afterSeq]: only samples newer than this one.
+  Future<Map<String, dynamic>> gripper({int? afterSeq}) =>
+      _send('GET', '/api/gripper${afterSeq == null ? '' : '?after_seq=$afterSeq'}');
+
+  Future<Map<String, dynamic>> gripperCalStart() => _send('POST', '/api/gripper/calibration/start', body: const {});
+  Future<Map<String, dynamic>> gripperCalRest() => _send('POST', '/api/gripper/calibration/rest', body: const {});
+  Future<Map<String, dynamic>> gripperCalLevel(double forceN, {required String direction, bool check = false}) =>
+      _send('POST', '/api/gripper/calibration/level', body: {'force_n': forceN, 'direction': direction, 'check': check});
+  Future<Map<String, dynamic>> gripperCalRemove(int index) => _send('DELETE', '/api/gripper/calibration/level/$index');
+  Future<Map<String, dynamic>> gripperCalSave(String reference) =>
+      _send('POST', '/api/gripper/calibration/save', body: {'reference': reference});
+  Future<void> gripperCalCancel() => _send('DELETE', '/api/gripper/calibration');
+
+  /// The pen tip as [penTip], with how far the pen is turned from the writing direction (2026-12-08). [PenReading.offDeg] is
+  /// null when the robot reports no direction (sim, mock) or the agent is older.
+  Future<PenReading> penReading(String mode) async {
     final r = await _send('POST', '/api/robot/identify', body: {'mode': mode});
     final tcp = [for (final v in r['tcp_mm'] as List<dynamic>) (v as num).toDouble()];
-    return (x: tcp[0], y: tcp[1], z: tcp[2]);
+    return (
+      tip: (x: tcp[0], y: tcp[1], z: tcp[2]),
+      offDeg: (r['orientation_off_deg'] as num?)?.toDouble(),
+      limitDeg: (r['orientation_limit_deg'] as num?)?.toDouble(),
+    );
   }
 }
+
+/// One read of the pen: where its tip is (mm, robot frame) and the angle between the pen now and the writing direction
+/// of agent.json (degrees; [limitDeg] is the angle the agent flags from).
+typedef PenReading = ({({double x, double y, double z}) tip, double? offDeg, double? limitDeg});
 
 /// The local API of the agent this app runs, while it runs; null otherwise (another computer, stopped, tests).
 final agentLocalApiProvider = Provider<AgentLocalApi?>((ref) {

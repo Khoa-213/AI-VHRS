@@ -18,11 +18,11 @@ from app.core.errors import AppError
 from app.models.ops import ProductPhoto, QualityEvaluation
 from app.models.order import OrderInputKind
 from app.services import audit, text_check
-from app.services.ai import htr, photo_check
+from app.services.ai import htr, photo_check, usage
 from app.services.photo_ai import reads_today
 from app.services.quality_service import QualityService
 
-DEFAULTS = {"qc_ai_enabled": False, "htr_daily_pages": 100}
+DEFAULTS = {"qc_ai_enabled": False, "htr_daily_pages": 50}
 # `quality_evaluations.verdict` takes PASS / NEEDS_REVIEW / FAIL (DB check, unchanged): the AI's own finding is
 # `metrics.finding`; the AI never writes FAIL, a sheet is failed by a person only.
 VERDICT = {"NOTHING_FOUND": "PASS", "LOOK_CLOSER": "NEEDS_REVIEW", "NOT_CHECKED": "NEEDS_REVIEW"}
@@ -42,7 +42,8 @@ class QualityAiService(QualityService):
     def status(self) -> dict[str, Any]:
         names = [r.name for r in self.readers()]
         enabled = bool(self.setting("qc_ai_enabled"))
-        return {"enabled": enabled, "available": enabled and bool(names), "providers": names,
+        return {"enabled": enabled, "available": enabled and bool(names) and usage.blocked(self.session) is None,
+                "providers": names,
                 "daily_cap": int(self.setting("htr_daily_pages")), "used_today": reads_today(self.session)}
 
     def _expected(self, job: Any, order: Any, page_no: int) -> tuple[str | None, str | None]:
@@ -78,15 +79,17 @@ class QualityAiService(QualityService):
         if used + 1 > cap:
             raise AppError(429, "AI_DAILY_CAP", "Hôm nay AI đã đọc đủ số ảnh cho phép; vui lòng thử lại ngày mai.",
                            {"daily_cap": cap, "used_today": used})
+        usage.guard(self.session)                    # the whole AI budget and the daily cost cap (503 AI_BUDGET_EXHAUSTED)
         store = self._storage()
         order = self._order(job, lock=False)
         expected, source = self._expected(job, order, page_no)
         data = store.read(photo.url)
         if data is None:
             raise AppError(409, "FILE_MISSING", "Không đọc được ảnh từ kho lưu trữ.")
-        res = photo_check.check(htr.page_jpeg(data), readers, photo_check.QC_PROMPT)
+        res = photo_check.check(htr.page_jpeg(data), readers, photo_check.QC_PROMPT, feature="qc_check")
+        # `usage`: every provider tried for this photo (calls, tokens, estimated cost in USD; services/ai/usage.py)
         metrics: dict[str, Any] = {**res.summary(), "input_tokens": res.input_tokens, "output_tokens": res.output_tokens,
-                                   "attempts": res.attempts, "label": photo.kind.value, "label_matches": None,
+                                   "attempts": res.attempts, "usage": htr.usage_of(res.attempts), "label": photo.kind.value, "label_matches": None,
                                    "expected_source": source, "expected_text": expected, "text": None}
         if res.status == "CHECKED":
             if res.view is not None and photo.kind.value in photo_check.VIEWS:
@@ -110,4 +113,5 @@ class QualityAiService(QualityService):
         audit.record(self.session, actor_id=self.tech.id, action="QUALITY_AI_CHECK", entity_type="production_job",
                      entity_id=job.id, new={"photo_id": photo.id, "finding": finding, "issues": res.issues,
                                             "provider": res.provider}, ip=self.ip)
+        usage.after_call(self.session)
         return row

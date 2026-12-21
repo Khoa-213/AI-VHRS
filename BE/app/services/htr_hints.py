@@ -26,10 +26,10 @@ from app.models.sketch import HtrReading
 from app.repositories.catalog import CatalogRepository
 from app.repositories.orders import OrderRepository
 from app.services import audit
-from app.services.ai import htr
+from app.services.ai import htr, usage
 from app.services.stroke_ai import htr_align
 
-SETTINGS_DEFAULTS = {"htr_enabled": False, "htr_daily_pages": 100}
+SETTINGS_DEFAULTS = {"htr_enabled": False, "htr_daily_pages": 50}       # 50 since 2026-12-09 (was 100)
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 PROVIDER_LABEL = {"gemini": "Google (Gemini)", "anthropic": "Anthropic (Claude)"}
 
@@ -134,8 +134,8 @@ class HtrService:
         cap = int(self.setting("htr_daily_pages"))
         used = self._used_today()
         enabled = bool(self.setting("htr_enabled"))
-        return {"enabled": enabled, "available": enabled and bool(names), "providers": names,
-                "consent_text": consent_text(names), "daily_cap": cap, "used_today": used, "pages": pages}
+        return {"enabled": enabled, "available": enabled and bool(names) and usage.blocked(self.session) is None,
+                "providers": names, "consent_text": consent_text(names), "daily_cap": cap, "used_today": used, "pages": pages}
 
     def read(self, order_id: int, *, consent: bool) -> dict[str, Any]:
         order = self._order(order_id)
@@ -160,6 +160,8 @@ class HtrService:
         if todo and used + len(todo) > cap:
             raise AppError(429, "HTR_DAILY_CAP", "Hôm nay đã đọc đủ số trang cho phép; vui lòng thử lại ngày mai.",
                            {"daily_cap": cap, "used_today": used, "pages_needed": len(todo)})
+        if todo:
+            usage.guard(self.session)                # the whole AI budget and the daily cost cap (503 AI_BUDGET_EXHAUSTED)
         if todo and self.storage is None:
             raise AppError(503, "STORAGE_NOT_CONFIGURED", "Chưa cấu hình dịch vụ lưu trữ file.")
         text_shown = consent_text(names)
@@ -168,7 +170,7 @@ class HtrService:
             data = self.storage.read(src.file_url) if src.file_url else None
             if data is None:
                 raise AppError(409, "FILE_MISSING", "Không đọc được ảnh gốc từ kho lưu trữ.")
-            reading = htr.read_page(htr.page_jpeg(data, src.rotation_deg or 0, src.crop_box), readers)
+            reading = htr.read_page(htr.page_jpeg(data, src.rotation_deg or 0, src.crop_box), readers, feature="htr_hints")
             t = reading.transcript
             row = HtrReading(order_id=order.id, input_id=src.id, source_key=source_key(src),
                              status="READ" if t is not None else "FAILED", provider=t.provider if t else None,
@@ -180,6 +182,8 @@ class HtrService:
             results.append({"input_id": src.id, "status": row.status, "provider": row.provider})
         audit.record(self.session, actor_id=self.customer.id, action="HTR_READ", entity_type="order", entity_id=order.id,
                      new={"pages": results, "consent_text": text_shown}, ip=self.ip)
+        if results:
+            usage.after_call(self.session)
         out = self.status(order_id)
         out["read_now"] = results
         return out

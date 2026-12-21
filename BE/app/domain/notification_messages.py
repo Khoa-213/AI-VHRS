@@ -140,6 +140,16 @@ CATALOG: dict[str, _T] = {
     # An Admin changed a run-time switch that touches real money or paid messages: the other Admins are told.
     "SWITCH_CHANGED": ("SYSTEM", None, False, False, lambda p: f"Cấu hình hệ thống đã đổi: {p.get('label')}",
                        lambda p: f"{p.get('by')} đã đổi \"{p.get('label')}\" thành {p.get('value')}. Lý do: {p.get('reason') or 'không ghi'}."),
+    # 2026-12-09: the estimated cost of the outside AI providers passed 50 / 80 / 100 % of the budget (services/ai/usage.py)
+    "AI_BUDGET_THRESHOLD": ("SYSTEM", None, False, False,
+                            lambda p: (f"Ngân sách AI đã hết ({p.get('percent')}%)" if int(p.get("percent") or 0) >= 100
+                                       else f"Chi phí AI đã chạm {p.get('percent')}% ngân sách"),
+                            lambda p: (f"Chi phí AI ước tính từ {p.get('since')} là {p.get('spent')} USD trên ngân sách "
+                                       f"{p.get('budget')} USD. "
+                                       + ("Mọi lần gọi AI ngoài (trợ lý chat, đọc chữ, kiểm ảnh) đang bị chặn cho tới khi tăng "
+                                          "ngân sách hoặc đổi ngày bắt đầu tính trong Tham số hệ thống. "
+                                          if int(p.get("percent") or 0) >= 100 else "")
+                                       + "Đây là số ước tính, hãy đối chiếu với trang Billing của nhà cung cấp.")),
     "MESSAGE": ("NEW_MESSAGE", None, False, True, lambda p: f"Tin nhắn mới về đơn {p['code']}",
                 lambda p: f"Bạn có tin nhắn mới về đơn {p['code']}."),
     # ---- OT-2 handwriting styles (2026-12-05): no order; msg_code tells the FE to open My handwriting / the review
@@ -179,6 +189,12 @@ CATALOG: dict[str, _T] = {
                       lambda p: f"Đơn {p['code']} đã huỷ, job sản xuất của bạn cho đơn này cũng được huỷ."),
     "JOB_SAFETY_STOP": ("SYSTEM", None, False, False, lambda p: f"Robot dừng an toàn: đơn {p['code']}",
                         lambda p: f"Job của đơn {p['code']} dừng vì {_EVENT.get(str(p.get('event')), str(p.get('event')))}."),
+    "RED_ALERT_CLEARED_BY_TECH": ("SYSTEM", None, True, False,
+                                  lambda p: f"Kỹ thuật viên đã tự đóng cảnh báo đỏ: robot {p.get('robot')}",
+                                  lambda p: f"{p.get('tech')} đã đóng cảnh báo đỏ {p.get('alert_code')} ({p.get('title')}) của robot "
+                                            f"{p.get('robot')} lúc {moment(p.get('at'))}"
+                                            + (f", job của đơn {p['code']}" if p.get('code') else "")
+                                            + f". Ghi chú: {p.get('note')}. Robot được phép chạy lại; kiểm tra lại khi cần."),
     "REVIEW_POSTED": ("SYSTEM", None, False, False, lambda p: f"Khách đánh giá đơn {p['code']}",
                       lambda p: f"Khách đã đánh giá đơn {p['code']}: {p.get('rating')}/5 sao."),
     "ORDER_ASSIGNED": ("ORDER_STATUS_CHANGED", None, False, False, lambda p: f"Bạn được giao đơn {p['code']}",

@@ -131,6 +131,10 @@ class ShowcaseOut(BaseModel):
     order_type: OrderType | None
     sort_order: int
     created_at: datetime
+    sketch_url: str | None = Field(default=None, description=(
+        "Bài lấy từ đơn: ảnh nội dung khách gửi (trang 1 phác thảo của khách, vẽ trên giấy, bút, mực của đơn, có dấu AI, "
+        "không có mã đơn), hạn như `image_url`; `image_url` là ảnh chụp QC (cận cảnh). Null với bài Staff tự tải lên, "
+        "đơn gửi không kèm phác thảo, hoặc ảnh chưa vẽ được."))
 
 
 class ShowcaseStaffOut(ShowcaseOut):
@@ -138,6 +142,34 @@ class ShowcaseStaffOut(ShowcaseOut):
     is_visible: bool
     posted_by: int
     updated_at: datetime
+    order_id: int | None = Field(default=None, description="Đơn có ảnh gốc (null = ảnh Staff tự tải lên)")
+    source_photo_id: int | None = Field(default=None, description="Ảnh sản phẩm đã chép sang (null = ảnh tự tải lên)")
+
+
+class ShowcaseFromPhotoIn(BaseModel):
+    photo_id: int = Field(description="`photo_id` của `GET /workshop/showcase/candidates`")
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    order_type: OrderType | None = Field(default=None, description="Bỏ trống = loại của đơn")
+    is_visible: bool = True
+    sort_order: int = Field(default=0, ge=0, le=100000, description="Nhỏ hiện trước")
+
+
+class ShowcaseCandidateOut(BaseModel):
+    photo_id: int
+    order_id: int
+    order_code: str
+    order_type: OrderType
+    kind: str
+    url: str | None = Field(description="Liên kết ký, hết hạn sau 1 giờ")
+    taken_at: datetime
+    consent_at: datetime | None = Field(description="Lúc khách đồng ý đưa lên trang chủ")
+    post_ids: list[int] = Field(description="Các bài showcase đã chép từ ảnh này (rỗng = chưa đăng)")
+
+
+class ShowcaseCandidatesOut(BaseModel):
+    items: list[ShowcaseCandidateOut]
+    next_before_id: int | None
 
 
 # ---- the customer's review
@@ -207,8 +239,13 @@ ShowSvc = Annotated[rv.ShowcaseService, Depends(_showcase_svc)]
 
 
 def _staff_out(svc: rv.ShowcaseService, rows: list) -> list[dict[str, Any]]:
-    urls = rv.sign_all(svc.storage, [r.image_url for r in rows], 600)
-    return [rv.showcase_out(r, urls, staff=True) for r in rows]
+    sketches = rv.sketch_paths(rows)
+    urls = rv.sign_all(svc.storage, [r.image_url for r in rows] + list(sketches.values()), 600)
+    # a post made before its sketch picture was kept (or whose drawing failed) gets it now, once
+    late = [r for r in rows if r.id in sketches and sketches[r.id] not in urls and svc.draw_sketch(r)]
+    if late:
+        urls.update(rv.sign_all(svc.storage, [sketches[r.id] for r in late], 600))
+    return [rv.showcase_out(r, urls, staff=True, sketches=sketches) for r in rows]
 
 
 @showcase_router.post("/upload-url", response_model=UploadOut, status_code=status.HTTP_201_CREATED, responses=_ERR,
@@ -229,8 +266,28 @@ def showcase_create(body: ShowcaseIn, svc: ShowSvc) -> dict[str, Any]:
     return _staff_out(svc, [svc.create(body.model_dump())])[0]
 
 
+@showcase_router.get("/candidates", response_model=ShowcaseCandidatesOut,
+                     summary="Ảnh đơn thật có thể đăng: ảnh QC đạt của đơn đã nghiệm thu mà khách đồng ý đưa lên trang chủ",
+                     description="Mới nhất trước. Phân trang bằng `before_id` = `next_before_id` của trang trước.")
+def showcase_candidates(svc: ShowSvc, limit: int = Query(30, ge=1, le=rv.PUBLIC_PAGE_MAX),
+                        before_id: int | None = Query(default=None, ge=1)) -> dict[str, Any]:
+    items, nxt = svc.candidates(limit=limit, before_id=before_id)
+    return {"items": items, "next_before_id": nxt}
+
+
+@showcase_router.post("/from-photo", response_model=ShowcaseStaffOut, status_code=status.HTTP_201_CREATED, responses=_ERR,
+                      summary="Đăng ảnh sản phẩm thật của một đơn lên trang chủ (cần khách đồng ý)",
+                      description=("BE chép ảnh sang kho showcase (WebP, cạnh dài ≤ 1600 px, bỏ EXIF), nên ảnh không mất khi ảnh "
+                                   "khách tự xoá sau 90 ngày. 404 `PHOTO_NOT_FOUND`; 409 `SHOWCASE_CONSENT_REQUIRED` (khách chưa "
+                                   "đồng ý hoặc đã rút lại), `PHOTO_NOT_SHOWABLE` (ảnh chưa QC đạt hoặc đơn chưa nghiệm thu), "
+                                   "`PHOTO_FILE_GONE`."))
+def showcase_from_photo(body: ShowcaseFromPhotoIn, svc: ShowSvc) -> dict[str, Any]:
+    return _staff_out(svc, [svc.create_from_photo(body.model_dump())])[0]
+
+
 @showcase_router.patch("/{post_id}", response_model=ShowcaseStaffOut, responses=_ERR,
-                       summary="FR-54 Sửa bài showcase: chỉ các trường được gửi (ẩn/hiện, thứ tự, ảnh mới...)")
+                       summary="FR-54 Sửa bài showcase: chỉ các trường được gửi (ẩn/hiện, thứ tự, ảnh mới...)",
+                       description="Bật hiện lại bài lấy từ đơn mà khách đã rút đồng ý: 409 `SHOWCASE_CONSENT_REQUIRED`.")
 def showcase_update(post_id: int, body: ShowcasePatch, svc: ShowSvc) -> dict[str, Any]:
     data = body.model_dump(exclude_unset=True)
     for key in ("image_path", "title", "is_visible", "sort_order"):

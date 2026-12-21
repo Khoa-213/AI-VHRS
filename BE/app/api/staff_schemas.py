@@ -71,6 +71,8 @@ class SketchManualIn(BaseModel):
                                                    '"strokes":[{"kind":"manual","points":[[x_mm,y_mm],...]}]}]}')
     approach_note: str | None = Field(default=None, max_length=2000)
     suggested_complexity: ComplexityLevel | None = None
+    base_version: int | None = Field(default=None, ge=1, description=(
+        "The version opened in the editor. OT-1: its strokes keep their regions and new ones are marked RESTORED."))
 
 
 class SketchPatchIn(BaseModel):
@@ -296,6 +298,13 @@ class QuotationOut(_ORM):
     created_at: datetime
     options: list[OptionSummary] = []
     has_pdf: bool = False
+    # Only on GET /workshop/quotations/{id} (null in lists and after a write): the same blocks the customer sees, so the
+    # Staff detail form can be laid out like the customer's quote (2026-12-07).
+    pdf_url: str | None = Field(default=None, description="Link PDF ký sẵn (hạn 10 phút), null khi chưa gửi")
+    sketch: "SketchForCustomer | None" = Field(default=None, description="Phác thảo của báo giá, cùng dạng bản của khách")
+    revision: "QuoteRevisionOut | None" = Field(default=None, description="Báo giá lại: lý do, phiên bản và giá trước")
+    note: str | None = None
+    ai_notice: str | None = None
 
 
 class FileLinkOut(BaseModel):
@@ -458,3 +467,5 @@ class QuotationCustomerOut(BaseModel):
     revision: QuoteRevisionOut | None = None
     ai_notice: str = "Phác thảo là bản tái tạo nét chữ bằng AI-VHRS, không phải văn bản gốc."
 
+
+QuotationOut.model_rebuild()          # sketch / revision types are defined further down

@@ -132,6 +132,9 @@ class Order(Base):
     awaiting_acceptance_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     accepted_product_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     free_rewrite_used: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Home page (migration 0044): may the workshop show photos of this written product? null = not asked yet
+    showcase_consent: Mapped[bool | None] = mapped_column(Boolean)
+    showcase_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Delivery (Phase 4c, FR-21..23). For PICKUP, delivery_address holds only the contact {receiver, phone}.
     delivery_method: Mapped[DeliveryMethod | None] = mapped_column(
         Enum(DeliveryMethod, name="delivery_method", create_type=False))

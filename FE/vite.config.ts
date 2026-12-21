@@ -17,6 +17,7 @@ export default defineConfig({
     // In dev the app calls /api on its own origin and Vite forwards it to the
     // backend, so CORS never blocks it, whatever port the dev server lands on.
     // `/viewer` is the backend's read-only 3D robot page; served through the same proxy it may be framed by the dev origin.
-    proxy: { '/api': backend, '/viewer': backend },
+    // `ws: true`: the live pen force of a robot is a WebSocket under /api (services/forceLive.ts).
+    proxy: { '/api': { ...backend, ws: true }, '/viewer': backend },
   },
 })

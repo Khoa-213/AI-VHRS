@@ -14,6 +14,13 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { closeBrowserOnStop } from './close-browser-on-stop.mjs'
 
+// Answering a request the page dropped while it navigated ("Invalid InterceptionId"), or one still pending when the browser
+// closed at the end ("CDP timeout: Fetch.*"), is not a failure of the screen, so it must not stop the check (CI 2026-12-07).
+const harmless = (e) => /Invalid InterceptionId|CDP timeout: Fetch\./.test(String(e?.message))
+process.on('unhandledRejection', (e) => { if (!harmless(e)) throw e })
+// An async WebSocket listener that rejects reaches Node as an uncaught exception, not as an unhandled rejection.
+process.on('uncaughtException', (e) => { if (harmless(e)) return; console.error(e); process.exit(1) })
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const edge = process.env.TECH_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 assert.ok(existsSync(edge), 'Set TECH_BROWSER_PATH to an installed Chromium/Edge executable')
@@ -23,9 +30,18 @@ const shots = process.env.RESTORE_SHOTS || scratch
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const now = '2026-11-26T00:00:00Z'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+// The page reads the first bytes of each picked file the way the server does (prepareUpload in services/orders.ts) and
+// refuses anything that is not a real JPEG, PNG or PDF, so every file handed to the uploader is a real one of its type.
+const SAMPLE = {
+  'image/jpeg': '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/wAALCAABAAEBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/APQK/9k=',
+  'image/png': PNG.toString('base64'),
+  'application/pdf': Buffer.from("%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj\n3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 10 10]>> endobj\ntrailer <</Root 1 0 R>>\n%%EOF\n").toString('base64'),
+}
+const fileFor = (name, mime) => { assert.ok(SAMPLE[mime], 'no sample file for ' + mime); return `new File([Uint8Array.from(atob(${JSON.stringify(SAMPLE[mime])}), (c) => c.charCodeAt(0))], ${JSON.stringify(name)}, { type: ${JSON.stringify(mime)} })` }
 const NOTE = 'Ảnh hơi nghiêng; đã nắn lại trước khi dò nét.'
 
-const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE], previews: 0, blockNext: false, consents: [], aiNext: null }
+const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE, 'AI_WORDS_MISSING', 'UNCERTAIN_REGIONS'], previews: 0, blockNext: false, consents: [], aiNext: null,
+  restored: [{ by: 'SYSTEM', ai: 'FAILED' }] }
 const log = []
 const newOrder = () => ({
   id: 88, code: 'VH-RS-1', order_type: 'OT1_COPY_RESTORE', order_status: 'DRAFT', production_status: 'NOT_STARTED',
@@ -41,6 +57,7 @@ const orderOut = () => ({ ...state.order, inputs: state.inputs })
 const sketchOut = (warnings = []) => ({
   revision: { id: state.sketch.rev, seq: state.sketch.rev, parent_id: null, author: 'ENGINE', note: null, created_at: now },
   is_current: true, can_undo: false, can_redo: false, inputs_changed: state.sketch.changed, limits: {}, warnings,
+  restored: state.restored,
   document: { pages: [{ no: 1, width_mm: 210, height_mm: 297, strokes: [{ id: 's1', kind: 'base', points: [[20, 30], [60, 32]] }], words: [], lines: [], paragraphs: [] }] },
 })
 
@@ -119,7 +136,7 @@ try {
   browser = spawn(edge, ['--headless=new', '--no-sandbox', '--disable-extensions', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' })
   closeBrowserOnStop(browser)
   let debugPort
-  for (let n = 0; n < 300; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
+  for (let n = 0; n < 600; n++) { try { debugPort = Number((await readFile(join(scratch, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break } catch { await sleep(100) } }
   assert.ok(debugPort, 'Browser did not expose a debugging port')
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
   ws = new WebSocket(targets.find((v) => v.type === 'page').webSocketDebuggerUrl)
@@ -159,7 +176,7 @@ try {
   const noOverflow = async (label) => assert.equal(await evaluate('document.documentElement.scrollWidth > innerWidth + 1'), false, `horizontal overflow: ${label}`)
   const text = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ''`)
   const restoreBtn = `document.querySelector('.co-restore-head button')`
-  const upload = (name, mime) => evaluate(`(() => { const input = document.querySelector('.co-drop input[type=file]'); const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([1,2,3])], ${JSON.stringify(name)}, { type: ${JSON.stringify(mime)} })); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  const upload = (name, mime) => evaluate(`(() => { const input = document.querySelector('.co-drop input[type=file]'); const dt = new DataTransfer(); dt.items.add(${fileFor(name, mime)}); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   // A saved draft with content opens on the materials step: go back to the first one.
   const firstStep = async () => { await wait(`!!document.querySelector('.co-step')`, 'steps'); await evaluate(`document.querySelector('.co-step').click()`); await sleep(150) }
   const setLang = async (lang) => { await evaluate(`localStorage.setItem('aivhrs-lang', ${JSON.stringify(lang)})`) }
@@ -175,21 +192,51 @@ try {
   // chosen materials and the workshop gets it as version 1), with discard_edits, under the photos; nothing is clicked.
   await upload('letter.jpg', 'image/jpeg')
   await wait(`!!document.querySelector('.co-restore')`, 'restore panel')
+  // 2026-12-20: the bar and the label name who is at it; this photo never went to the AI, so neither says "AI"
+  await wait(`!!document.querySelector('.co-restore .co-progress') && !!document.querySelector('.co-made--busy')`, 'working at once, before the request')
+  assert.equal((await text('.co-made--busy')).trim(), 'Restoring, by the system')
+  assert.ok(!/AI/.test(await text('.co-restore .co-progress')), 'no AI step for a photo the AI did not see')
+  // 2026-12-21: one step at a time. While the restoration is drawn the drop zone and the photo's tools are off and say why
+  const LOCK = 'The system is restoring your photo. Wait for it to finish.'
+  assert.equal(await evaluate(`document.querySelector('.co-drop')?.title`), LOCK, 'drop zone says why it is off')
+  assert.equal(await evaluate(`document.querySelector('.co-drop input.co-file').disabled`), true, 'no upload on top of the restoration')
+  assert.equal(await evaluate(`document.querySelector('.co-photo')?.title`), LOCK, 'photo tools say why they are off')
+  assert.equal(await evaluate(`[...document.querySelectorAll('.co-photo button, .co-photo input[type=range]')].every((b) => b.disabled)`), true, 'remove, rotate and crop are off')
+  assert.equal(await evaluate(`[...document.querySelectorAll('.co-pick--stack button, .co-seg--how button')].every((b) => b.disabled)`), true, 'input modes and the assistant switch are off')
+  assert.equal(await evaluate(`document.querySelector('.co-next').disabled`), true, 'Next waits for the restoration')
+  assert.ok((await text('.co-need')).includes(LOCK), 'the hint beside Next says why')
   await shot('restore-1-before.png')
   await wait(`!!document.querySelector('.co-restore .oa-view img.oa-view-img')`, 'restoration drawn by itself')
   assert.equal(state.generate.length, 1, 'drawn once, by itself')
+  await wait(`!document.querySelector('.co-drop.is-locked') && !document.querySelector('.co-photo.is-locked')`, 'tools back when the restoration ends')
+  assert.equal(await evaluate(`document.querySelector('.co-drop input.co-file').disabled`), false)
+  assert.equal(await evaluate(`[...document.querySelectorAll('.co-pick--stack button')].some((b) => !b.disabled)`), true, 'input modes are on again')
+  assert.equal(await evaluate(`[...document.querySelectorAll('.co-photo-head button, .co-photo-rot:first-child button')].every((b) => !b.disabled)`), true, 'remove and rotate are on again')
   assert.deepEqual(state.generate.at(-1), { discard_edits: true })
   assert.ok((await text('.co-restore-notes')).includes(NOTE), 'engine note shown as received')
+  // 2026-12-19: the AI's reading has words the restoration lost: a sentence, never the code
+  assert.ok((await text('.co-restore-notes')).includes('The AI read words on your photo'), 'AI_WORDS_MISSING is worded')
+  assert.ok(!(await text('.co-restore-notes')).includes('AI_WORDS_MISSING'), 'the code is not shown')
+  assert.ok(!(await text('.co-restore-notes')).includes('UNCERTAIN_REGIONS'), 'the Staff reminder is not shown to the customer')
+  // 2026-12-20: between the photos and the restoration, how it was restored; the AI gave nothing = said, order goes on
+  assert.ok((await text('.co-made')).includes('Restored by the system'), 'restored by the system')
+  assert.ok((await text('.co-made')).includes('AI did not answer'), 'says the AI did not answer')
+  assert.ok((await text('.co-made')).length < 60, 'labels only, no sentence')
+  assert.ok(!/gemini|google|model/i.test(await text('.co-made')), 'never a provider or a model')
+  assert.equal(await evaluate(`document.querySelector('.co-made-list').nextElementSibling?.classList.contains('co-restore')`), true, 'right above the restoration')
   assert.equal((await text('.co-restore-head button')).trim(), 'Restore again')
   assert.equal(await evaluate(`!!document.querySelector('.co-rail .co-preview .oa-view')`), false, 'right box keeps the original, not the sketch')
   assert.equal(await evaluate(`!!document.querySelector('.co-restore .oa-stale')`), false, 'fresh restoration is not stale')
-  await noOverflow('restored 1440'); await shot('restore-2-restored.png', '.co-restore')
+  await noOverflow('restored 1440'); await shot('restore-2a-how.png', '.co-made-list'); await shot('restore-2-restored.png', '.co-restore')
 
   // 4. Rotating a photo makes the restoration stale until it is drawn again.
   await evaluate(`[...document.querySelectorAll('.co-file-row button, .co-photo button')].find(b => /rotat/i.test(b.getAttribute('aria-label') || b.title || b.textContent))?.click()`)
   await wait(`!!document.querySelector('.co-restore .oa-stale')`, 'stale notice after rotation')
+  state.restored = [{ by: 'SYSTEM_AI', ai: 'PICTURE' }]
   await evaluate(`${restoreBtn}.click()`)
   await wait(`!document.querySelector('.co-restore .oa-stale') && document.querySelector('.co-restore-head button').textContent.trim() === 'Restore again'`, 'fresh again')
+  assert.ok((await text('.co-made')).includes('Restored by the system + AI'), 'restored with the AI')
+  await shot('restore-2b-how.png', '.co-made-list')
   assert.equal(state.generate.length, 2)
   await sleep(1200)
   assert.equal(state.generate.length, 2, 'a restoration is not drawn again by itself once there is one')
@@ -229,8 +276,16 @@ try {
   assert.equal(await evaluate(`${restoreBtn}.disabled`), true, 'no restoration from a refused photo')
   assert.ok((await text('.co-restore')).includes('cannot be used'), 'the restore panel says why')
   await shot('restore-2c-refused.png', '.co-photo:last-of-type')
+  // 2026-12-20: a restoration belongs to its photos. With a photo removed the old picture and its label go at once and
+  // the restoration is drawn again from the photos that are left, never shown under the old one.
+  const drawnBefore = state.generate.length
+  state.restored = [{ by: 'SYSTEM', ai: 'NONE' }]
   await evaluate(`[...document.querySelectorAll('.co-photo')].at(-1).querySelector('.co-photo-head button').click()`)
   await wait(`!document.querySelector('.co-quality--block')`, 'refused photo removed')
+  for (let i = 0; i < 80 && state.generate.length === drawnBefore; i++) await sleep(100)
+  assert.equal(state.generate.length, drawnBefore + 1, 'drawn again by itself from the photos that are left')
+  await wait(`!!document.querySelector('.co-restore .oa-view img.oa-view-img') && !document.querySelector('.co-made--busy')`, 'the new restoration')
+  assert.equal((await text('.co-made')).trim(), 'Restored by the system', 'the label is the new restoration\'s')
   assert.equal(await evaluate(`document.querySelector('.co-next').disabled`), false, 'Continue is on again')
 
   // 5d. AI check of photos (owner 2026-12-03): no photo went to the AI before the box above the upload area was ticked;
@@ -239,6 +294,8 @@ try {
   assert.ok(state.consents.length > 0 && state.consents.every((c) => c === false), 'nothing sent to the AI before the box is ticked')
   await wait(`!!document.querySelector('.co-ai-consent input[type=checkbox]')`, 'AI consent box')
   assert.ok((await text('.co-ai-consent')).includes('Google (Gemini)'), 'the box says who gets the photo')
+  assert.ok((await text('.co-ai-consent-tag')).includes('Recommended'), 'tagged as recommended')
+  await shot('restore-5d-consent.png', '.co-ai-consent')
   await evaluate(`document.querySelector('.co-ai-consent input[type=checkbox]').click()`)
   const aiNote = 'Ảnh bị lóa hoặc phản chiếu ánh sáng, che mất một phần nét chữ.'
   state.aiNext = { ai_consent: true, ai: { status: 'CHECKED', issues: ['GLARE'], issue_texts: [aiNote] }, ai_blocking: [] }

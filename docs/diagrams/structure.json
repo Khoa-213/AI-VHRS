@@ -1,0 +1,265 @@
+{
+ "BE/app": {
+  "files": 209,
+  "lines": 44165,
+  "children": {
+   "api": {
+    "files": 46,
+    "lines": 9468
+   },
+   "api/v1": {
+    "files": 35,
+    "lines": 6121
+   },
+   "core": {
+    "files": 10,
+    "lines": 1033
+   },
+   "db": {
+    "files": 3,
+    "lines": 117
+   },
+   "domain": {
+    "files": 16,
+    "lines": 1872
+   },
+   "integrations": {
+    "files": 14,
+    "lines": 2032
+   },
+   "models": {
+    "files": 10,
+    "lines": 1456
+   },
+   "repositories": {
+    "files": 7,
+    "lines": 888
+   },
+   "services": {
+    "files": 101,
+    "lines": 27033
+   },
+   "services/ai": {
+    "files": 11,
+    "lines": 2636
+   },
+   "services/motion": {
+    "files": 4,
+    "lines": 867
+   },
+   "services/stroke_ai": {
+    "files": 22,
+    "lines": 5635
+   }
+  }
+ },
+ "BE/migrations": {
+  "files": 44,
+  "lines": 2677,
+  "children": {
+   "versions": {
+    "files": 43,
+    "lines": 2659
+   }
+  }
+ },
+ "BE/tests": {
+  "files": 118,
+  "lines": 25215,
+  "children": {}
+ },
+ "FE/src": {
+  "files": 267,
+  "lines": 52173,
+  "children": {
+   "components": {
+    "files": 66,
+    "lines": 5817
+   },
+   "components/account": {
+    "files": 3,
+    "lines": 278
+   },
+   "components/admin": {
+    "files": 5,
+    "lines": 822
+   },
+   "components/handwriting": {
+    "files": 2,
+    "lines": 74
+   },
+   "components/layout": {
+    "files": 7,
+    "lines": 234
+   },
+   "components/ui": {
+    "files": 33,
+    "lines": 2129
+   },
+   "components/ws": {
+    "files": 16,
+    "lines": 2280
+   },
+   "constants": {
+    "files": 3,
+    "lines": 143
+   },
+   "hooks": {
+    "files": 10,
+    "lines": 319
+   },
+   "i18n": {
+    "files": 5,
+    "lines": 13523
+   },
+   "pages": {
+    "files": 139,
+    "lines": 24898
+   },
+   "pages/account": {
+    "files": 9,
+    "lines": 1911
+   },
+   "pages/admin": {
+    "files": 6,
+    "lines": 1413
+   },
+   "pages/create-order": {
+    "files": 43,
+    "lines": 7767
+   },
+   "pages/landing": {
+    "files": 14,
+    "lines": 1957
+   },
+   "pages/login": {
+    "files": 6,
+    "lines": 723
+   },
+   "pages/order": {
+    "files": 14,
+    "lines": 2661
+   },
+   "pages/robot": {
+    "files": 2,
+    "lines": 357
+   },
+   "pages/staff": {
+    "files": 42,
+    "lines": 7929
+   },
+   "pages/verify": {
+    "files": 2,
+    "lines": 124
+   },
+   "router": {
+    "files": 1,
+    "lines": 86
+   },
+   "services": {
+    "files": 23,
+    "lines": 5691
+   },
+   "store": {
+    "files": 5,
+    "lines": 499
+   },
+   "styles": {
+    "files": 3,
+    "lines": 603
+   },
+   "types": {
+    "files": 1,
+    "lines": 157
+   },
+   "utils": {
+    "files": 8,
+    "lines": 226
+   }
+  }
+ },
+ "DesktopApp/lib": {
+  "files": 73,
+  "lines": 21256,
+  "children": {
+   "core": {
+    "files": 20,
+    "lines": 1972
+   },
+   "core/constants": {
+    "files": 3,
+    "lines": 102
+   },
+   "core/network": {
+    "files": 5,
+    "lines": 585
+   },
+   "core/storage": {
+    "files": 2,
+    "lines": 196
+   },
+   "core/theme": {
+    "files": 2,
+    "lines": 330
+   },
+   "core/utils": {
+    "files": 3,
+    "lines": 191
+   },
+   "core/widgets": {
+    "files": 5,
+    "lines": 568
+   },
+   "features": {
+    "files": 52,
+    "lines": 19195
+   },
+   "features/auth": {
+    "files": 4,
+    "lines": 440
+   },
+   "features/auth/data": {
+    "files": 1,
+    "lines": 78
+   },
+   "features/auth/domain": {
+    "files": 2,
+    "lines": 183
+   },
+   "features/auth/presentation": {
+    "files": 1,
+    "lines": 179
+   },
+   "features/tech": {
+    "files": 48,
+    "lines": 18755
+   },
+   "features/tech/data": {
+    "files": 7,
+    "lines": 1247
+   },
+   "features/tech/domain": {
+    "files": 6,
+    "lines": 2053
+   },
+   "features/tech/i18n": {
+    "files": 4,
+    "lines": 5203
+   },
+   "features/tech/presentation": {
+    "files": 31,
+    "lines": 10252
+   }
+  }
+ },
+ "robot_agent/vhrs_agent": {
+  "files": 20,
+  "lines": 5935,
+  "children": {}
+ },
+ "robot_agent/tests": {
+  "files": 22,
+  "lines": 4706,
+  "children": {}
+ }
+}

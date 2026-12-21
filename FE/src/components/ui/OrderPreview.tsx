@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useStyledPreview } from '../../hooks/useStyledPreview'
 import { useT } from '../../i18n'
 import { getSketchInfo, sketchPreviewUrl } from '../../services/orderAi'
@@ -7,13 +7,18 @@ import { customerSketchPageUrl, getCustomerSketchPages } from '../../services/wo
 import { orientedBox, turn } from '../../utils/orientPhoto'
 import './preview.css'
 
-/** The drawn strokes as a vector sheet. Coordinates are millimetres, so the viewBox is the sheet. */
-export function StrokeSheet({ canvas, color = '#1b2440', label }: { canvas: CanvasData; color?: string; label: string }) {
+/**
+ * The drawn strokes as a vector sheet. Coordinates are millimetres, so the viewBox is the sheet. `paper` is the chosen
+ * paper's tone and `penMm` the chosen pen's stroke, so the drawing shows on the paper and in the pen the customer picked.
+ */
+export function StrokeSheet({ canvas, color = '#1b2440', label, paper, face, penMm }: { canvas: CanvasData; color?: string; label: string; paper?: string | null; face?: string | null; penMm?: number | null }) {
+  // The flat picture of one sheet (`face_url`, the one the backend draws sketches on) when the paper has one, else its tone.
+  const ground = face ? { background: `${paper ?? '#fbfaf5'} url("${face}") center / 100% 100% no-repeat` } : paper ? { background: paper } : {}
   const pts = canvas.strokes.flatMap((s) => s.points)
   const w = canvas.width_mm ?? Math.max(105, Math.ceil(Math.max(0, ...pts.map((p) => p.x)) + 10))
   const h = canvas.height_mm ?? Math.max(148, Math.ceil(Math.max(0, ...pts.map((p) => p.y)) + 10))
   return (
-    <svg className="opv-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} style={{ aspectRatio: `${w} / ${h}` }}>
+    <svg className="opv-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} style={{ aspectRatio: `${w} / ${h}`, ...ground }}>
       {canvas.strokes.map((s, i) =>
         s.points.length > 1 ? (
           <polyline
@@ -21,7 +26,7 @@ export function StrokeSheet({ canvas, color = '#1b2440', label }: { canvas: Canv
             points={s.points.map((p) => `${p.x},${p.y}`).join(' ')}
             fill="none"
             stroke={color}
-            strokeWidth={0.6}
+            strokeWidth={penMm && penMm > 0 ? penMm : 0.6}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -89,7 +94,7 @@ function Original({ orderId, input }: { orderId: number; input: OrderInput }) {
  */
 function TemplatePicture({ order, input, alt }: { order: Order; input: OrderInput & { templateId: number; text: string }; alt: string }) {
   const t = useT()
-  const src = useStyledPreview(
+  const { src } = useStyledPreview(
     input.templateId, input.text, input.alignment, input.fontSizeMm, input.layout ? JSON.stringify(input.layout) : null, 'A5',
     order.paperId, order.penId, order.inkId,
   )
@@ -97,6 +102,18 @@ function TemplatePicture({ order, input, alt }: { order: Order; input: OrderInpu
   if (!src) return <span className="opv-note">{t('opv.loading')}</span>
   if (failed === src) return <p className="opv-text">{input.text}</p>
   return <img className="opv-img" src={src} alt={alt} onError={() => setFailed(src)} />
+}
+
+/** One sheet of a stack of several, with its number under it (2026-12-09). A single sheet has no caption. */
+function PageSheet({ n, total, children }: { n: number; total: number; children: ReactNode }) {
+  const t = useT()
+  if (total <= 1) return <>{children}</>
+  return (
+    <figure className="opv-sheet">
+      {children}
+      <figcaption className="vh-mono">{t('oa.page', { n, total })}</figcaption>
+    </figure>
+  )
 }
 
 /**
@@ -141,6 +158,10 @@ interface Props {
   /** Sketch pages from the workshop. When present they replace the customer's own input. */
   sketchUrls?: string[]
   inkColor?: string | null
+  /** The chosen paper's tone and pen stroke (mm), for a drawing shown before any sketch exists (Create Order). */
+  paperTone?: string | null
+  paperFace?: string | null
+  penMm?: number | null
   /**
    * Who looks at a sent order: its sketch, drawn in the chosen materials, is shown instead of the plain sample of the
    * style. Left out while the order is being made (Create Order has its own sketch box).
@@ -152,7 +173,7 @@ interface Props {
  * What the order will be written from: the workshop's sketch once there is one, else the sketch the customer sent (with
  * the photos it was restored from), else the customer's own input.
  */
-export default function OrderPreview({ order, sketchUrls, inkColor, viewer }: Props) {
+export default function OrderPreview({ order, sketchUrls, inkColor, paperTone, paperFace, penMm, viewer }: Props) {
   const t = useT()
   const text = order.inputs.find((i) => i.kind === 'TEXT_CONTENT')
   const canvas = order.inputs.find((i) => i.kind === 'CANVAS')
@@ -161,17 +182,21 @@ export default function OrderPreview({ order, sketchUrls, inkColor, viewer }: Pr
 
   let body
   if (sketchUrls?.length) {
-    body = sketchUrls.map((u, i) => <img key={u} className="opv-img" src={u} alt={t('opv.sketch', { n: i + 1 })} />)
+    body = sketchUrls.map((u, i) => (
+      <PageSheet key={u} n={i + 1} total={sketchUrls.length}><img className="opv-img" src={u} alt={t('opv.sketch', { n: i + 1 })} /></PageSheet>
+    ))
   } else if (sent.length) {
     body = [
-      ...sent.map((u, i) => <img key={u} className="opv-img" src={u} alt={t('opv.sent', { n: i + 1 })} />),
+      ...sent.map((u, i) => (
+        <PageSheet key={u} n={i + 1} total={sent.length}><img className="opv-img" src={u} alt={t('opv.sent', { n: i + 1 })} /></PageSheet>
+      )),
       ...originals.map((o) => <Original key={o.id} orderId={order.id} input={o} />),
     ]
   } else {
     const typed = text?.templateId && text.text
       ? <TemplatePicture key="t" order={order} input={{ ...text, templateId: text.templateId, text: text.text }} alt={t('opv.template')} />
       : text?.text ? <p key="t" className="opv-text">{text.text}</p> : null
-    const drawn = canvas?.canvas ? <StrokeSheet key="c" canvas={canvas.canvas} color={inkColor ?? undefined} label={t('opv.drawing')} /> : null
+    const drawn = canvas?.canvas ? <StrokeSheet key="c" canvas={canvas.canvas} color={inkColor ?? undefined} label={t('opv.drawing')} paper={paperTone} face={paperFace} penMm={penMm} /> : null
     const photos = originals.map((o) => <Original key={o.id} orderId={order.id} input={o} />)
     const parts = [typed, drawn, ...photos].filter(Boolean)
     body = parts.length ? parts : <span className="opv-note">{t('opv.empty')}</span>

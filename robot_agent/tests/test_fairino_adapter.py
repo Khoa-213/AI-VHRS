@@ -5,6 +5,7 @@ import time
 import numpy as np
 import pytest
 
+from vhrs_agent import fairino_robot as fr
 from vhrs_agent.fairino_robot import FairinoConfig, FairinoRobot, _SDKWorker
 from vhrs_agent.port import CommunicationLost, Control, RobotError, StopRequested
 
@@ -204,7 +205,9 @@ def test_movel_segment_limit_is_12_mm(seg, ok):
 
 @pytest.mark.parametrize("field,value,ok", [("linear_merge_tol_mm", 0.1, True), ("linear_merge_tol_mm", 0.11, False),
                                              ("linear_merge_tol_mm", -0.01, False), ("linear_settle_s", 0.02, True),
-                                             ("linear_settle_s", 0.01, False), ("linear_settle_s", 0.2, False)])
+                                             ("linear_settle_s", 0.01, False), ("linear_settle_s", 0.2, False),
+                                             ("linear_air_accel_mm_s2", 400.0, True), ("linear_air_accel_mm_s2", 500.1, False),
+                                             ("linear_air_accel_mm_s2", 99.0, False)])
 def test_movel_merge_tolerance_and_settle_time_have_bounds(field, value, ok):
     rpc = FakeRPC()
     robot = make(rpc, motion_method="movel", speed_cap_mm_s=40.0, linear_accel_mm_s2=100.0, **{field: value})
@@ -627,3 +630,134 @@ def test_a_slow_probe_in_the_sdk_constructor_does_not_poison_later_connections(m
     PoisonedRPC.is_conect = False                              # left over from an earlier failed probe in this process
     rpc = fr._open_sdk_connection("192.168.58.2")
     assert isinstance(rpc, PoisonedRPC) and PoisonedRPC.is_conect is True
+
+
+# ---------------------------------------------------------------- read-only TCP card (2026-12-07)
+def test_an_inspect_only_connection_reads_a_new_tcp_and_refuses_every_motion():
+    rpc = FakeRPC(tool=3)                                       # the operator taught the pen TCP into another slot
+    rpc.GetTCPOffset = lambda flag=1: (rpc._log("GetTCPOffset"), (0, [0.4, -0.3, 99.9, 0.0, 0.0, 0.0]))[1]
+    with pytest.raises(RobotError) as e:
+        make(rpc, tcp_offset_mm=175.73).connect()               # the normal connection still refuses it
+    assert e.value.code == "TOOL_MISMATCH"
+    robot = make(rpc, tcp_offset_mm=175.73, inspect_only=True)
+    robot.connect()
+    got = robot.read_tool_setup()
+    assert got["active_tool_id"] == 3 and got["flange_to_tcp_mm"] == 100.0
+    assert got["tcp_pose"][:3] == [300.0, 0.0, 25.0] and got["tcp_offset_mm_deg"] == [0.4, -0.3, 99.9, 0.0, 0.0, 0.0]
+    for move in (lambda: robot.execute(np.zeros((2, 3)), np.ones(2), Control(), lambda *_: None),
+                 lambda: robot.align_to(np.zeros(3), Control()), lambda: robot._send_linear([0] * 20)):
+        with pytest.raises(RobotError) as e:
+            move()
+        assert e.value.code == "INSPECT_ONLY"
+    assert not ({n for n, _ in rpc.calls} & MOTION_CALLS)
+
+
+def test_the_pen_length_check_still_holds_on_a_normal_connection():
+    rpc = FakeRPC()                                             # flange-TCP distance 100 mm
+    with pytest.raises(RobotError) as e:
+        make(rpc, tcp_offset_mm=101.5).connect()
+    assert e.value.code == "TCP_OFFSET_MISMATCH"
+    make(FakeRPC(), tcp_offset_mm=100.9).connect()              # within 1 mm
+
+
+# ---------------------------------------------------------------- C: the TCP taught again on the controller (2026-12-08)
+def test_the_tool_offset_is_recovered_from_the_tcp_and_flange_poses():
+    from vhrs_agent import datum
+    # the Tool2 slot taught on 2026-12-06 and an arbitrary flange pose: the TCP pose the controller would report gives it back
+    offset = [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]
+    flange = [-80.0, 430.0, 180.0, 178.0, 1.5, 40.0]
+    rf, ro = datum.euler_to_matrix(*flange[3:]), datum.euler_to_matrix(*offset[3:])
+    tcp = [*(np.asarray(flange[:3]) + rf @ np.asarray(offset[:3])), *datum.matrix_to_euler(rf @ ro)]
+    got = fr.tool_offset_from_poses(tcp, flange)
+    d_mm, d_deg = fr.tool_offset_diff(offset, got)
+    assert d_mm < 1e-3 and d_deg < 1e-3
+
+
+def test_a_tcp_changed_on_the_controller_since_the_desktop_saved_it_is_refused():
+    make(FakeRPC(), tool_offset_mm_deg=(0.0, 0.0, 100.0, 0.0, 0.0, 0.0)).connect()           # the fake's offset: 100 mm along z
+    make(FakeRPC(), tool_offset_mm_deg=(0.3, 0.0, 100.0, 0.0, 0.0, 0.4)).connect()           # within 0.5 mm / 0.5 deg
+    for saved in ((0.0, 0.0, 100.0, 0.0, 0.0, 10.0), (2.0, 0.0, 100.0, 0.0, 0.0, 0.0)):
+        with pytest.raises(RobotError) as e:
+            make(FakeRPC(), tool_offset_mm_deg=saved).connect()
+        assert e.value.code == "TCP_CHANGED_ON_CONTROLLER" and "controller" in e.value.details
+    with pytest.raises(RobotError) as e:
+        make(FakeRPC(), tool_offset_mm_deg=(0.0, 0.0, 100.0)).connect()
+    assert e.value.code == "INVALID_CONFIG"
+    robot = make(FakeRPC(), tool_offset_mm_deg=(0.0, 0.0, 100.0, 0.0, 0.0, 10.0), inspect_only=True)
+    robot.connect()                                              # the card's read-only connection still reads the new TCP
+    assert robot.read_tool_setup()["tool_offset_mm_deg"] == [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]
+
+
+# ---- tool slot write (desktop "measure the TCP" dialog, owner 2026-12-08)
+class _ToolRPC(FakeRPC):
+    """A controller tool table: GetTCPOffset reports the active slot, SetToolCoord stores one."""
+
+    def __init__(self, tool=2, **kw):
+        super().__init__(tool=tool, **kw)
+        self.table = {tool: [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0]}
+
+    def GetTCPOffset(self, flag=1):
+        self._log("GetTCPOffset")
+        return 0, list(self.table.get(self.tool, [0.0] * 6))
+
+    def SetToolCoord(self, id, t_coord, type, install, toolID, loadNum):
+        self._log("SetToolCoord", id, list(t_coord), type, install, toolID, loadNum)
+        self.table[id] = list(t_coord)
+        return 0
+
+
+ALLOWED_FOR_TOOL_WRITE = {"GetSoftwareVersion", "GetSDKVersion", "GetActualTCPNum", "GetActualTCPPose", "GetActualToolFlangePose",
+                          "GetJointSoftLimitDeg", "GetTCPOffset", "SetToolCoord", "StopMotion", "CloseRPC"}
+
+
+def test_a_tool_write_connection_writes_xyz_keeps_the_angles_and_reads_back():
+    rpc = _ToolRPC()
+    rpc.table[2] = [-9.795, 2.722, 174.96, 1.5, -2.0, 30.0]
+    robot = make(rpc, inspect_only=True, tool_write=True)
+    robot.connect()
+    got = robot.write_tool_coord(2, [-9.311, 3.933, 174.722], 2)
+    assert got["before"] == [-9.795, 2.722, 174.96, 1.5, -2.0, 30.0]
+    assert got["written"] == [-9.311, 3.933, 174.722, 1.5, -2.0, 30.0] == got["after"]
+    sets = [a for n, a in rpc.calls if n == "SetToolCoord"]
+    assert sets == [(2, [-9.311, 3.933, 174.722, 1.5, -2.0, 30.0], 0, 0, 2, 2)]
+    assert {n for n, _ in rpc.calls} <= ALLOWED_FOR_TOOL_WRITE and not ({n for n, _ in rpc.calls} & MOTION_CALLS)
+    with pytest.raises(RobotError) as e:
+        robot._motion_allowed()
+    assert e.value.code == "INSPECT_ONLY"
+
+
+def test_a_read_back_that_differs_puts_the_old_values_back_and_refuses(monkeypatch):
+    monkeypatch.setattr("vhrs_agent.fairino_robot.time.sleep", lambda s: None)
+    rpc = _ToolRPC()
+    robot = make(rpc, inspect_only=True, tool_write=True)
+    robot.connect()
+    real_set = rpc.SetToolCoord
+    def set_bad(*a):
+        r = real_set(*a)
+        if len([1 for n, _ in rpc.calls if n == "SetToolCoord"]) == 1:
+            rpc.table[2][0] += 0.5
+        return r
+    rpc.SetToolCoord = set_bad
+    with pytest.raises(RobotError) as e:
+        robot.write_tool_coord(2, [-9.311, 3.933, 174.722], 2)
+    assert e.value.code == "TOOL_WRITE_UNVERIFIED"
+    assert rpc.table[2] == [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0] == e.value.details["restored"]
+
+
+@pytest.mark.parametrize("kw,slot,coord,code", [
+    ({"inspect_only": True}, 2, [0.0, 0.0, 175.0], "TOOL_WRITE_NOT_ALLOWED"),
+    ({"tool_write": True}, 2, [0.0, 0.0, 175.0], "TOOL_WRITE_NOT_ALLOWED"),
+    ({"inspect_only": True, "tool_write": True}, 0, [0.0, 0.0, 175.0], "INVALID_TOOL_SLOT"),
+    ({"inspect_only": True, "tool_write": True}, 15, [0.0, 0.0, 175.0], "INVALID_TOOL_SLOT"),
+    ({"inspect_only": True, "tool_write": True}, 2, [0.0, 0.0, 20.0], "INVALID_TOOL_COORD"),
+    ({"inspect_only": True, "tool_write": True}, 2, [0.0, float("nan"), 175.0], "INVALID_TOOL_COORD"),
+    ({"inspect_only": True, "tool_write": True}, 3, [0.0, 0.0, 175.0], "TOOL_NOT_ACTIVE"),
+])
+def test_a_tool_write_is_refused_before_anything_is_sent(kw, slot, coord, code):
+    rpc = _ToolRPC()
+    robot = make(rpc, **kw)
+    robot.connect() if kw.get("inspect_only") else None
+    with pytest.raises(RobotError) as e:
+        robot.write_tool_coord(slot, coord, 2)
+    assert e.value.code == code
+    assert not [n for n, _ in rpc.calls if n == "SetToolCoord"]

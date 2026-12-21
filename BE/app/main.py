@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.api.deps import SessionDep
 from app.api.schemas import ErrorOut
-from app.api.v1 import (reviews, quality, robot_link, acceptance, admin, robot_ops, auth, catalog, customer_quotes, delivery, locations, manager,
+from app.api.v1 import (force_live, reviews, quality, robot_link, acceptance, admin, robot_ops, auth, catalog, customer_quotes, delivery, locations, manager,
                         manager_ops, me, conversations, eta, messages, notifications, orders, payments, pricing, refunds, reports, scheduling, shipments,
                         studio, styles, technician, verify, workshop, order_sketch, order_assistant, ai_chat, photo_ai)
 from app.core.config import get_settings
@@ -143,7 +143,10 @@ async def unexpected_errors(request: Request, call_next):
 
 app.add_middleware(CORSMiddleware, allow_origins=_settings.cors_origins,
                    allow_origin_regex=_settings.cors_origin_regex,
-                   allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
+                   allow_methods=["*"], allow_headers=["*"], allow_credentials=True,
+                   # A browser on another origin only reads the response headers named here: the template preview says
+                   # how many sheets the text takes in this one (2026-12-10).
+                   expose_headers=["X-Page-Count"])
 register_error_handlers(app)
 
 _DOC_PATHS = ("/docs", "/redoc", "/openapi.json")
@@ -221,6 +224,7 @@ v1.include_router(manager_ops.router)
 v1.include_router(scheduling.router)
 v1.include_router(technician.router)
 v1.include_router(robot_ops.technician_router)
+v1.include_router(force_live.router)
 v1.include_router(robot_ops.manager_router)
 v1.include_router(robot_link.technician_router)
 v1.include_router(robot_link.manager_router)

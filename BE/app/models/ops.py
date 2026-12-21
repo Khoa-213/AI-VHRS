@@ -408,6 +408,30 @@ class RobotAlert(Base):
     resolution_note: Mapped[str | None] = mapped_column(Text)
 
 
+class GripperCalibration(Base):
+    """0045: one calibration of the Hall force sensor on a robot's gripper (signal -> mN), measured at the workstation against
+    a reference force. At most one active row per robot. A run names the profile it used in `robot_runs.summary.gripper`."""
+    __tablename__ = "gripper_calibrations"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    robot_id: Mapped[int] = mapped_column(ForeignKey("robots.id"))
+    device_id: Mapped[str] = mapped_column(String(40))
+    version: Mapped[str] = mapped_column(String(20))
+    firmware: Mapped[str | None] = mapped_column(String(30))
+    sensor_model: Mapped[str | None] = mapped_column(String(80))
+    gripper_id: Mapped[str | None] = mapped_column(String(80))
+    method: Mapped[str] = mapped_column(String(30))
+    profile: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    quality: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    max_force_n: Mapped[Decimal] = mapped_column(Numeric(6, 3))
+    reference: Mapped[str] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retired_reason: Mapped[str | None] = mapped_column(Text)
+    calibrated_by: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    calibrated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue())
+
+
 class RobotAgent(Base):
     """The credential of the Robot Agent that sits next to one robot (migration 0010). Only the key's SHA-256 is stored."""
     __tablename__ = "robot_agents"

@@ -13,7 +13,7 @@ from app.api.ops_schemas import ToPickupIn, WebhookResult
 from app.api.order_schemas import OrderOut
 from app.api.schemas import ErrorOut
 from app.api.shipment_schemas import (CancelShipmentIn, CreateShipmentIn, MockEventIn, ShipmentOut,
-                                      StaffShipmentOut)
+                                      StaffShipmentOut, TrackingEventOut, TrackingOut)
 from app.api.v1.orders import optional_storage
 from app.core.ratelimit import rate_limit
 from app.integrations.storage import ObjectStorage
@@ -61,6 +61,15 @@ def customer_shipments(order_id: int, session: SessionDep, customer: CustomerDep
     svc = ShipmentService(session, customer, None, client_ip(request))
     eta = _eta(svc, order_id)
     return [_customer_out(r, eta) for r in svc.for_customer(order_id)]
+
+
+@router.get("/orders/{order_id}/tracking", response_model=TrackingOut,
+            summary="Khách theo dõi hành trình đơn: mỗi lần đơn đổi trạng thái và mỗi mốc vận đơn (tạo, hãng báo, huỷ), mới nhất trước",
+            description="Không lộ ai làm, không lộ ghi chú nội bộ; chỉ có lý do của hãng khi giao lỗi / hoàn về. 404 `ORDER_NOT_FOUND`.")
+def customer_tracking(order_id: int, session: SessionDep, customer: CustomerDep, request: Request) -> TrackingOut:
+    order, events = ShipmentService(session, customer, None, client_ip(request)).tracking(order_id)
+    return TrackingOut(order_id=order.id, order_status=order.order_status.value,
+                       events=[TrackingEventOut(**e) for e in events])
 
 
 @router.get("/workshop/orders/{order_id}/shipment", response_model=list[StaffShipmentOut],

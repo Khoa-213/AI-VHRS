@@ -90,9 +90,11 @@ interface Options {
   auth?: boolean
   /** Use this token instead of the stored one. */
   token?: string
+  /** Give up after this long instead of `TIMEOUT_MS`: for the few calls that wait for the workshop's AI (the restoration). */
+  timeoutMs?: number
 }
 
-async function send(path: string, { method = 'GET', body, auth = true, token }: Options): Promise<Response> {
+async function send(path: string, { method = 'GET', body, auth = true, token, timeoutMs = TIMEOUT_MS }: Options): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   // A Blob is sent as it is (a catalog picture is the request body itself); everything else goes as JSON.
   if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? body.type : 'application/json'
@@ -100,7 +102,7 @@ async function send(path: string, { method = 'GET', body, auth = true, token }: 
   if (bearer) headers.Authorization = `Bearer ${bearer}`
 
   const ctrl = new AbortController()
-  const timer = window.setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+  const timer = window.setTimeout(() => ctrl.abort(), timeoutMs)
   try {
     return await fetch(API_BASE + path, {
       method,

@@ -8,6 +8,7 @@ import '../../i18n/tech_strings.dart';
 import 'job_flow.dart';
 import 'job_widgets.dart';
 import 'tech_ui.dart';
+import 'zoomable.dart';
 
 /// Service G, as in FE `pages/tech/JobQuality.tsx`: compares each product photo with a page of the approved sketch
 /// (`POST .../photos/{id}/evaluate`) and lists the job's results (`GET .../quality`). The verdict is the backend's; the
@@ -241,14 +242,17 @@ class _ResultTile extends ConsumerWidget {
             const SizedBox(height: 8),
             Text(t('tq.overlay'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             const SizedBox(height: 4),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.network(
+            Zoomable(
+              label: t('dk.ref.zoom'),
+              close: t('dk.ref.close'),
+              height: 220,
+              child: (fit) => Image.network(
                 url,
-                height: 220,
-                fit: BoxFit.contain,
+                fit: fit,
                 semanticLabel: t('tq.overlay'),
-                errorBuilder: (_, _, _) => Text(t('td.flow.photoLinkExpired'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                errorBuilder: (_, _, _) => Center(
+                  child: Text(t('td.flow.photoLinkExpired'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                ),
               ),
             ),
           ],

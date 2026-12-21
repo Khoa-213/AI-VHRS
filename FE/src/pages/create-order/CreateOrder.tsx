@@ -8,14 +8,14 @@ import { useSaveQueue } from '../../hooks/useSaveQueue'
 import { useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
-  ACCEPTED_UPLOADS, MAX_UPLOAD_MB, createOrder, deleteInput, editPhoto, estimate, getAiPhotoCheckInfo, getInks, getOrder, getPapers, getPens, getTemplates,
-  incompleteFields, orderErrorKey, patchOrder, photoBlocking, photoIssues, provideInfo, putText, submitOrder, uploadOriginal,
+  ACCEPTED_UPLOADS, MAX_UPLOAD_MB, UPLOAD_PICKER_ACCEPT, prepareUpload, createOrder, deleteInput, editPhoto, estimate, getAiPhotoCheckInfo, getInks, getOrder, getPapers, getPens, getTemplates,
+  incompleteFields, orderErrorKey, patchOrder, photoAiAnswered, photoBlocking, photoIssues, provideInfo, putText, submitOrder, uploadOriginal,
   type Alignment, type CropBox, type Estimate, type Order, type OrderPatch, type OrderType, type SheetSize, type TextLayout, errText } from '../../services/orders'
 import { useUser } from '../../store/store'
 import type { InputMode } from '../../types'
 import { fmt } from '../../utils/format'
 import { ApiError } from '../../services/api'
-import { aiStatus, emptySelection, getSketchInfo, redrawSketch, type AiSelection, type SketchInfo } from '../../services/orderAi'
+import { aiStatus, emptySelection, getSketchInfo, redrawSketch, sketchDrawn, type AiSelection, type SketchInfo } from '../../services/orderAi'
 import { getMyStyles, previewStyle as writeWithStyle } from '../../services/styles'
 import { StyleStrokes, type StylePreviewData } from '../../components/handwriting/StylePreview'
 import { draftPathFor, drawPathFor } from './draft'
@@ -25,10 +25,12 @@ import AiPolicyDialog from './ai/AiPolicyDialog'
 import SketchView from './ai/SketchView'
 import PaperPhoto, { PaperThumb } from './PaperPhoto'
 import PhotoRow from './PhotoRow'
+import { RestoreProgress } from './RestoreProgress'
 import TemplateCard from './TemplateCard'
 import QuickTextStyle from './QuickTextStyle'
 import EstimateTicket from './EstimateTicket'
 import CloseUp from './CloseUp'
+import PreviewPager from './PreviewPager'
 import PaperShelf from './PaperShelf'
 import PenShelf from './PenShelf'
 import InkShelf from './InkShelf'
@@ -44,6 +46,8 @@ import '../landing/landing.css'
 import '../landing/landing-redesign.css'
 import './create-order.css'
 import './order-entry.css'
+import { customerNotes, sketchNote } from '../../utils/sketchNotes'
+import { RestoreHow } from './RestoreHow'
 import './co-home.css'
 import './ai/order-ai.css'
 import './co-top.css'
@@ -148,6 +152,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const [selection, setSelection] = useState<AiSelection>(emptySelection)
   // Upload mode: the customer asks the backend to restore the photos (OT-1 engine) and sees the result before sending.
   const [restoring, setRestoring] = useState(false)
+  const [redrawing, setRedrawing] = useState(false)     // the page draws the sketch again by itself after a change
   // The photos (ids, rotation, crop) the shown restoration was drawn from; null when it was only read back from the server.
   const [restoredFor, setRestoredFor] = useState<string | null>(null)
 
@@ -175,7 +180,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   // ---------- saving: one queue, so changes reach the server in the order they were made ----------
 
-  const { enqueue, idle, pending } = useSaveQueue()
+  // A save waits for the drawing of the sketch under way: the backend keeps the order locked for all of it (over a minute
+  // for a restoration) and would refuse the save after 20 s (409 RESOURCE_BUSY), which left the next steps stuck.
+  const { enqueue, idle, pending } = useSaveQueue(() => sketchDrawn(orderRef.current?.id))
   const creating = useRef<PromiseLike<Order> | null>(null)
   const loaded = useRef(false)
   const lastSaved = useRef<string>('')
@@ -638,8 +645,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     if (!files?.length) return 0
     setErr('')
     let added = 0
-    for (const f of Array.from(files)) {
-      if (!ACCEPTED_UPLOADS.includes(f.type)) { setErr('err.fileType'); continue }
+    for (const picked of Array.from(files)) {
+      const f = await prepareUpload(picked)
+      if (!f || !ACCEPTED_UPLOADS.includes(f.type)) { setErr('err.fileType'); continue }
       if (f.size > MAX_UPLOAD_MB * 1024 * 1024) { setErr('err.fileTooLarge'); continue }
       setUploading((n) => n + 1)
       try {
@@ -677,6 +685,13 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     enqueue(async () => {
       await deleteInput(cur.id, id)
       const now = orderRef.current ?? cur
+      // A restoration belongs to its photos (owner 2026-12-20): with a photo gone it is put away at once, so the one
+      // drawn next (by itself, from the photos that are left or the next one uploaded) never shows up under the old
+      // picture and the old "restored with the AI" label.
+      if (now.inputs.some((i) => i.id === id && i.kind === 'ORIGINAL_IMAGE') && modeRef.current === 'upload' && !aiOn) {
+        setSketch(null)
+        setRestoredFor(null)
+      }
       adopt({ ...now, inputs: now.inputs.filter((i) => i.id !== id) })
     }).then(undefined, fail)
   }
@@ -707,7 +722,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   // Paragraph settings only fit the text they were stored with; the styles of parts are the form's own, cut to the text drawn.
   const previewLayout = JSON.stringify(layoutWithPlace(withSpans(storedText?.text === dPreview ? storedText.layout : null, spans, dPreview.slice(0, 2000)), dPlaceView))
   // With materials chosen the picture is drawn on that paper, in that pen and ink, as the order's sketch (BE 7z-15).
-  const previewSrc = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
+  const { src: previewSrc, problem: previewProblem, page: previewPage, pages: previewPages, setPage: setPreviewPage } = useStyledPreview(mode === 'text' && !styleId ? templateId : null, dPreview, alignment, sizeMm > 0 ? sizeMm : null, previewLayout, sheet, paperId, penId, inkId)
   useEffect(() => {
     if (loading) return
     let live = true
@@ -737,7 +752,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   useEffect(() => {
     if (!aiPhotoKey) return
     try {
-      setAiPhotoOk(localStorage.getItem(aiPhotoKey) === '1')
+      // Nothing stored for this order yet: the draft was just created by the first upload, and a box ticked before it
+      // must stay ticked (2026-12-19: the tick was lost and the first photo went up without the AI check)
+      const saved = localStorage.getItem(aiPhotoKey)
+      if (saved === null) {
+        if (aiPhotoOkRef.current) localStorage.setItem(aiPhotoKey, '1')
+      } else setAiPhotoOk(saved === '1')
     } catch {
       /* no storage: the box starts unticked */
     }
@@ -761,7 +781,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const blockedPhotos = photos.map((p, i) => ({ n: i + 1, codes: photoBlocking(p) })).filter((b) => b.codes.length > 0)
   const photoBlocked = blockedPhotos.length > 0
   const photoSig = photos.map((p) => `${p.id}:${p.rotation}:${JSON.stringify(p.cropBox)}`).join('|')
-  const canRestore = !!order && !restoring && !busy && uploading === 0 && !hasPdf && !photoBlocked && photos.some((p) => p.quality !== null)
+  const canRestore = !!order && !restoring && !redrawing && !busy && uploading === 0 && !hasPdf && !photoBlocked && photos.some((p) => p.quality !== null)
   // The server's own flag covers a reload; the local one covers photos changed in this visit.
   const restoreStale = !!sketch && !sketch.inputsChanged && restoredFor !== null && restoredFor !== photoSig
 
@@ -778,7 +798,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
       setSketch(await redrawSketch(id, true))
       setRestoredFor(sig)
     } catch (e) {
-      fail(e)
+      // Not the "server is waking up" line of the other calls: this one waited four minutes for the workshop's AI.
+      if (e instanceof ApiError && e.code === 'TIMEOUT') setErr('co.restore.timeout')
+      else fail(e)
     } finally {
       setRestoring(false)
     }
@@ -789,6 +811,24 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   // Staff's version 1 is the customer's sketch). Tried once per set of photos, so a failure is not retried in a loop; the
   // button draws it again. With the assistant the restoration is the assistant's turn.
   const autoRestoredFor = useRef<string | null>(null)
+  // The restoration is about to be drawn by itself (the 800 ms before it starts): shown as working already, so the panel
+  // does not flash "no restoration yet" between the upload and the bar.
+  const autoPending = !aiOn && mode === 'upload' && !sketch && canRestore && !!photoSig && autoRestoredFor.current !== photoSig
+  const working = restoring || redrawing || autoPending
+  // Who is at it: the AI only took part for a photo it answered for when it was uploaded (box ticked).
+  const aiInRestore = photos.some(photoAiAnswered)
+  // One step at a time (owner 2026-12-21: a click while the photo was uploading or being restored was sent on top of that
+  // work and the page looked frozen). While either runs, the AI box, the drop zone and every photo's tools are off and
+  // say why under the pointer; they come back when the step ends.
+  // The restoration already made is being drawn again because what it is drawn from changed (a paper of another size
+  // or with printed lines, a rotation, a crop). Not called "restoring" (owner 2026-12-21: on Materials the page said
+  // the photo was being restored after the restoration was there).
+  const redrawOnly = redrawing && !restoring
+  const photoLock = mode !== 'upload' ? null : uploading > 0 ? t('co.lock.uploading') : redrawOnly ? t('co.lock.redrawing') : working ? t('co.lock.restoring') : null
+  // The same reason holds everything that would start another step on top of this one: the three ways to enter the
+  // content, the assistant switch, Back, the step dots and Next; and, while the words are drawn in the customer's own
+  // handwriting, the row that picks whose handwriting it is. Typing stays free: the sketch follows the words.
+  const stepLock = photoLock ?? (mode === 'text' && styleId && restoring ? t('co.lock.drawing') : null)
   useEffect(() => {
     if (aiOn || mode !== 'upload' || sketch || !canRestore || !photoSig || autoRestoredFor.current === photoSig) return
     const timer = window.setTimeout(() => {
@@ -811,7 +851,6 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         i.id, i.kind, i.text, i.templateId, i.styleId, i.fontSizeMm, i.alignment, i.layout, i.canvas, i.rotation, i.cropBox, i.quality !== null,
       ])])
     : ''
-  const [redrawing, setRedrawing] = useState(false)
   const hasSketch = sketch !== null
   const photoSigRef = useRef(photoSig)
   photoSigRef.current = photoSig
@@ -867,15 +906,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   }
   // The assistant's answers are applied as they come, so the form is only held while it works.
   const aiLocked = aiOn && aiBusy
-  const ok = valid(step) && !busy && uploading === 0 && !aiBusy
+  const ok = valid(step) && !busy && uploading === 0 && !aiBusy && !stepLock
   const hints = [
-    t(mode === 'upload' && photoBlocked ? 'co.hint0.photoBlocked' : aiOn
+    stepLock ?? t(mode === 'upload' && photoBlocked ? 'co.hint0.photoBlocked' : aiOn
       ? (mode === 'upload' ? 'oa.hintPhoto' : 'oa.hint')
       : mode === 'text'
       ? (!text.trim() ? 'co.hint0.textEmpty' : 'co.hint0.textStyle')
       : mode === 'upload' ? 'co.hint0.upload' : 'co.hint0.draw'),
-    t(!materialsOk ? (!paperId ? 'co.hint1.paper' : !penId ? 'co.hint1.pen' : 'co.hint1.ink') : 'co.hint1.qty'),
-    aiBusy ? t('oa.thinking') : '',
+    stepLock ?? t(!materialsOk ? (!paperId ? 'co.hint1.paper' : !penId ? 'co.hint1.pen' : 'co.hint1.ink') : 'co.hint1.qty'),
+    stepLock ?? (aiBusy ? t('oa.thinking') : ''),
   ]
 
   const goTo = (i: number) => {
@@ -917,7 +956,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const openStep = (i: number) => (i <= maxStep ? goTo(i) : undefined)
   // The way back sits above each later step's title: the Back button at the foot of the page is far below a long form.
   const backTo = step > 0 && (
-    <button type="button" className="co-backto" disabled={aiBusy} onClick={() => goTo(step - 1)}>
+    <button type="button" className="co-backto" disabled={aiBusy || !!stepLock} title={stepLock ?? undefined} onClick={() => goTo(step - 1)}>
       <ArrowLeft size={14} weight="bold" aria-hidden="true" /> {t('co.backTo', { step: t(STEPS[step - 1]) })}
     </button>
   )
@@ -1038,7 +1077,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 const cur = i === step
                 const done = i <= maxStep && !cur
                 return (
-                  <button key={key} className={`co-step${cur ? ' cur' : done ? ' done' : ''}`} disabled={i > maxStep || aiBusy} aria-current={cur ? 'step' : undefined} onClick={() => openStep(i)}>
+                  <button key={key} className={`co-step${cur ? ' cur' : done ? ' done' : ''}`} disabled={i > maxStep || aiBusy || (!cur && !!stepLock)} title={stepLock ?? undefined} aria-current={cur ? 'step' : undefined} onClick={() => openStep(i)}>
                     <span className="co-step-bar" />
                     <span className="co-step-label">
                       <span className="co-step-num">{done ? '✓' : i + 1}</span>
@@ -1058,14 +1097,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   </div>
 
                   <div className="co-how">
-                    <div className="co-seg co-seg--how" role="radiogroup" aria-label={t('oa.who')}>
+                    <div className="co-seg co-seg--how" role="radiogroup" aria-label={t('oa.who')} title={stepLock ?? undefined}>
                       <button type="button" role="radio" aria-checked={aiPicked} className={`co-how-ai${aiPicked ? ' on' : ''}`}
-                        disabled={!aiAvailable || busy || aiBusy} onClick={() => void chooseHow(true)}>
+                        disabled={!aiAvailable || busy || aiBusy || !!stepLock} onClick={() => void chooseHow(true)}>
                         <Sparkle aria-hidden="true" weight="fill" className="co-how-icon" />
                         {t('oa.ai')}
                       </button>
                       <button type="button" role="radio" aria-checked={!aiPicked} className={!aiPicked ? 'on' : ''}
-                        disabled={busy || aiBusy} onClick={() => void chooseHow(false)}>
+                        disabled={busy || aiBusy || !!stepLock} onClick={() => void chooseHow(false)}>
                         {t('oa.manual')}
                       </button>
                     </div>
@@ -1075,10 +1114,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   </div>
 
                   {aiPicked && (
-                    <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-label={t('oa.from')}>
+                    <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-label={t('oa.from')} title={stepLock ?? undefined}>
                       {AI_MODES.map((m) => (
                         <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
-                          disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
+                          disabled={busy || aiBusy || !!stepLock || closed.includes(m)} onClick={() => void chooseMode(m)}>
                           <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
                           <span className="co-pick-text">
                             <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
@@ -1091,10 +1130,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   )}
 
                   {!aiPicked && (
-                    <div className="co-tray co-tray--3 co-pick co-pick--stack" role="radiogroup" aria-label={t('co.s1.title')}>
+                    <div className="co-tray co-tray--3 co-pick co-pick--stack" role="radiogroup" aria-label={t('co.s1.title')} title={stepLock ?? undefined}>
                       {MODES.map((m) => (
                         <button key={m} type="button" role="radio" aria-checked={mode === m} className={`co-opt${mode === m ? ' on' : ''}`}
-                          disabled={busy || aiBusy || closed.includes(m)} onClick={() => void chooseMode(m)}>
+                          disabled={busy || aiBusy || !!stepLock || closed.includes(m)} onClick={() => void chooseMode(m)}>
                           <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
                           <span className="co-pick-text">
                             <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
@@ -1137,6 +1176,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             <span>{t('co.fmt.selectionSteps')}</span>
                           </p>
                           {!!text.trim() && <TextStyleBar box={box} text={text} spans={spans} onChange={setSpans} />}
+                          {previewProblem && <p className="lg-error co-preview-problem" role="alert">{previewProblem.code === 'FONT_TOO_LARGE' ? t('co.place.tooLarge', { size: sheet }) : errText(t, orderErrorKey(previewProblem))}</p>}
                           {!text.trim() && (
                             <div className="co-try">
                               <span>{t('co.try')}</span>
@@ -1161,12 +1201,12 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           </div>
                         </div>
                         {!!myStyles.data?.length && (
-                          <div className="co-src" role="group" aria-label={t('co.src.title')}>
+                          <div className="co-src" role="group" aria-label={t('co.src.title')} title={stepLock ?? undefined}>
                             <span className="co-src-title">{t('co.src.title')}</span>
                             <div className="co-src-row">
-                              <button type="button" className={`co-src-opt${!styleId ? ' on' : ''}`} disabled={busy} onClick={() => void chooseStyle(null)}>{t('co.src.template')}</button>
+                              <button type="button" className={`co-src-opt${!styleId ? ' on' : ''}`} disabled={busy || !!stepLock} onClick={() => void chooseStyle(null)}>{t('co.src.template')}</button>
                               {myStyles.data.map((s) => (
-                                <button key={s.id} type="button" className={`co-src-opt${styleId === s.id ? ' on' : ''}`} disabled={busy} onClick={() => void chooseStyle(s.id)}>
+                                <button key={s.id} type="button" className={`co-src-opt${styleId === s.id ? ' on' : ''}`} disabled={busy || !!stepLock} onClick={() => void chooseStyle(s.id)}>
                                   {t('co.src.mine', { name: s.name })}
                                 </button>
                               ))}
@@ -1246,7 +1286,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                             <span className="co-hint">{t('co.previewWait')}</span>
                           )}
                         </div>
+                        {previewSrc && <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} />}
                         {previewSrc && <span className="co-sub-hint">{t('co.place.sheet', { size: sheet })}</span>}
+                        {previewSrc && previewProblem && <span className="co-sub-hint co-preview-stale" role="status">{t('co.place.lastGood')}</span>}
                         <PaperPhoto paper={paper} />
 
                         <label className="co-cell">
@@ -1265,23 +1307,30 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   {mode === 'upload' && (
                     <>
                       {aiPhotoInfo?.available && (
-                        <div className="co-ai-consent">
-                          <label className="co-ai-consent-row">
-                            <input type="checkbox" checked={aiPhotoOk} onChange={(e) => tickAiPhoto(e.target.checked)} />
-                            <span>{t('co.ai.consent')}</span>
-                          </label>
-                          <p className="co-meta">{aiPhotoInfo.consentText}</p>
-                        </div>
+                        // One row to press (owner 2026-12-20): the box, its name and a "Recommended" tag, and under them, always
+                        // in full, the backend's sentence that says who gets the photo (it is what the customer agrees to).
+                        <label className={`co-ai-consent${aiPhotoOk ? ' is-on' : ''}${photoLock ? ' is-locked' : ''}`} title={photoLock ?? undefined}>
+                          <input type="checkbox" checked={aiPhotoOk} disabled={!!photoLock} onChange={(e) => tickAiPhoto(e.target.checked)} aria-describedby="co-ai-consent-text" />
+                          <span className="co-ai-consent-body">
+                            <span className="co-ai-consent-row">
+                              <span className="co-ai-consent-title">{t('co.ai.consent')}</span>
+                              <span className="co-ai-consent-tag">{t('co.ai.recommended')}</span>
+                            </span>
+                            <span className="co-ai-consent-text" id="co-ai-consent-text">{aiPhotoInfo.consentText}</span>
+                          </span>
+                        </label>
                       )}
                       <label
-                        className="co-drop"
+                        className={`co-drop${photoLock ? ' is-locked' : ''}`}
+                        title={photoLock ?? undefined}
+                        aria-busy={!!photoLock}
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={(e) => {
                           e.preventDefault()
-                          void addFiles(e.dataTransfer.files)
+                          if (!photoLock) void addFiles(e.dataTransfer.files)
                         }}
                       >
-                        <input type="file" multiple accept={ACCEPTED_UPLOADS.join(',')} className="co-file" onChange={(e) => { void addFiles(e.target.files); e.target.value = '' }} />
+                        <input type="file" multiple accept={UPLOAD_PICKER_ACCEPT} className="co-file" disabled={!!photoLock} onChange={(e) => { void addFiles(e.target.files); e.target.value = '' }} />
                         <span className="co-drop-icon">
                           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -1301,35 +1350,39 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           input={p}
                           index={i + 1}
                           busy={busy}
+                          locked={photoLock}
                           onEdit={(change) => changePhoto(p.id, change)}
                           onRemove={() => removeInput(p.id)}
                         />
                       ))}
+                      {order && photos.length > 0 && !aiOn && (working || sketch) && (
+                        <RestoreHow how={sketch?.restored ?? []} working={working} ai={aiInRestore} />
+                      )}
                       {/* With the assistant the restoration is its work: it shows in the sketch box below, where parts of it can be picked. */}
                       {order && photos.length > 0 && !aiOn && (
-                        <section className="co-restore" aria-labelledby="co-restore-h" aria-busy={restoring}>
+                        <section className="co-restore" aria-labelledby="co-restore-h" aria-busy={working}>
                           <div className="co-restore-head">
                             <div className="co-restore-copy">
                               <h3 id="co-restore-h" className="co-restore-title">{t('co.restore.title')}</h3>
                               <p className="co-hint">{t(sketch ? 'co.restore.ready' : 'co.restore.intro')}</p>
                             </div>
                             <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
-                              {t(restoring ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
+                              {t(redrawOnly ? 'co.restore.updating' : working ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
                             </button>
                           </div>
                           {hasPdf && <p className="co-hint">{t('co.restore.pdf')}</p>}
                           {photoBlocked && <p className="co-hint">{t('co.restore.blocked')}</p>}
-                          {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
+                          {working && <RestoreProgress redraw={redrawOnly} />}
                           {sketch && (
                             <div className="co-restore-stage">
                               <SketchView orderId={order.id} sketch={sketch} look={sketchLook} redrawing={redrawing} paper={paper} outdatedKey="co.restore.stale" />
-                              {restoreStale && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
+                              {restoreStale && !restoring && !redrawing && <span className="oa-stale" role="status">{t('co.restore.stale')}</span>}
                             </div>
                           )}
-                          {sketch && sketch.warnings.length > 0 && (
+                          {sketch && customerNotes(sketch.warnings).length > 0 && (
                             <div className="co-restore-notes">
                               <b>{t('co.restore.notes')}</b>
-                              <ul>{sketch.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                              <ul>{customerNotes(sketch.warnings).map((w, i) => <li key={i}>{sketchNote(t, w)}</li>)}</ul>
                             </div>
                           )}
                         </section>
@@ -1340,7 +1393,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   {mode === 'draw' && (
                     <div className="co-sheet">
                       <div className="co-sheet-thumb">
-                        {order && canvas?.canvas ? <OrderPreview order={{ ...order, inputs: [canvas] }} /> : <span className="vh-mono">{t('co.blank')}</span>}
+                        {order && canvas?.canvas ? <OrderPreview order={{ ...order, inputs: [canvas] }} inkColor={ink?.hex} paperTone={paper?.toneHex} paperFace={paper?.faceUrl} penMm={pen?.strokeWidthMm} /> : <span className="vh-mono">{t('co.blank')}</span>}
                       </div>
                       <div className="co-sheet-text">
                         <span className="co-sheet-title">{t(strokes > 0 ? 'co.drawReady' : 'co.drawNone')}</span>
@@ -1522,6 +1575,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     // paper or ink picked in step 2 shows here at once, as it does in the manual preview.
                     <div className="oa-view">
                       <img className="oa-view-img" src={previewSrc} alt={t('co.previewAlt')} />
+                      <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} />
                       <PaperPhoto paper={paper} />
                     </div>
                   ) : mode === 'text' && styleId && quick?.strokes.length ? (
@@ -1536,7 +1590,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
             {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}
 
             <div className="co-nav">
-              <button className="co-btn co-btn--line co-back" disabled={step === 0 || aiBusy} onClick={() => step > 0 && goTo(step - 1)}>
+              <button className="co-btn co-btn--line co-back" disabled={step === 0 || aiBusy || !!stepLock} title={stepLock ?? undefined} onClick={() => step > 0 && goTo(step - 1)}>
                 {t('co.back')}
               </button>
               <div className="co-next-wrap">
@@ -1590,29 +1644,34 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   ) : mode === 'text' && styleId ? (
                     quick?.strokes.length ? <StyleStrokes data={quick} className="co-own-quick" /> : <span className="co-hint">{t('co.src.railEmpty')}</span>
                   ) : order && order.inputs.length ? (
-                    <OrderPreview order={order} inkColor={ink?.hex} />
+                    <OrderPreview order={order} inkColor={ink?.hex} paperTone={paper?.toneHex} paperFace={paper?.faceUrl} penMm={pen?.strokeWidthMm} />
                   ) : (
                     <span className="co-hint">{t('co.previewEmpty')}</span>
                   )}
                 </div>
                 {/* What is said about the sketch sits under the box, never over the picture. */}
                 {order && sketch && (mode !== 'upload' || step > 0) && (redrawing ? (
-                  <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
+                  // upload mode has the progress bar of the restoration just below instead
+                  mode === 'upload' ? null : <span className="co-hint co-rail-note" role="status" aria-busy="true">{t('oa.redrawing')}</span>
                 ) : sketch.inputsChanged || (mode === 'upload' && restoreStale) ? (
                   <span className="oa-stale oa-stale--flow co-rail-note" role="status">{t(mode === 'upload' ? 'co.restore.stale' : 'oa.outdated')}</span>
                 ) : null)}
                 {mode === 'text' && styleId && !(order && sketch) && quick?.strokes.length ? (
                   <span className="co-hint co-rail-note" role="status" aria-busy={restoring}>{t(restoring ? 'co.src.drawing' : 'co.src.quickNote')}</span>
                 ) : null}
+                {/* Words that take more than one sheet: the box shows one sheet, these turn to the others. */}
+                {!(order && sketch) && mode === 'text' && previewSrc && (
+                  <PreviewPager page={previewPage} pages={previewPages} onPage={setPreviewPage} className="co-rail-note co-rail-pager" />
+                )}
                 {/* The styled preview, cut to its writing: in the small box the pen's line and the ink do not show. */}
                 {!(order && sketch && mode !== 'upload') && mode === 'text' && <CloseUp src={previewSrc} ink={ink?.hex} />}
                 {mode === 'upload' && step > 0 && order && photos.length > 0 && (
                   <div className="co-rail-restore" aria-busy={restoring}>
                     {!sketch && <p className="co-hint">{t(photoBlocked ? 'co.restore.blocked' : hasPdf ? 'co.restore.pdf' : 'co.restore.intro')}</p>}
-                    {restoring && <p className="co-hint" role="status">{t('co.restore.wait')}</p>}
-                    {(!sketch || restoreStale || sketch.inputsChanged) && (
+                    {working && <RestoreProgress redraw={redrawOnly} />}
+                    {!redrawOnly && (!sketch || restoreStale || sketch.inputsChanged) && (
                       <button type="button" className="co-btn co-btn--line co-btn--sm" disabled={!canRestore} onClick={() => void restore()}>
-                        {t(restoring ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
+                        {t(working ? 'co.restore.working' : sketch ? 'co.restore.again' : 'co.restore.run')}
                       </button>
                     )}
                   </div>

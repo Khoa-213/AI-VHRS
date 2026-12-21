@@ -27,16 +27,41 @@ const _loadable = [JobStatus.preparing, JobStatus.writing, JobStatus.paused];
 final _authCode = RegExp(r'^AUTHORIZE-\S+$');
 
 /// The agent's answer to a command, in words: a translated code when known, else its own message.
+/// What the load check refused, for the technician: one line per distinct code (the agent reports one error per move, so
+/// a sheet in the wrong place gives the same code hundreds of times) saying what is wrong and what to do, with the code
+/// and the count kept for whoever supports the workstation.
+List<String> validationErrorLines(List<dynamic> errors, T t) {
+  final counts = <String, int>{};
+  for (final e in errors) {
+    final code = '${(e as Map)['code'] ?? '?'}';
+    counts[code] = (counts[code] ?? 0) + 1;
+  }
+  return [
+    for (final e in counts.entries)
+      t('dk.val.line', {
+        'text': t('dk.val.${e.key}') == 'dk.val.${e.key}' ? t('dk.val.other') : t('dk.val.${e.key}'),
+        'code': e.key,
+        'n': e.value,
+      }),
+  ];
+}
+
 String commandError(RobotCommand c, T t) {
   if (c.status == CommandStatus.expired) return t('rb.err.expired');
   if (c.status == CommandStatus.cancelled) return t('rb.err.cancelled');
   final key = 'rb.agentErr.${c.errorCode}';
   final known = c.errorCode == null ? key : t(key);
-  return known != key ? known : (c.errorMessage ?? c.errorCode ?? t('rb.err.failed'));
+  if (known == key) return c.errorMessage ?? c.errorCode ?? t('rb.err.failed');
+  // The robot is not ready: the agent says which (E-Stop, controller error, no answer) and what to do, e.g. switch the
+  // control box off and on for a "slave status" error. Its words (Vietnamese) follow the translated headline.
+  const robotState = {'ROBOT_NOT_READY', 'ROBOT_UNREACHABLE'};
+  final msg = c.errorMessage;
+  if (robotState.contains(c.errorCode) && msg != null && msg.isNotEmpty && msg != known) return '$known\n$msg';
+  return known;
 }
 
 /// Robot control through the backend (FE `RobotConsole.tsx`): the app sends commands, the Robot
-/// Agent on the workstation pulls and runs them on the real arm. Order of a job: LOAD, turn REAL on, PREFLIGHT,
+/// Agent on the workstation pulls and runs them on the real arm. Order of a job: LOAD, PREFLIGHT, turn REAL on,
 /// record the simulation, mount the pen, DRY_RUN (pen up), start writing, RUN, then PAUSE, RESUME, STOP. A
 /// software Stop never replaces the physical E-Stop.
 class RobotControlScreen extends ConsumerStatefulWidget {
@@ -260,33 +285,48 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final compact = isCompact(context);
     final code = j.orderCode.isEmpty ? '${j.orderId}' : j.orderCode;
 
-    Future<void> recordSimulation() => run(() async {
-          if (pre == null || preflight == null || loaded == null) return;
+    // The simulation result is recorded by itself right after a check (owner 2026-12-21: no step or click of its own). [ld]
+    // and [pf] are the LOAD and PREFLIGHT just finished, whose results this build may not show yet. The server still
+    // rebuilds the plan and may turn a claimed pass into a fail.
+    Future<void> recordSimulation([RobotCommand? ld, RobotCommand? pf]) => run(() async {
+          final l = ld ?? loaded;
+          final p = pf ?? preflight;
+          final res = p?.status == CommandStatus.done ? p?.result : null;
+          if (res == null || p == null || l == null) return;
+          final lr = l.result ?? const <String, dynamic>{};
+          final val = lr['validation'] as Map<String, dynamic>?;
           final errors = <String>[
-            for (final e in (validation?['errors'] as List<dynamic>? ?? const [])) '${(e as Map)['code']}: ${e['message']}',
-            if (pre['ok'] != true) '${pre['code'] ?? 'PREFLIGHT_REFUSED'}: ${pre['message'] ?? ''}',
+            for (final e in (val?['errors'] as List<dynamic>? ?? const [])) '${(e as Map)['code']}: ${e['message']}',
+            if (res['ok'] != true) '${res['code'] ?? 'PREFLIGHT_REFUSED'}: ${res['message'] ?? ''}',
           ].map((s) => s.length > 500 ? s.substring(0, 500) : s).take(100).toList();
-          final passed = pre['ok'] == true && validation?['passed'] != false && errors.isEmpty;
-          final warnings = validation?['warnings'] as List<dynamic>?;
+          final passed = res['ok'] == true && val?['passed'] != false && errors.isEmpty;
+          final warnings = val?['warnings'] as List<dynamic>?;
           final saved = await ref.read(techApiProvider).simulate(
             j.id,
             passed: passed,
             errors: errors,
             report: {
               'source': 'robot_agent',
-              'mode': (pre['mode'] as String?)?.toUpperCase() ?? preflight.params['mode'],
-              'load_command_id': loaded.id,
-              'preflight_command_id': preflight.id,
-              'plan_digest': loadResult['plan_digest'],
-              'moves': pre['moves'],
-              'checks': validation?['checks'],
+              'mode': (res['mode'] as String?)?.toUpperCase() ?? p.params['mode'],
+              'load_command_id': l.id,
+              'preflight_command_id': p.id,
+              'plan_digest': lr['plan_digest'],
+              'moves': res['moves'],
+              'checks': val?['checks'],
               'warnings': warnings?.length ?? 0,
               'calibration_id': d.calibration?.id,
+              'auto': true,
             },
           );
-          // The server rebuilds the plan and may turn a claimed pass into a fail.
           if (passed && saved.simulationPassed == false) throw const TechFlowError('td.flow.simServerRejected');
         });
+
+    /// A check just finished: record it as the simulation when the job can take one (PREPARING, or PAUSED after a recalibration).
+    Future<void> checkThenRecord(RobotCommand? ld, RobotCommand? pf) async {
+      if (pf?.status != CommandStatus.done || !mounted) return;
+      final s = ref.read(techJobProvider(widget.jobId)).valueOrNull?.job.status ?? j.status;
+      if (s == JobStatus.preparing || s == JobStatus.paused) await recordSimulation(ld, pf);
+    }
 
     final strip = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -309,12 +349,16 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final stopEnabled = online && !_controlBusy && busy;
     // Written already: Run stays off, so the whole job is not written a second time by mistake.
     final goEnabled = !locked && !busy && loaded != null && writing && authValid && !simStale && !robotDone;
+    // owner 2026-12-08: a job written to the last stroke can be written again from stroke 1 on a NEW sheet (a bad copy, or the
+    // next copy of the order), only through the restart button and its confirm; Run itself stays off
+    final rewriteEnabled = !locked && !busy && loaded != null && writing && authValid && !simStale;
     // owner 2026-11-30: after a stop in the middle the agent accepts only two places to go on from; two buttons say them
     // instead of a number to type (the field stays under Advanced)
     final runRefused = runCmd?.status == CommandStatus.failed ? runCmd : null;
     final allowed = (runRefused?.result?['details'] as Map?)?['allowed'];
     final partial = runRefused?.errorCode == 'PARTIAL_JOB_EXISTS' && allowed is List && allowed.length == 2 ? allowed : null;
     final unknownOutcome = runRefused?.errorCode == 'OUTCOME_UNKNOWN';
+    final alreadyWritten = runRefused?.errorCode == 'JOB_ALREADY_WRITTEN';
     final planChanged = runRefused?.errorCode == 'PLAN_CHANGED';
     void goFrom(int? from, {bool confirmUnknown = false, String? ask}) => _exec(
           CommandKind.run,
@@ -327,7 +371,13 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     // owner 2026-12-03: write the whole job again from stroke 1 on a NEW sheet; the agent takes it only as `restart`
     final restartButton = TechButton(t('dk.ctl.restart'), small: true, style: CustomButtonStyle.outline,
         onPressed: () => _exec(CommandKind.run, params: _modeParams({'restart': true}), confirm: t('dk.ctl.restartAsk')));
-    final Widget? resumeChoice = !goEnabled
+    final rewriteButton = TechButton(t('dk.ctl.rewrite'), small: true, style: CustomButtonStyle.outline,
+        onPressed: rewriteEnabled
+            ? () => _exec(CommandKind.run, params: _modeParams({'restart': true}), confirm: t('dk.ctl.rewriteAsk'))
+            : null);
+    final Widget? resumeChoice = alreadyWritten && !robotDone && rewriteEnabled
+        ? rewriteButton
+        : !goEnabled
         ? null
         : partial != null
             ? Wrap(spacing: 8, runSpacing: 8, children: [
@@ -407,7 +457,14 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             runRow,
             const SizedBox(height: 8),
-            Text(t(partial != null ? 'dk.ctl.resumeHelp' : planChanged ? 'dk.ctl.planChangedHelp' : 'dk.ctl.unknownHelp'),
+            Text(
+                t(alreadyWritten && !robotDone
+                    ? 'dk.ctl.rewriteHelp'
+                    : partial != null
+                        ? 'dk.ctl.resumeHelp'
+                        : planChanged
+                            ? 'dk.ctl.planChangedHelp'
+                            : 'dk.ctl.unknownHelp'),
                 style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
             const SizedBox(height: 6),
             resumeChoice,
@@ -573,7 +630,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
       if (estimated != null) t('rb.seconds', {'n': estimated}),
     ].join(' · ');
     final validationErrors = validation?['passed'] == false
-        ? (validation?['errors'] as List<dynamic>? ?? const []).map((e) => (e as Map)['code']).join(', ')
+        ? validationErrorLines(validation?['errors'] as List<dynamic>? ?? const [], t)
         : null;
 
     bool failed(RobotCommand? c) => c != null && const [CommandStatus.failed, CommandStatus.expired, CommandStatus.cancelled].contains(c.status);
@@ -589,6 +646,31 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         !(j.status == JobStatus.preparing || j.status == JobStatus.paused || j.status == JobStatus.writing) ||
         !authValid);
     final startEnabled = !(disabled || _pending != null || j.status != JobStatus.preparing || !verified || !d.canStart);
+    // The job was calibrated before the TCP was last saved here (agent CALIBRATION_BEFORE_TCP_CHANGE, owner 2026-12-08): the
+    // calibration card opens only on a PREPARING or PAUSED job, so one button pauses a WRITING job and opens that step.
+    final tcpStale = (pre != null && pre['code'] == tcpStaleCode) ||
+        (failed(preflight) && preflight!.errorCode == tcpStaleCode) ||
+        runRefused?.errorCode == tcpStaleCode;
+    final recalibrate = !tcpStale || busy || !const [JobStatus.preparing, JobStatus.paused, JobStatus.writing].contains(j.status)
+        ? null
+        : TechButton(
+            t('dk.ctl.recalibrate'),
+            small: true,
+            icon: Icons.tune_rounded,
+            onPressed: disabled || _pending != null
+                ? null
+                : () async {
+                    if (j.status == JobStatus.writing) {
+                      final ok = await run(
+                        () => ref.read(techApiProvider).postEvent(j.id, ClientEvent.pause,
+                            payload: {'source': 'desktop_manual', 'reason': tcpStaleCode}),
+                        confirm: t('dk.ctl.recalibrateConfirm'),
+                      );
+                      if (!ok) return;
+                    }
+                    if (context.mounted) context.go('${jobPath(j.id)}?step=calibrate');
+                  },
+          );
     final prep = <_Prep>[
       _Prep(
         title: t('rb.kind.LOAD'),
@@ -598,7 +680,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         result: loaded != null
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [resultText(loadSummary), if (validationErrors != null) resultText(validationErrors, bad: true)],
+                children: [resultText(loadSummary), for (final line in validationErrors ?? const <String>[]) resultText(line, bad: true)],
               )
             : (failed(load) ? resultText(commandError(load!, t), bad: true) : null),
         // owner 2026-11-30: one button loads the job and runs the check before writing (it needs no REAL switch)
@@ -606,11 +688,38 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         onRun: loadEnabled
             ? () async {
                 final c = await _exec(CommandKind.load);
-                if (c?.status == CommandStatus.done && mounted) await _exec(CommandKind.preflight, params: {'mode': _mode});
+                if (c?.status != CommandStatus.done || !mounted) return;
+                final p = await _exec(CommandKind.preflight, params: {'mode': _mode});
+                await checkThenRecord(c, p);
               }
             : null,
       ),
-      // Turn REAL on right after LOAD (owner 2026-11-30): the agent only takes it for a loaded job, and Dry run / Run need it.
+      _Prep(
+        title: t('rb.kind.PREFLIGHT'),
+        help: t('dk.ctl.checkHelp'),
+        // The check counts once its simulation result is recorded too (owner 2026-12-21: recorded by itself, no step of its own)
+        done: pre?['ok'] == true && simRecorded && !simStale,
+        failed: (pre != null && pre['ok'] != true) || failed(preflight) || simStale || j.simulationPassed == false,
+        result: _withRecalibrate(
+          pre != null
+              ? (pre['ok'] == true
+                  ? (simStale
+                      ? resultText(t('rb.simStale'), bad: true)
+                      : resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode})))
+                  : resultText('${pre['code']}: ${pre['message']}', bad: true))
+              : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
+          recalibrate,
+        ),
+        // A check that passed but whose result did not reach the server (a network error) is recorded again from here.
+        label: pre?['ok'] == true && (!simRecorded || simStale) ? t('rb.do.record') : t('rb.do.PREFLIGHT', {'mode': _mode}),
+        onRun: pre?['ok'] == true && (!simRecorded || simStale)
+            ? (recordEnabled ? recordSimulation : null)
+            : preflightEnabled
+                ? () async => checkThenRecord(loaded, await _exec(CommandKind.preflight, params: {'mode': _mode}))
+                : null,
+      ),
+      // Turn REAL on is listed after the check (owner 2026-12-08), but its switch works as soon as the job is loaded: "Về điểm
+      // chờ" needs REAL, and the REAL check fails until the arm stands at the ready pose.
       _Prep(
         title: t('tw.step.real'),
         help: t('dk.ws.desc.real'),
@@ -625,29 +734,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 fallback: CopyCommand(command: realEnableCommand(j.id)),
                 onChanged: (on) => setState(() => _realOn = on),
                 onWaived: (w) => setState(() => _dryWaived = w),
+                suggestWaive: d.positionProven,
               ),
-      ),
-      _Prep(
-        title: t('rb.kind.PREFLIGHT'),
-        help: t('rb.help.PREFLIGHT'),
-        done: pre?['ok'] == true,
-        failed: (pre != null && pre['ok'] != true) || failed(preflight),
-        result: pre != null
-            ? (pre['ok'] == true
-                ? resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode}))
-                : resultText('${pre['code']}: ${pre['message']}', bad: true))
-            : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
-        label: t('rb.do.PREFLIGHT', {'mode': _mode}),
-        onRun: preflightEnabled ? () => _exec(CommandKind.preflight, params: {'mode': _mode}) : null,
-      ),
-      _Prep(
-        title: t('rb.recordSim'),
-        help: t('rb.help.record'),
-        done: simRecorded && !simStale,
-        failed: simStale || j.simulationPassed == false,
-        result: simStale ? resultText(t('rb.simStale'), bad: true) : null,
-        label: t('rb.do.record'),
-        onRun: recordEnabled ? recordSimulation : null,
       ),
       _Prep(
         title: t('dk.ctl.penStep'),
@@ -780,10 +868,12 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 const SizedBox(height: 6),
                 Text(t('dk.ctl.doneBody'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
                 const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TechButton(t('dk.ctl.backToFinish'), icon: Icons.arrow_back_rounded, onPressed: () => context.go(jobPath(j.id))),
-                ),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  TechButton(t('dk.ctl.backToFinish'), icon: Icons.arrow_back_rounded, onPressed: () => context.go(jobPath(j.id))),
+                  rewriteButton,
+                ]),
+                const SizedBox(height: 6),
+                Text(t('dk.ctl.rewriteHelp'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
               ],
             ),
           );
@@ -952,6 +1042,17 @@ class _BigButton extends StatelessWidget {
 enum _PrepState { past, active, later }
 
 /// One step before writing: what it is, whether it is done, its result line and its action.
+/// The agent's refusal of a job calibrated before the TCP was last saved on this workstation.
+const tcpStaleCode = 'CALIBRATION_BEFORE_TCP_CHANGE';
+
+/// [result] with the recalibrate button under it, when there is one.
+Widget? _withRecalibrate(Widget? result, Widget? button) => button == null
+    ? result
+    : Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [?result, const SizedBox(height: 8), button],
+      );
+
 class _Prep {
   final String title;
   final String? help;
@@ -993,7 +1094,9 @@ class _PrepRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = state == _PrepState.active;
-    final later = state == _PrepState.later;
+    // A step with its own widget (the REAL switch) never waits greyed: moving the arm to the ready pose needs REAL on, and
+    // the check before writing refuses until the arm is there (START_ORIENTATION_MISMATCH), so REAL must be reachable first.
+    final later = state == _PrepState.later && step.action == null;
     final Color ring = step.done ? AppColors.ink : (step.failed ? AppColors.error : (active ? AppColors.ink : AppColors.border));
     final marker = Container(
       width: 28,

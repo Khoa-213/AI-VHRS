@@ -304,6 +304,11 @@ class QuotationService:
     def get(self, quotation_id: int) -> Quotation:
         return self._quote(quotation_id)[0]
 
+    def detail(self, quotation_id: int) -> dict[str, Any]:
+        """The quote with its order and sketch, for the Staff detail form laid out like the customer's quote."""
+        q, order = self._quote(quotation_id)
+        return {"quotation": q, "order": order, "sketch": self.sketches.get_by_id(q.sketch_id)}
+
     def list_for_order(self, order_id: int) -> list[Quotation]:
         return self.quotes.list(self.access.order(order_id).id)
 

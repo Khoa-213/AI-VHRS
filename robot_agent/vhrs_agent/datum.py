@@ -37,7 +37,8 @@ NOMINAL_D12 = math.hypot(80.0, 80.0)    # S1-S2, 113.137
 SPHERE_Z = 19.98                        # sphere centre above the bottom face A
 TOP_Z = 18.0                            # top face
 SOCKETS = ("S0", "S1", "S2")
-MEASURED_TCP_MM = 260.63                # flange -> pen tip measured on the real FR3, 2026-10-31 (agent.json now has 179.62)
+MEASURED_TCP_MM = 260.63                # flange -> pen tip on the real FR3, 2026-10-31: only the synthetic demo; a real solve
+                                        # compares with fairino.tcp_offset_mm of agent.json (scripts/calibrate_block.py _agent_tcp)
 
 
 @dataclass(frozen=True)

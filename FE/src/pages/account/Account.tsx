@@ -1,6 +1,6 @@
 import { openAuth } from '../../store/authDialog'
 import {
-  Check, CheckCircle, ClockCounterClockwise, NotePencil, PenNib, PencilSimple, Plus, SignOut, SlidersHorizontal, SquaresFour, User as UserIcon, WarningCircle,
+  Check, CheckCircle, ClockCounterClockwise, NotePencil, PenNib, PencilSimple, Plus, SignOut, SlidersHorizontal, SquaresFour, Truck, User as UserIcon, WarningCircle,
 } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import PhoneVerify from '../../components/account/PhoneVerify'
@@ -22,6 +22,7 @@ import {
 import { shrinkImage } from '../../utils/shrinkImage'
 import DraftsSection from './DraftsSection'
 import StylesSection from './StylesSection'
+import TrackingSection, { TRACKED } from './TrackingSection'
 import OrderRow from './OrderRow'
 import '../create-order/co-home.css'
 import './account.css'
@@ -29,8 +30,8 @@ import './account.css'
 /** How many sent orders each state group holds. */
 type GroupCounts = Record<StatusGroup, number>
 
-export type Section = 'overview' | 'profile' | 'preferences' | 'orders' | 'drafts' | 'styles'
-const CUSTOMER_ONLY: Section[] = ['overview', 'orders', 'drafts', 'styles']
+export type Section = 'overview' | 'profile' | 'preferences' | 'orders' | 'tracking' | 'drafts' | 'styles'
+const CUSTOMER_ONLY: Section[] = ['overview', 'orders', 'tracking', 'drafts', 'styles']
 
 /** Same shell as the homepage: floating navbar, one rounded surface, framed footer. */
 function Frame({ children, narrow = false }: { children: React.ReactNode; narrow?: boolean }) {
@@ -65,7 +66,10 @@ export default function Account({ section }: { section: Section }) {
   const customerUser = user?.role === 'customer'
   const counts = useAsync(
     async () => (customerUser
-      ? { orders: (await listOrders({ status: SENT, pageSize: 1 })).total, drafts: (await listOrders({ status: 'DRAFT', pageSize: 1 })).total }
+      ? await (async () => {
+        const [orders, tracking, drafts] = await Promise.all([SENT, TRACKED, 'DRAFT' as const].map((status) => listOrders({ status, pageSize: 1 })))
+        return { orders: orders.total, tracking: tracking.total, drafts: drafts.total }
+      })()
       : null),
     [user?.id, customerUser, section],
   )
@@ -122,6 +126,7 @@ export default function Account({ section }: { section: Section }) {
               <>
                 <span className="ac-nav-group">{t('acct.group.orders')}</span>
                 {item('orders', '/account/orders', t('acct.nav.orders'), <ClockCounterClockwise size={20} aria-hidden />, counts.data?.orders)}
+                {item('tracking', '/account/tracking', t('acct.nav.tracking'), <Truck size={20} aria-hidden />, counts.data?.tracking)}
                 {item('drafts', '/account/drafts', t('acct.nav.drafts'), <NotePencil size={20} aria-hidden />, counts.data?.drafts)}
                 {item('styles', '/account/styles', t('acct.nav.styles'), <PenNib size={20} aria-hidden />)}
               </>
@@ -140,6 +145,7 @@ export default function Account({ section }: { section: Section }) {
             {current === 'profile' && <ProfileSection />}
             {current === 'preferences' && <PreferencesSection />}
             {current === 'orders' && <OrdersSection />}
+            {current === 'tracking' && <TrackingSection />}
             {current === 'styles' && <StylesSection />}
             {current === 'drafts' && (
               <>

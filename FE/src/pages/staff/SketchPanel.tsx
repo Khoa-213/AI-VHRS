@@ -9,6 +9,7 @@ import {
   COMPLEXITIES, editSketchStrokes, finalizeSketch, generateSketch, listSketches, patchSketch, sketchBackdrops, sketchForEdit, uploadTrajectory,
   type Complexity, type Sketch, type WorkOrder,
 } from '../../services/workshop'
+import { sketchNote } from '../../utils/sketchNotes'
 import SketchEditor from './SketchEditor'
 import PaperLightbox, { type LightboxSheet } from '../../components/ui/PaperLightbox'
 import { blankPage, pagesFromDocument, pagesFromTrajectory, removedOnly, trajectoryFromPages, type EditorPage, type PaperSize } from './sketchPages'
@@ -66,12 +67,12 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
   }
 
   // Removing strokes of a version is saved as edits of that version (`POST .../edit`, op delete), so its OT-1 regions
-  // stay: a faithful restoration cannot be finalized without them (FAITHFUL_NEEDS_REGIONS). Anything drawn in the
-  // editor has no place in a region, so that is saved as an upload, as before.
+  // stay: a faithful restoration cannot be finalized without them (FAITHFUL_NEEDS_REGIONS). Any other change is saved
+  // whole, naming the version it started from: the backend keeps the regions and marks what was drawn as redrawn.
   const saveEdit = async (ed: Editing, pages: EditorPage[]) => {
     const removed = ed.base ? removedOnly(ed.base.pages, pages) : null
     if (!ed.base || !removed) {
-      await uploadTrajectory(order.id, trajectoryFromPages(pages), note)
+      await uploadTrajectory(order.id, trajectoryFromPages(pages), note, ed.base?.version)
       return
     }
     const why = (note.trim() || t('wk.editNoteRemove')).slice(0, 300)
@@ -189,6 +190,7 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
             }}
           >
             <img src={u} alt={t('opv.sketch', { n: i + 1 })} onError={onExpired} />
+            {s.imageUrls.length > 1 && <span className="wk-sketch-pageno vh-mono" aria-hidden="true">{t('oa.page', { n: i + 1, total: s.imageUrls.length })}</span>}
           </button>
         ))}
         {large && <PaperLightbox sheets={large} onClose={() => setLarge(null)} />}
@@ -206,7 +208,7 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
             {s.writingSec !== null && <div><dt>{t('wk.writingTime')}</dt><dd>{t('wk.minutes', { n: Math.max(1, Math.round(s.writingSec / 60)) })}</dd></div>}
           </dl>
         )}
-        {s.warnings.map((w) => <p key={w} className="wk-warn">{w}</p>)}
+        {s.warnings.map((w) => <p key={w} className="wk-warn">{sketchNote(t, w)}</p>)}
         <label className="vh-label">
           {t('wk.complexity')}
           <select

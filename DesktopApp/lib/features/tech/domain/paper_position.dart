@@ -355,6 +355,44 @@ Map<String, dynamic>? readMotionBlock(String text) {
   return unmeasured(block) ? null : block;
 }
 
+/// The band kept around the sheet's corners by [motionForSheet] (chosen with the owner 2026-12-10, not measured).
+const sheetBoxMarginMm = 10.0;
+
+/// Owner 2026-12-10: the safe box follows the sheet. A copy of the [motion] block whose `workspace` box spans, in x and y,
+/// the four [corners] of the sheet (the fitted ones when the server gave them) plus [marginMm], widened just enough to hold
+/// the fixed start point of the workstation ([startPoint], `start_point_mm` of agent.json) so the pen can still go back
+/// there. The box's z range stays as the file gives it, and so do the station's own limits (`station_limits`), which are
+/// not part of this block. Returned unchanged when the block has no complete box (no z range to keep) or fewer than four
+/// corners are given.
+Map<String, dynamic>? motionForSheet(Map<String, dynamic>? motion, List<Mm3> corners,
+    {List<double>? startPoint, double marginMm = sheetBoxMarginMm}) {
+  final ws = motion?['workspace'];
+  if (motion == null || ws is! Map<String, dynamic> || corners.length < 4) return motion;
+  List<double>? box(Object? v) =>
+      v is List && v.length == 3 && v.every((e) => e is num) ? [for (final e in v) (e as num).toDouble()] : null;
+  final lo = box(ws['box_min_mm']), hi = box(ws['box_max_mm']);
+  if (lo == null || hi == null) return motion;
+  final xs = [for (final c in corners) c.x], ys = [for (final c in corners) c.y];
+  if (![...xs, ...ys].every((v) => v.isFinite)) return motion;
+  var x0 = xs.reduce(math.min) - marginMm, x1 = xs.reduce(math.max) + marginMm;
+  var y0 = ys.reduce(math.min) - marginMm, y1 = ys.reduce(math.max) + marginMm;
+  if (startPoint != null && startPoint.length == 3 && startPoint.every((v) => v.isFinite)) {
+    x0 = math.min(x0, startPoint[0]);
+    x1 = math.max(x1, startPoint[0]);
+    y0 = math.min(y0, startPoint[1]);
+    y1 = math.max(y1, startPoint[1]);
+  }
+  double r(double v) => (v * 100).roundToDouble() / 100;
+  return {
+    ...motion,
+    'workspace': {
+      ...ws,
+      'box_min_mm': [r(x0), r(y0), lo[2]],
+      'box_max_mm': [r(x1), r(y1), hi[2]],
+    },
+  };
+}
+
 /// One corner of a [SheetCheck]: how far the measured corner is from the fitted sheet.
 typedef CornerDeviation = ({String corner, double deviationMm, bool ok});
 

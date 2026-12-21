@@ -5,6 +5,7 @@ import pytest
 
 from app.core.errors import AppError
 from app.services.handwriting_image import analyze_image, sniff_mime
+from app.services.stroke_ai import render_image, text_to_stroke
 
 
 def _page(text_lines: list[str], scale: float = 1.2) -> np.ndarray:
@@ -73,3 +74,27 @@ def test_sniff_mime():
     assert sniff_mime(_encode(_page(["a"]), ".jpg")) == "image/jpeg"
     assert sniff_mime(b"%PDF-1.7 ...") == "application/pdf"
     assert sniff_mime(b"MZ\x90\x00") is None
+
+
+_VERSE = "Khi đời cho ta quả quýt\nThì ta đi tẩm quất\nngười mù"       # 39 letters
+
+
+def _written(scale: float = 1.0, table: bool = False) -> bytes:
+    page = text_to_stroke.compose_text(_VERSE, font_name="scriptc", paper_size="A5", font_size_mm=6, seed=3)[0]
+    img = cv2.imdecode(np.frombuffer(render_image.render_png(page, stroke_width_mm=0.5), np.uint8), cv2.IMREAD_COLOR)
+    img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    if table:                                                          # the sheet photographed on a rough brown table
+        edge = img.shape[1] // 20
+        rough = np.random.default_rng(1).normal((60, 80, 120), 30, (img.shape[0] + 2 * edge, img.shape[1] + 2 * edge, 3))
+        rough = rough.clip(0, 255).astype(np.uint8)
+        rough[edge:-edge, edge:-edge] = img
+        img = rough
+    return cv2.imencode(".jpg", img)[1].tobytes()
+
+
+@pytest.mark.parametrize("scale, table", [(1.0, False), (3.0, False), (2.0, True)])
+def test_letter_count_holds_whatever_the_photo_size_and_surroundings(scale, table):
+    r = analyze_image(_written(scale, table))
+    assert r.as_quality_result()["method"] == "stroke-length-v2"
+    assert 29 <= r.chars_estimate <= 49                                # 39 written, +-25 %
+    assert r.chars_min <= r.chars_estimate <= r.chars_max

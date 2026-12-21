@@ -1,7 +1,7 @@
 import { X } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { useT, useTn } from '../../../../i18n'
+import { useT } from '../../../../i18n'
 import type { GalleryPiece } from '../../../../services/gallery'
 
 /*
@@ -100,7 +100,6 @@ export default function GalleryFlight({ pieces, index, onDone, onClose }: {
   onClose: () => void
 }) {
   const t = useT()
-  const tn = useTn()
   const root = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const flash = useRef<HTMLDivElement>(null)
@@ -323,7 +322,7 @@ export default function GalleryFlight({ pieces, index, onDone, onClose }: {
   }, [pieces, index])
 
   const piece = pieces[index]
-  const name = piece.source === 'sample' ? tn(piece.title) : piece.title
+  const name = piece.title
   return (
     <div className="gf" ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t('lp.gw.flightAria', { name })}>
       <canvas ref={canvas} className="gf-canvas" aria-hidden="true" />

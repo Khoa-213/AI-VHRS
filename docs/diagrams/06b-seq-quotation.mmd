@@ -1,0 +1,27 @@
+sequenceDiagram
+  participant st as Technical Staff
+  participant rt as workshop.router
+  participant qs as QuotationService
+  participant qr as QuotationRepository
+  participant ru as quotation_rules
+  participant sk as SketchRepository
+  participant so as Object storage
+  participant nt as NotificationService
+  st->>rt: adjust quotation (adjusted_total, reason)
+  rt->>qs: adjust(quotation_id, adjusted_total, reason)
+  qs->>ru: classify_adjustment(computed, adjusted, threshold)
+  ru-->>qs: within limit, or needs manager approval
+  qs->>qr: save adjustment
+  rt-->>st: result
+  st->>rt: send quotation
+  rt->>qs: send(quotation_id)
+  qs->>sk: final(order_id)
+  alt no final sketch (BR-22)
+  qs-->>rt: error: the quotation cannot be sent
+  else final sketch exists
+  qs->>qs: _check_paper_size, _pdf
+  qs->>so: storage.write(PDF)
+  qs->>qr: status SENT, order QUOTED or AWAITING_PRIVACY (BR-25)
+  qs-)nt: notify(MSG10)
+  qs-->>rt: sent
+  end

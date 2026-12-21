@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Job } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
@@ -20,7 +20,13 @@ export default function QuotationPanel({ order, readOnly = false, onChanged }: {
   const locale = useLocale()
   const user = useUser()
   const manager = isManagerRole(user?.apiRole)
-  const list = useAsync(() => listQuotations(order.id), [order.id, order.status])
+  // A Manager's decision does not move the order (it stays ACCEPTED), so the order alone never tells this panel to read
+  // the quotation again: ask often while one waits for the Manager, and now and then otherwise.
+  const list = useAsync(() => listQuotations(order.id), [order.id, order.status, order.openQuotationId],
+    (d) => {
+      if (d?.some((q) => q.status === 'PENDING_APPROVAL')) return 8000
+      return readOnly ? undefined : 20000
+    })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [complexity, setComplexity] = useState<Complexity | ''>(order.complexity ?? '')
@@ -35,6 +41,12 @@ export default function QuotationPanel({ order, readOnly = false, onChanged }: {
   const shown: WorkQuotation | undefined = live ?? quotes[0]
   const canCreate = !readOnly && order.status === 'ACCEPTED' && !live && order.finalSketchVersion !== null
   const suggest = order.workshopSuggest
+  // When the price changes on the server (an adjustment saved, approved, rejected or cleared, maybe by someone else),
+  // the adjustment form starts empty again, so it never keeps showing a price that no longer holds.
+  useEffect(() => {
+    setTotal('')
+    setReason('')
+  }, [shown?.id, shown?.adjustment, shown?.finalTotal])
   // What the customer already chose stays in every option; Staff only fill the rest (the API refuses a change).
   const fixed: MaterialOption = { paper_type_id: order.paperId ?? 0, pen_type_id: order.penId ?? 0, ink_color_id: order.inkId ?? 0 }
 
@@ -165,7 +177,7 @@ export default function QuotationPanel({ order, readOnly = false, onChanged }: {
                 <div className="wk-form">
                   <label className="vh-label">
                     {t('wk.adjustTo')}
-                    <input className="vh-input" inputMode="numeric" value={total} placeholder={String(Math.round(shown.computedTotal))} onChange={(e) => setTotal(e.target.value.replace(/\D/g, ''))} />
+                    <input className="vh-input" inputMode="numeric" value={total} placeholder={String(Math.round(shown.finalTotal))} onChange={(e) => setTotal(e.target.value.replace(/\D/g, ''))} />
                   </label>
                   <label className="vh-label wk-grow">
                     {t('wk.adjustReason')}

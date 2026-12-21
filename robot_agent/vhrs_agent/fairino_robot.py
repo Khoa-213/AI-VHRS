@@ -34,7 +34,7 @@ import time
 import xmlrpc.client
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
@@ -150,6 +150,48 @@ class FairinoConfig:
     linear_settle_s: float = 0.03             # ...and has stood still this long (was a fixed 0.1 s per MoveL: ~50 s of a 34-stroke job)
     # owner 2026-11-30, "viết liền nét": blend radius (mm) of the MoveLs of one writing stroke; 0 = off (stop at every MoveL)
     linear_blend_mm: float = 0.0
+    # owner 2026-12-08, less time between strokes: acceleration of the pen-up moves only (retract, travel); None = linear_accel_mm_s2
+    linear_air_accel_mm_s2: float | None = None
+    # owner 2026-12-09 (G1, less time between strokes): a stroke's retract runs as one move with the next stroke's travel and fast
+    # plunge (one blended motion when linear_blend_mm > 0). The slow plunge onto the paper still stops exactly. False = old way.
+    linear_join_retract: bool = True
+    # 2026-12-07: a read-only connection for the desktop "TCP and pen direction" card: it skips the tool-slot and pen-length
+    # checks (so a TCP just re-taught on the controller can be read and compared) and refuses every motion.
+    inspect_only: bool = False
+    # 2026-12-08 (owner, C): the controller's tool offset (x, y, z mm, rx, ry, rz deg of the TCP in the flange frame) as the desktop
+    # card last saved it. When set, a different offset on the controller (the TCP taught again without saving it here) is refused.
+    tool_offset_mm_deg: tuple[float, ...] | None = None
+    # 2026-12-08 (owner approved the TCP-in-app plan, Q1): with inspect_only, a connection that may also WRITE one tool slot
+    # (SetToolCoord), for the desktop "measure the TCP" dialog. It still refuses every motion.
+    tool_write: bool = False
+
+
+TCP_OFFSET_TOL_MM = 1.0                        # flange-TCP distance vs the measured pen length (TCP_OFFSET_MISMATCH)
+TOOL_OFFSET_TOL_MM = 0.5                       # saved vs controller tool offset, position (TCP_CHANGED_ON_CONTROLLER)
+TOOL_OFFSET_TOL_DEG = 0.5                      # ...and direction
+TOOL_WRITE_LENGTH_MM = (50.0, 400.0)           # a pen TCP written from the desktop dialog (same range as the ruler field)
+TOOL_WRITE_READBACK_TRIES = 3
+TOOL_WRITE_DEADLINE_S = 3.0                    # SetToolCoord stores the slot on the controller: slower than a read
+
+
+def tool_offset_from_poses(tcp_pose, flange_pose) -> list[float]:
+    """The TCP in the flange frame (x, y, z mm, rx, ry, rz deg, R = Rz @ Ry @ Rx as on the FR3) from the TCP and flange poses read
+    at the same moment: the tool offset the controller applies, whatever the arm's pose and whether or not the SDK has GetTCPOffset."""
+    from vhrs_agent import datum
+    t, f = np.asarray(tcp_pose, dtype=float), np.asarray(flange_pose, dtype=float)
+    rf = datum.euler_to_matrix(*f[3:6])
+    pos = rf.T @ (t[:3] - f[:3])
+    rot = rf.T @ datum.euler_to_matrix(*t[3:6])
+    return [round(float(v), 3) for v in (*pos, *datum.matrix_to_euler(rot))]
+
+
+def tool_offset_diff(a, b) -> tuple[float, float]:
+    """(position mm, angle deg) between two tool offsets."""
+    from vhrs_agent import datum
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    r = datum.euler_to_matrix(*a[3:6]).T @ datum.euler_to_matrix(*b[3:6])
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(r)) - 1.0) / 2.0))))
+    return float(np.linalg.norm(a[:3] - b[:3])), ang
 
 
 def _open_sdk_connection(ip: str) -> Any:
@@ -238,6 +280,7 @@ class FairinoRobot(RobotPort):
 
     def _send_linear(self, values) -> None:
         """One nonblocking MoveL request with the SDK's exact wire layout, no retry."""
+        self._motion_allowed()
         if self._lost:
             raise CommunicationLost("LINK_DOWN", "Không gửi MoveL trên kết nối đã lỗi.")
         if self._linear_proxy is None:
@@ -307,7 +350,7 @@ class FairinoRobot(RobotPort):
 
     # ---- RobotPort
     def connect(self) -> RobotInfo:
-        from vhrs_agent.linear_motion import MAX_BLEND_MM, MAX_MERGE_TOL_MM, SETTLE_S_RANGE
+        from vhrs_agent.linear_motion import MAX_AIR_ACCEL_MM_S2, MAX_BLEND_MM, MAX_MERGE_TOL_MM, SETTLE_S_RANGE
         if self.cfg.motion_method not in ("servo", "movel"):
             raise RobotError("INVALID_CONFIG", "motion_method phải là servo hoặc movel.")
         if self.cfg.motion_method == "movel" and (
@@ -316,6 +359,8 @@ class FairinoRobot(RobotPort):
                 or not 0 < self.cfg.linear_max_segment_mm <= 12  # 12 mm: owner 2026-11-27, one MoveL per 10.3 mm plunge
                 or not 0 <= self.cfg.linear_merge_tol_mm <= MAX_MERGE_TOL_MM
                 or not 0 <= self.cfg.linear_blend_mm <= MAX_BLEND_MM
+                or not (self.cfg.linear_air_accel_mm_s2 is None
+                        or self.cfg.linear_accel_mm_s2 <= self.cfg.linear_air_accel_mm_s2 <= MAX_AIR_ACCEL_MM_S2)
                 or not SETTLE_S_RANGE[0] <= self.cfg.linear_settle_s <= SETTLE_S_RANGE[1]):
             raise RobotError("INVALID_CONFIG", "MoveL cần giới hạn tốc độ, gia tốc, độ dài đoạn, dung sai gộp và thời gian đứng yên hợp lệ.")
         if self.cfg.servo_cmd_period_s is None or self.cfg.servo_cmd_period_s <= 0:
@@ -365,9 +410,11 @@ class FairinoRobot(RobotPort):
             if getattr(self._rpc, "robot_state_pkg", None) is None or isinstance(self._rpc.robot_state_pkg, type):
                 raise RobotError("INVALID_TCP_FEEDBACK", "Chưa nhận gói trạng thái robot.")
         tool = self._ok(self._call("GetActualTCPNum"), "GetActualTCPNum")[1]
-        if int(tool) != self.cfg.tool_id:
-            raise RobotError("TOOL_MISMATCH", f"Robot đang dùng tool {tool}, cấu hình yêu cầu tool {self.cfg.tool_id}.")
-        self._check_tcp_offset()
+        if not self.cfg.inspect_only:
+            if int(tool) != self.cfg.tool_id:
+                raise RobotError("TOOL_MISMATCH", f"Robot đang dùng tool {tool}, cấu hình yêu cầu tool {self.cfg.tool_id}.")
+            self._check_tcp_offset()
+            self._check_tool_offset()
         lim = self._ok(self._call("GetJointSoftLimitDeg"), "GetJointSoftLimitDeg")
         self._joint_limits = [float(v) for v in lim[1]]
         return RobotInfo(Mode.REAL, str(model), controller_version=str(controller), firmware_version=None,
@@ -380,9 +427,25 @@ class FairinoRobot(RobotPort):
         tcp = np.array(self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1][:3], float)
         fl = np.array(self._ok(self._call("GetActualToolFlangePose"), "GetActualToolFlangePose")[1][:3], float)
         got = float(np.linalg.norm(tcp - fl))
-        if abs(got - self.cfg.tcp_offset_mm) > 1.0:
+        if abs(got - self.cfg.tcp_offset_mm) > TCP_OFFSET_TOL_MM:
             raise RobotError("TCP_OFFSET_MISMATCH", f"Khoảng cách flange-TCP {got:.2f} mm khác độ dài bút đã đo "
                              f"{self.cfg.tcp_offset_mm:.2f} mm: TCP chưa đúng, không điều khiển.")
+
+    def _check_tool_offset(self) -> None:
+        saved = self.cfg.tool_offset_mm_deg
+        if saved is None:
+            return
+        if len(saved) != 6 or not np.all(np.isfinite(np.asarray(saved, dtype=float))):
+            raise RobotError("INVALID_CONFIG", "fairino.tool_offset_mm_deg phải có 6 số (x, y, z, rx, ry, rz).")
+        tcp = self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1]
+        fl = self._ok(self._call("GetActualToolFlangePose"), "GetActualToolFlangePose")[1]
+        now = tool_offset_from_poses(tcp, fl)
+        d_mm, d_deg = tool_offset_diff(saved, now)
+        if d_mm > TOOL_OFFSET_TOL_MM or d_deg > TOOL_OFFSET_TOL_DEG:
+            raise RobotError("TCP_CHANGED_ON_CONTROLLER",
+                             f"TCP trên controller đã đổi so với lần lưu ở máy trạm (lệch {d_mm:.2f} mm, {d_deg:.2f}°). Mở thẻ "
+                             "\"TCP bút và hướng bút\" ở trang Robot, Đọc từ robot rồi Lưu, sau đó đo lại toạ độ giấy.",
+                             {"saved": list(saved), "controller": now, "diff_mm": round(d_mm, 3), "diff_deg": round(d_deg, 3)})
 
     def disconnect(self) -> None:
         try:
@@ -398,17 +461,105 @@ class FairinoRobot(RobotPort):
                 self._linear_proxy = None
 
     def heartbeat(self, deadline: float | None = None) -> bool:
+        """Also keeps what it read in `last_health` ({"controller_errors": [main, sub], "estop": 0|1}, or {"unreachable": True})
+        so a refusal can say which it was and what to do (port.not_ready)."""
         if self._rpc is None or self._lost:
+            self.last_health = {"unreachable": True}
             return False
         try:
             err = self._ok(self._call("GetRobotErrorCode", deadline=deadline), "GetRobotErrorCode")[1]
             estop = self._ok(self._call("GetRobotEmergencyStopState", deadline=deadline), "GetRobotEmergencyStopState")[1]
         except (RobotError, CommunicationLost):
+            self.last_health = {"unreachable": True}
             return False
+        self.last_health = {"controller_errors": [int(v) for v in err], "estop": int(estop)}
         return list(err) == [0, 0] and int(estop) == 0
+
+    def read_tool_setup(self) -> dict[str, Any]:
+        """Read only: the tool slot the controller uses, the flange-to-TCP distance and the pose (TCP and flange), and the
+        slot's offset when the SDK has GetTCPOffset. Called after connect(); moves nothing."""
+        tool = int(self._ok(self._call("GetActualTCPNum"), "GetActualTCPNum")[1])
+        tcp = np.asarray(self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1], dtype=float)
+        fl = np.asarray(self._ok(self._call("GetActualToolFlangePose"), "GetActualToolFlangePose")[1], dtype=float)
+        offset = None
+        if hasattr(self._rpc, "GetTCPOffset"):               # last: an SDK error here marks the link lost, nothing is left to read
+            res = self._call("GetTCPOffset")
+            if not isinstance(res, int) and res and res[0] == 0:
+                offset = [round(float(v), 3) for v in list(res[1])[:6]]
+        return {"active_tool_id": tool, "flange_to_tcp_mm": round(float(np.linalg.norm(tcp[:3] - fl[:3])), 2),
+                "tcp_pose": [round(float(v), 3) for v in tcp[:6]], "flange_pose": [round(float(v), 3) for v in fl[:6]],
+                "tcp_offset_mm_deg": offset, "tool_offset_mm_deg": tool_offset_from_poses(tcp, fl)}
+
+    # ---- tool slot read / write (desktop "measure the TCP" dialog, owner 2026-12-08)
+    TOOL_SLOTS = range(1, 15)                   # SetToolCoord: 1..15 on the SDK; 0 is the bare flange and is never written
+
+    def read_tool_coord(self, slot: int) -> list[float]:
+        """Read only: the offset stored in tool slot `slot` (x, y, z mm, rx, ry, rz deg of the TCP in the flange frame).
+        GetTCPOffset reports the ACTIVE slot only, so a slot that is not active is refused rather than read with
+        GetToolCoordWithID: that call is newer than the controller (V3.8.25) and an unknown RPC would drop the link."""
+        active = int(self._ok(self._call("GetActualTCPNum"), "GetActualTCPNum")[1])
+        if active != int(slot):
+            raise RobotError("TOOL_NOT_ACTIVE", f"Robot đang dùng tool {active}, không phải tool {slot}. Trên trang robot hoặc tay dạy, "
+                             f"chọn tool {slot} làm tool đang dùng rồi thử lại (đọc và kiểm số ghi chỉ làm được với tool đang dùng).",
+                             {"active_tool_id": active, "slot": int(slot)})
+        if not hasattr(self._rpc, "GetTCPOffset"):
+            raise RobotError("TOOL_READ_UNAVAILABLE", "SDK này không có GetTCPOffset: không đọc được tool slot nên không ghi.")
+        res = self._ok(self._call("GetTCPOffset"), "GetTCPOffset")
+        vals = [float(v) for v in list(res[1])[:6]]
+        if len(vals) != 6 or not all(math.isfinite(v) for v in vals):
+            raise RobotError("INVALID_TCP_FEEDBACK", f"GetTCPOffset trả giá trị không hợp lệ: {res!r}")
+        return vals
+
+    def write_tool_coord(self, slot: int, coord: Sequence[float], load_num: int) -> dict[str, Any]:
+        """Writes tool slot `slot` on the controller and reads it back. `coord` is x, y, z (the slot's rx, ry, rz are kept, plan
+        Q2) or all six (a restore). A read-back further than 0.01 mm / 0.01 deg from what was sent puts the previous values
+        back and refuses. Only on a tool_write connection; never moves the arm."""
+        if not (self.cfg.inspect_only and self.cfg.tool_write):
+            raise RobotError("TOOL_WRITE_NOT_ALLOWED", "Kết nối này không được ghi tool slot.")
+        slot, load_num = int(slot), int(load_num)
+        if slot not in self.TOOL_SLOTS:
+            raise RobotError("INVALID_TOOL_SLOT", f"Tool slot phải từ 1 tới 14 (0 là mặt bích), nhận {slot}.")
+        if not 0 <= load_num <= 19:
+            raise RobotError("INVALID_LOAD", f"Số tải trọng (load) không hợp lệ: {load_num}.")
+        vals = [float(v) for v in coord]
+        if len(vals) not in (3, 6) or not all(math.isfinite(v) for v in vals):
+            raise RobotError("INVALID_TOOL_COORD", "Toạ độ tool phải là 3 số (x, y, z) hoặc 6 số (x, y, z, rx, ry, rz).")
+        length = math.dist(vals[:3], (0.0, 0.0, 0.0))
+        if not TOOL_WRITE_LENGTH_MM[0] <= length <= TOOL_WRITE_LENGTH_MM[1]:
+            raise RobotError("INVALID_TOOL_COORD", f"Chiều dài TCP {length:.1f} mm ngoài khoảng {TOOL_WRITE_LENGTH_MM} mm.")
+        before = self.read_tool_coord(slot)
+        written = [round(v, 3) for v in (vals if len(vals) == 6 else [*vals, *before[3:6]])]
+        self._ok(self._call("SetToolCoord", slot, written, 0, 0, slot, load_num, deadline=TOOL_WRITE_DEADLINE_S), "SetToolCoord")
+        for attempt in range(TOOL_WRITE_READBACK_TRIES):   # the controller may report the old offset for a moment
+            after = self.read_tool_coord(slot)
+            d_mm, d_deg = tool_offset_diff(written, after)
+            if d_mm <= 0.01 and d_deg <= 0.01:
+                break
+            if attempt + 1 < TOOL_WRITE_READBACK_TRIES:
+                time.sleep(0.2)
+        if d_mm > 0.01 or d_deg > 0.01:
+            restored = None
+            try:
+                self._ok(self._call("SetToolCoord", slot, before, 0, 0, slot, load_num, deadline=TOOL_WRITE_DEADLINE_S), "SetToolCoord")
+                restored = self.read_tool_coord(slot)
+            except (RobotError, CommunicationLost):
+                pass
+            raise RobotError("TOOL_WRITE_UNVERIFIED", f"Đọc lại tool {slot} sau khi ghi lệch {d_mm:.3f} mm / {d_deg:.3f}°: đã ghi lại số cũ. "
+                             "Kiểm tra trên trang robot (Base → Coordinate → TCP).",
+                             {"before": before, "written": written, "after": after, "restored": restored})
+        return {"slot": slot, "load_num": load_num, "before": before, "written": written, "after": after}
+
+    def _motion_allowed(self) -> None:
+        if self.cfg.inspect_only:
+            raise RobotError("INSPECT_ONLY", "Kết nối chỉ đọc (xem TCP): không gửi lệnh chuyển động.")
 
     def read_tcp(self) -> np.ndarray:
         return np.array(self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1][:3], dtype=np.float64)
+
+    def read_tcp_rpy(self) -> list[float] | None:
+        """Read only: rx, ry, rz of the pen (degrees, base frame) as the controller reports them now."""
+        pose = self._ok(self._call("GetActualTCPPose"), "GetActualTCPPose")[1]
+        return [float(v) for v in list(pose)[3:6]] if len(pose) >= 6 else None
 
     def read_joints(self) -> list[float] | None:
         try:
@@ -494,11 +645,13 @@ class FairinoRobot(RobotPort):
         return problems
 
     def align_to(self, target_mm: np.ndarray, ctl: Control, box=None, speed_mm_s: float | None = None) -> dict:
+        self._motion_allowed()
         from vhrs_agent.linear_motion import align_to_start
         return align_to_start(self, target_mm, ctl, box, speed_mm_s)
 
     def execute(self, points_mm: np.ndarray, speeds_mm_s: np.ndarray, ctl: Control, on_tcp: TcpCallback) -> None:
         """Stream Cartesian targets, one per control period, spaced by the planned speed."""
+        self._motion_allowed()
         if self.cfg.motion_method == "movel":
             from vhrs_agent.linear_motion import LinearExecutor
             # owner 2026-11-30: one continuous motion per stroke (off by default). Only the writing itself and the pen-up travel

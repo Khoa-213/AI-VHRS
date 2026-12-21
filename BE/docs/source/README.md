@@ -28,6 +28,7 @@ Cho tới khi có, nguồn thực tế là trigger DB `fn_order_state_guard` và
 | Ma trận 3.1.3: Admin "Xem" Order Detail và Production Dashboard | **Admin chỉ quản trị hệ thống**, không xem/sửa đơn, giá, sản xuất | mục 5 |
 | BR-09: ±15% so với giá Pricing Engine tính | So với `computed_total` của chính báo giá đó (không phải giá ước tính lúc tạo đơn) | mục 5 |
 | BR-09/BR-10: ngưỡng ±15% và p_min là tham số | Nguồn duy nhất: bảng `pricing_configs` (có phiên bản); khóa `system_settings.price_adjust_threshold_pct` không được đọc | mục 5 |
+| FR-29: `u_type` lấy ví dụ 300 đ / ký tự; `K_cx` 3 mức định nghĩa bằng lời | (2026-12-19) **Công thức và ký hiệu giữ nguyên**; `u_type` = đơn giá giờ máy × thời gian 1 ký tự chuẩn, `K_cx` = mức gần nhất với tỉ số thời gian máy / thời gian chuẩn; "chữ nhỏ" không còn tự thành trung bình | `docs/PRICING_MODEL.md` |
 | LI-10: OT-2 là R&D | `system_settings.order_types_enabled` = chỉ OT-1, OT-3 | mục 5 |
 | FR-36 (OT-2) học nét | (sửa 2026-11-28) **Không có mô hình học.** Đã có code số hoá bộ glyph cá nhân từ phiếu mẫu rồi ghép lại (`/styles`, O2, O3), tắt với khách, chưa đo trên phiếu người thật. Khi trình bày gọi là "số hoá bộ glyph cá nhân (R&D, chưa mở)", không gọi là "AI học nét chữ" (audit D07). Phần dựng nét là thị giác máy tính cổ điển, không gọi dịch vụ ngoài; riêng trợ lý chat và đọc chữ từ ảnh có gọi mô hình ngôn ngữ bên ngoài | mục 5; `docs/audit/04_AI_ROBOTICS_AUDIT.md` |
 | Cổng thanh toán VNPay/MoMo, GHN/GHTK thật | **MOCK** có nhãn `mode=MOCK` (phiếu đăng ký cho phép fallback mock) | mục 5 |

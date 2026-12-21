@@ -9,6 +9,7 @@ import '../../i18n/tech_strings.dart';
 import 'job_sections.dart';
 import 'job_setup.dart';
 import 'tech_ui.dart';
+import 'zoomable.dart';
 
 // The job page as three parts (design "v2: bước + công việc + sketch, vật tư, hướng dẫn", 2026-11-27): the step rail on the
 // left, the work of the selected step in the middle, and the reference column (final sketch, materials, instructions)
@@ -17,22 +18,21 @@ import 'tech_ui.dart';
 /// Materials each step handles, highlighted in the reference column while that step is open.
 const stepUses = <String, List<String>>{
   'robot': ['pen'],
-  'prepare': ['paper', 'pen', 'ink'],
   'calibrate': ['paper', 'pen'],
-  'preflight': ['paper', 'pen'],
+  'load': ['paper', 'pen'],
   'dryRun': ['pen'],
   'write': ['paper', 'pen', 'ink'],
 };
 
 /// Steps with a practical tip (`dk.ws.tip.<key>`).
-const stepTips = {'prepare', 'calibrate', 'simulate', 'write', 'photos'};
+const stepTips = {'calibrate', 'load', 'write', 'photos'};
 
 /// Index of the step to work on now: the first one not done and not held; -1 when none.
 int currentStepIndex(List<JobStep> steps) => steps.indexWhere((s) => !s.done && !s.manual && s.why == null);
 
 // ─── Step rail ───────────────────────────────────────────────────────
 
-/// The twelve steps as a selectable list: ✓ done, the current one in ink, a lock and its reason for one that waits.
+/// The steps as a selectable list: ✓ done, the current one in ink, a lock and its reason for one that waits.
 class StepRail extends ConsumerWidget {
   final List<JobStep> steps;
   final int current;
@@ -54,7 +54,7 @@ class StepRail extends ConsumerWidget {
             child: CardHead(t('tw.steps'), tag: '$done/${steps.length}'),
           ),
           for (var i = 0; i < steps.length; i++)
-            _RailItem(n: i + 1, step: steps[i], current: i == current, selected: i == selected, onTap: () => onSelect(i)),
+            _RailItem(n: i + 1, total: steps.length, step: steps[i], current: i == current, selected: i == selected, onTap: () => onSelect(i)),
         ],
       ),
     );
@@ -62,11 +62,11 @@ class StepRail extends ConsumerWidget {
 }
 
 class _RailItem extends ConsumerWidget {
-  final int n;
+  final int n, total;
   final JobStep step;
   final bool current, selected;
   final VoidCallback onTap;
-  const _RailItem({required this.n, required this.step, required this.current, required this.selected, required this.onTap});
+  const _RailItem({required this.n, required this.total, required this.step, required this.current, required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,7 +99,7 @@ class _RailItem extends ConsumerWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: [t('dk.ws.stepOf', {'n': n, 'total': 12}), t('tw.step.${s.key}'), if (sub != null) sub].join(', '),
+      label: [t('dk.ws.stepOf', {'n': n, 'total': total}), t('tw.step.${s.key}'), if (sub != null) sub].join(', '),
       excludeSemantics: true,
       child: Material(
         color: selected ? AppColors.surfaceVariant : Colors.transparent,
@@ -288,7 +288,7 @@ class JobSketchCard extends ConsumerWidget {
     final url = r?.previewUrl;
     Widget picture;
     if (url != null) {
-      picture = _Zoomable(
+      picture = Zoomable(
         label: t('dk.ref.zoom'),
         close: t('dk.ref.close'),
         child: (fit) => Image.network(
@@ -405,7 +405,7 @@ class _OriginalThumb extends ConsumerWidget {
     final bytes = q.valueOrNull;
     final Widget picture;
     if (bytes != null) {
-      picture = _Zoomable(
+      picture = Zoomable(
         label: t('dk.ref.zoom'),
         close: t('dk.ref.close'),
         child: (fit) => Image.memory(bytes, fit: fit, semanticLabel: label),
@@ -481,7 +481,6 @@ class JobReferenceColumn extends ConsumerWidget {
     final q = ref.watch(jobReferenceProvider(jobId));
     final r = q.valueOrNull;
     final offline = r == null && q.hasError;
-    final stock = ref.watch(jobStockProvider(jobId)).valueOrNull;
 
     final sketch = JobSketchCard(jobId: jobId, verifiedPages: verifiedPages);
 
@@ -491,24 +490,12 @@ class JobReferenceColumn extends ConsumerWidget {
       ('pen', detail.pen, r?.pen),
       ('ink', detail.ink, r?.ink),
     ];
-    // What the job has taken (0033): paper before Prepare; a pen and its ink only when the pen on the robot is replaced.
-    String? takenText(String key) {
-      if (stock == null) return null;
-      final l = stock.line(key.toUpperCase());
-      if (l == null) return null;
-      if (key == 'paper') return t('dk.ref.takenOf', {'n': l.issued, 'need': l.need});
-      return l.issued > 0 ? t('dk.ref.takenOf', {'n': l.issued, 'need': l.issued}) : t('dk.ref.onPenChange');
-    }
-
-    final paperLine = stock?.paper;
-
     final materials = TechCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CardHead(t('dk.ref.materials'),
-              tag: paperLine == null ? null : t(stock!.issued ? 'dk.ref.paperTaken' : 'dk.ref.paperWaiting')),
+          CardHead(t('dk.ref.materials')),
           for (final (key, name, m) in rows) ...[
             _MaterialRow(
               kind: t('po.$key'),
@@ -516,8 +503,6 @@ class JobReferenceColumn extends ConsumerWidget {
               name: m?.name ?? name,
               material: m,
               used: highlight.contains(key),
-              taken: takenText(key),
-              takenOk: key != 'paper' || (stock?.issued ?? false),
             ),
             if (key != 'ink') const SizedBox(height: 8),
           ],
@@ -566,17 +551,12 @@ class _MaterialRow extends StatelessWidget {
   final String? name;
   final RefMaterial? material;
   final bool used;
-  /// What the job has taken of this material (stock sheet); null when unknown.
-  final String? taken;
-  final bool takenOk;
   const _MaterialRow({
     required this.kind,
     required this.keyName,
     required this.name,
     required this.material,
     required this.used,
-    required this.taken,
-    required this.takenOk,
   });
 
   @override
@@ -643,74 +623,9 @@ class _MaterialRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (taken != null) ...[
-              const SizedBox(width: 8),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(takenOk ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                    size: 16, color: takenOk ? AppColors.success : AppColors.secondaryLight),
-                const SizedBox(width: 4),
-                Text(taken!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-              ]),
-            ],
           ],
         ),
       );
     });
   }
-}
-
-/// A picture that opens full size (pan and zoom) in a dialog.
-class _Zoomable extends StatelessWidget {
-  final String label, close;
-  final Widget Function(BoxFit fit) child;
-  const _Zoomable({required this.label, required this.close, required this.child});
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-        message: label,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(TechRadius.inner),
-          onTap: () => showDialog<void>(
-            context: context,
-            builder: (ctx) => Dialog(
-              insetPadding: const EdgeInsets.all(32),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: InteractiveViewer(maxScale: 6, child: Center(child: child(BoxFit.contain))),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: IconButton.filledTonal(
-                      tooltip: close,
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          child: Container(
-            height: 280,
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              border: Border.all(color: AppColors.border),
-              borderRadius: BorderRadius.circular(TechRadius.inner),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              children: [
-                Positioned.fill(child: child(BoxFit.contain)),
-                const Positioned(
-                  right: 8,
-                  bottom: 8,
-                  child: Icon(Icons.zoom_in_rounded, size: 20, color: AppColors.secondaryLight),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
 }

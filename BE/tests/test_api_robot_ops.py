@@ -187,11 +187,16 @@ def test_acknowledge_resolve_and_who_may_close_a_red_alert(client, cust, staff, 
     assert ack["acknowledged_by"] == tech[1] and ack["resolved_at"] is None
     res = client.post(f"{T}/alerts/{orange['id']}/resolve", headers=tech[0], json={"note": "Giấy bị cong, đã kẹp lại"})
     assert res.status_code == 200 and res.json()["resolved_at"]
-    no = client.post(f"{T}/alerts/{red['id']}/resolve", headers=tech[0], json={"note": "đã xong"})
-    assert no.status_code == 403 and _err(no) == "RED_ALERT_NEEDS_MANAGER"
-    assert client.post(f"{T}/alerts/{red['id']}/resolve", headers=tech[0], json={"note": "x"}).status_code in (403, 422)
-    yes = client.post(f"{M}/alerts/{red['id']}/resolve", headers=mgr, json={"note": "Đã kiểm tra robot, an toàn"})
-    assert yes.status_code == 200 and yes.json()["resolved_by"] and yes.json()["acknowledged_at"]
+    assert client.post(f"{T}/alerts/{red['id']}/resolve", headers=tech[0], json={"note": "x"}).status_code == 422
+    # owner 2026-12-08: the technician clears the E-Stop alert; every Manager is told, in the app and by e-mail
+    ConsoleMailer.outbox.clear()
+    yes = client.post(f"{T}/alerts/{red['id']}/resolve", headers=tech[0], json={"note": "Đã nhả E-Stop, robot đứng yên"})
+    assert yes.status_code == 200 and yes.json()["resolved_by"] == tech[1] and yes.json()["acknowledged_at"]
+    note = next(n for n in client.get(f"{API}/me/notifications", headers=mgr).json()["items"]
+                if "cảnh báo đỏ" in n["title"])
+    assert "TRACKING_ERROR" in note["body"] and "Đã nhả E-Stop" in note["body"]
+    time.sleep(0.3)
+    assert any("cảnh báo đỏ" in subject for _, subject, _ in ConsoleMailer.outbox)
     open_now = client.get(f"{T}/alerts", headers=tech[0]).json()
     assert open_now["total"] == 0
     assert client.get(f"{T}/alerts", headers=tech[0], params={"open": "false"}).json()["total"] == 2
@@ -253,7 +258,7 @@ def test_a_silent_agent_during_a_run_is_raised_by_the_server(client, cust, staff
 # ---------------------------------------------------------------- catalogue
 def test_manager_edits_wording_but_not_the_level_and_red_alerts_stay_on(client, mgr, catalog_guard):
     rows = client.get(f"{M}/alert-catalog", headers=mgr).json()
-    assert len(rows) == 17 and {r["level"] for r in rows} == {1, 2, 3, 4}
+    assert len(rows) == 18 and {r["level"] for r in rows} == {1, 2, 3, 4}
     assert all((r["level"] == 4) == r["estop_advised"] for r in rows)
     p = client.patch(f"{M}/alert-catalog/OVER_FORCE", headers=mgr, json={"title_vi": "Bút ép quá mạnh (đã dừng)", "level": 1})
     assert p.status_code == 200 and p.json()["level"] == 3 and p.json()["title_vi"].endswith("(đã dừng)")

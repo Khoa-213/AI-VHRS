@@ -36,6 +36,8 @@ FALLBACK: dict[str, dict[str, Any]] = {
                            "action_vi": "Xem nét dở trên giấy rồi chọn viết lại nét đó hoặc bỏ qua."},
     "PREFLIGHT_REFUSED": {"level": 2, "title_vi": "Chưa chạy được vì bước kiểm tra trước khi chạy không đạt.",
                           "action_vi": "Đọc lý do hiển thị và xử lý. Robot không di chuyển."},
+    "FORCE_HIGH": {"level": 2, "title_vi": "Lực bút cao hơn vùng viết của loại bút này (chưa tới giới hạn dừng).",
+                   "action_vi": "Theo dõi biểu đồ lực; kiểm tra giấy có bị cộm hoặc bút lắp lệch. Robot vẫn đang viết."},
     "DROPPED_FRAMES": {"level": 2, "title_vi": "Cảm biến lực mất nhiều gói tin.", "action_vi": "Kiểm tra dây USB của gripper."},
     "BACKEND_LINK_LOST": {"level": 3, "title_vi": "Máy trạm mất kết nối tới hệ thống trong lúc đang viết: robot đã viết xong nét hiện tại, nhấc bút và tạm dừng.",
                           "action_vi": "Kiểm tra mạng của máy trạm. Khi kết nối lại, chọn tiếp tục hoặc dừng job. Nếu thấy robot chuyển động bất thường, dùng nút dừng khẩn vật lý."},

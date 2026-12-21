@@ -21,6 +21,7 @@ import '../widgets/job_widgets.dart';
 import '../widgets/job_workspace.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
+import '../widgets/zoomable.dart';
 
 /// Checks a chosen photo before it is sent: JPG or PNG by content, long side at least 1280 px.
 /// Answers its MIME type.
@@ -410,20 +411,30 @@ class _PhotoCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            height: 200,
-            clipBehavior: Clip.antiAlias,
-            padding: p.url == null ? const EdgeInsets.all(12) : EdgeInsets.zero,
-            decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(TechRadius.inner)),
-            child: p.url == null
-                ? expired
-                : Image.network(
-                    p.url!,
-                    fit: BoxFit.cover,
-                    semanticLabel: name,
-                    errorBuilder: (_, _, _) => Padding(padding: const EdgeInsets.all(12), child: expired),
-                  ),
-          ),
+          if (p.url case final url?)
+            // The card crops the photo to fill its frame; a click opens the whole photo, with pan and zoom.
+            Zoomable(
+              label: t('dk.ref.zoom'),
+              close: t('dk.ref.close'),
+              height: 200,
+              thumbFit: BoxFit.cover,
+              color: AppColors.surfaceVariant,
+              border: false,
+              child: (fit) => Image.network(
+                url,
+                fit: fit,
+                semanticLabel: name,
+                errorBuilder: (_, _, _) => Padding(padding: const EdgeInsets.all(12), child: expired),
+              ),
+            )
+          else
+            Container(
+              height: 200,
+              clipBehavior: Clip.antiAlias,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(TechRadius.inner)),
+              child: expired,
+            ),
           const SizedBox(height: 12),
           Row(
             children: [

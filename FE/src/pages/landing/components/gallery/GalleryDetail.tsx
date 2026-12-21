@@ -1,12 +1,13 @@
-import { ArrowDown, ArrowUp, X } from '@phosphor-icons/react'
+import { ArrowDown, ArrowUp, MagnifyingGlassPlus, X } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { ORDER_HREF } from '../../../../constants'
-import { useT, useTn } from '../../../../i18n'
+import { useLocale, useT } from '../../../../i18n'
 import type { GalleryPiece } from '../../../../services/gallery'
 
 /*
- * The detail card of a piece of the gallery wall, as an endless slider: the facts on the left (paper, pen, ink, writing
- * style, sheet), the picture on the right. The wheel, a swipe, the arrow keys or the two buttons move to the next piece;
+ * The detail card of a piece of the gallery wall, as an endless slider: the facts on the left (title, description, order
+ * type, date posted), the picture on the right: the order's sketch, drawn from the robot's strokes. "See the close-up photo"
+ * lays the QC photo of the written piece over the picture (owner 2026-12-08); moving to another piece or Esc puts it away. The wheel, a swipe, the arrow keys or the two buttons move to the next piece;
  * the scroll is eased, snaps to a piece and the two columns move together, the picture with a little parallax.
  * It opens on the piece that was clicked, out of the white the 3D walk ends on.
  */
@@ -16,7 +17,7 @@ const mod = (i: number, n: number) => ((i % n) + n) % n
 
 export default function GalleryDetail({ pieces, index, onClose }: { pieces: GalleryPiece[]; index: number; onClose: () => void }) {
   const t = useT()
-  const tn = useTn()
+  const locale = useLocale()
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const info = useRef<HTMLDivElement>(null)
@@ -28,6 +29,12 @@ export default function GalleryDetail({ pieces, index, onClose }: { pieces: Gall
   const go = useRef<(by: number) => void>(() => undefined)
   const closeIt = useRef(onClose)
   closeIt.current = onClose
+  /** The QC photo laid over the picture, or null. */
+  const [closeUp, setCloseUp] = useState<string | null>(null)
+  const closeUpOpen = useRef(false)
+  closeUpOpen.current = !!closeUp
+  const zoomButton = useRef<HTMLButtonElement>(null)
+  const backButton = useRef<HTMLButtonElement>(null)
   const count = pieces.length
 
   useEffect(() => {
@@ -111,7 +118,11 @@ export default function GalleryDetail({ pieces, index, onClose }: { pieces: Gall
     }
     const onTouchEnd = () => { s.dragging = false }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); closeIt.current(); return }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (closeUpOpen.current) { setCloseUp(null); zoomButton.current?.focus({ preventScroll: true }) } else closeIt.current()
+        return
+      }
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go.current(1) }
       else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go.current(-1) }
       else if (e.key === 'Tab') {
@@ -139,20 +150,25 @@ export default function GalleryDetail({ pieces, index, onClose }: { pieces: Gall
     }
   }, [])
 
+  // Another piece: its close-up is not this one.
+  useEffect(() => { setCloseUp(null) }, [at])
+  useEffect(() => { if (closeUp) backButton.current?.focus({ preventScroll: true }) }, [closeUp])
+
   const slots: number[] = []
   for (let i = range.min; i <= range.max; i++) slots.push(i)
   const pieceAt = (slot: number) => pieces[mod(index + slot, count)]
-  const nameOf = (p: GalleryPiece) => (p.source === 'sample' ? tn(p.title) : p.title)
+  const nameOf = (p: GalleryPiece) => p.title
   const shownPiece = pieceAt(at)
   const two = (n: number) => String(n).padStart(2, '0')
 
+  const when = (iso: string | null) => {
+    const d = iso ? new Date(iso) : null
+    return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) : null
+  }
   const facts = (p: GalleryPiece) => ([
-    ['lp.gw.paper', p.paper, null],
-    ['lp.gw.pen', p.pen, null],
-    ['lp.gw.ink', p.ink, p.inkHex],
-    ['lp.gw.style', p.style, null],
-    ['lp.gw.size', p.size, null],
-  ] as const).filter((row) => !!row[1])
+    ['lp.gw.type', p.orderType ? t(`ot.${p.orderType}`) : null],
+    ['lp.gw.posted', when(p.posted)],
+  ] as const).filter((row): row is readonly [typeof row[0], string] => !!row[1])
 
   return (
     <div className="gd" ref={root} role="dialog" aria-modal="true" aria-label={t('lp.gw.detailAria', { name: nameOf(shownPiece) })}>
@@ -175,21 +191,27 @@ export default function GalleryDetail({ pieces, index, onClose }: { pieces: Gall
                   {p.description && <p className="gd-desc">{p.description}</p>}
                   {rows.length > 0 && (
                     <dl className="gd-facts">
-                      {rows.map(([key, value, hex]) => (
+                      {rows.map(([key, value]) => (
                         <div key={key} className="gd-fact">
                           <dt>{t(key)}</dt>
-                          <dd>{hex && <i className="gd-dot" style={{ background: hex }} aria-hidden="true" />}{value}</dd>
+                          <dd>{value}</dd>
                         </div>
                       ))}
                     </dl>
                   )}
-                  <p className="gd-note">{t(p.source === 'sample' ? 'lp.gw.sampleNote' : 'lp.gw.showcaseNote')}</p>
+                  <p className="gd-note">{t(p.photo ? 'lp.gw.sketchNote' : 'lp.gw.showcaseNote')}</p>
                 </div>
               )
             })}
           </div>
           <div className="gd-actions">
             <a href={ORDER_HREF} className="gd-order" onClick={() => onClose()}>{t('lp.gw.order')}</a>
+            {shownPiece.photo && (
+              <button ref={zoomButton} type="button" className="gd-zoom" aria-pressed={!!closeUp}
+                onClick={() => setCloseUp(closeUp ? null : shownPiece.photo)}>
+                <MagnifyingGlassPlus size={18} aria-hidden />{t(closeUp ? 'lp.gw.sketchView' : 'lp.gw.closeUp')}
+              </button>
+            )}
             {count > 1 && (
               <div className="gd-steps">
                 <button type="button" className="gd-step" aria-label={t('lp.gw.prev')} title={t('lp.gw.prev')} onClick={() => go.current(-1)}><ArrowUp size={18} aria-hidden /></button>
@@ -209,6 +231,17 @@ export default function GalleryDetail({ pieces, index, onClose }: { pieces: Gall
               </div>
             )
           })}
+          {closeUp && (
+            <div className="gd-closeup" role="group" aria-label={t('lp.gw.closeUpAria', { name: nameOf(shownPiece) })}>
+              <img src={closeUp} alt={t('lp.gw.closeUpAlt', { name: nameOf(shownPiece) })} draggable={false} />
+              <div className="gd-closeup-bar">
+                <span>{t('lp.gw.closeUpNote')}</span>
+                <button ref={backButton} type="button" onClick={() => { setCloseUp(null); zoomButton.current?.focus({ preventScroll: true }) }}>
+                  {t('lp.gw.sketchView')}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
       <button ref={closeButton} type="button" className="gd-close" onClick={onClose}>{t('lp.gw.close')}<X size={16} aria-hidden /></button>

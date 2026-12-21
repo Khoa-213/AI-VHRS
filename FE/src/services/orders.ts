@@ -179,10 +179,16 @@ export interface PreviewMaterials {
   inkId: number | null
 }
 
+/** One sheet of the previewed words, and how many sheets the words take (`X-Page-Count`). */
+export interface StyledPreview {
+  blob: Blob
+  pages: number
+}
+
 export async function fetchStyledPreview(
   id: number, text: string, alignment: Alignment | null, fontSizeMm: number | null, signal: AbortSignal,
-  layout: TextLayout | null = null, paperSize: SheetSize = 'A5', materials: PreviewMaterials | null = null,
-): Promise<Blob> {
+  layout: TextLayout | null = null, paperSize: SheetSize = 'A5', materials: PreviewMaterials | null = null, page = 1,
+): Promise<StyledPreview> {
   const res = await fetch(`${API_BASE}/catalog/templates/${id}/preview`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -196,10 +202,17 @@ export async function fetchStyledPreview(
       ...(materials?.inkId ? { ink_color_id: materials.inkId } : {}),
       ...(layout ? { layout } : {}),
       ...(fontSizeMm && fontSizeMm >= 4 && fontSizeMm <= 100 ? { font_size_mm: fontSizeMm } : {}),
+      ...(page > 1 ? { page } : {}),
     }),
   })
-  if (!res.ok) throw new Error(`preview ${res.status}`)
-  return res.blob()
+  if (!res.ok) {
+    // The backend's own code (FONT_TOO_LARGE, UNSUPPORTED_CHARS, INVALID_LAYOUT) says what the customer has to change.
+    const body = await res.json().catch(() => null) as { error?: { code?: string; message?: string; details?: unknown } } | null
+    throw new ApiError(res.status, body?.error?.code ?? `HTTP_${res.status}`, body?.error?.message ?? `preview ${res.status}`, body?.error?.details)
+  }
+  // A backend that does not say (older than 2026-12-10) draws the first page only.
+  const pages = Number(res.headers.get('X-Page-Count'))
+  return { blob: await res.blob(), pages: Number.isInteger(pages) && pages > 0 ? pages : 1 }
 }
 
 // ---------- estimate ----------
@@ -285,6 +298,13 @@ export function photoAiNotes(input: { quality: Record<string, unknown> | null })
   const ai = input.quality?.ai as { status?: string; issue_texts?: unknown } | undefined
   if (!ai || ai.status !== 'CHECKED' || !Array.isArray(ai.issue_texts)) return []
   return ai.issue_texts.filter((x): x is string => typeof x === 'string')
+}
+
+/** The AI took part for this photo: the customer ticked the box before the upload AND the AI answered. Its answer then
+ *  goes into the restoration (`restored` of the sketch says what came of it). Without it the system restores alone. */
+export function photoAiAnswered(input: { quality: Record<string, unknown> | null }): boolean {
+  const ai = input.quality?.ai as { status?: string } | undefined
+  return input.quality?.ai_consent === true && ai?.status === 'CHECKED'
 }
 
 export interface OrderInput {
@@ -467,6 +487,42 @@ export const deleteInput = (orderId: number, inputId: number) => api(`/orders/${
 
 export const ACCEPTED_UPLOADS = ['image/jpeg', 'image/png', 'application/pdf']
 export const MAX_UPLOAD_MB = 20
+/** What the file pickers offer: any photo (turned into JPEG by `prepareUpload` when needed) and PDF. */
+export const UPLOAD_PICKER_ACCEPT = 'image/*,.heic,.heif,application/pdf'
+
+/** The real type from the first bytes, the way the server checks it; null when it is not JPEG, PNG or PDF. */
+async function sniffUpload(file: Blob): Promise<string | null> {
+  const b = new Uint8Array(await file.slice(0, 8).arrayBuffer())
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v)) return 'image/png'
+  if (String.fromCharCode(...b.slice(0, 5)) === '%PDF-') return 'application/pdf'
+  return null
+}
+
+/**
+ * The server takes only real JPEG, PNG or PDF. A JPEG or PNG with a wrong or missing type gets the right one; a photo in
+ * another format the browser can open (WEBP, GIF, BMP, AVIF, HEIC in Safari) is redrawn as JPEG. Null when it is neither.
+ */
+export async function prepareUpload(file: File): Promise<File | null> {
+  const real = await sniffUpload(file)
+  if (real) return real === file.type ? file : new File([file], file.name, { type: real })
+  try {
+    const bmp = await createImageBitmap(file)
+    const canvas = document.createElement('canvas')
+    canvas.width = bmp.width
+    canvas.height = bmp.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#fff'                                   // JPEG has no transparency: paper white under it
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(bmp, 0, 0)
+    bmp.close()
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.92))
+    return blob ? new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, { type: 'image/jpeg' }) : null
+  } catch {
+    return null
+  }
+}
 
 /** Whether the AI check of photos is on, and the sentence shown with the box above the upload area (7z-22). */
 export interface AiPhotoCheckInfo { available: boolean; consentText: string }
@@ -571,6 +627,8 @@ export interface Quotation {
     approachNote: string | null
     estimatedWritingSec: number | null
     similarity: number | null
+    /** Restoration only: parts redrawn, uncertain or guessed compared with the customer's photo. */
+    redrawnParts: number
   } | null
 }
 
@@ -583,7 +641,7 @@ interface RawQuotation {
   pdf_url: string | null; note: string
   sketch: {
     id?: number | null; version: number; image_urls?: string[]; preview_urls: string[]; approach_note: string | null
-    estimated_writing_sec: number | null; similarity_score: string | null
+    estimated_writing_sec: number | null; similarity_score: string | null; region_counts?: Record<string, number>
   } | null
 }
 
@@ -599,6 +657,7 @@ export async function getQuotation(id: number): Promise<Quotation> {
     sketch: q.sketch && {
       id: q.sketch.id ?? null, version: q.sketch.version, imageUrls: q.sketch.image_urls?.length ? q.sketch.image_urls : q.sketch.preview_urls, approachNote: q.sketch.approach_note,
       estimatedWritingSec: q.sketch.estimated_writing_sec, similarity: num(q.sketch.similarity_score),
+      redrawnParts: (q.sketch.region_counts?.RESTORED ?? 0) + (q.sketch.region_counts?.INFERRED ?? 0),
     },
   }
 }
@@ -712,17 +771,30 @@ export interface ProductPhotos {
   acceptanceDueAt: string | null
   canAccept: boolean
   canRewrite: boolean
+  /** May the workshop show photos of this piece on the home page: null = not answered (= no). */
+  showcaseConsent: boolean | null
 }
 
 export async function getProductPhotos(id: number): Promise<ProductPhotos> {
   const r = await api<{
     photos: { id: number; kind: PhotoKind; url: string | null }[]
     sketch_preview_url: string | null; acceptance_due_at: string | null; can_accept: boolean; can_request_rewrite: boolean
+    showcase_consent?: boolean | null
   }>(`/orders/${id}/product-photos`)
   return {
     photos: r.photos.map((p) => ({ id: p.id, kind: p.kind, url: p.url })),
     sketchUrl: r.sketch_preview_url, acceptanceDueAt: r.acceptance_due_at, canAccept: r.can_accept, canRewrite: r.can_request_rewrite,
+    showcaseConsent: r.showcase_consent ?? null,
   }
+}
+
+/**
+ * `PUT /orders/{id}/showcase-consent` (`BE/docs/FE_API_GUIDE.md` 7o-2): yes or no to photos of this piece on the home page,
+ * from `AWAITING_ACCEPTANCE` on, changeable at any time. A no hides every post of the order at once (`hiddenPosts`).
+ */
+export async function setShowcaseConsent(id: number, allow: boolean): Promise<{ consent: boolean | null; hiddenPosts: number }> {
+  const r = await api<{ showcase_consent: boolean | null; hidden_post_ids: number[] }>(`/orders/${id}/showcase-consent`, { method: 'PUT', body: { allow } })
+  return { consent: r.showcase_consent, hiddenPosts: r.hidden_post_ids?.length ?? 0 }
 }
 
 export const acceptProduct = async (id: number): Promise<Order> =>
@@ -1052,6 +1124,12 @@ const ERROR_KEYS: Record<string, string> = {
   QC_NOTE_REQUIRED: 'err.qcNote',
   PHOTO_REMOVED: 'err.photoRemoved',
   PHOTO_NOT_FOUND: 'err.photoGone',
+  // Showcase of real orders on the home page (7o, 7o-2)
+  SHOWCASE_CONSENT_NOT_AVAILABLE: 'err.showcaseNotAvailable',
+  SHOWCASE_CONSENT_REQUIRED: 'err.showcaseConsentRequired',
+  PHOTO_NOT_SHOWABLE: 'err.photoNotShowable',
+  PHOTO_FILE_GONE: 'err.photoFileGone',
+  SHOWCASE_NOT_FOUND: 'err.showcaseNotFound',
   REWRITE_LIMIT_REACHED: 'err.rewriteLimit',
   ACCEPTANCE_CLOSED: 'err.acceptanceClosed',
   DOWNLOAD_FAILED: 'err.downloadFailed',

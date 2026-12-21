@@ -48,6 +48,9 @@ class ShowcasePost(Base):
     posted_by: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     is_visible: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # migration 0044: the order (and product photo) the picture was copied from; null = an image the Staff uploaded
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    source_photo_id: Mapped[int | None] = mapped_column(ForeignKey("product_photos.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue(),
                                                  server_onupdate=FetchedValue())

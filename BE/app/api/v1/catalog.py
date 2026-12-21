@@ -65,18 +65,22 @@ def templates(session: SessionDep) -> list[TemplateOut]:
 
 
 PREVIEW_CACHE = "public, max-age=3600"        # the same template and words draw the same picture
+PAGE_COUNT_HEADER = "X-Page-Count"            # sheets the previewed text takes; exposed to browsers in `app.main` (CORS)
 
 
 def _template_preview(tpl, text: str, *, size: float = 9.0, alignment: str = text_layout.DEFAULT_ALIGNMENT,
                       layout: dict | None = None, paper_size: str = "A5", fit: str = "page",
-                      cache: str | None = None, materials: tuple | None = None) -> Response:
-    """PNG of the first page of `text` in a template, optionally with sizes and styles of parts of it and its placement
+                      cache: str | None = None, materials: tuple | None = None, page: int = 1) -> Response:
+    """PNG of one page of `text` in a template (the first unless `page` says otherwise), optionally with sizes and styles of parts of it and its placement
     (centred on the sheet unless chosen otherwise, as an order's text). A faint frame shows the margins. `fit="text"`:
     only the strokes, cut to the text (for the small picture of a style). Drawn from the same strokes as an order's
     sketch and with no stroke-start dots: the customer sees only what the robot writes (owner 2026-11-27).
     `materials` (paper, pen, ink rows; any may be None), 2026-11-30: the page is drawn on that paper with that pen and ink,
     laid out on the paper's printed sheet (its size, decoration and ruling) exactly as an order's sketch would be, and the
-    margin frame is left out (the picture then shows only the sheet and the ink)."""
+    margin frame is left out (the picture then shows only the sheet and the ink).
+    `page` (2026-12-10): a long text flows onto further sheets and the picture used to show only the first, so the customer
+    never saw the rest. The answer says how many sheets there are (`X-Page-Count`); a page past the last draws the last
+    (the text got shorter while a later page was on screen)."""
     try:
         placement = text_layout.parse(layout or {}, unicodedata.normalize("NFC", text)).with_defaults()
     except text_layout.TextLayoutError as exc:
@@ -102,12 +106,16 @@ def _template_preview(tpl, text: str, *, size: float = 9.0, alignment: str = tex
     else:
         pages = text_to_stroke.compose_text(text, font_name=name, source=source, paper_size=paper_size, font_size_mm=size,
                                             alignment=alignment, **where)
+    sheet = pages[min(max(page, 1), len(pages)) - 1]
     if materials is not None and fit != "text":
-        png = render_image.render_png(pages[0], **paper_look.render_args(paper, pen, ink))
+        png = render_image.render_png(sheet, **paper_look.render_args(paper, pen, ink))
     else:
-        png = (render_card(pages[0]) if fit == "text" else
-               render_preview(pages[0], px_per_mm=4.0, margins=placement.page_margins, starts=False))
-    return Response(png, media_type="image/png", headers={"Cache-Control": cache} if cache else None)
+        png = (render_card(sheet) if fit == "text" else
+               render_preview(sheet, px_per_mm=4.0, margins=placement.page_margins, starts=False))
+    headers = {PAGE_COUNT_HEADER: str(len(pages))}
+    if cache:
+        headers["Cache-Control"] = cache
+    return Response(png, media_type="image/png", headers=headers)
 
 
 def _active_template(session, template_id: int):
@@ -132,7 +140,10 @@ def template_preview(template_id: int, session: SessionDep,
 
 
 class PreviewIn(BaseModel):
-    text: str = Field(min_length=1, max_length=2000, description="vẽ trang đầu của nội dung này")
+    text: str = Field(min_length=1, max_length=2000, description="nội dung cần vẽ (trang `page`)")
+    page: int = Field(default=1, ge=1, le=200, description=(
+        "2026-12-10: trang cần vẽ (1 = trang đầu). Số trang của nội dung nằm ở header `X-Page-Count` của câu trả lời; "
+        "`page` lớn hơn số trang thì vẽ trang cuối."))
     font_size_mm: float = Field(default=9.0, ge=text_layout.MIN_FONT_SIZE_MM, le=text_layout.MAX_FONT_SIZE_MM)
     alignment: Literal["LEFT", "CENTER", "RIGHT", "JUSTIFY"] = text_layout.DEFAULT_ALIGNMENT
     paper_size: Literal["A4", "A5", "A6"] = Field(default="A5", description="khổ giấy của tờ được vẽ (khổ của loại giấy đã chọn)")
@@ -149,7 +160,8 @@ class PreviewIn(BaseModel):
              dependencies=[Depends(rate_limit("template_preview", 60, 60))],
              responses={200: {"content": {"image/png": {}}}, 422: {"model": ErrorOut, "description": "INVALID_LAYOUT / UNSUPPORTED_CHARS / FONT_TOO_LARGE"}},
              summary="FR-08 Xem thử mẫu chữ với cỡ chữ, căn lề và kiểu chữ theo đoạn (ảnh PNG, không cần đăng nhập)",
-             description="Trang đầu của nội dung trên khổ `paper_size` (mặc định A5). Dùng để khách xem trước vị trí chữ trên tờ "
+             description="Một trang của nội dung (`page`, mặc định trang đầu) trên khổ `paper_size` (mặc định A5); header "
+                         "`X-Page-Count` cho biết nội dung chiếm bao nhiêu trang. Dùng để khách xem trước vị trí chữ trên tờ "
                          "giấy (lề, trên / giữa / dưới, căn ngang), nghiêng / gạch chân / cỡ chữ trước khi lưu đơn. Ảnh vẽ từ chính "
                          "các nét robot sẽ viết, không có chấm đầu nét; khung mờ chỉ vùng trong lề, không phải nét viết.")
 def template_preview_styled(template_id: int, body: PreviewIn, session: SessionDep) -> Response:
@@ -165,7 +177,8 @@ def template_preview_styled(template_id: int, body: PreviewIn, session: SessionD
                 raise AppError(404, "MATERIAL_NOT_FOUND", f"Không tìm thấy {what} đã chọn.")
         materials = (paper, pen, ink)
     return _template_preview(_active_template(session, template_id), body.text, size=body.font_size_mm,
-                             alignment=body.alignment, layout=body.layout, paper_size=body.paper_size, materials=materials)
+                             alignment=body.alignment, layout=body.layout, paper_size=body.paper_size, materials=materials,
+                             page=body.page)
 
 
 @router.get("/text-styles", summary="FR-08 Cỡ chữ và kiểu chữ được phép (để dựng thanh công cụ soạn chữ)",

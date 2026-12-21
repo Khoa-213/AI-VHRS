@@ -85,4 +85,6 @@ def test_v2_complexity_does_not_use_the_similarity():
     assert engine.suggest_complexity(similarity=10.0, **kw) == "COMPLEX"                                  # v1: low -> COMPLEX
     assert engine.suggest_complexity(similarity=10.0, similarity_method="ink-f1-v2", **kw) == "SIMPLE"
     assert engine.suggest_complexity(similarity=99.0, similarity_method="ink-f1-v2", **kw) == "SIMPLE"
-    assert _gen("v2").engine["complexity_basis"] == "pen-lifts-and-pen-type"
+    g = _gen("v2")                                            # 2026-12-19: the level is the measured time ratio
+    assert g.engine["complexity_basis"] == "time-ratio" and "floor" not in g.engine["complexity"]
+    assert g.engine["complexity"]["ratio"] == round(g.metrics.estimated_writing_sec / (200 * g.engine["complexity"]["t_ktc_sec"]), 2)

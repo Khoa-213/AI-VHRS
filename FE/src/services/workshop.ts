@@ -256,10 +256,11 @@ export const sketchBackdrops = async (orderId: number, size: string): Promise<(s
     .sort((a, b) => a.page - b.page).map((b) => b.url)
 
 /** Saves a hand-made or edited trajectory as a new version (the only way to sketch a learned-handwriting order). */
-export const uploadTrajectory = async (orderId: number, trajectory: unknown, note?: string) =>
+/** `baseVersion`: the version opened in the editor, so a restoration keeps which strokes come from the customer's photo. */
+export const uploadTrajectory = async (orderId: number, trajectory: unknown, note?: string, baseVersion?: number) =>
   toSketch(await api<RawSketch>(`/workshop/orders/${orderId}/sketches`, {
     method: 'POST',
-    body: { trajectory, ...(note?.trim() ? { approach_note: note.trim() } : {}) },
+    body: { trajectory, ...(note?.trim() ? { approach_note: note.trim() } : {}), ...(baseVersion ? { base_version: baseVersion } : {}) },
   }))
 
 export const finalizeSketch = async (orderId: number, version: number) =>

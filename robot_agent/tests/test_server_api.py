@@ -19,6 +19,7 @@ from vhrs_agent.cli import DEMO_CFG, DEMO_LIMITS, DEMO_PROBES, DEMO_START, DEMO_
 from vhrs_agent.port import Mode, RobotInfo
 from vhrs_agent.server import AgentService, ServerConfig, create_server_app
 from vhrs_agent.sim import SimRobot
+from vhrs_agent.runner import StationLimits
 
 USERS = {"tech-token": {"id": 5, "role": "TECHNICAL_STAFF", "full_name": "Ky Thuat", "email": "Tech@X.vn"},
          "other-token": {"id": 6, "role": "TECHNICAL_STAFF", "full_name": "Ky Thuat 2", "email": "tech2@x.vn"},
@@ -311,8 +312,19 @@ def test_real_with_the_site_switch_still_needs_the_plan_bound_authorization_and_
     assert skip.status_code == 409 and skip.json()["error"]["code"] == "DRY_RUN_REQUIRED"
     assert c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token}).status_code == 202
     assert wait_idle(c)["last"]["result"]["state"] == "DRY_RUN_DONE"
+    assert svc.real_state() is not None                                                         # a rehearsal keeps REAL on
     assert c.post("/api/jobs/12/run", headers=auth(), json={"mode": "real", "authorization": token}).status_code == 202
-    assert wait_idle(c)["last"]["result"]["state"] == "DONE"
+    last = wait_idle(c)["last"]
+    assert last["result"]["state"] == "DONE"
+    assert last["real_disabled"] is True and svc.real_state() is None                            # the order is written: REAL is off
+    assert not (tmp_path / "REAL_ENABLED.json").exists()
+
+
+def test_a_finished_real_run_leaves_a_switch_for_another_job_alone(tmp_path):
+    svc, c, _ = real_service(tmp_path)
+    enable(tmp_path, job_id=99)
+    assert svc.disable_real_for(12) is False and svc.real_state()["job_id"] == 99
+    assert svc.disable_real_for(99) is True and svc.real_state() is None
 
 
 def test_the_job_summary_does_not_leak_to_a_customer_and_the_log_needs_a_staff_role(tmp_path):
@@ -421,8 +433,9 @@ def test_the_operator_at_the_workstation_can_waive_the_real_rehearsal_for_one_jo
     closes = [b for m, p, b in be.calls if m == "PATCH" and p.startswith("/technician/runs/") and b.get("result") == "DONE"]
     assert closes and closes[-1]["summary"]["dry_run_waived"] is True
     assert any(x["kind"] == "dry_run_waived" for x in c.get("/api/jobs/12/log", headers=auth()).json()["lines"])
-    # the waiver covers one job: the same file does not open another job's rehearsal gate, and a rehearsal never counts as waived
-    assert c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token}).status_code in (202, 409)
+    # the order is written: REAL (and its waiver) is gone, so nothing more runs on the robot until a person turns it on again
+    again = c.post("/api/jobs/12/dry-run", headers=auth(), json={"mode": "real", "authorization": token})
+    assert again.status_code == 403 and again.json()["error"]["code"] == "REAL_NOT_ENABLED_ON_SITE"
 
 
 # ---------------------------------------------------------------- the desktop is the technician's workspace (owner 2026-11-26)
@@ -629,3 +642,242 @@ def test_the_console_answers_only_to_localhost_an_ip_address_or_a_listed_name(tm
     assert client.get("/api/agent").status_code == 200
     bad = client.get("/api/agent", headers={"host": "evil.example.com:8765"})
     assert bad.status_code == 421 and bad.json()["error"]["code"] == "HOST_NOT_ALLOWED"
+
+
+# ---------------------------------------------------------------- TCP and pen direction card (2026-12-07)
+class _InspectRobot(SimRobot):
+    def __init__(self, tool=2, length=180.12, rpy=(0.37, -2.108, -36.69)):
+        super().__init__(DEMO_START, speed_factor=None)
+        self.tool, self.length, self.rpy = tool, length, rpy
+
+    def read_tool_setup(self):
+        return {"active_tool_id": self.tool, "flange_to_tcp_mm": self.length, "tcp_pose": [1.0, 2.0, 3.0, *self.rpy],
+                "flange_pose": [1.0, 2.0, 3.0 + self.length, *self.rpy], "tcp_offset_mm_deg": None}
+
+
+def test_the_tool_setup_card_reads_the_controller_tcp_and_compares_it_with_agent_json(tmp_path):
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"), robot_factory=lambda mode: _InspectRobot())
+    svc.cfg.fairino = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [0.37, -2.108, -36.69], "servo_cmd_period_s": 0.008,
+                       "tcp_offset_mm": 175.73}
+    assert c.post("/api/robot/tool-setup").status_code == 401
+    assert c.post("/api/robot/tool-setup", headers=auth("mgr-token")).status_code == 403
+    r = c.post("/api/robot/tool-setup", headers=auth())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["robot"]["active_tool_id"] == 2 and body["configured"]["tcp_offset_mm"] == 175.73
+    assert body["checks"] == {"tool_matches": True, "length_diff_mm": 4.39, "length_matches": False, "orientation_diff_deg": 0.0,
+                             "tool_offset_matches": None}
+    assert body["tolerance_mm"] == 1.0 and not svc._busy
+
+    svc.robot_factory = lambda mode: _InspectRobot(tool=3, length=175.9, rpy=(0.37, -2.108, -26.69))
+    chk = c.post("/api/robot/tool-setup", headers=auth()).json()["checks"]
+    assert chk["tool_matches"] is False and chk["length_matches"] is True and abs(chk["orientation_diff_deg"] - 10.0) < 0.01
+
+    svc.robot_factory = lambda mode: SimRobot(DEMO_START, speed_factor=None)          # not a FAIRINO: nothing to read
+    assert c.post("/api/robot/tool-setup", headers=auth()).json()["error"]["code"] == "TOOL_SETUP_UNSUPPORTED"
+    lan = TestClient(create_server_app(svc), client=("192.168.1.20", 50000), base_url="http://127.0.0.1:8765")
+    assert lan.post("/api/robot/tool-setup", headers=auth()).json()["error"]["code"] == "REAL_ONLY_AT_WORKSTATION"
+
+
+def test_the_tool_setup_card_needs_a_real_workstation(tmp_path):
+    svc, c, _ = make(tmp_path)
+    r = c.post("/api/robot/tool-setup", headers=auth())
+    assert r.status_code == 403 and r.json()["error"]["code"] == "MODE_DISABLED"
+
+
+def test_station_limits_are_read_again_from_agent_json_without_a_restart(tmp_path):
+    # 2026-12-07: a floor fixed in the desktop app applies at the next check; a broken file refuses, never the values read at start.
+    f = tmp_path / "agent.json"
+    f.write_text(json.dumps({"backend_url": "https://be.test", "station_limits": {"z_floor_mm": 5.1, "max_press_mm": 0.32}}), encoding="utf-8")
+    svc, _, _ = make(tmp_path, modes=("mock", "sim", "real"))
+    svc.cfg.config_path = f
+    assert svc.station() == StationLimits(z_floor_mm=5.1, max_press_mm=0.32)
+    f.write_text(json.dumps({"station_limits": {"z_floor_mm": 3.5, "max_press_mm": 0.32}}), encoding="utf-8")
+    assert svc.station() == StationLimits(z_floor_mm=3.5, max_press_mm=0.32)
+    for broken in ("{not json", json.dumps({}), json.dumps({"station_limits": {"z_floor_mm": "x", "max_press_mm": 0.32}}),
+                   json.dumps({"station_limits": {"z_floor_mm": 3.5}}), json.dumps({"station_limits": {"z_floor_mm": True, "max_press_mm": 1}})):
+        f.write_text(broken, encoding="utf-8")
+        assert svc.station() is None
+    f.unlink()
+    assert svc.station() is None
+
+
+def test_from_file_remembers_where_agent_json_is(tmp_path):
+    f = tmp_path / "agent.json"
+    f.write_text(json.dumps({"backend_url": "https://be.test"}), encoding="utf-8")
+    assert ServerConfig.from_file(f).config_path == f
+
+
+# ---------------------------------------------------------------- B: calibrated with the old TCP (2026-12-08)
+def test_real_refuses_a_job_calibrated_before_the_tcp_was_last_saved(tmp_path):
+    f = tmp_path / "agent.json"
+    svc, c, be = make(tmp_path, modes=("mock", "sim", "real"))
+    svc.cfg.config_path = f
+    be.calibration = {**be.calibration, "created_at": "2026-12-07T08:00:00Z"}
+    assert c.post("/api/jobs/12/load", headers=auth()).status_code == 200
+    ctx = svc.jobs[12]
+    assert ctx.calibrated_at == "2026-12-07T08:00:00Z"
+    svc.require_calibration_after_tcp(ctx)                       # no agent.json: nothing saved by the card, nothing to compare
+    f.write_text(json.dumps({"_tool_setup": {"set_at": "2026-12-07T07:59:00.000Z"}}), encoding="utf-8")
+    svc.require_calibration_after_tcp(ctx)                       # calibrated after the TCP was saved
+    f.write_text(json.dumps({"_tool_setup": {"set_at": "2026-12-08T01:00:00.000Z"}}), encoding="utf-8")
+    for call in (lambda: svc.require_calibration_after_tcp(ctx), lambda: svc._runner(ctx, "real", None, "tech-token"),
+                 lambda: svc.do_align(ctx, "real", None)):
+        with pytest.raises(Exception) as e:
+            call()
+        assert getattr(e.value, "code", None) in ("CALIBRATION_BEFORE_TCP_CHANGE", "REAL_NOT_ENABLED_ON_SITE")
+    with pytest.raises(Exception) as e:
+        svc._runner(ctx, "real", None, "tech-token")
+    assert e.value.code == "CALIBRATION_BEFORE_TCP_CHANGE" and e.value.details["calibrated_at"].startswith("2026-12-07T08:00")
+    r = c.post("/api/jobs/12/preflight", headers=auth(), json={"mode": "sim"})
+    assert r.status_code == 200                                  # SIM never touches the paper: not refused
+
+
+def test_the_tool_setup_card_compares_the_saved_controller_offset(tmp_path):
+    class _Offset(_InspectRobot):
+        def read_tool_setup(self):
+            return {**super().read_tool_setup(), "tool_offset_mm_deg": [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]}
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"), robot_factory=lambda mode: _Offset())
+    base = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [0.37, -2.108, -36.69], "servo_cmd_period_s": 0.008}
+    svc.cfg.fairino = base
+    assert c.post("/api/robot/tool-setup", headers=auth()).json()["checks"]["tool_offset_matches"] is None
+    svc.cfg.fairino = {**base, "tool_offset_mm_deg": [12.157, -6.317, 175.199, 179.659, 0.533, -53.031]}
+    assert c.post("/api/robot/tool-setup", headers=auth()).json()["checks"]["tool_offset_matches"] is True
+    svc.cfg.fairino = {**base, "tool_offset_mm_deg": [0.0, 0.0, 179.62, 0.0, 0.0, 0.0]}
+    assert c.post("/api/robot/tool-setup", headers=auth()).json()["checks"]["tool_offset_matches"] is False
+
+
+def test_the_pen_tcp_is_read_again_from_agent_json_without_a_restart(tmp_path):
+    # owner 2026-12-08: a TCP saved in the desktop card applies at the next connection; ip and motion stay as read at start
+    f = tmp_path / "agent.json"
+    svc, _, _ = make(tmp_path, modes=("mock", "sim", "real"))
+    svc.cfg.fairino = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [0.37, -2.108, -36.69], "servo_cmd_period_s": 0.008,
+                       "tcp_offset_mm": 175.73}
+    assert svc.fairino_cfg()["tcp_offset_mm"] == 175.73                     # no agent.json known: the values read at start
+    svc.cfg.config_path = f
+    f.write_text(json.dumps({"fairino": {"ip": "10.0.0.9", "tool_id": 3, "tcp_offset_mm": 174.0, "orientation_deg": [3.54, -3.19, 96.34],
+                                         "tool_offset_mm_deg": [1, 2, 174, 0, 0, 0]}}), encoding="utf-8")
+    c = svc.fairino_cfg()
+    assert (c["ip"], c["tool_id"], c["tcp_offset_mm"], c["orientation_deg"]) == ("192.168.58.2", 3, 174.0, [3.54, -3.19, 96.34])
+    assert c["tool_offset_mm_deg"] == [1, 2, 174, 0, 0, 0] and c["servo_cmd_period_s"] == 0.008
+    assert svc.cfg.fairino["tcp_offset_mm"] == 175.73                       # the start values are not changed in place
+    svc.robot_factory = None                                                # the real factory builds its config from it
+    robot = svc.make_robot("real", None)
+    assert robot.cfg.tool_id == 3 and robot.cfg.tcp_offset_mm == 174.0 and robot.cfg.orientation_deg == (3.54, -3.19, 96.34)
+    for broken in ("{not json", json.dumps({"robot_id": 46})):
+        f.write_text(broken, encoding="utf-8")
+        with pytest.raises(Exception) as e:
+            svc.fairino_cfg()
+        assert e.value.code == "INVALID_CONFIG"
+
+
+def test_identify_reports_the_pen_direction_against_the_writing_direction(tmp_path):
+    """Owner 2026-12-08: a paper corner read with the pen turned away from the writing direction is flagged (read only, the
+    position is still returned); a robot that reports no direction answers as before."""
+    import dataclasses
+
+    class Turned(FakeReal):
+        rpy = [3.537, -3.195, 96.342]
+
+        def read_tcp_rpy(self):
+            return list(self.rpy)
+
+    svc, c, _ = make(tmp_path, modes=("sim", "real"),
+                     robot_factory=lambda mode: Turned(DEMO_START, speed_factor=None) if mode == "real" else SimRobot(DEMO_START, speed_factor=None))
+    svc.cfg = dataclasses.replace(svc.cfg, fairino={"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [3.537, -3.195, 96.342],
+                                                    "servo_cmd_period_s": 0.008})
+    r = c.post("/api/robot/identify", headers=auth(), json={"mode": "real"}).json()
+    assert len(r["tcp_mm"]) == 3 and r["orientation_off_deg"] == 0.0 and r["orientation_ok"] is True
+    assert r["writing_rpy_deg"] == [3.537, -3.195, 96.342] and r["orientation_limit_deg"] == 3.0
+    Turned.rpy = [3.537, -3.195, 106.342]                    # the wrist turned 10 degrees about the pen
+    r = c.post("/api/robot/identify", headers=auth(), json={"mode": "real"}).json()
+    assert len(r["tcp_mm"]) == 3 and abs(r["orientation_off_deg"] - 10.0) < 0.05 and r["orientation_ok"] is False
+    r = c.post("/api/robot/identify", headers=auth(), json={"mode": "sim"}).json()
+    assert len(r["tcp_mm"]) == 3 and "orientation_off_deg" not in r and "tcp_rpy_deg" not in r
+
+
+# ---- measure the TCP in the desktop app (owner 2026-12-08)
+def _pivot_poses(tcp=(-9.3, 3.9, 174.7), point=(400.0, 50.0, 30.0), n=6, seed=1):
+    from vhrs_agent import datum
+    rng = np.random.default_rng(seed)
+    out = []
+    for i in range(n):
+        rx, ry, rz = 180.0 + rng.uniform(-20, 20), rng.uniform(-20, 20), rng.uniform(-90, 90)
+        r = datum.euler_to_matrix(rx, ry, rz)
+        f = np.asarray(point) - r @ np.asarray(tcp)
+        out.append([*map(float, f), rx, ry, rz])
+    return out
+
+
+class _ToolWriteRobot(SimRobot):
+    def __init__(self, fail=None):
+        super().__init__(DEMO_START, speed_factor=None)
+        self.slot = {2: [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0]}
+        self.fail, self.writes = fail, []
+
+    def write_tool_coord(self, slot, coord, load_num):
+        from vhrs_agent.port import RobotError
+        if self.fail:
+            raise RobotError(self.fail, "refused", {"x": 1})
+        before = list(self.slot.get(slot, [0.0] * 6))
+        written = [float(v) for v in (coord if len(coord) == 6 else [*coord, *before[3:]])]
+        self.slot[slot] = written
+        self.writes.append((slot, written, load_num))
+        return {"slot": slot, "load_num": load_num, "before": before, "written": written, "after": written}
+
+
+def test_tcp_solve_finds_the_pen_tip_from_flange_poses_and_flags_too_few_points(tmp_path):
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"))
+    assert c.post("/api/robot/tcp-solve", json={"flange_poses": _pivot_poses()}).status_code == 401
+    r = c.post("/api/robot/tcp-solve", json={"flange_poses": _pivot_poses()}, headers=auth())
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["ok"] and b["convention"] == "zyx" and b["rms_mm"] < 0.01
+    assert np.allclose(b["tcp_mm"], [-9.3, 3.9, 174.7], atol=0.01) and np.allclose(b["pivot_base_mm"], [400, 50, 30], atol=0.01)
+    few = c.post("/api/robot/tcp-solve", json={"flange_poses": _pivot_poses(n=3)}, headers=auth()).json()
+    assert not few["ok"] and [k["name"] for k in few["checks"] if not k["ok"]] == ["pivot_poses"]
+    bad = c.post("/api/robot/tcp-solve", json={"flange_poses": [[1, 2, 3]] * 4}, headers=auth())
+    assert bad.json()["error"]["code"] == "INVALID_POSE"
+
+
+def test_tcp_write_keeps_a_backup_and_restore_puts_the_old_slot_back(tmp_path):
+    robot = _ToolWriteRobot()
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"), robot_factory=lambda mode: robot)
+    svc.cfg.fairino = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [180.0, 0.0, 0.0], "servo_cmd_period_s": 0.008}
+    body = {"slot": 2, "xyz_mm": [-9.311, 3.933, 174.722], "load_num": 2, "solve": {"rms_mm": 0.12}}
+    assert c.post("/api/robot/tcp-write", json=body).status_code == 401
+    assert c.post("/api/robot/tcp-write", json=body, headers=auth("mgr-token")).status_code == 403
+    r = c.post("/api/robot/tcp-write", json=body, headers=auth())
+    assert r.status_code == 200, r.text
+    assert robot.slot[2] == [-9.311, 3.933, 174.722, 0.0, 0.0, 0.0] and not svc._busy
+    hist = c.get("/api/robot/tcp-history", headers=auth()).json()["entries"]
+    assert len(hist) == 1 and hist[0]["before"] == [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0] and hist[0]["kind"] == "write"
+    saved = json.loads((tmp_path / "tcp_history" / hist[0]["entry"]).read_text(encoding="utf-8"))
+    assert saved["solve"] == {"rms_mm": 0.12} and saved["user"]["email"]
+    r = c.post("/api/robot/tcp-restore", json={"entry": hist[0]["entry"]}, headers=auth())
+    assert r.status_code == 200, r.text
+    assert robot.slot[2] == [-9.795, 2.722, 174.96, 0.0, 0.0, 0.0]
+    assert c.post("/api/robot/tcp-restore", json={"entry": "../agent.json"}, headers=auth()).status_code == 422
+
+
+def test_tcp_write_is_refused_when_busy_off_the_workstation_out_of_range_or_by_the_robot(tmp_path):
+    robot = _ToolWriteRobot()
+    svc, c, _ = make(tmp_path, modes=("mock", "sim", "real"), robot_factory=lambda mode: robot)
+    svc.cfg.fairino = {"ip": "192.168.58.2", "tool_id": 2, "orientation_deg": [180.0, 0.0, 0.0], "servo_cmd_period_s": 0.008}
+    body = {"slot": 2, "xyz_mm": [-9.311, 3.933, 174.722]}
+    svc._busy = True
+    assert c.post("/api/robot/tcp-write", json=body, headers=auth()).json()["error"]["code"] == "AGENT_BUSY"
+    svc._busy = False
+    lan = TestClient(create_server_app(svc), client=("192.168.1.20", 50000), base_url="http://127.0.0.1:8765")
+    for path, js in (("/api/robot/tcp-write", body), ("/api/robot/tcp-solve", {"flange_poses": _pivot_poses()}),
+                     ("/api/robot/tcp-restore", {"entry": "20261208T000000Z_slot2.json"})):
+        assert lan.post(path, json=js, headers=auth()).json()["error"]["code"] == "REAL_ONLY_AT_WORKSTATION"
+    assert lan.get("/api/robot/tcp-history", headers=auth()).json()["error"]["code"] == "REAL_ONLY_AT_WORKSTATION"
+    for bad in ({**body, "slot": 0}, {**body, "slot": 15}, {**body, "xyz_mm": [1, 2]}, {**body, "load_num": 20}):
+        assert c.post("/api/robot/tcp-write", json=bad, headers=auth()).status_code == 422
+    robot.fail = "TOOL_NOT_ACTIVE"
+    r = c.post("/api/robot/tcp-write", json=body, headers=auth())
+    assert r.status_code == 409 and r.json()["error"]["code"] == "TOOL_NOT_ACTIVE" and not svc._busy
+    assert robot.writes == []
+    svc2, c2, _ = make(tmp_path / "b", modes=("mock", "sim"), robot_factory=lambda mode: robot)
+    assert c2.post("/api/robot/tcp-write", json=body, headers=auth()).json()["error"]["code"] == "MODE_DISABLED"

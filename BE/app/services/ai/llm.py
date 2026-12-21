@@ -59,6 +59,10 @@ class ProviderError(Exception):
     reason: str
     status: int | None = None
     detail: str = ""
+    # what the failed call was still billed for, when the provider said so (an answer cut at the token limit or refused
+    # after the model had already thought): it counts in the usage figures like any other call (services/ai/usage.py)
+    input_tokens: int = 0
+    output_tokens: int = 0
 
     def __str__(self) -> str:
         return f"{self.reason}({self.status}): {self.detail[:200]}"
@@ -114,9 +118,30 @@ def _merge_users(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------------------------------------- Gemini
+def gemini_thinking(level: str | None) -> dict[str, Any] | None:
+    """`generationConfig.thinkingConfig` for a thinking level, or None when nothing is to be sent (empty / "default": the
+    model's own default applies). Field and values from the generateContent reference (ai.google.dev, read 2026-12-09):
+    thinkingConfig.thinkingLevel = minimal | low | medium | high | xhigh; Gemini 4 takes low..xhigh, its default is high."""
+    level = (level or "").strip().lower()
+    return None if level in ("", "default") else {"thinkingLevel": level}
+
+
+def gemini_usage(data: dict[str, Any]) -> tuple[int, int]:
+    """(input tokens, output tokens) of a generateContent answer. Thinking tokens are billed as output tokens and
+    `candidatesTokenCount` does not include them, so they are added here."""
+    u = data.get("usageMetadata") or {}
+    return (int(u.get("promptTokenCount") or 0),
+            int(u.get("candidatesTokenCount") or 0) + int(u.get("thoughtsTokenCount") or 0))
+
+
 class GeminiProvider(_HttpProvider):
     name = "gemini"
     base_url = "https://generativelanguage.googleapis.com/v1beta"
+
+    def __init__(self, api_key: str, model: str, *, thinking_level: str | None = None, timeout: float | None = None,
+                 transport: httpx.BaseTransport | None = None):
+        super().__init__(api_key, model, timeout=timeout, transport=transport)
+        self.thinking_level = thinking_level
 
     def _contents(self, transcript: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out = []
@@ -138,6 +163,9 @@ class GeminiProvider(_HttpProvider):
     def complete(self, system: str, transcript: list[dict[str, Any]], tools: list[ToolSpec]) -> Reply:
         body: dict[str, Any] = {"systemInstruction": {"parts": [{"text": system}]}, "contents": self._contents(transcript),
                                 "generationConfig": {"temperature": 0.3, "maxOutputTokens": MAX_OUTPUT_TOKENS}}
+        thinking = gemini_thinking(self.thinking_level)
+        if thinking is not None:
+            body["generationConfig"]["thinkingConfig"] = thinking
         if tools:
             body["tools"] = [{"functionDeclarations": [
                 {"name": t.name, "description": t.description, "parameters": t.parameters} for t in tools]}]
@@ -152,10 +180,9 @@ class GeminiProvider(_HttpProvider):
         text = "".join(p.get("text", "") for p in parts if "text" in p and not p.get("thought"))
         calls = [ToolCall(p["functionCall"].get("id") or uuid.uuid4().hex[:12], p["functionCall"]["name"],
                           p["functionCall"].get("args") or {}) for p in parts if "functionCall" in p]
-        usage = data.get("usageMetadata") or {}
-        return Reply(text.strip(), calls, int(usage.get("promptTokenCount") or 0),
-                     int(usage.get("candidatesTokenCount") or 0) + int(usage.get("thoughtsTokenCount") or 0),
-                     raw={"role": "model", "parts": parts}, finish=cands[0].get("finishReason"))
+        tin, tout = gemini_usage(data)
+        return Reply(text.strip(), calls, tin, tout, raw={"role": "model", "parts": parts},
+                     finish=cands[0].get("finishReason"))
 
 
 # ---------------------------------------------------------------------------------------------------------- Claude
@@ -273,22 +300,36 @@ def configured_providers() -> list[Provider]:
     s = get_settings()
     build = {"anthropic": lambda: AnthropicProvider(s.anthropic_api_key, s.anthropic_model),
              "openai": lambda: OpenAIProvider(s.openai_api_key, s.openai_model),
-             "gemini": lambda: GeminiProvider(s.gemini_api_key, s.gemini_model)}
+             "gemini": lambda: GeminiProvider(s.gemini_api_key, s.gemini_model,
+                                              thinking_level=s.gemini_thinking_level_chat)}
     return [build[i.name]() for i in provider_infos() if i.configured]
 
 
+# USD per 1 million tokens: (input, output). Output includes thinking tokens.
+# Source: Gemini Developer API pricing page, paid tier, standard (not batch / flex / priority), read 2026-12-09:
+# gemini-4-hydrogen input 1.50, output 7.50 (cached input 0.075, NOT applied here).
+# Every cost computed from this table is an ESTIMATE and may be HIGHER than the invoice: cached input tokens are charged
+# at the full input price here, and Google bills by its own counters. Compare with the Billing page of Google AI Studio.
+# LLM_PRICES (environment) adds models or replaces a price without a code change.
+DEFAULT_PRICES: dict[str, tuple[float, float]] = {
+    "gemini-4-hydrogen": (1.5, 7.5),
+}
+
+
 def prices() -> dict[str, tuple[float, float]]:
+    out = dict(DEFAULT_PRICES)
     raw = get_settings().llm_prices
-    if not raw:
-        return {}
-    try:
-        data = json.loads(raw)
-        return {str(k): (float(v[0]), float(v[1])) for k, v in data.items()}
-    except (ValueError, TypeError, IndexError, KeyError):
-        return {}
+    if raw:
+        try:
+            out.update({str(k): (float(v[0]), float(v[1])) for k, v in json.loads(raw).items()})
+        except (ValueError, TypeError, IndexError, KeyError, AttributeError):
+            pass                                     # a malformed LLM_PRICES never takes the built-in prices away
+    return out
 
 
 def cost_usd(model: str, input_tokens: int, output_tokens: int) -> float | None:
+    """Estimated cost of one call (see DEFAULT_PRICES for what the estimate leaves out); None for a model without a price,
+    never a guessed figure."""
     p = prices().get(model)
     if p is None:
         return None

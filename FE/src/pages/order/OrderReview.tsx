@@ -23,6 +23,7 @@ import StrayMoney from './StrayMoney'
 import PrivacyDialog from './PrivacyDialog'
 import FulfillmentStatus from './FulfillmentStatus'
 import ReviewPanel from './ReviewPanel'
+import ShowcaseConsent from './ShowcaseConsent'
 import SheetDesk from './SheetDesk'
 import { PenCard } from '../create-order/PenShelf'
 import { InkCard } from '../create-order/InkShelf'
@@ -32,6 +33,7 @@ import './order.css'
 const HAS_PAYMENTS = ['AWAITING_DEPOSIT', 'CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING', 'COMPLETED', 'CANCELLED']
 
 const HAS_QUOTE = ['QUOTED', 'AWAITING_DEPOSIT', 'CONFIRMED']
+const DELIVERY_MOVING = ['READY_TO_DELIVER', 'DELIVERING']
 // The acceptance step is closed on the server (auto-accepted, rewrite already asked), so the page must catch up.
 const RELOAD_ON = ['STATE_CONFLICT', 'ACCEPTANCE_CLOSED', 'ORDER_NOT_AWAITING_ACCEPTANCE', 'REWRITE_LIMIT_REACHED', 'SKETCH_VERSION_STALE']
 
@@ -41,7 +43,8 @@ export default function OrderReview({ id }: { id: string | null }) {
   const language = useLang()
   const orderId = Number(id)
   // Statuses that move on their own (the workshop works, the payment lands) are checked every 20 seconds.
-  const q = useAsync(() => getOrder(orderId), [orderId], (o) => (o && WAITING.includes(o.status) ? 20000 : undefined))
+  // Also while the workshop or the carrier moves a delivery on (ready, on its way, delivered): the customer does nothing there.
+  const q = useAsync(() => getOrder(orderId), [orderId], (o) => (o && (WAITING.includes(o.status) || DELIVERY_MOVING.includes(o.status)) ? 20000 : undefined))
   const order = q.data
   // A notification (status moved, quotation sent, refund sent...) means the order may have changed: ask again.
   useOnNotification(useCallback((n) => { if (n.orderId === orderId) void q.reload() }, [orderId, q.reload]))
@@ -213,6 +216,7 @@ export default function OrderReview({ id }: { id: string | null }) {
               <div className="vh-stack" style={{ gap: 6 }}>
                 <span className="vh-label">{t('ov.productPhotos')}</span>
                 <ProductViewer photos={productPhotos} />
+                {product.data && <ShowcaseConsent orderId={order.id} value={product.data.showcaseConsent} />}
                 {status === 'AWAITING_ACCEPTANCE' && product.data?.sketchUrl && (
                   <div className="vh-stack ov-compare" style={{ gap: 6 }}>
                     <span className="vh-label">{t('ov.compareSketch')}</span>
@@ -223,7 +227,7 @@ export default function OrderReview({ id }: { id: string | null }) {
             ) : (
               <SheetDesk value={money(order) === '–' ? null : money(order)}
                 postmark={order.submittedAt ? new Date(order.submittedAt).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }) : null}>
-                <OrderPreview order={order} sketchUrls={quotation?.sketch?.imageUrls} inkColor={ink?.hex} viewer="customer" />
+                <OrderPreview order={order} sketchUrls={quotation?.sketch?.imageUrls} inkColor={ink?.hex} paperTone={paper?.toneHex} paperFace={paper?.faceUrl} penMm={pen?.strokeWidthMm} viewer="customer" />
               </SheetDesk>
             )}
 
@@ -231,6 +235,7 @@ export default function OrderReview({ id }: { id: string | null }) {
               <div className="vh-stack" style={{ gap: 6 }}>
                 <span className="vh-label">{t('ov.sketch', { v: quotation.sketch.version })}</span>
                 {quotation.sketch.approachNote && <p className="or-copy">{quotation.sketch.approachNote}</p>}
+                {quotation.sketch.redrawnParts > 0 && <p className="or-copy">{t('ov.redrawn', { n: quotation.sketch.redrawnParts })}</p>}
                 {quotation.sketch.estimatedWritingSec !== null && (
                   <p className="or-copy">{t('ov.writingTime', { min: Math.max(1, Math.round(quotation.sketch.estimatedWritingSec / 60)) })}</p>
                 )}

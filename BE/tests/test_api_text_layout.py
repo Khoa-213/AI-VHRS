@@ -139,3 +139,26 @@ def test_catalog_text_styles_and_styled_preview(client, wcat):
     assert client.post(url, json={"text": ""}).status_code == 422
     assert client.post(f"{API}/catalog/templates/999999999/preview", json={"text": "x"}).status_code == 404
     assert client.post(f"{API}/catalog/templates/{wcat['tpl_off']}/preview", json={"text": "x"}).status_code == 404   # a switched-off template
+
+
+def test_styled_preview_draws_every_page_of_a_long_text(client, wcat):
+    """2026-12-10: a text that flows onto a second sheet showed only its first page, so the customer never saw the rest."""
+    url = f"{API}/catalog/templates/{wcat['tpl']}/preview"
+    short = client.post(url, json={"text": "Nét Việt"})
+    assert short.status_code == 200 and short.headers["x-page-count"] == "1"
+    # 12 times = 660 characters = 4 sheets of A5 at 9 mm; 36 times needed 11 sheets, over MAX_PAGES (10): TEXT_TOO_LONG
+    long = {"text": "Chiều tan học hôm nay mình đã có một kỷ niệm thật đẹp. " * 12, "font_size_mm": 9}
+    first = client.post(url, json=long)
+    assert first.status_code == 200 and int(first.headers["x-page-count"]) >= 2
+    n = int(first.headers["x-page-count"])
+    assert client.post(url, json={**long, "page": 1}).content == first.content              # page 1 is the default
+    second = client.post(url, json={**long, "page": 2})
+    assert second.status_code == 200 and second.content[:8] == b"\x89PNG\r\n\x1a\n" and second.content != first.content
+    assert second.headers["x-page-count"] == str(n)
+    last = client.post(url, json={**long, "page": n})
+    past = client.post(url, json={**long, "page": n + 5})                                   # past the end: the last page
+    assert past.status_code == 200 and past.content == last.content
+    assert client.post(url, json={**long, "page": 0}).status_code == 422
+    # another origin's browser may read the page count
+    cors = client.post(url, json={"text": "Nét Việt"}, headers={"Origin": "http://localhost:5173"})
+    assert "x-page-count" in cors.headers.get("access-control-expose-headers", "").lower()

@@ -24,7 +24,7 @@ from app.repositories.workshop import SketchRepository
 from app.services import audit, material_profiles, paper_look, sketch_compare
 from app.services import sketch_geometry as geo
 from app.services.certificates import CertificateService
-from app.services.stroke_ai import backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
+from app.services.stroke_ai import ai_guide, backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
 from app.services.workshop_access import WorkshopAccess
 
 DEFAULT_V_MAX = 30.0   # mm/s, used when the order has no pen yet ("để xưởng đề xuất")
@@ -182,13 +182,24 @@ class SketchService:
 
     # ---- manual / edited trajectory ----
     def create_manual(self, order_id: int, trajectory: dict[str, Any], approach_note: str | None,
-                      complexity: str | None) -> Sketch:
+                      complexity: str | None, base_version: int | None = None) -> Sketch:
+        """`base_version`: the version the Staff opened in the editor. On an OT-1 order its regions are carried over and
+        what they drew is marked as redrawn (`rg.carry_over`); without it (a file upload, a blank page) there are none."""
         order = self._editable_order(order_id)
         pages = tj.parse(trajectory)
         v_max, _ = self._pen(order)
+        eng = {"name": "manual-edit", "version": engine.ENGINE_VERSION}
+        regions = None
+        if base_version is not None:
+            base = self._get(order, base_version)
+            eng["from_version"] = base.version
+            complexity = complexity or (base.suggested_complexity.value if base.suggested_complexity else None)
+            old = self.regions_of(base)
+            if order.order_type == OrderType.OT1_COPY_RESTORE and old:
+                physical_mark.strip(pages)                   # added again on save; never part of a region
+                regions = rg.carry_over(self.document_of(base), pages, old, self.actor.id)
         metrics = tj.compute_metrics(pages, v_max)
-        return self._persist(order, pages, {"name": "manual-edit", "version": engine.ENGINE_VERSION}, metrics, None,
-                             complexity, approach_note)
+        return self._persist(order, pages, eng, metrics, None, complexity, approach_note, regions)
 
     # ---- read / update ----
     def _get(self, order: Order, version: int) -> Sketch:
@@ -467,9 +478,8 @@ class SketchService:
             # SD-02: a hand-uploaded trajectory has no regions at all, so the check above passed whatever it contained and the
             # customer was shown no uncertain part. Without regions nothing says which strokes come from the customer's ink.
             raise AppError(409, "FAITHFUL_NEEDS_REGIONS",
-                           "Khách chọn phục dựng trung thành, nhưng phác thảo này không có thông tin vùng (bản tải tay) nên không "
-                           "chứng minh được nét nào lấy từ ảnh của khách. Hãy dùng bản AI sinh rồi chỉnh trên đó, hoặc hỏi khách "
-                           "chuyển sang chế độ hỗ trợ.")
+                           "Phác thảo này không còn nét nào lấy từ ảnh của khách (vẽ mới hoặc tải tệp lên), nên không chốt được "
+                           "cho đơn phục dựng. Hãy mở một bản do hệ thống sinh rồi chỉnh trên đó.")
         if not row.is_final:
             self.sketches.clear_final(order.id)             # unique index allows only one final per order
             row.is_final = True
@@ -511,6 +521,7 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
         style = learned_style(session, store, order, inputs)    # OT-2 Phase O3: only with an approved style (O3-a)
     if order.order_type == OrderType.OT1_COPY_RESTORE:
         images = [r for r in inputs if r.kind == OrderInputKind.ORIGINAL_IMAGE]
+        guided = bool(catalog.setting("ot1_ai_guide_enabled", True))       # 2026-12-19: the AI's answer steers the recovery
         if any(r.mime_type == "application/pdf" for r in images):
             raise AppError(422, "PDF_NOT_SUPPORTED_AI",
                            "Chưa phục dựng tự động từ file PDF; hãy yêu cầu khách tải ảnh jpg/png.")
@@ -521,9 +532,20 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
             data = store.read(r.file_url) if r.file_url else None
             if data is None:
                 raise AppError(409, "FILE_MISSING", "Không đọc được ảnh gốc từ kho lưu trữ.")
-            sources.append(engine.ImageSource(data, r.rotation_deg or 0, r.crop_box))
+            guide = None
+            state = ai_guide.ai_state(r.quality_result) if guided else "NONE"
+            if guided:
+                try:                                        # the AI's clean picture, a map only; unreadable = none
+                    uri = ai_guide.ink_uri(r.quality_result)
+                    picture = store.read(uri) if uri else None
+                    if uri and picture is None:
+                        state = "PICTURE_FAILED"
+                    guide = ai_guide.from_quality(r.quality_result, picture)
+                except Exception:                           # noqa: BLE001  the AI's part never stops the sketch
+                    guide, state = None, "FAILED"
+            sources.append(engine.ImageSource(data, r.rotation_deg or 0, r.crop_box, guide, state))
         return engine.generate_ot1(sources, paper_size=size, v_max_mm_s=v_max, pen_category=category,
-                                   chars=order.char_count or 0,
+                                   chars=order.char_count or 0, k_levels=catalog.k_levels(),
                                    recovery_engine=catalog.setting("ot1_recovery_engine", "v2"))   # OT-1 v2, R4
     else:
         text_rows = [r for r in inputs if r.kind == OrderInputKind.TEXT_CONTENT]
@@ -539,7 +561,7 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
             seed=seed, v_max_mm_s=v_max, pen_category=category,
             chars=order.char_count or 0, font_loader=store.read,
             layout=first.layout if first else None,             # the first text row starts the joined text: offsets hold
-            style=style,
+            style=style, k_levels=catalog.k_levels(),
             # the printed sheet of the order's paper: the text keeps out of its decoration and stands on its lines
             grid=paper_look.grid_of(catalog.paper(order.paper_type_id)) if order.paper_type_id else None)
 

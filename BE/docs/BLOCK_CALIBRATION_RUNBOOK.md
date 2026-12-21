@@ -150,3 +150,39 @@ Lưu ý:
 - `record --sockets-only` kèm `solve ... --pivot-from <file .solved.json cũ>` chỉ đúng khi bi **chưa** bị tháo hay kẹp lại kể từ lần pivot đó.
 
 Bước tiếp theo, chỉ làm khi chủ dự án đồng ý: lưu hệ khối và góc giấy theo hệ khối lên DB, và làm màn "Hiệu chuẩn khối" trong DesktopApp, thay cho các lệnh dòng lệnh ở trên.
+
+## 10. Đo TCP bút ngay trong DesktopApp (2026-12-08, không cần trang web controller)
+
+Chủ dự án duyệt Q1–Q4: app ghi TCP thẳng vào controller, có bản lưu, đọc lại và nút khôi phục (Q1); chỉ thay x, y, z, giữ rx, ry, rz của slot (Q2); ít nhất 4 điểm, nên 6–8, RMS ≤ 0,3 mm (Q3, số tự chọn); vẫn giữ ô đo chiều dài bằng thước (Q4).
+
+Cách làm (DesktopApp → Robot → thẻ **TCP bút và hướng bút** → **Đo TCP bằng điểm cố định**):
+
+1. Gắn bút (lò xo không nén). Chọn một điểm cố định để đầu bút tựa vào, ví dụ lỗ lõm hoặc hốc khối CNC.
+2. Jog bằng tay dạy cho đầu bút nằm đúng điểm đó, rồi bấm **Ghi điểm**. App chỉ đọc toạ độ mặt bích, không làm robot chạy.
+3. Làm lại với góc nghiêng khác, khoảng 10–30°, xoay cả hướng. Lấy 6–8 điểm.
+4. Bấm **Tính**. Agent (`POST /api/robot/tcp-solve`, chỉ tính toán) giải pivot theo thứ tự Euler `zyx` và kiểm tra:
+   - số điểm ≥ 4;
+   - độ khác góc nghiêng ≥ 15°;
+   - nghiêng nhiều nhất ≤ 40°;
+   - RMS ≤ 0,3 mm.
+   Nếu có điểm sai số lớn, xoá điểm đó rồi ghi lại.
+5. Bấm **Ghi vào robot (slot N)** rồi xác nhận. Agent (`POST /api/robot/tcp-write`) làm theo thứ tự:
+   - chỉ chạy tại máy trạm, khi bật `real` và agent không bận;
+   - mở kết nối `inspect_only` + `tool_write`: mọi lệnh chuyển động bị từ chối, chỉ được gọi `SetToolCoord`;
+   - đọc slot (phải là tool đang dùng, nếu không trả `TOOL_NOT_ACTIVE`);
+   - ghi x, y, z kèm rx, ry, rz cũ, rồi đọc lại;
+   - nếu đọc lại lệch quá 0,01 thì ghi lại số cũ và trả `TOOL_WRITE_UNVERIFIED`.
+   Mỗi lần ghi để lại một file `runs/tcp_history/<thời điểm>_slot<N>.json` gồm số trước, số đã ghi, số đọc lại, kết quả tính và người ghi.
+6. App đọc lại robot. Đo chiều dài bút bằng thước rồi bấm **Lưu TCP vào máy trạm này**. Phần này giữ nguyên như trước: kiểm tra lệch ≤ 1 mm, các toạ độ giấy cũ ngừng dùng.
+7. **Khôi phục TCP trước** ghi lại slot như trước lần ghi gần nhất từ app (`POST /api/robot/tcp-restore`).
+
+Thử trên robot thật (chưa làm). Người vận hành đứng tại máy; trong suốt quá trình robot chỉ chạy theo tay dạy.
+
+1. **Slot trống trước.** Trên controller chọn một slot trống làm tool đang dùng, ví dụ slot 14, rồi ghi một TCP vào slot đó. Kiểm tra:
+   - trang web controller (Base → Coordinate → TCP) hiện đúng x, y, z, còn rx, ry, rz giữ nguyên;
+   - sau khi khởi động lại controller, số vẫn còn;
+   - mục Ext. load không bị đổi ngoài ý muốn.
+   Nếu bất kỳ điểm nào sai thì dừng và báo lại.
+2. **Slot 2.** Chọn lại tool 2 rồi đo 6–8 điểm. So với lần dạy bốn điểm gần nhất (-9,311, 3,933, 174,722): x, y, z nên lệch dưới khoảng 1 mm. Ghi vào robot, rồi đo thước và Lưu.
+3. **Thử bằng jog.** Ở chế độ Tool, xoay Rx/Ry khoảng 10° quanh điểm cố định: đầu bút phải gần như đứng yên. Sau đó đo lại toạ độ giấy (hoặc tính từ khối CNC) và chạy thử REAL nhấc bút trước khi viết.
+

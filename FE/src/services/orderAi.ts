@@ -360,7 +360,13 @@ export interface SketchInfo {
   document: SketchPage[]
   /** The engine's notes on a drawing just made (Vietnamese, shown as received). Empty when the sketch was only read back. */
   warnings: string[]
+  /** OT-1: how each photo was restored, in the photos' order (2026-12-20). Empty for another kind of sketch, or one
+   *  drawn before the backend said so. */
+  restored: RestoredHow[]
 }
+
+/** `by`: the system alone, or the system with the AI. `ai`: what the AI did, or why it gave nothing (see `RestoreHow`). */
+export interface RestoredHow { by: 'SYSTEM' | 'SYSTEM_AI'; ai: string }
 
 interface RawBox { bbox: [number, number, number, number] }
 interface RawSketch {
@@ -369,6 +375,7 @@ interface RawSketch {
   can_redo: boolean
   inputs_changed: boolean
   warnings?: string[]
+  restored?: { by?: string; ai?: string }[] | null
   document: {
     pages: {
       no: number; width_mm: number; height_mm: number
@@ -387,6 +394,7 @@ const toInfo = (s: RawSketch): SketchInfo => {
     canUndo: s.can_undo,
     canRedo: s.can_redo,
     inputsChanged: s.inputs_changed,
+    restored: (s.restored ?? []).map((r) => ({ by: r.by === 'SYSTEM_AI' ? 'SYSTEM_AI' : 'SYSTEM', ai: r.ai ?? 'NONE' })),
     warnings: s.warnings ?? [],
     document: pages.map((p) => ({
       no: p.no, width: p.width_mm, height: p.height_mm,
@@ -408,9 +416,58 @@ export async function getSketchInfo(orderId: number): Promise<SketchInfo | null>
   }
 }
 
-/** Draws the sketch again from the form (the customer's own action; the assistant's drawings come as proposals). */
-export const redrawSketch = async (orderId: number, discardEdits = false): Promise<SketchInfo> =>
-  toInfo(await api<RawSketch>(`/orders/${orderId}/sketch/generate`, { method: 'POST', body: discardEdits ? { discard_edits: true } : {} }))
+/**
+ * How long the browser waits for a sketch. A restoration (OT-1) asks the workshop's own AI on the way: the vision model
+ * (up to 20 s a question, two with the line boxes) and the super-resolution model (up to 60 s) for every photo, then traces
+ * the strokes. On 2026-12-09 one photo took about 90 s, past the 75 s every other call gets, and the page said the server
+ * was waking up while the backend went on and finished.
+ */
+export const SKETCH_TIMEOUT_MS = 240_000
+
+/**
+ * The drawing under way for each order. The backend keeps the order's row locked for the whole drawing (a restoration waits
+ * for the workshop's AI, over a minute), and whatever else writes to the order meanwhile is refused after 20 s with
+ * `409 RESOURCE_BUSY`. Seen 2026-12-09: a crop was applied, the page began to draw again by itself, the customer pressed
+ * "Restore again", the second drawing was refused, the first one's answer was thrown away and the old sketch stayed.
+ * So one drawing per order at a time: who asks while one is under way gets its answer (`redrawSketch`), and saves wait for
+ * it (`sketchDrawn`).
+ */
+const drawing = new Map<number, { discard: boolean; run: Promise<SketchInfo> }>()
+
+/** Resolves when no drawing of the order is under way (at once when there is none). Never rejects. */
+export const sketchDrawn = (orderId: number | null | undefined): Promise<void> => {
+  const now = orderId == null ? undefined : drawing.get(orderId)
+  return now ? now.run.then(() => sketchDrawn(orderId), () => sketchDrawn(orderId)) : Promise.resolve()
+}
+
+const draw = (orderId: number, discardEdits: boolean): Promise<SketchInfo> => {
+  const run = api<RawSketch>(`/orders/${orderId}/sketch/generate`,
+    { method: 'POST', body: discardEdits ? { discard_edits: true } : {}, timeoutMs: SKETCH_TIMEOUT_MS })
+    .then(toInfo)
+    .finally(() => {
+      if (drawing.get(orderId)?.run === run) drawing.delete(orderId)
+    })
+  drawing.set(orderId, { discard: discardEdits, run })
+  return run
+}
+
+/**
+ * Draws the sketch again from the form (the customer's own action; the assistant's drawings come as proposals). While a
+ * drawing of the order is under way no second one is sent: the caller gets that drawing's answer, and a new drawing only
+ * when that one was made from older content or did not have the caller's `discardEdits`.
+ */
+export const redrawSketch = async (orderId: number, discardEdits = false): Promise<SketchInfo> => {
+  const now = drawing.get(orderId)
+  if (!now) return draw(orderId, discardEdits)
+  let shared: SketchInfo | null = null
+  try {
+    shared = await now.run
+  } catch {
+    // that drawing failed for its own caller: this one tries by itself
+  }
+  if (shared && !shared.inputsChanged && (now.discard || !discardEdits)) return shared
+  return redrawSketch(orderId, discardEdits)
+}
 
 /**
  * Undo / redo of the sketch. Moving to a revision of another drawing brings the form back to what it was then (the caller

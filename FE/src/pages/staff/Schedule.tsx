@@ -1,33 +1,77 @@
-import { useState } from 'react'
+import { MagnifyingGlass, X } from '@phosphor-icons/react'
+import { useEffect, useState } from 'react'
 import Shell from '../../components/ws/Shell'
 import type { Job as JobFn } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
 import { useLocale, useT } from '../../i18n'
 import { Link, navigate } from '../../router/router'
+import { allPages } from '../../services/api'
 import { orderErrorKey, errText } from '../../services/orders'
 import {
-  listJobs, listTechnicians, orderJobs, rescheduleJob, scheduleQueue, unscheduleJob, type Job,
+  listJobs, listTechnicians, orderJobs, rescheduleJob, scheduleQueue, unscheduleJob, type Job, type QueueRow,
 } from '../../services/workshop'
 import ScheduleCalendar from './ScheduleCalendar'
+import ScheduleOrderBrief from './ScheduleOrderBrief'
 import { ReasonPicks } from './managerKit'
+
+/** `eta` is the backend's own order (nearest delivery first); the other two go by when the order was confirmed. */
+const SORTS = ['eta', 'newest', 'oldest'] as const
+type Sort = (typeof SORTS)[number]
+const sortQueue = (rows: QueueRow[], sort: Sort) => {
+  if (sort === 'eta') return rows
+  const at = (r: QueueRow) => (r.confirmedAt ? Date.parse(r.confirmedAt) : 0)
+  const dir = sort === 'newest' ? -1 : 1
+  return [...rows].sort((a, b) => dir * (at(a) - at(b) || a.orderId - b.orderId))
+}
+
+/** Lower case without Vietnamese marks, so "hoang" finds "Hoàng" and "dang" finds "Đặng". */
+const plain = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase()
+/** The queue rows whose code or customer holds every word typed (owner 2026-12-08). */
+const searchQueue = (rows: QueueRow[], q: string) => {
+  const words = plain(q).split(/\s+/).filter(Boolean)
+  if (!words.length) return rows
+  return rows.filter((r) => { const hay = plain(`${r.code} ${r.customerName ?? ''}`); return words.every((w) => hay.includes(w)) })
+}
 
 /** Manager only: paid orders waiting for a technician and a time slot, the robot optional (FR-40 to FR-42, migration 0032). This only writes the schedule; nothing contacts a robot. */
 export default function Schedule({ id }: { id?: number }) {
   const t = useT()
-  const queue = useAsync(() => scheduleQueue(), [], 30000, { cache: 'schedule-queue' })
-  const rows = queue.data?.items ?? []
+  // Every page: sorting one page alone would leave the newest order on a later one.
+  const queue = useAsync(() => allPages(scheduleQueue, 50), [], 30000, { cache: 'schedule-queue' })
+  const [sort, setSort] = useState<Sort>('eta')
+  const [q, setQ] = useState('')
+  const all = sortQueue(queue.data ?? [], sort)
+  const rows = searchQueue(all, q)
   const locale = useLocale()
   const [version, setVersion] = useState(0)
+  // The order's details open over the page, only on request; opening another order closes them.
+  // Any order: "View details" opens the one being booked, a block on the calendar opens its own (owner 2026-12-09).
+  const [detailFor, setDetailFor] = useState<{ id: number; code: string } | null>(null)
   const changed = () => {
     setVersion((v) => v + 1)
     void queue.reload()
   }
-  const current = rows.find((r) => r.orderId === id)
+  const current = all.find((r) => r.orderId === id)
+  useEffect(() => { setDetailFor(null) }, [id])
   return (
-    <Shell area="manager" active="schedule" loading={!queue.data && !queue.error} title={t('wk.scheduleTitle')} lede={t('wk.scheduleLede')}>
+    <Shell
+      area="manager" active="schedule" loading={!queue.data && !queue.error} title={t('wk.scheduleTitle')} lede={t('wk.scheduleLede')}
+      tools={id ? <button type="button" className="vh-btn vh-btn--primary vh-btn--md sd-brief-open" onClick={() => setDetailFor({ id, code: current?.code ?? t('wk.orderN', { id }) })}>{t('wk.sched.viewDetail')}</button> : undefined}
+    >
       <div className="wk-layout">
         <aside className="wk-list" aria-label={t('wk.scheduleQueue')}>
           <h2 className="wk-list-title">{t('wk.scheduleQueue')}</h2>
+          <label className="vh-label">
+            {t('wk.sched.sort')}
+            <select className="vh-select" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              {SORTS.map((s) => <option key={s} value={s}>{t(`wk.sched.sort.${s}`)}</option>)}
+            </select>
+          </label>
+          <label className="ol-search sd-search">
+            <MagnifyingGlass size={16} aria-hidden />
+            <input type="search" maxLength={100} value={q} placeholder={t('wk.search')} aria-label={t('wk.search')} onChange={(e) => setQ(e.target.value)} />
+            {q && <button type="button" className="ol-clear" aria-label={t('wk.ol.clearSearch')} onClick={() => setQ('')}><X size={15} aria-hidden /></button>}
+          </label>
           {!!queue.error && <p className="lg-error" role="alert">{errText(t, orderErrorKey(queue.error))}</p>}
           {queue.loading && !queue.data && <p className="sd-sub" role="status">{t('co.loading')}</p>}
           <ul>
@@ -46,15 +90,18 @@ export default function Schedule({ id }: { id?: number }) {
                 </Link>
               </li>
             ))}
-            {queue.data && !rows.length && <li className="sd-sub">{t('wk.scheduleNone')}</li>}
+            {queue.data && !all.length && <li className="sd-sub">{t('wk.scheduleNone')}</li>}
+            {!!all.length && !rows.length && <li className="sd-sub" role="status">{t('wk.sched.noMatch', { q: q.trim() })}</li>}
           </ul>
         </aside>
         <section className="wk-detail">
           <div className="wk-order">
+            {/* Keys differ from the calendar's: siblings with the same key are not replaced, so the order before stayed under it. */}
             <ScheduleCalendar
-              key={id ?? 'all'}
+              key={`cal-${id ?? 'all'}`}
               order={id ? { id, code: current?.code ?? t('wk.orderN', { id }) } : undefined}
               version={version}
+              onOpenOrder={setDetailFor}
               onBooked={() => {
                 changed()
                 navigate('/staff/schedule')
@@ -64,6 +111,9 @@ export default function Schedule({ id }: { id?: number }) {
           </div>
         </section>
       </div>
+      {detailFor && (
+        <ScheduleOrderBrief key={detailFor.id} id={detailFor.id} code={detailFor.code} onClose={() => setDetailFor(null)} />
+      )}
     </Shell>
   )
 }
@@ -194,7 +244,6 @@ function OrderJobs({ id, version, onChanged }: { id: number; version: number; on
   const active = (jobs.data ?? []).filter((j) => !['CANCELLED', 'DONE'].includes(j.status))
   return (
     <>
-      <Link to={`/staff/review/${id}`} className="vh-link wk-self">{t('wk.openOrder')}</Link>
       {!!active.length && (
         <section className="wk-block">
           <h3>{t('wk.jobs')}</h3>

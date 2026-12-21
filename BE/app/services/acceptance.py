@@ -121,7 +121,31 @@ class AcceptanceService:
                                             "url_expires_in": PHOTO_URL_TTL} for p in rows],
                 "sketch_preview_url": signed(self.storage, sketch.preview_url) if sketch else None,
                 "acceptance_due_at": due, "can_accept": awaiting,
-                "can_request_rewrite": awaiting and not order.free_rewrite_used}
+                "can_request_rewrite": awaiting and not order.free_rewrite_used,
+                "showcase_consent": order.showcase_consent, "showcase_consent_at": order.showcase_consent_at}
+
+    # ------------------------------------------------------------------ home page consent (migration 0044)
+    def set_showcase_consent(self, order_id: int, allow: bool) -> dict[str, Any]:
+        """Yes / no to photos of this written product on the home page. Possible from the moment the photos exist; can be
+        changed any time after. A "no" hides every post of the order at once (same row lock as the Staff's new post)."""
+        from app.services.reviews import hide_order_posts            # reviews imports models only; no cycle at load
+        order = self._get(order_id)
+        if order.order_status not in VISIBLE and not (allow is False and order.showcase_consent):   # a "no" is always heard
+            raise AppError(409, "SHOWCASE_CONSENT_NOT_AVAILABLE", "Sản phẩm chưa có ảnh nên chưa thể chọn đưa lên trang chủ.",
+                           {"order_status": order.order_status.value})
+        order = self._lock(order.id)
+        old = order.showcase_consent
+        hidden: list[int] = []
+        if old is not allow:
+            order.showcase_consent, order.showcase_consent_at = allow, _now()
+            self.session.flush()
+            if not allow:
+                hidden = hide_order_posts(self.session, order.id)
+            audit.record(self.session, actor_id=self.customer.id, action="ORDER_SHOWCASE_CONSENT", entity_type="order",
+                         entity_id=order.id, old={"showcase_consent": old},
+                         new={"showcase_consent": allow, "hidden_posts": hidden}, ip=self.ip)
+        return {"order_id": order.id, "showcase_consent": order.showcase_consent,
+                "showcase_consent_at": order.showcase_consent_at, "hidden_post_ids": hidden}
 
     # ------------------------------------------------------------------ UC-18
     def _awaiting(self, order_id: int) -> Order:

@@ -191,6 +191,7 @@ class _Rail extends ConsumerWidget {
                         item(TechTab.jobs),
                         item(TechTab.qc),
                         item(TechTab.robot),
+                        item(TechTab.history),
                       ],
                     ),
                     Column(

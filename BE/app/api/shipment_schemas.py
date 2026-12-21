@@ -47,3 +47,20 @@ class StaffShipmentOut(ShipmentOut):
     to_address: dict[str, Any]
     label_link: str | None = Field(default=None, description="Link PDF nhãn (hết hạn sau 10 phút), nếu có.")
     created_by: int | None
+
+
+class TrackingEventOut(BaseModel):
+    """One moment of the order's journey the customer may see."""
+    at: datetime
+    kind: str = Field(description="ORDER: the order moved to `status` (an order status). SHIPMENT: the carrier (or the "
+                                  "workshop, for CREATED / CANCELLED) reported `status` (a waybill status) for `waybill_code`.")
+    status: str
+    waybill_code: str | None = None
+    carrier: str | None = None
+    reason: str | None = Field(default=None, description="The carrier's reason, only for FAILED / RETURNED.")
+
+
+class TrackingOut(BaseModel):
+    order_id: int
+    order_status: str
+    events: list[TrackingEventOut] = Field(description="Newest first. Never names Staff or internal notes.")
