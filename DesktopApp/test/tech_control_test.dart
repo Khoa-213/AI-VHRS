@@ -291,18 +291,20 @@ void main() {
       expect(find.text(t('dk.ctl.penDone', {'corner': t('dk.ctl.corner.TL')})), findsOneWidget);
     });
 
-    testWidgets('Mount the pen is a step after the simulation is recorded, ticked once the clamp went down at a corner', (tester) async {
+    testWidgets('Mount the pen is a step after the check, ticked once the clamp went down at a corner', (tester) async {
       const t = T(Lang.en);
       final load = _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'});
       await _pumpControl(tester, commands: [load]);
-      final titles = [t('rb.recordSim'), t('dk.ctl.penStep'), t('rb.kind.DRY_RUN')].map((s) => tester.getTopLeft(find.text(s)).dy).toList();
+      final titles = [t('rb.kind.PREFLIGHT'), t('dk.ctl.penStep'), t('rb.kind.DRY_RUN')].map((s) => tester.getTopLeft(find.text(s)).dy).toList();
       expect(titles[0], lessThan(titles[1]));
       expect(titles[1], lessThan(titles[2]));
-      expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 7})), findsOneWidget);
+      // owner 2026-12-21: no "record the simulation" row of its own, it is recorded by itself after the check
+      expect(find.text(t('rb.recordSim')), findsNothing);
+      expect(find.text(t('dk.ctl.stepsDone', {'n': 1, 'total': 6})), findsOneWidget);
       final mounted = RobotCommand(id: 'pen', robotId: 46, jobId: 276, kind: CommandKind.alignStart, params: const {'corner': 'TL'},
           status: CommandStatus.done, createdAt: DateTime.utc(2026, 11, 30), expiresAt: DateTime.utc(2026, 11, 30));
       await _pumpControl(tester, commands: [mounted, load]);
-      expect(find.text(t('dk.ctl.stepsDone', {'n': 3, 'total': 7})), findsOneWidget);
+      expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 6})), findsOneWidget);
     });
 
     testWidgets('Back to the ready pose: the start pose without a corner, after a confirm', (tester) async {
@@ -364,7 +366,7 @@ void main() {
       await _pumpControl(tester, commands: [_command(CommandKind.load, CommandStatus.done, result: {'pages': 1, 'strokes': 34})]);
       expect(find.text(t('rb.agentState')), findsNothing);
       expect(find.text(t('rb.tcp')), findsNothing);
-      expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 7})), findsOneWidget); // LOAD, and the simulation recorded earlier
+      expect(find.text(t('dk.ctl.stepsDone', {'n': 1, 'total': 6})), findsOneWidget); // LOAD; the check waits
       // Turn REAL on sits after PREFLIGHT (owner 2026-12-08) but does not wait for it: going to the ready pose needs REAL,
       // and the REAL check refuses until the arm is there. No agent for this robot here, so it shows the workstation command.
       expect(find.text(t('tw.step.real')), findsOneWidget);

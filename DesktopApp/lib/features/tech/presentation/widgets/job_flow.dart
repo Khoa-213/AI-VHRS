@@ -5,6 +5,8 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/network_exceptions.dart';
 import '../../data/providers.dart';
 import '../../data/tech_api.dart';
+import '../../domain/job.dart';
+import '../../domain/robot.dart';
 import '../../i18n/tech_strings.dart';
 import 'job_widgets.dart';
 import 'tech_ui.dart';
@@ -26,7 +28,6 @@ Future<void> refreshJob(WidgetRef ref, int id) async {
   ref.invalidate(jobEventsProvider(id));
   ref.invalidate(jobPhotosProvider(id));
   ref.invalidate(jobCommandsProvider(id));
-  ref.invalidate(jobStockProvider(id));
   try {
     // ignore: unused_result
     await ref.refresh(techJobProvider(id).future);
@@ -40,6 +41,16 @@ Future<void> downloadPackage(WidgetRef ref, int id) async {
   final holder = ref.read(verifiedPackageProvider(id).notifier);
   holder.state = null;
   holder.state = await ref.read(techApiProvider).downloadPackage(id);
+}
+
+/// Moves a SCHEDULED job to PREPARING (owner 2026-12-21: no Prepare step, materials are managed by people). Attaches the
+/// technician's only robot in service first when the job has none ([soleRobot]). Does nothing when the job is not ready.
+Future<void> prepareJob(WidgetRef ref, TechJob job, {RobotStatus? soleRobot}) async {
+  if (job.status != JobStatus.scheduled) return;
+  if (job.robotId == null && soleRobot == null) return;
+  final api = ref.read(techApiProvider);
+  if (job.robotId == null) await api.chooseRobot(job.id, soleRobot!.robotId);
+  await api.prepare(job.id);
 }
 
 /// One write action at a time on a job (FE `JobWorkflow.run`): asks first when told to, reports

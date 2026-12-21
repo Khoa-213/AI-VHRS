@@ -285,33 +285,48 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final compact = isCompact(context);
     final code = j.orderCode.isEmpty ? '${j.orderId}' : j.orderCode;
 
-    Future<void> recordSimulation() => run(() async {
-          if (pre == null || preflight == null || loaded == null) return;
+    // The simulation result is recorded by itself right after a check (owner 2026-12-21: no step or click of its own). [ld]
+    // and [pf] are the LOAD and PREFLIGHT just finished, whose results this build may not show yet. The server still
+    // rebuilds the plan and may turn a claimed pass into a fail.
+    Future<void> recordSimulation([RobotCommand? ld, RobotCommand? pf]) => run(() async {
+          final l = ld ?? loaded;
+          final p = pf ?? preflight;
+          final res = p?.status == CommandStatus.done ? p?.result : null;
+          if (res == null || p == null || l == null) return;
+          final lr = l.result ?? const <String, dynamic>{};
+          final val = lr['validation'] as Map<String, dynamic>?;
           final errors = <String>[
-            for (final e in (validation?['errors'] as List<dynamic>? ?? const [])) '${(e as Map)['code']}: ${e['message']}',
-            if (pre['ok'] != true) '${pre['code'] ?? 'PREFLIGHT_REFUSED'}: ${pre['message'] ?? ''}',
+            for (final e in (val?['errors'] as List<dynamic>? ?? const [])) '${(e as Map)['code']}: ${e['message']}',
+            if (res['ok'] != true) '${res['code'] ?? 'PREFLIGHT_REFUSED'}: ${res['message'] ?? ''}',
           ].map((s) => s.length > 500 ? s.substring(0, 500) : s).take(100).toList();
-          final passed = pre['ok'] == true && validation?['passed'] != false && errors.isEmpty;
-          final warnings = validation?['warnings'] as List<dynamic>?;
+          final passed = res['ok'] == true && val?['passed'] != false && errors.isEmpty;
+          final warnings = val?['warnings'] as List<dynamic>?;
           final saved = await ref.read(techApiProvider).simulate(
             j.id,
             passed: passed,
             errors: errors,
             report: {
               'source': 'robot_agent',
-              'mode': (pre['mode'] as String?)?.toUpperCase() ?? preflight.params['mode'],
-              'load_command_id': loaded.id,
-              'preflight_command_id': preflight.id,
-              'plan_digest': loadResult['plan_digest'],
-              'moves': pre['moves'],
-              'checks': validation?['checks'],
+              'mode': (res['mode'] as String?)?.toUpperCase() ?? p.params['mode'],
+              'load_command_id': l.id,
+              'preflight_command_id': p.id,
+              'plan_digest': lr['plan_digest'],
+              'moves': res['moves'],
+              'checks': val?['checks'],
               'warnings': warnings?.length ?? 0,
               'calibration_id': d.calibration?.id,
+              'auto': true,
             },
           );
-          // The server rebuilds the plan and may turn a claimed pass into a fail.
           if (passed && saved.simulationPassed == false) throw const TechFlowError('td.flow.simServerRejected');
         });
+
+    /// A check just finished: record it as the simulation when the job can take one (PREPARING, or PAUSED after a recalibration).
+    Future<void> checkThenRecord(RobotCommand? ld, RobotCommand? pf) async {
+      if (pf?.status != CommandStatus.done || !mounted) return;
+      final s = ref.read(techJobProvider(widget.jobId)).valueOrNull?.job.status ?? j.status;
+      if (s == JobStatus.preparing || s == JobStatus.paused) await recordSimulation(ld, pf);
+    }
 
     final strip = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -673,25 +688,35 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         onRun: loadEnabled
             ? () async {
                 final c = await _exec(CommandKind.load);
-                if (c?.status == CommandStatus.done && mounted) await _exec(CommandKind.preflight, params: {'mode': _mode});
+                if (c?.status != CommandStatus.done || !mounted) return;
+                final p = await _exec(CommandKind.preflight, params: {'mode': _mode});
+                await checkThenRecord(c, p);
               }
             : null,
       ),
       _Prep(
         title: t('rb.kind.PREFLIGHT'),
-        help: t('rb.help.PREFLIGHT'),
-        done: pre?['ok'] == true,
-        failed: (pre != null && pre['ok'] != true) || failed(preflight),
+        help: t('dk.ctl.checkHelp'),
+        // The check counts once its simulation result is recorded too (owner 2026-12-21: recorded by itself, no step of its own)
+        done: pre?['ok'] == true && simRecorded && !simStale,
+        failed: (pre != null && pre['ok'] != true) || failed(preflight) || simStale || j.simulationPassed == false,
         result: _withRecalibrate(
           pre != null
               ? (pre['ok'] == true
-                  ? resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode}))
+                  ? (simStale
+                      ? resultText(t('rb.simStale'), bad: true)
+                      : resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode})))
                   : resultText('${pre['code']}: ${pre['message']}', bad: true))
               : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
           recalibrate,
         ),
-        label: t('rb.do.PREFLIGHT', {'mode': _mode}),
-        onRun: preflightEnabled ? () => _exec(CommandKind.preflight, params: {'mode': _mode}) : null,
+        // A check that passed but whose result did not reach the server (a network error) is recorded again from here.
+        label: pre?['ok'] == true && (!simRecorded || simStale) ? t('rb.do.record') : t('rb.do.PREFLIGHT', {'mode': _mode}),
+        onRun: pre?['ok'] == true && (!simRecorded || simStale)
+            ? (recordEnabled ? recordSimulation : null)
+            : preflightEnabled
+                ? () async => checkThenRecord(loaded, await _exec(CommandKind.preflight, params: {'mode': _mode}))
+                : null,
       ),
       // Turn REAL on is listed after the check (owner 2026-12-08), but its switch works as soon as the job is loaded: "Về điểm
       // chờ" needs REAL, and the REAL check fails until the arm stands at the ready pose.
@@ -709,16 +734,8 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 fallback: CopyCommand(command: realEnableCommand(j.id)),
                 onChanged: (on) => setState(() => _realOn = on),
                 onWaived: (w) => setState(() => _dryWaived = w),
+                suggestWaive: d.positionProven,
               ),
-      ),
-      _Prep(
-        title: t('rb.recordSim'),
-        help: t('rb.help.record'),
-        done: simRecorded && !simStale,
-        failed: simStale || j.simulationPassed == false,
-        result: simStale ? resultText(t('rb.simStale'), bad: true) : null,
-        label: t('rb.do.record'),
-        onRun: recordEnabled ? recordSimulation : null,
       ),
       _Prep(
         title: t('dk.ctl.penStep'),

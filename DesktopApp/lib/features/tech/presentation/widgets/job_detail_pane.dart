@@ -14,7 +14,7 @@ import '../../i18n/tech_strings.dart';
 import 'job_flow.dart';
 import 'job_sections.dart';
 import 'job_setup.dart';
-import 'job_stock.dart';
+import 'job_finish.dart';
 import 'job_widgets.dart';
 import 'job_workspace.dart';
 import 'tech_shell.dart';
@@ -38,17 +38,17 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
   @override
   int get runnerJobId => widget.jobId;
 
-  bool _manualOpen = false;
-
   /// The step the technician opened; null follows the current step.
   late String? _pickKey = widget.initialStep;
-  String _simResult = '';
-  final _simErrors = TextEditingController();
 
-  @override
-  void dispose() {
-    _simErrors.dispose();
-    super.dispose();
+  /// The package was fetched by itself once on this page (owner 2026-12-21: no click for it); the button stays for a retry.
+  bool _autoFetched = false;
+
+  /// Downloads and verifies the package, then moves a SCHEDULED job on to calibration ([prepareJob]).
+  Future<void> _fetchAndPrepare(int jobId, RobotStatus? soleRobot) async {
+    await downloadPackage(ref, jobId);
+    final fresh = ref.read(techJobProvider(jobId)).valueOrNull?.job;
+    if (fresh != null) await prepareJob(ref, fresh, soleRobot: soleRobot);
   }
 
   @override
@@ -72,10 +72,17 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     final disabled = flowBusy || q.hasError || q.isLoading;
     final canControl = previewJobStatuses.contains(j.status);
     final commands = ref.watch(jobCommandsProvider(j.id)).valueOrNull ?? const <RobotCommand>[];
-    // owner 2026-11-30: a technician with one robot in service does not pick it; Prepare attaches it (two or more: they pick)
+    // owner 2026-11-30: a technician with one robot in service does not pick it; preparing attaches it (two or more: they pick)
     final usable = (ref.watch(myRobotsProvider).valueOrNull?.robots ?? const <RobotStatus>[]).where((r) => !r.outOfService).toList();
     final soleRobot = j.robotId == null && j.status == JobStatus.scheduled && usable.length == 1 ? usable.single : null;
     final steps = jobSteps(d, verified: current != null, commands: commands, soleRobot: soleRobot);
+    // Owner 2026-12-21: the package is fetched and verified as soon as a job that still needs it is opened.
+    if (!_autoFetched && gates.download && current == null && !flowBusy && !q.isLoading && !q.hasError) {
+      _autoFetched = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) run(() => _fetchAndPrepare(j.id, soleRobot));
+      });
+    }
     final live = !const [JobStatus.cancelled, JobStatus.failed, JobStatus.rewriteRequired].contains(j.status);
     final now = live ? currentStepIndex(steps) : -1;
     // One way into robot control, always in the header: it opens when the job reaches a robot step (LOAD to writing) and
@@ -187,7 +194,8 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
                     TechButton(
                       t('td.flow.download'),
                       small: true,
-                      onPressed: disabled ? null : () => run(() => downloadPackage(ref, j.id)),
+                      // No Prepare step (owner 2026-12-21): a verified package moves the job on to calibration.
+                      onPressed: disabled ? null : () => run(() => _fetchAndPrepare(j.id, soleRobot)),
                     ),
                     if (current != null && (Platform.isWindows || Platform.isMacOS || Platform.isLinux))
                       TechButton(
@@ -247,110 +255,34 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
             ),
           );
 
-    final errorLines = _simErrors.text.split('\n').map((v) => v.trim()).where((v) => v.isNotEmpty).toList();
-    final simConsistent = _simResult.isNotEmpty &&
-        errorLines.length <= 100 &&
-        errorLines.every((v) => v.length <= 500) &&
-        (_simResult != 'pass' || errorLines.isEmpty);
-
-    // 0033 (Q3): Prepare waits until the job's paper is taken from the shelf.
-    final stockReady = stockLetsPrepare(ref.watch(jobStockProvider(j.id)));
-    final Widget prepareCard = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        StockIssueCard(jobId: j.id, disabled: disabled, run: run),
-        const SizedBox(height: 16),
-        TechCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                CardHead(t('td.flow.prepare')),
-                Text(t('td.flow.prepareHelp'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
-                if (!stockReady) ...[
-                  const SizedBox(height: 6),
-                  Text(t('dk.st.prepareWait'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
-                ],
-                if (soleRobot != null) ...[
-                  const SizedBox(height: 6),
-                  Text(t('dk.auto.robot', {'code': soleRobot.robotCode}), style: const TextStyle(fontSize: 13, height: 1.4)),
-                ],
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TechButton(
-                    t('td.flow.prepare'),
-                    small: true,
-                    onPressed: disabled || !stockReady || !(gates.prepare || (soleRobot != null && current != null && j.downloadedAt != null))
-                        ? null
-                        : () => run(() async {
-                              final api = ref.read(techApiProvider);
-                              if (soleRobot != null) await api.chooseRobot(j.id, soleRobot.robotId);
-                              await api.prepare(j.id);
-                            }),
-                  ),
-                ),
-              ],
+    // No Prepare step (owner 2026-12-21): the job is prepared by itself when its package is verified (or its robot picked).
+    // Shown only when that did not happen (the robot busy with another job, a network error): one button to try again.
+    final canPrepare = current != null && j.downloadedAt != null && (j.robotId != null || soleRobot != null);
+    final waitsForRobot = current != null && j.robotId == null && soleRobot == null;
+    final Widget startCard = TechCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CardHead(t('tw.step.calibrate')),
+          Text(t(canPrepare ? 'dk.ws.notPrepared' : waitsForRobot ? 'tw.why.robot' : 'dk.ws.downloadFirst'),
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+          if (soleRobot != null) ...[
+            const SizedBox(height: 6),
+            Text(t('dk.auto.robot', {'code': soleRobot.robotCode}), style: const TextStyle(fontSize: 13, height: 1.4)),
+          ],
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TechButton(
+              t('dk.ws.openCalibration'),
+              small: true,
+              onPressed: disabled || !canPrepare ? null : () => run(() => prepareJob(ref, j, soleRobot: soleRobot)),
             ),
           ),
-      ],
+        ],
+      ),
     );
-    final Widget simulationCard = TechCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                CardHead(t('td.api.simulation')),
-                Text(t('td.flow.simulationHelp'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () => setState(() => _manualOpen = !_manualOpen),
-                    icon: Icon(_manualOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18),
-                    label: Text(t('td.flow.manualSimulation')),
-                  ),
-                ),
-                if (_manualOpen) ...[
-                  Text(t('td.flow.manualSimulationHelp'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
-                  const SizedBox(height: 12),
-                  FlowSelect<String>(
-                    label: t('td.flow.result'),
-                    value: _simResult,
-                    options: {'': t('td.flow.choose'), 'pass': t('td.api.passed'), 'fail': t('td.api.notPassed')},
-                    onChanged: disabled || !gates.simulate ? null : (v) => setState(() => _simResult = v),
-                  ),
-                  const SizedBox(height: 12),
-                  CustomTextField(
-                    label: t('td.flow.simulationErrors'),
-                    controller: _simErrors,
-                    maxLines: 4,
-                    enabled: !disabled && gates.simulate,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  if (_simResult == 'pass' && errorLines.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(t('td.flow.inconsistent'), style: const TextStyle(fontSize: 13, color: AppColors.error)),
-                  ],
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TechButton(
-                      t('td.flow.saveSimulation'),
-                      small: true,
-                      onPressed: disabled || !gates.simulate || !simConsistent
-                          ? null
-                          : () => run(() => ref.read(techApiProvider).simulate(
-                                j.id,
-                                passed: _simResult == 'pass',
-                                errors: errorLines,
-                                report: {'source': 'desktop_manual', 'calibration_id': d.calibration?.id},
-                              )),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          );
-    final Widget finishCard = FinishStockCard(jobId: j.id, disabled: disabled, run: run);
+    final Widget finishCard = FinishCard(jobId: j.id, disabled: disabled, run: run);
 
     final picked = _pickKey == null ? -1 : steps.indexWhere((s) => s.key == _pickKey);
     final fallback = now >= 0 ? now : (steps.lastIndexWhere((s) => s.done) + 1).clamp(0, steps.length - 1);
@@ -377,12 +309,19 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
       ),
     );
     final Widget? work = switch (step.key) {
-      'package' => package,
       'robot' => gates.chooseRobot ? ChooseRobotCard(job: j, disabled: disabled, run: run) : null,
-      'prepare' => j.status == JobStatus.scheduled ? prepareCard : null,
-      'calibrate' => gates.calibrate ? CalibrationCard(detail: d, disabled: disabled, run: run) : null,
-      'simulate' => j.status == JobStatus.preparing || j.status == JobStatus.paused ? simulationCard : null,
-      'load' || 'real' || 'preflight' || 'dryRun' || 'write' => control,
+      // The package (fetched by itself) shows with the calibration, its first use: hash, preview, material changes.
+      'calibrate' => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (package != null) ...[package, const SizedBox(height: 16)],
+            if (j.status == JobStatus.scheduled)
+              startCard
+            else if (gates.calibrate)
+              CalibrationCard(detail: d, disabled: disabled, run: run),
+          ],
+        ),
+      'load' || 'real' || 'dryRun' || 'write' => control,
       'finish' => gates.finish ? finishCard : null,
       'photos' => hasPhotos
           ? TechCard(

@@ -10,6 +10,7 @@ from app.services.motion.frame import sheet_mismatch
 from app.services.motion.plan import MotionConfig
 from app.services.motion.validate import Workspace, validate
 from app.services.stroke_ai.trajectory import Page, Stroke
+from tests.conftest import agent_h
 from tests.test_api_orders import API, _sql, issue_paper
 from tests.test_api_robot_ops import open_run
 from tests.test_api_scheduling import _give, _robot, mgr, robot, tech  # noqa: F401
@@ -174,6 +175,28 @@ def test_a_job_takes_the_saved_position_of_its_paper_as_its_calibration(client, 
     _post(client, tech, jid, "start", status=200)
     run, _ = open_run(client, tech, jid, mode="REAL", authorized=True, plan_digest="a" * 64)
     assert run.status_code == 201 and run.json()["mode"] == "REAL", run.text
+
+
+def test_a_position_a_real_run_wrote_on_is_proven_for_the_next_job(client, cust, staff, mgr, wcat, robot, tech):
+    """owner 2026-12-21: the app offers to skip the dry run on a position that already wrote a copy for real."""
+    oid, jid = _prepared(client, cust, staff, mgr, wcat, robot, tech)
+    _save(client, tech, robot, wcat["paper"])
+    _post(client, tech, jid, "calibration/saved", SAVED_BODY, status=201)
+    assert client.get(f"{T}/jobs/{jid}", headers=tech[0]).json()["position_proven"] is False      # nothing written yet
+    _post(client, tech, jid, "simulation", {"passed": True}, status=200)
+    _post(client, tech, jid, "start", status=200)
+    run, key = open_run(client, tech, jid, mode="REAL", authorized=True, plan_digest="a" * 64)
+    assert run.status_code == 201, run.text
+    r = client.patch(f"{T}/runs/{key}", headers=agent_h(run=key), json={"result": "DONE", "completed_strokes": 10, "total_strokes": 10})
+    assert r.status_code == 200, r.text
+    _post(client, tech, jid, "finish", status=200)
+
+    oid2, jid2 = _prepared(client, cust, staff, mgr, wcat, robot, tech)
+    assert client.get(f"{T}/jobs/{jid2}", headers=tech[0]).json()["position_proven"] is False      # not calibrated yet
+    _post(client, tech, jid2, "calibration/saved", SAVED_BODY, status=201)
+    assert client.get(f"{T}/jobs/{jid2}", headers=tech[0]).json()["position_proven"] is True
+    _post(client, tech, jid2, "calibration", CAL_MOTION, status=201)                               # measured by hand: not
+    assert client.get(f"{T}/jobs/{jid2}", headers=tech[0]).json()["position_proven"] is False
 
 
 def test_a_position_belongs_to_one_robot_and_one_size(client, cust, staff, mgr, wcat, robot, tech):

@@ -204,9 +204,8 @@ def test_job_lifecycle_from_download_to_written(client, cust, staff, mgr, wcat, 
         assert _err(_post(client, tech, jid, path, body, status=409)) == "JOB_STATE_CONFLICT", path
     pkg = client.get(f"{T}/jobs/{jid}/package", headers=tech[0]).json()
 
-    # 0033 (Q3): the paper is taken from the shelf before Prepare; one spare sheet comes back at Writing done
-    r = _post(client, tech, jid, "prepare", status=409)
-    assert _err(r) == "STOCK_NOT_ISSUED" and r.json()["error"]["details"] == {"need": 3 * pkg["pages"], "issued": 0}
+    # a job that still takes its paper through the issue (0033) gets the spare sheet back at Writing done; Prepare no longer
+    # waits for it (owner 2026-12-21, see test_api_stock)
     st = issue_paper(client, tech[0], jid, spare=1)
     assert st["issued"] is True and st["lines"][0]["issued"] == 3 * pkg["pages"] + 1
     r = _post(client, tech, jid, "prepare", status=200)

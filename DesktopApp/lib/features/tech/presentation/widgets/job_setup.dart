@@ -36,10 +36,13 @@ const _afterPrepare = [JobStatus.preparing, JobStatus.writing, JobStatus.paused,
 const _afterStart = [JobStatus.writing, JobStatus.paused, JobStatus.written, JobStatus.photoUploaded, JobStatus.done];
 const _afterFinish = [JobStatus.written, JobStatus.photoUploaded, JobStatus.done];
 
-/// The twelve steps of a job, in order, with what is done and why the next ones wait. A LOAD, PREFLIGHT or DRY_RUN counts
-/// only when it finished after the current calibration, since a new calibration asks for them again.
-/// [soleRobot]: the technician's one robot in service when the job has none yet (owner 2026-11-30): it is attached by the
-/// Prepare button, so the robot step needs no click of its own. With two or more robots the technician still picks.
+/// The steps of a job, in order, with what is done and why the next ones wait. A LOAD, PREFLIGHT or DRY_RUN counts only
+/// when it finished after the current calibration, since a new calibration asks for them again.
+/// Owner 2026-12-21, fewer steps for the technician: no Prepare (materials are managed by people; the job moves to
+/// PREPARING by itself, [prepareJob]); the package is downloaded and verified by itself when the job opens; LOAD, the
+/// check (PREFLIGHT) and the simulation result are one step (one button, the result recorded by itself).
+/// [soleRobot]: the technician's one robot in service when the job has none yet (owner 2026-11-30): it is attached when the
+/// job is prepared, so the robot step needs no click of its own. With two or more robots the technician still picks.
 List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotCommand> commands = const [], RobotStatus? soleRobot}) {
   final j = d.job;
   final s = j.status;
@@ -51,26 +54,29 @@ List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotComma
   final started = _afterStart.contains(s);
   final finished = _afterFinish.contains(s);
   final loaded = started || ran(CommandKind.load);
-  final checked = started || ran(CommandKind.preflight);
-  final simulated = started || j.simulationPassed == true;
+  final checked = started || (loaded && ran(CommandKind.preflight) && j.simulationPassed == true);
   return [
-    JobStep('package', done: prepared || (j.downloadedAt != null && verified)),
     JobStep('robot', done: j.robotId != null || soleRobot != null),
-    JobStep('prepare', done: prepared, why: j.downloadedAt == null || !verified ? 'tw.why.download' : j.robotId == null && soleRobot == null ? 'tw.why.robot' : null),
-    JobStep('calibrate', done: started || calibrated, why: prepared ? null : 'tw.why.prepare'),
-    JobStep('load', done: loaded, why: calibrated ? null : 'tw.why.calibrate'),
-    JobStep('preflight', done: checked, why: loaded ? null : 'tw.why.load'),
+    JobStep('calibrate',
+        done: started || calibrated,
+        why: prepared
+            ? null
+            : j.downloadedAt == null || !verified
+                ? 'tw.why.download'
+                : j.robotId == null && soleRobot == null
+                    ? 'tw.why.robot'
+                    : null),
+    JobStep('load', done: checked, why: calibrated ? null : 'tw.why.calibrate'),
     JobStep('real', manual: true, why: loaded ? null : 'tw.why.load'),
-    JobStep('simulate', done: simulated, why: calibrated ? null : 'tw.why.calibrate'),
-    JobStep('dryRun', done: finished || ran(CommandKind.dryRun), why: simulated ? null : 'tw.why.simulate'),
-    JobStep('write', done: started, why: simulated ? null : 'tw.why.simulate'),
+    JobStep('dryRun', done: started || ran(CommandKind.dryRun), why: checked ? null : 'tw.why.load'),
+    JobStep('write', done: started, why: checked ? null : 'tw.why.load'),
     JobStep('finish', done: finished, why: s == JobStatus.writing || finished ? null : 'tw.why.finish'),
     JobStep('photos', done: s == JobStatus.photoUploaded || s == JobStatus.done, why: finished ? null : 'tw.why.photos'),
   ];
 }
 
 /// Steps done on the robot control page: robot control opens when one of them is the job's current step.
-const robotSteps = {'load', 'real', 'preflight', 'simulate', 'dryRun', 'write'};
+const robotSteps = {'load', 'real', 'dryRun', 'write'};
 
 /// The workstation command that allows the real arm for this job: shown where the app does not run that robot's agent.
 /// On the workstation itself the REAL step is a button on the robot control page, after LOAD (`RealSwitch`, the agent's
@@ -106,7 +112,7 @@ class JobStepList extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           CardHead(t('tw.steps')),
-          // Two columns (1 to 6, 7 to 12) where the window is wide, so the twelve steps stay in view above the forms.
+          // Two columns where the window is wide, so all the steps stay in view above the forms.
           LayoutBuilder(builder: (context, c) {
             if (c.maxWidth < 860) return rows(0, steps.length);
             return Row(
@@ -304,7 +310,13 @@ class _ChooseRobotCardState extends ConsumerState<ChooseRobotCard> {
               onPressed: widget.disabled || !changed
                   ? null
                   : () async {
-                      final ok = await widget.run(() => ref.read(techApiProvider).chooseRobot(widget.job.id, pick));
+                      final ok = await widget.run(() async {
+                        final api = ref.read(techApiProvider);
+                        await api.chooseRobot(widget.job.id, pick);
+                        // No Prepare step (owner 2026-12-21): with the package already verified the job moves on at once.
+                        final v = ref.read(verifiedPackageProvider(widget.job.id));
+                        if (v != null && v.hash == widget.job.packageHash) await api.prepare(widget.job.id);
+                      });
                       if (ok && mounted) setState(() => _pick = null);
                     },
             ),
