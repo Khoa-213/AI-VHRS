@@ -141,15 +141,6 @@ SPECS: dict[str, Spec] = {
                                 "Bộ phục dựng ảnh OT-1 (v1: cũ; v2: tìm tờ giấy, bỏ dòng kẻ / nếp gấp / mép giấy)"),
     # owner 2026-12-01: an OT-1 photo the recovery cannot restore faithfully (too small, blurred, shaken, pixelated, no
     # writing; app/services/photo_gate.py) stops the order at the order step; off = the reasons are only measured
-    # 2026-12-19: what the AI said about a customer's OT-1 photo (the consented check at the upload) steers the recovery
-    # (stroke_ai/ai_guide.py). Only for photos checked by the AI, so it does nothing while `photo_ai_check_enabled` is off
-    "ot1_ai_guide_enabled": Spec(_bool, True, "Dùng nhận xét của AI về ảnh để chọn cách phục dựng OT-1 (chỉ với ảnh khách đã "
-                                              "đồng ý gửi cho AI)"),
-    # 2026-12-19: one more call per OT-1 photo, to the provider's IMAGE model (GEMINI_IMAGE_MODEL), which costs several
-    # times a reading: a clean picture of the writing, kept beside the photo and used as a map of where strokes are
-    # (stroke_ai/ink_hint.py). Does nothing while GEMINI_IMAGE_MODEL is empty or `photo_ai_check_enabled` is off
-    "ot1_ai_ink_enabled": Spec(_bool, True, "Nhờ AI vẽ bản mực sạch của ảnh OT-1 để chỉ chỗ có nét nhạt (tốn thêm một lượt "
-                                            "gọi model ảnh cho mỗi ảnh; nét chữ vẫn lấy từ ảnh của khách)"),
     "ot1_photo_gate": Spec(_bool, True, "Chặn ảnh không phục dựng được ngay khi khách đặt đơn chép lại (OT-1)"),
     "htr_enabled": Spec(_bool, False, "Bật đọc chữ trên ảnh thư (OT-1) bằng AI để gợi ý chữ cho từng vùng"),
     "htr_daily_pages": Spec(_int(0, 100_000), 50, "Số trang ảnh AI đọc tối đa mỗi ngày (toàn hệ thống)"),

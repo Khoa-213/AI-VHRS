@@ -117,31 +117,6 @@ def find(bgr: np.ndarray, mask: np.ndarray, ink: np.ndarray) -> Tone | None:
                 (float(pen[0]), float(pen[1])), hue_off)
 
 
-DARK_SHARE = 0.45         # `dark_ink`: ink is at least this far from the paper's darkness towards the pen's own
-DARK_PEN_Q = 80           # the pen's darkness: this percentile of the darkness on strongly pen-coloured pixels (colour is
-                          # kept at half resolution in a JPEG, so those pixels are the line and a rim of paper around it)
-DARK_GATE_PX = 6          # ... within this many pixels of pen-coloured pixels (a faint hairline carries little colour)
-
-
-def dark_ink(flat: np.ndarray, tone: Tone) -> np.ndarray | None:
-    """uint8 0/255: the pen's ink told by its own DARKNESS near pen-coloured pixels (2026-12-19, owner's kraft letter: the
-    lightness binarisation takes the mottling of kraft paper for ink, so inside the colour gate every letter was a speckled
-    blob, traced as broken pieces and dots, and the faint hairlines, which carry little colour, were cut). `flat`: the
-    flattened grey image (255 = paper). Mottling is far lighter than the pen line; printed ruling may be as dark and is
-    left to the ruling stage. None when the pen is not clearly darker than the paper."""
-    dark = 255.0 - flat.astype(np.float32)
-    strong = tone.shift >= tone.hi
-    off = tone.seeds == 0
-    if strong.sum() < 50 or not off.any():
-        return None
-    pen, paper = float(np.percentile(dark[strong], DARK_PEN_Q)), float(np.median(dark[off]))
-    if pen - paper < 25:
-        return None
-    r = DARK_GATE_PX
-    near = cv2.dilate(tone.seeds, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))) > 0
-    return (((dark >= paper + DARK_SHARE * (pen - paper)) & near) * 255).astype(np.uint8)
-
-
 def gate(tone: Tone) -> np.ndarray:
     """uint8 0/255: where lightness ink may be (within `GATE_PX` of pen-coloured pixels)."""
     r = GATE_PX
@@ -155,18 +130,9 @@ def rotate(tone: Tone, m: np.ndarray, size: tuple[int, int]) -> Tone:
                 tone.paper_ab, tone.pen_dir, warp(tone.hue_off, cv2.INTER_LINEAR))
 
 
-def restore(removed: np.ndarray, tone: Tone, weak: bool = False) -> np.ndarray:
-    """uint8 0/255: the pixels of `removed` (ruling) that are clearly the pen's colour. `weak` (ink from `dark_ink`): also
-    their weakly pen-coloured neighbours on the line (a join between two letters written ALONG a ruled line is a hairline
-    and carries little colour; without it the letters of a word standing on the line fall apart)."""
-    strong = (removed > 0) & (tone.shift >= RESTORE * tone.hi)
-    if weak and strong.any():
-        n, lb = cv2.connectedComponents(((removed > 0) & (tone.shift >= tone.lo)).astype(np.uint8), connectivity=8)
-        keep = np.zeros(n, bool)
-        keep[np.unique(lb[strong])] = True
-        keep[0] = False
-        strong = keep[lb]
-    return (strong * 255).astype(np.uint8)
+def restore(removed: np.ndarray, tone: Tone) -> np.ndarray:
+    """uint8 0/255: the pixels of `removed` (ruling) that are clearly the pen's colour."""
+    return (((removed > 0) & (tone.shift >= RESTORE * tone.hi)) * 255).astype(np.uint8)
 
 
 def paper_hued(band: np.ndarray, ink: np.ndarray, hue_off: np.ndarray) -> bool:
@@ -183,14 +149,10 @@ def _resample(p: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.c_[np.interp(t, cum, p[:, 0]), np.interp(t, cum, p[:, 1])], t, cum
 
 
-def check_strokes(strokes: list[np.ndarray], comp_of: list[int], tone: Tone,
-                  lenient: bool = False) -> tuple[list[np.ndarray], list[int], int, int]:
+def check_strokes(strokes: list[np.ndarray], comp_of: list[int], tone: Tone) -> tuple[list[np.ndarray], list[int], int, int]:
     """Traced strokes (pixels) -> (strokes kept, their components, n dropped, n trimmed). The colour is read at the best
-    pixel within one pixel of the path (a thin pen line). `lenient` (ink from `dark_ink`): the colour is read as far as
-    the ink was allowed from pen-coloured pixels, a stroke goes only when none of it is pen-coloured, and no end is cut
-    (a faint hairline is the pen too)."""
-    k = 2 * DARK_GATE_PX + 1 if lenient else 3
-    best = cv2.dilate(tone.shift, np.ones((k, k), np.uint8))
+    pixel within one pixel of the path (a thin pen line)."""
+    best = cv2.dilate(tone.shift, np.ones((3, 3), np.uint8))
     h, w = best.shape
     out_s, out_c, dropped, trimmed = [], [], 0, 0
     for p, c in zip(strokes, comp_of):
@@ -203,12 +165,8 @@ def check_strokes(strokes: list[np.ndarray], comp_of: list[int], tone: Tone,
         xi = np.clip(np.round(q[:, 0]).astype(int), 0, w - 1)
         yi = np.clip(np.round(q[:, 1]).astype(int), 0, h - 1)
         good = best[yi, xi] >= tone.lo
-        if not good.any() or (not lenient and good.mean() < STROKE_SHARE):
+        if not good.any() or good.mean() < STROKE_SHARE:
             dropped += 1
-            continue
-        if lenient:
-            out_s.append(p)
-            out_c.append(c)
             continue
         i0, i1 = int(np.argmax(good)), len(good) - 1 - int(np.argmax(good[::-1]))
         if STROKE_TRIM and (i0 > 0 or i1 < len(good) - 1):
