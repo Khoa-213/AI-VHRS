@@ -16,6 +16,7 @@ the stroke ORDER and DIRECTION are heuristics (Doermann & Rosenfeld style), over
 heavy cursive loops can be traced in a different order than the writer used, and the similarity is a
 pixel IoU, not the stroke-aligned IoU against ground-truth pen trajectories.
 """
+import heapq
 import math
 from dataclasses import dataclass, field
 from typing import Any
@@ -183,6 +184,9 @@ def _drop_corner_pixels(sk: np.ndarray) -> np.ndarray:
 # ---------------------------------------------------------------------------------------------
 # 3-4. skeleton -> graph -> strokes
 # ---------------------------------------------------------------------------------------------
+BLOB_MIN = 6             # `_graph`: node pixels in one cluster from which a meeting of lines is a stretch, not a point
+
+
 @dataclass
 class _Edge:
     pts: np.ndarray              # (n, 2) float x, y; first/last are node centroids when the edge has nodes
@@ -208,6 +212,7 @@ def _graph(sk: np.ndarray) -> tuple[list[_Edge], dict[int, list[tuple[int, int]]
     # cluster adjacent node pixels (junction blobs) into one node
     cluster = -np.ones(n, np.int32)
     centroids: list[np.ndarray] = []
+    inward: dict[int, int] = {}                       # in a long blob: node pixel -> the next one towards its middle
     for s in np.nonzero(is_node)[0].tolist():
         if cluster[s] >= 0:
             continue
@@ -221,7 +226,30 @@ def _graph(sk: np.ndarray) -> tuple[list[_Edge], dict[int, list[tuple[int, int]]
                 if is_node[v] and cluster[v] < 0:
                     cluster[v] = cid
                     stack.append(v)
-        centroids.append(coord[members].mean(axis=0))
+        centre = coord[members].mean(axis=0)
+        if len(members) >= BLOB_MIN:
+            # A long meeting of lines (two strokes running into each other along a stretch, traced enlarged) is not a
+            # point: tied to its middle by straight pieces, every path through it cut a chord across the curve (owner
+            # 2026-12-20, order 20761: "the strokes are not decisive"). Its node is the pixel nearest the middle, and
+            # each path walks to it through the blob's own pixels (`inward`), so the pen stays on the line of the ink.
+            mid = members[int(np.argmin(np.linalg.norm(coord[members] - centre, axis=1)))]
+            centre = coord[mid]
+            queue, inward[mid] = [mid], mid
+            for u in queue:
+                for v in adj[u]:
+                    if is_node[v] and v not in inward:
+                        inward[v] = u
+                        queue.append(v)
+        centroids.append(centre)
+
+    def walk(u: int) -> list[np.ndarray]:
+        """The pixels from node pixel `u` to the middle of its blob, both left out (the edge has `u`'s neighbour, the
+        node itself ends it); nothing for a small node."""
+        out: list[np.ndarray] = []
+        while u in inward and inward[u] != u:
+            out.append(coord[u])
+            u = inward[u]
+        return out
 
     visited = np.zeros(n, bool)
     edges: list[_Edge] = []
@@ -232,6 +260,7 @@ def _graph(sk: np.ndarray) -> tuple[list[_Edge], dict[int, list[tuple[int, int]]
             chain, prev, cur = [v], u, v
             visited[v] = True
             end_cluster = None
+            last = -1
             while True:
                 nxt = [w for w in adj[cur] if w != prev]
                 if not nxt:
@@ -239,6 +268,7 @@ def _graph(sk: np.ndarray) -> tuple[list[_Edge], dict[int, list[tuple[int, int]]
                 w = nxt[0]
                 if is_node[w]:
                     end_cluster = int(cluster[w])
+                    last = w
                     break
                 if visited[w]:
                     break
@@ -246,7 +276,8 @@ def _graph(sk: np.ndarray) -> tuple[list[_Edge], dict[int, list[tuple[int, int]]
                 chain.append(w)
                 prev, cur = cur, w
             a = int(cluster[u])
-            pts = [centroids[a]] + [coord[i] for i in chain] + ([centroids[end_cluster]] if end_cluster is not None else [])
+            pts = ([centroids[a]] + walk(u)[::-1] + [coord[i] for i in chain]
+                   + (walk(last) + [centroids[end_cluster]] if end_cluster is not None else []))
             edges.append(_Edge(np.array(pts), a, end_cluster))
 
     closed: list[np.ndarray] = []                     # isolated loops, dots
@@ -297,6 +328,39 @@ def _prune_spurs(edges: list[_Edge], ends: dict[int, list[tuple[int, int]]], max
     return removed
 
 
+def _prune_covered(edges: list[_Edge], ends: dict[int, list[tuple[int, int]]], removed: set[int], reach: float,
+                   max_len: float) -> int:
+    """Twigs the pen has no need of (owner 2026-12-20, order 20761: small knots where strokes meet and a fork at every
+    blunt end). With short twigs kept for the feet of stems (`spur`), the middle line of a thick meeting of lines, and
+    of a blunt end (one twig to each of its two corners), keeps twigs too: the pen went out along each and back, a knot.
+    A twig shorter than `max_len` whose tip lies within `reach` of the middle line of a line that is no twig is dropped
+    (added to `removed`): the pen passing there inks that spot already. The two twigs of a blunt end are near each
+    other only, so they stay: dropping one left a triangle at the foot. Returns how many were dropped."""
+    spurs = []
+    for i, e in enumerate(edges):
+        if i in removed or e.a is None or e.b is None or e.a == e.b:
+            continue
+        da = sum(1 for j, _ in ends[e.a] if j not in removed)
+        db = sum(1 for j, _ in ends[e.b] if j not in removed)
+        if ((da == 1 and db >= 3) or (db == 1 and da >= 3)) and _edge_len(e) < max_len:
+            spurs.append((_edge_len(e), i, e.pts[0] if da == 1 else e.pts[-1]))
+    if not spurs:
+        return 0
+    twig = {i for _, i, _ in spurs}
+    live = [i for i in range(len(edges)) if i not in removed and i not in twig]
+    if not live:
+        return 0
+    pts = np.concatenate([edges[i].pts[1:-1] if len(edges[i].pts) > 2 else edges[i].pts for i in live])
+    owner = np.concatenate([np.full(max(len(edges[i].pts) - 2, 0) or len(edges[i].pts), i) for i in live])
+    dropped = 0
+    for _, i, tip in sorted(spurs, key=lambda t: t[0]):
+        near = np.abs(pts - tip).max(axis=1) <= reach
+        if near.any() and float(np.min(np.linalg.norm(pts[near] - tip, axis=1))) <= reach:
+            removed.add(i)
+            dropped += 1
+    return dropped
+
+
 def _outgoing(e: _Edge, end: int, k: int = 10) -> np.ndarray:
     pts = e.pts if end == 0 else e.pts[::-1]
     j = min(k, len(pts) - 1)
@@ -305,13 +369,42 @@ def _outgoing(e: _Edge, end: int, k: int = 10) -> np.ndarray:
     return v / norm if norm > 1e-9 else v
 
 
-def _pair_edges(edges, ends, removed) -> dict[tuple[int, int], tuple[int, int]]:
+BUMP_STRAIGHT = 150.0    # `_prune_bumps`: the line goes straight on past the twig when its two sides make this angle
+
+
+def _prune_bumps(edges: list[_Edge], ends: dict[int, list[tuple[int, int]]], removed: set[int], max_len: float,
+                 look: int) -> int:
+    """Side twigs of a line that goes straight on (owner 2026-12-20, order 20763: the stem of an "l" pressed thick came
+    out with branches). With short twigs kept for the feet of stems (`spur`), a bump on the edge of a thick line keeps
+    its twig too. A foot is where the pen turns: the stem and the stroke that leaves it make a corner, and the twig
+    carries one of them on. Where the two other lines at the junction are one straight line (BUMP_STRAIGHT), the twig
+    is a bump on its side and is dropped. Returns how many were dropped."""
+    dropped = 0
+    for i, e in enumerate(edges):
+        if i in removed or e.a is None or e.b is None or e.a == e.b or _edge_len(e) >= max_len:
+            continue
+        da = [(j, end) for j, end in ends[e.a] if j not in removed]
+        db = [(j, end) for j, end in ends[e.b] if j not in removed]
+        node = db if len(da) == 1 and len(db) == 3 else da if len(db) == 1 and len(da) == 3 else None
+        if node is None:
+            continue
+        others = [(j, end) for j, end in node if j != i]
+        if len(others) != 2:
+            continue
+        u, v = (_outgoing(edges[j], end, look) for j, end in others)
+        if float(np.degrees(np.arccos(np.clip(float(u @ v), -1.0, 1.0)))) >= BUMP_STRAIGHT:
+            removed.add(i)
+            dropped += 1
+    return dropped
+
+
+def _pair_edges(edges, ends, removed, look: int = 10) -> dict[tuple[int, int], tuple[int, int]]:
     pair: dict[tuple[int, int], tuple[int, int]] = {}
     for node, lst in ends.items():
         live = [(i, end) for i, end in lst if i not in removed]
         if len(live) < 2:
             continue
-        vecs = {x: _outgoing(edges[x[0]], x[1]) for x in live}
+        vecs = {x: _outgoing(edges[x[0]], x[1], look) for x in live}
         cands = []
         for ai in range(len(live)):
             for bi in range(ai + 1, len(live)):
@@ -363,6 +456,275 @@ def _assemble(edges, pair, removed) -> list[np.ndarray]:
 # ---------------------------------------------------------------------------------------------
 # 5. polish
 # ---------------------------------------------------------------------------------------------
+def _rejoin(raw: list[np.ndarray], sk: np.ndarray, reach: float, tip_reach: float = 0.0) -> tuple[list[np.ndarray], int]:
+    """Fewer pen lifts inside a letter: two path ends that the INK itself joins within `reach` pixels become one path,
+    the pen going back over the line between them, as the hand does (up to the tip of an "i" and down again, twice along
+    the wall an "o" and an "a" share). Pairing at a junction (`_pair_edges`) only lets a path run straight on, so every
+    place where three lines meet ended a path: 80 lifts on four lines of writing (order 20710, 2026-12-19).
+    The pen only goes where ink is, so nothing is added to the drawing. Returns the paths and how many joins were made.
+    `tip_reach` (at least `reach`): how far the pen goes back when one of the two ends is the free tip of a line, the
+    stem of a "u" or an "n": up to its top and down again on the same line (owner 2026-12-19: the second stem of every
+    "u" was a path of its own, begun at the top)."""
+    tip_reach = max(tip_reach, reach)
+    h, w = sk.shape
+
+    def pixel(p: np.ndarray) -> tuple[int, int] | None:
+        x, y = int(round(float(p[0]))), int(round(float(p[1])))
+        best = None
+        for dy in range(-3, 4):
+            for dx in range(-3, 4):
+                yy, xx = y + dy, x + dx
+                if 0 <= yy < h and 0 <= xx < w and sk[yy, xx] and (best is None or dy * dy + dx * dx < best[0]):
+                    best = (dy * dy + dx * dx, (yy, xx))
+        return None if best is None else best[1]
+
+    ends: list[tuple[int, int, tuple[int, int]]] = []          # (path, 0 start / 1 end, skeleton pixel)
+    for i, p in enumerate(raw):
+        if len(p) > 2 and float(np.linalg.norm(p[0] - p[-1])) < 1.5:
+            continue                                           # a closed loop has no end
+        for side in (0, 1):
+            px = pixel(p[-side])
+            if px is not None:
+                ends.append((i, side, px))
+    at: dict[tuple[int, int], list[int]] = {}
+    for k, (_, _, px) in enumerate(ends):
+        at.setdefault(px, []).append(k)
+    # the tip of a line: the skeleton stops there (a line passing through has 5 pixels in this window, a junction more)
+    free = [int(sk[max(y - 2, 0):y + 3, max(x - 2, 0):x + 3].sum()) <= 3 for _, _, (y, x) in ends]
+    cands: list[tuple[float, int, int, list[tuple[int, int]]]] = []
+    for a, (i, _, src) in enumerate(ends):
+        dist = {src: 0.0}
+        parent: dict[tuple[int, int], tuple[int, int]] = {}
+        heap = [(0.0, src)]
+        while heap:
+            d, u = heapq.heappop(heap)
+            if d > dist[u]:
+                continue
+            for b in at.get(u, ()):
+                if b > a and ends[b][0] != i and (d <= reach or free[a] != free[b]):
+                    path, q = [u], u
+                    while q in parent:
+                        q = parent[q]
+                        path.append(q)
+                    cands.append((d, a, b, path[::-1]))
+            for dy, dx in _NEIGH:
+                v = (u[0] + dy, u[1] + dx)
+                if 0 <= v[0] < h and 0 <= v[1] < w and sk[v]:
+                    nd = d + (1.4142 if dy and dx else 1.0)
+                    if nd <= tip_reach and nd < dist.get(v, 1e18):
+                        dist[v], parent[v] = nd, u
+                        heapq.heappush(heap, (nd, v))
+    cands.sort(key=lambda c: c[0])
+    chain = list(range(len(raw)))                              # union-find: never close a chain on itself
+
+    def root(i: int) -> int:
+        while chain[i] != i:
+            chain[i] = chain[chain[i]]
+            i = chain[i]
+        return i
+
+    link: dict[int, tuple[int, np.ndarray]] = {}               # end -> (the end it goes on to, the way there)
+    for _, a, b, path in cands:
+        if a in link or b in link:
+            continue
+        ra, rb = root(ends[a][0]), root(ends[b][0])
+        if ra == rb:
+            continue
+        chain[ra] = rb
+        way = np.array([(x, y) for y, x in path], np.float64)
+        link[a], link[b] = (b, way), (a, way[::-1])
+    if not link:
+        return _detours(list(raw), set(range(len(raw))), tip_reach, 0)
+    end_of = {(i, side): k for k, (i, side, _) in enumerate(ends)}
+    out: list[np.ndarray] = []
+    done: set[int] = set()
+    single: set[int] = set()                                   # paths of `out` that were joined to nothing
+    for i in range(len(raw)):
+        if i in done or (end_of.get((i, 0)) in link and end_of.get((i, 1)) in link):
+            continue                                           # start a chain at a path with a free end
+        side = 1 if end_of.get((i, 1)) in link else 0 if end_of.get((i, 0)) in link else None
+        done.add(i)
+        if side is None:
+            out.append(raw[i])
+            single.add(len(out) - 1)
+            continue
+        parts = [raw[i] if side == 1 else raw[i][::-1]]
+        k = end_of[(i, side)]
+        while k in link:
+            b, way = link[k]
+            j, s = ends[b][0], ends[b][1]
+            done.add(j)
+            parts += [way[1:-1], raw[j] if s == 0 else raw[j][::-1]]
+            k = end_of.get((j, 1 - s), -1)
+        out.append(np.concatenate([q for q in parts if len(q)]))
+    return _detours(out, single, tip_reach, len(link) // 2)
+
+
+def _detours(out: list[np.ndarray], single: set[int], reach: float, joins: int) -> tuple[list[np.ndarray], int]:
+    """A short path that leaves the middle of another one and ends in the open (the tip over a peak, the tail of a
+    letter): the pen goes out along it and back while drawing the other path, instead of coming back for it later."""
+    gone: set[int] = set()
+    for d in sorted(single, key=lambda k: len(out[k])):
+        tip = out[d]
+        if len(tip) < 2 or float(np.sum(np.linalg.norm(np.diff(tip, axis=0), axis=1))) > reach:
+            continue
+        best = None
+        for side in (0, 1):
+            foot, free = tip[-side], tip[side - 1]
+            for q, path in enumerate(out):
+                if q == d or q in gone or len(path) < 3:
+                    continue
+                dist = np.linalg.norm(path - foot, axis=1)
+                k = int(np.argmin(dist))
+                if dist[k] > 1.5 or k in (0, len(path) - 1):
+                    continue                                   # not on the path, or at its end (`_rejoin` saw that)
+                if float(np.min(np.linalg.norm(path - free, axis=1))) <= 1.5:
+                    continue                                   # both ends on it: a bridge, not a tip
+                if best is None or dist[k] < best[0]:
+                    best = (float(dist[k]), q, k, side)
+        if best is None:
+            continue
+        _, q, k, side = best
+        there = tip if side == 0 else tip[::-1]
+        out[q] = np.concatenate([out[q][:k + 1], there[1:], there[::-1][1:], out[q][k + 1:]])
+        gone.add(d)
+        joins += 1
+    return [p for k, p in enumerate(out) if k not in gone], joins
+
+
+def _to_tips(raw: list[np.ndarray], ink: np.ndarray, sk: np.ndarray, width: float, reach: float) -> tuple[list[np.ndarray], int]:
+    """Each path that ends at the free tip of a line is drawn on to where the two outlines of the line meet (owner
+    2026-12-20): the skeleton stops about half a line width short of it, and a twig shorter than a line width is pruned,
+    so every stroke came out short at both ends and small letters lost their tails. The path goes on straight, the way
+    it was going, while it is on ink, at most `reach` pixels. An end at a junction is left where it is. An end that
+    stops on the middle of another path (the bowl of a "d" running into its stem) is no foot: the ink that goes on
+    there is the other line, and drawn on, the path stuck out across it (owner 2026-12-20, order 20761)."""
+    h, w = ink.shape
+    look = max(4, int(round(1.5 * width)))
+    out, n = [], 0
+    inner = [np.asarray(q, np.float64)[look:-look] for q in raw]
+    mids = np.concatenate([q for q in inner if len(q)] or [np.zeros((0, 2))])
+    owner = np.concatenate([np.full(len(q), k) for k, q in enumerate(inner) if len(q)] or [np.zeros(0)])
+    for k, p in enumerate(raw):
+        p = np.asarray(p, np.float64)
+        for at_start in (True, False):
+            if len(p) < 3:
+                break
+            q = p[::-1] if at_start else p
+            e = q[-1]
+            y, x = int(round(e[1])), int(round(e[0]))
+            # an end at a junction (a stem that stops where the next stroke leaves it): drawn on only when the ink
+            # itself ends within reach (the foot of the stem); ink that goes on is the other line
+            free = int(sk[max(y - 2, 0):y + 3, max(x - 2, 0):x + 3].sum()) <= 3
+            d = e - q[max(len(q) - 1 - look, 0)]
+            norm = float(np.linalg.norm(d))
+            if norm < 1e-6:
+                continue
+            d /= norm
+            far = 0.0
+            for t in np.arange(0.5, reach + 0.5, 0.5):
+                c = e + t * d
+                cy, cx = int(round(c[1])), int(round(c[0]))
+                if not (0 <= cy < h and 0 <= cx < w) or ink[cy, cx] == 0:
+                    break
+                far = t
+            if not free:
+                if far >= reach or far < 0.75 * width:
+                    continue
+                near = (np.abs(mids - e).max(axis=1) <= 0.6 * width) & (owner != k)
+                rest = q[:-4 * look]                            # the same path, away from this end (bowl and stem in one)
+                if near.any() or (len(rest) and float(np.abs(rest - e).max(axis=1).min()) <= 0.6 * width):
+                    continue
+                far -= 0.5 * width
+            if far >= 1.0:
+                q = np.concatenate([q, [e + far * d]])
+                p = q[::-1] if at_start else q
+                n += 1
+        out.append(p)
+    return out, n
+
+
+CORNER_TURN = 70.0        # `_to_corners`: a turn at least this sharp (degrees, read over 1.2 pen widths each way)
+CORNER_MIN = 0.75         # ... with ink going on outside it for at least this many pen widths (0.5 is the line itself)
+
+
+def _to_corners(p: np.ndarray, ink: np.ndarray, width: float, reach: float,
+                away: np.ndarray | None = None) -> tuple[np.ndarray, int]:
+    """A path that turns sharply is drawn out to the point of the turn (owner 2026-12-20, order 20758: "the letters lack
+    their ending"). The hand takes a stem of n / m / u / i / a down to the line and comes back up into the next stroke;
+    the centre line of that ink cuts the corner, so the foot of every stem and the top of every hump was left out.
+    At each sharp turn the ink is followed outwards (away from both arms): when it goes on for more than the line is
+    wide, the path goes to half a pen width before its end and comes back. Ink that goes on for `reach` pixels or more
+    is another stroke passing, not a foot: left alone. `away`: distance of every pixel to the nearest path; a point
+    that another path already passes (the blob where strokes cross) is no foot either."""
+    step = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    if float(step.max(initial=0.0)) > 1.5:
+        # a turn is read over a number of points, so the points must be evenly close: an end drawn on to its tip and a
+        # join made across a gap are single long steps (with one such step the whole path used to be skipped)
+        p = np.concatenate([_line(a, b)[:-1] for a, b in zip(p[:-1], p[1:])] + [p[-1:]])
+    n = len(p)
+    arm = max(3, int(round(1.2 * width)))
+    if n < 2 * arm + 3:
+        return p, 0
+    h, w = ink.shape
+    a = p[arm:-arm] - p[:-2 * arm]
+    b = p[2 * arm:] - p[arm:-arm]
+    na, nb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
+    ok = (na > 1e-6) & (nb > 1e-6)
+    a, b = a / np.maximum(na, 1e-6)[:, None], b / np.maximum(nb, 1e-6)[:, None]
+    turn = np.degrees(np.arccos(np.clip((a * b).sum(1), -1, 1))) * ok
+    out, last, made = [p[:arm]], arm, 0
+    order = np.argsort(-turn)
+    taken = np.zeros(len(turn), bool)
+    picks = []
+    for j in order:
+        if turn[j] < CORNER_TURN:
+            break
+        if taken[max(j - arm, 0):j + arm + 1].any():
+            continue
+        taken[j] = True
+        picks.append(int(j))
+    half = max(1, arm // 2)
+    for j in sorted(picks):
+        i = j + arm                                             # index in p
+        if i - half < last:
+            continue
+        # the foot lies on along one of the two arms (the stem the pen came down, or the one it goes back up), or
+        # between them when both lean: the way the ink goes on farthest and still ends
+        far, u = 0.0, None
+        for cand in (a[j], -b[j], a[j] - b[j]):
+            nu = float(np.linalg.norm(cand))
+            if nu < 1e-6:
+                continue
+            cand = cand / nu
+            got = 0.0
+            for t in np.arange(0.5, reach + 0.5, 0.5):
+                c = p[i] + t * cand
+                cy, cx = int(round(c[1])), int(round(c[0]))
+                if not (0 <= cy < h and 0 <= cx < w) or ink[cy, cx] == 0:
+                    break
+                got = t
+            if far < got < reach:
+                far, u = got, cand
+        if u is None or far < CORNER_MIN * width:
+            continue
+        tip = p[i] + (far - 0.5 * width) * u
+        if away is not None:
+            ty, tx = int(round(tip[1])), int(round(tip[0]))
+            if away[min(max(ty, 0), h - 1), min(max(tx, 0), w - 1)] < 0.8 * (far - 0.5 * width):
+                continue
+        lo, hi = i - half, min(i + half, n - 1)
+        out += [p[last:lo + 1], _line(p[lo], tip), _line(tip, p[hi])]
+        last, made = hi, made + 1
+    out.append(p[last:])
+    return np.concatenate(out), made
+
+
+def _line(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    k = max(2, int(np.ceil(float(np.linalg.norm(b - a)))) + 1)
+    return a + (b - a) * np.linspace(0.0, 1.0, k)[:, None]
+
+
 def _smooth(pts: np.ndarray, window: int = 5) -> np.ndarray:
     if len(pts) < window + 2:
         return pts
@@ -465,7 +827,9 @@ def _reading_order(strokes: list[np.ndarray], comp_of: list[int]) -> list[tuple[
 # ---------------------------------------------------------------------------------------------
 # entry point
 # ---------------------------------------------------------------------------------------------
-def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7) -> tuple[list[np.ndarray], list[int], float]:
+def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7, rejoin: float = 0.0, rejoin_tip: float = 0.0,
+          tips: float = 0.0, note: dict[str, Any] | None = None,
+          spur: float = 1.2, corners: float = 0.0, covered: float = 0.0) -> tuple[list[np.ndarray], list[int], float]:
     """Binary ink (uint8, ink > 0) -> (pen paths in pixels, skeleton component of each path, pen width in pixels).
 
     Steps 2-5 of the module docstring. Shared by the page recovery (OT-1) and the OT-2 sample sheet reader (one box).
@@ -476,10 +840,30 @@ def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7) ->
     width_px = max(float((ink > 0).sum()) / max(sk_len, 1), 1.0)      # ink area / skeleton length
 
     edges, ends, closed = _graph(sk)
-    removed = _prune_spurs(edges, ends, max_len=max(4.0, 1.2 * width_px))
-    pair = _pair_edges(edges, ends, removed)
+    # `spur`: a twig of the centre line shorter than this many pen widths is dropped. On a clean picture a short twig is
+    # the foot of a stem (n, m, u, i, a: the pen goes down to the line, then back up into the next stroke), not noise
+    removed = _prune_spurs(edges, ends, max_len=max(4.0, spur * width_px))
+    if covered > 0:                                         # `covered`: a twig whose tip another line inks, in pen widths
+        bumps = _prune_bumps(edges, ends, removed, 1.2 * width_px, max(4, int(round(1.5 * width_px))))
+        if note is not None:
+            note["bumps_dropped"] = bumps
+        twigs = _prune_covered(edges, ends, removed, covered * width_px, 2.0 * width_px)
+        if note is not None:
+            note["twigs_dropped"] = twigs
+    # when the pen may go back over a line (a followed map, traced enlarged) the direction at a junction is read over
+    # more than a line width: ten pixels of a line fifteen wide say nothing about where it goes
+    pair = _pair_edges(edges, ends, removed, max(10, int(round(1.3 * width_px))) if rejoin > 0 else 10)
     raw = _assemble(edges, pair, removed) + closed
     raw = [p for p in raw if len(p) >= 2]
+    if rejoin > 0 and raw:                                  # `rejoin`: how far the pen may go back over a line, in pen widths
+        lifts = len(raw)
+        raw, joins = _rejoin(raw, sk, rejoin * width_px, rejoin_tip * width_px)
+        if note is not None:
+            note.update({"paths_before_joining": lifts, "joins": joins})
+    if tips > 0 and raw:                                    # `tips`: how far an end may be drawn on to the tip, in pen widths
+        raw, grown = _to_tips(raw, ink, sk, width_px, tips * width_px)
+        if note is not None:
+            note["ends_to_tip"] = grown
     if not raw:
         raise AppError(422, "NO_STROKES_FOUND", "Không tìm thấy nét chữ trong ảnh. Hãy kiểm tra độ tương phản.")
     if len(raw) > MAX_STROKES:
@@ -498,7 +882,17 @@ def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7) ->
                 break
         comp_of.append(comp)
 
-    return [_orient(_simplify(_smooth(p, smooth_window) if smooth_window > 1 else p, simplify_eps)) for p in raw], comp_of, width_px
+    done = [_smooth(np.asarray(p, np.float64), smooth_window) if smooth_window > 1 else np.asarray(p, np.float64) for p in raw]
+    if corners > 0:                                         # `corners`: how far a sharp turn is drawn out, in pen widths
+        drawn = np.full(ink.shape, 255, np.uint8)
+        for p in done:
+            cv2.polylines(drawn, [np.round(p).astype(np.int32)], False, 0, 1)
+        away = cv2.distanceTransform(drawn, cv2.DIST_L2, 3)
+        pulled = [_to_corners(p, ink, width_px, corners * width_px, away) for p in done]
+        done = [p for p, _ in pulled]
+        if note is not None:
+            note["corners_drawn_out"] = int(sum(k for _, k in pulled))
+    return [_orient(_simplify(p, simplify_eps)) for p in done], comp_of, width_px
 
 
 def recover_page(data: bytes, *, paper_size: str, rotation_deg: int = 0, crop_box: dict[str, Any] | None = None,
