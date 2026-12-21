@@ -4,6 +4,7 @@ import { useT } from '../../i18n'
 import type { Ink } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import Shelf from './Shelf'
+import TileName from './TileName'
 import './paper-shelf.css'
 import './ink-shelf.css'
 
@@ -47,11 +48,11 @@ export default function InkShelf({ inks, inkId, onPick }: {
 
 function InkTile({ ink, on, price, onPick }: { ink: Ink; on: boolean; price: string; onPick: (id: number) => void }) {
   return (
-    <button type="button" className={`co-inktile${on ? ' on' : ''}`} aria-pressed={on} title={ink.name} onClick={() => onPick(ink.id)}>
+    <button type="button" className={`co-inktile${on ? ' on' : ''}`} aria-pressed={on} onClick={() => onPick(ink.id)}>
       <InkCard hex={ink.hex}>
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
       </InkCard>
-      <span className="co-ptile-name">{ink.name}</span>
+      <TileName name={ink.name} />
       <span className="co-ptile-price">{price}</span>
     </button>
   )

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check } from '@phosphor-icons/react'
 import { useT } from '../../i18n'
 import { templateCardUrl, type Template } from '../../services/orders'
+import TileName from './TileName'
 import './template-tile.css'
 
 /** What the card shows: the customer's words drawn now, the template's stored sample, or nothing. */
@@ -50,7 +51,7 @@ export default function TemplateCard({
           {picture}
           {on && <span className="co-ftile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
         </span>
-        <span className="co-ftile-name">{template.name}</span>
+        <TileName name={template.name} className="co-ftile-name" />
       </button>
     )
   }

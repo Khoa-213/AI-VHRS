@@ -1058,8 +1058,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   </div>
 
                   <div className="co-how">
-                    <span id="oa-who" className="co-group-label">{t('oa.who')}</span>
-                    <div className="co-seg co-seg--how" role="radiogroup" aria-labelledby="oa-who">
+                    <div className="co-seg co-seg--how" role="radiogroup" aria-label={t('oa.who')}>
                       <button type="button" role="radio" aria-checked={aiPicked} className={`co-how-ai${aiPicked ? ' on' : ''}`}
                         disabled={!aiAvailable || busy || aiBusy} onClick={() => void chooseHow(true)}>
                         <Sparkle aria-hidden="true" weight="fill" className="co-how-icon" />
@@ -1070,10 +1069,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                         {t('oa.manual')}
                       </button>
                     </div>
-                    {!(aiPicked && aiAvailable && !aiState.loading) && (
-                      <p className="co-how-hint" role="status">
-                        {aiState.loading ? t('oa.checking') : !aiAvailable ? t('oa.unavailable') : t('oa.manual.sub')}
-                      </p>
+                    {(aiState.loading || !aiAvailable) && (
+                      <p className="co-how-hint" role="status">{aiState.loading ? t('oa.checking') : t('oa.unavailable')}</p>
                     )}
                   </div>
 
@@ -1085,7 +1082,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
                           <span className="co-pick-text">
                             <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
-                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                            {closed.includes(m) && <span className="co-opt-sub">{t('co.modeClosed')}</span>}
                           </span>
                           <span className="co-pick-radio" aria-hidden="true" />
                         </button>
@@ -1101,7 +1098,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
                           <span className="co-pick-text">
                             <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
-                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`co.mode.${m}.sub`)}</span>
+                            {closed.includes(m) && <span className="co-opt-sub">{t('co.modeClosed')}</span>}
                           </span>
                           <span className="co-pick-radio" aria-hidden="true" />
                         </button>

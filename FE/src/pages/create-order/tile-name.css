@@ -1,0 +1,8 @@
+/* The whole name of a shelf tile (TileName.tsx): a small ink bubble above the tile, fixed to the window so the
+   shelf's scrolling row does not cut it. It fades in once it is placed. */
+.co-tilename{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:2px;max-width:240px;padding:7px 10px;border-radius:9px;background:var(--btn-inv-bg);color:var(--btn-inv-fg);font-size:12.5px;line-height:1.35;text-align:left;overflow-wrap:anywhere;box-shadow:0 8px 20px var(--sh-5);pointer-events:none;opacity:0;transform:translateY(3px);transition:opacity .14s,transform .14s}
+.co-tilename.below{transform:translateY(-3px)}
+.co-tilename.on{opacity:1;transform:none}
+.co-tilename b{font-weight:600}
+.co-tilename span{font-size:11.5px;opacity:.72}
+@media (prefers-reduced-motion:reduce){.co-tilename{transition:none;transform:none}}

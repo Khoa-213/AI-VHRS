@@ -4,6 +4,7 @@ import { useT } from '../../i18n'
 import type { Pen } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import Shelf from './Shelf'
+import TileName from './TileName'
 import './paper-shelf.css'
 import './pen-shelf.css'
 
@@ -83,11 +84,11 @@ function LineTile({ on, onClick, title, widthMm, badge, name, price }: {
   price: string
 }) {
   return (
-    <button type="button" className={`co-pentile${on ? ' on' : ''}`} aria-pressed={on} title={title} onClick={onClick}>
+    <button type="button" className={`co-pentile${on ? ' on' : ''}`} aria-pressed={on} onClick={onClick}>
       <PenCard widthMm={widthMm} badge={badge}>
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
       </PenCard>
-      <span className="co-ptile-name">{name}</span>
+      <TileName name={name} detail={title} />
       <span className="co-ptile-price">{price}</span>
     </button>
   )

@@ -5,6 +5,7 @@ import type { Paper } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import { PaperThumb } from './PaperPhoto'
 import Shelf from './Shelf'
+import TileName from './TileName'
 import './paper-shelf.css'
 
 /**
@@ -61,7 +62,6 @@ function Sheet({ paper, on, onPick }: { paper: Paper; on: boolean; onPick: (id: 
       type="button"
       className={`co-ptile${on ? ' on' : ''}`}
       aria-pressed={on}
-      title={t('co.paperSpec', { gsm: paper.gsm, surface: t(`surface.${paper.surface}`), size: paper.size })}
       onClick={() => onPick(paper.id)}
     >
       <span className="co-ptile-paper" style={style}>
@@ -73,7 +73,7 @@ function Sheet({ paper, on, onPick }: { paper: Paper; on: boolean; onPick: (id: 
         <span className="co-ptile-size" aria-hidden="true">{paper.size}</span>
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
       </span>
-      <span className="co-ptile-name">{paper.name}</span>
+      <TileName name={paper.name} detail={t('co.paperSpec', { gsm: paper.gsm, surface: t(`surface.${paper.surface}`), size: paper.size })} />
       <span className="co-ptile-price">{t('co.perSheet', { price: fmt(paper.unitPrice) })}</span>
     </button>
   )
