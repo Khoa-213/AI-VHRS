@@ -213,6 +213,9 @@ void main() {
       expect(d.job.status, JobStatus.preparing);
       expect(d.job.progress, 42.5);
       expect(d.calibration?.isValid, true);
+      // owner 2026-12-21: a position that already wrote for real; an older server sends nothing (false)
+      expect(d.positionProven, isFalse);
+      expect(TechJobDetail.fromJson({..._detail(), 'position_proven': true}).positionProven, isTrue);
       expect(d.incidents.single.type, 'ROBOT');
       expect(d.eta, DateTime.parse('2026-10-30'));
       expect(TechJob.fromJson(_job(status: 'BRAND_NEW')).status, JobStatus.unknown);

@@ -1,7 +1,8 @@
 """Stock in and out (migration 0033, owner decisions 2026-11-27 Q1-Q4).
 
-The Manager receives goods on a multi-line receipt; the technician takes a job's paper before Prepare (and a new pen with
-its ink only when the pen is replaced); unused paper goes back at Writing done. Every change of `stock_qty` writes one
+The Manager receives goods on a multi-line receipt. Since 2026-12-21 people manage materials outside the app: Prepare no
+longer waits for an issue and a job that took nothing deducts nothing at Writing done; the issue API stays, and a job that
+did take paper through it gets the unused sheets back at Writing done. Every change of `stock_qty` writes one
 `stock_movements` row, so the ledger always adds up to the level. Double submits and requests running alongside each
 other must not add or take stock twice.
 """
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from tests.test_api_manager_ops import _paper, _pen
 from tests.test_api_orders import API, _sql, issue_paper
-from tests.test_api_technician import _job, _post, _robot_wrote, _running
+from tests.test_api_technician import CAL, _job, _post, _robot_wrote, _running
 from tests.test_api_scheduling import mgr, robot, tech  # noqa: F401
 from tests.test_api_workshop import _err, _user, cust, policy, staff, store, wcat  # noqa: F401
 
@@ -158,16 +159,13 @@ def test_overview_flags_low_and_short_items(client, mgr, cust, staff, wcat, robo
 
 
 # ---- the technician takes materials ------------------------------------------------------------------
-def test_prepare_waits_for_the_paper_and_issue_refuses_short_stock(client, cust, staff, mgr, wcat, robot, tech):
+def test_issue_refuses_short_stock(client, cust, staff, mgr, wcat, robot, tech):
     oid, jid = _job(client, cust, staff, mgr, wcat, robot, tech, qty=2)
     assert client.get(f"{T}/jobs/{jid}/package", headers=tech[0]).status_code == 200
     st = client.get(f"{T}/jobs/{jid}/stock", headers=tech[0]).json()
     paper = st["lines"][0]
     assert st["issued"] is False and st["can_issue"] is True and paper["item_kind"] == "PAPER" and paper["need"] >= 2
     assert {ln["item_kind"]: ln["need"] for ln in st["lines"]} == {"PAPER": paper["need"], "PEN": 0, "INK": 0}
-    r = _post(client, tech, jid, "prepare", status=409)
-    assert _err(r) == "STOCK_NOT_ISSUED"
-
     _sql("update paper_types set stock_qty=:n where id=:i returning 1", n=paper["need"] - 1, i=wcat["paper"])
     r = client.post(f"{T}/jobs/{jid}/stock/issue", headers=tech[0], json={"paper": paper["need"], "seen_issued": 0})
     assert r.status_code == 409 and _err(r) == "STOCK_SHORT" and r.json()["error"]["details"]["stock"] == paper["need"] - 1
@@ -178,12 +176,10 @@ def test_prepare_waits_for_the_paper_and_issue_refuses_short_stock(client, cust,
     assert client.get(f"{T}/jobs/{jid}/stock", headers=other[0]).status_code == 404
     assert client.post(f"{T}/jobs/{jid}/stock/issue", headers=other[0], json={"paper": 1, "seen_issued": 0}).status_code == 404
 
-    # half now, the rest later: Prepare opens only once the need is covered
+    # half now, the rest later: "issued" once the need is covered
     _sql("update paper_types set stock_qty=100 where id=:i returning 1", i=wcat["paper"])
     r = client.post(f"{T}/jobs/{jid}/stock/issue", headers=tech[0], json={"paper": 1, "seen_issued": 0})
     assert r.status_code == 200 and r.json()["issued"] is (paper["need"] <= 1)
-    if paper["need"] > 1:
-        _post(client, tech, jid, "prepare", status=409)
     r = client.post(f"{T}/jobs/{jid}/stock/issue", headers=tech[0], json={"paper": paper["need"] - 1, "seen_issued": 1})
     assert r.status_code == 200 and r.json()["issued"] is True
     assert _stock("PAPER", wcat["paper"]) == 100 - paper["need"]
@@ -191,6 +187,25 @@ def test_prepare_waits_for_the_paper_and_issue_refuses_short_stock(client, cust,
     mv = r.json()["movements"]
     assert {m["kind"] for m in mv} == {"ISSUE"} and sum(m["quantity"] for m in mv) == -paper["need"]
     assert mv[0]["actor_name"] and mv[0]["unit"] == "tờ"
+
+
+def test_people_manage_the_stock_prepare_and_finish_take_nothing(client, cust, staff, mgr, wcat, robot, tech):
+    """owner 2026-12-21: no Prepare step in the DesktopApp, materials are managed by people outside the app. A job that took
+    nothing is prepared at once and its Writing done deducts nothing."""
+    _sql("update paper_types set stock_qty=100 where id=:i returning 1", i=wcat["paper"])
+    oid, jid = _job(client, cust, staff, mgr, wcat, robot, tech, qty=1)
+    assert client.get(f"{T}/jobs/{jid}/package", headers=tech[0]).status_code == 200
+    assert _post(client, tech, jid, "prepare", status=200).json()["status"] == "PREPARING"
+    _post(client, tech, jid, "calibration", CAL, status=201)
+    _post(client, tech, jid, "simulation", {"passed": True}, status=200)
+    _post(client, tech, jid, "start", status=200)
+    _robot_wrote(client, tech, jid)
+    r = client.post(f"{T}/jobs/{jid}/finish", headers=tech[0], json={"waste": 2})
+    assert r.status_code == 200, r.text
+    assert _stock("PAPER", wcat["paper"]) == 100
+    assert _sql("select count(*) from stock_movements where job_id=:j", j=jid) == 0
+    paper = _sql("select payload->'stock'->'paper' from job_events where job_id=:j and event_type='WRITTEN'", j=jid)
+    assert paper["legacy"] is True and paper["taken"] == 0 and paper["extra"] == 0
 
 
 def test_a_double_submitted_issue_takes_stock_once(client, cust, staff, mgr, wcat, robot, tech):

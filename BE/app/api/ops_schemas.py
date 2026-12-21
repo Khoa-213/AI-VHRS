@@ -1053,6 +1053,8 @@ class TechJobDetail(JobOut):
                                          "`orphan` = nobody is executing it (agent offline or idle): it can be closed by hand.")
     copies_written: int = Field(default=0, description="Robot runs of this job that ended DONE (one per copy). 'Viết xong' needs "
                                 "as many as `quantity`.")
+    position_proven: bool = Field(default=False, description="Owner 2026-12-21: the current calibration came from a saved "
+                                  "paper position that a REAL run already wrote on: the app offers to skip the dry run.")
     incidents: list[IncidentOut] = Field(default_factory=list)
 
 
@@ -1212,7 +1214,7 @@ class JobStockOut(BaseModel):
     job_id: int
     pages: int
     pages_assumed: bool
-    issued: bool = Field(description="The paper this job needs has been taken (or the order has no paper): Prepare may run")
+    issued: bool = Field(description="The paper this job needs has been taken (or the order has no paper). Informative only since 2026-12-21: Prepare no longer waits for it")
     can_issue: bool = Field(description="The job is in a state where materials may be taken")
     lines: list[JobStockLine]
     movements: list[StockMovementOut]

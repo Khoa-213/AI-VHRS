@@ -158,13 +158,6 @@ final customerPictureProvider = FutureProvider.autoDispose.family<Uint8List, (in
   return input != null ? api.customerPhoto(job, input) : api.customerSketchPage(job, page ?? 1);
 });
 
-/// What the job has taken from the shelf (migration 0033), every minute; refreshed after every action on the job.
-final jobStockProvider = StreamProvider.autoDispose.family<JobStock, int>((ref, id) => pollStream(
-      ref,
-      () => ref.read(techApiProvider).stock(id),
-      next: (_) => const Duration(minutes: 1),
-    ));
-
 /// The job package this client downloaded and verified, kept while moving between a job's pages.
 final verifiedPackageProvider = StateProvider.family<VerifiedPackage?, int>((ref, id) => null);
 

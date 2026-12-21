@@ -57,7 +57,6 @@ def test_rescheduling_moves_the_paper_back_and_the_new_job_takes_its_own(client,
     new = r.json()["id"]
     assert new != jid and _shelf(wcat) == 100 and _stock(client, tech, jid)["paper_held"] == 0
     assert client.get(f"{T}/jobs/{new}/package", headers=tech[0]).status_code == 200
-    assert _err(_post(client, tech, new, "prepare")) == "STOCK_NOT_ISSUED"          # the new job starts from nothing
     issue_paper(client, tech[0], new)
     assert _shelf(wcat) == 99 and _post(client, tech, new, "prepare").status_code == 200
 

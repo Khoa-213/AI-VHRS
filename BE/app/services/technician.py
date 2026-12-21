@@ -246,12 +246,30 @@ class TechnicianJobService:
                 "sheet_mismatch": self._sheet_mismatch(job, paper),
                 "saved_position": saved,
                 "copies_written": len(self._written_runs(job.id)),
+                "position_proven": self._position_proven(job.id, cal),
                 "open_run": self._open_run_info(job.id),
                 "paper_name": paper.name if paper else None, "pen_name": pen.name if pen else None,
                 "ink_name": ink.name if ink else None, "approach_note": sketch.approach_note if sketch else None,
                 "calibration": cal, "incidents": self.incidents.for_job(job.id),
                 "can_start": bool(job.status == JobStatus.PREPARING and job.downloaded_at and cal
                                   and job.simulation_passed is True)}
+
+    def _position_proven(self, job_id: int, cal: Calibration | None) -> bool:
+        """owner 2026-12-21: the job's current calibration was taken from a saved paper position on which a REAL run (not a
+        rehearsal) already wrote a whole copy after being calibrated from it. The DesktopApp then offers to skip the pen-up
+        dry run by default; the operator still confirms it when turning REAL on."""
+        if cal is None:
+            return False
+        pos_id = self.session.scalar(select(JobEvent.payload["paper_position_id"].astext).where(
+            JobEvent.job_id == job_id, JobEvent.event_type == JobEventType.CALIBRATED,
+            JobEvent.payload["calibration_id"].astext == str(cal.id)).order_by(JobEvent.id.desc()).limit(1))
+        if not pos_id:
+            return False
+        ev = JobEvent
+        return bool(self.session.scalar(select(func.count()).select_from(ev).join(RobotRun, RobotRun.job_id == ev.job_id).where(
+            ev.event_type == JobEventType.CALIBRATED, ev.payload["paper_position_id"].astext == pos_id,
+            RobotRun.mode == "REAL", RobotRun.dry_run.is_(False), RobotRun.result == "DONE",
+            RobotRun.started_at > ev.occurred_at)))
 
     def reference(self, job_id: int) -> dict[str, Any]:
         """What the technician keeps beside the steps: the approved sketch, the materials with what this job uses up
@@ -437,11 +455,8 @@ class TechnicianJobService:
         if busy is not None:
             raise AppError(409, "ROBOT_HAS_ACTIVE_JOB", f"Robot đang làm job #{busy}. Hoàn tất hoặc báo sự cố job đó trước khi "
                            "chuẩn bị job này.", {"job_id": busy})
-        st = self.stock_status(job.id, job=job, order=order)
-        if not st["issued"]:
-            paper = next(ln for ln in st["lines"] if ln["item_kind"] == "PAPER")
-            raise AppError(409, "STOCK_NOT_ISSUED", f"Hãy xuất kho giấy cho job trước khi chuẩn bị: cần {paper['need']} tờ, "
-                           f"đã lấy {paper['issued']}.", {"need": paper["need"], "issued": paper["issued"]})
+        # owner 2026-12-21: materials are managed by people, outside the app: Prepare no longer waits for a stock issue
+        # (0033 Q3 dropped). The DesktopApp has no Prepare step any more; it calls this right after the package is verified.
         self._move(job, order, JobStatus.PREPARING, "Technical Staff bắt đầu chuẩn bị")
         audit.record(self.session, actor_id=self.tech.id, action="JOB_PREPARE", entity_type="production_job",
                      entity_id=job.id, new={"order_id": order.id}, ip=self.ip)
@@ -672,9 +687,9 @@ class TechnicianJobService:
         run does (`written_runs`). Before, "start" then "finish" was enough. A Manager may record it without that evidence
         (`override_by`, with a reason): for a station whose agent could not report.
 
-        Stock (0033): the paper the job took and did not use goes back to the stock (RETURN); more than it took is
-        recorded as an extra ISSUE that never blocks the finish (stock floors at 0, the shortfall is kept). A job prepared
-        before migration 0033 took nothing: its sheets are deducted here as before. Pens are not used up per job (Q1)."""
+        Stock: people manage materials outside the app (owner 2026-12-21), so a job that took nothing deducts nothing. A job
+        that still took paper through the old issue (0033) gives back what it did not use (RETURN); more than it took is
+        recorded as an extra ISSUE that never blocks the finish (stock floors at 0, the shortfall is kept)."""
         job = self._job(job_id, lock=True)
         order = self._order(job)
         self._require_open(job, order)
@@ -717,22 +732,22 @@ class TechnicianJobService:
             ledger = Ledger(self.session, self.tech.id)
             moves = ledger.job_moves(job.id)
             taken = ledger.job_net(job.id)["PAPER"].get(order.paper_type_id, 0)
+            # owner 2026-12-21: people manage the stock themselves, so a job that took nothing from the shelf deducts nothing
+            # here either (before: its sheets were deducted at the finish). Only a job that still took paper through the old
+            # issue gives back what it did not use, so that paper is not left counted as out.
             legacy = not any(m.kind == "ISSUE" for m in moves)
             used = written + waste
             back = 0 if legacy else taken - used
             last = None
-            if legacy:
-                last = ledger.move("ISSUE", "PAPER", order.paper_type_id, -written, job_id=job.id, floor=True,
-                                   reason="Trừ khi viết xong (job chuẩn bị trước khi có xuất kho)")
-            elif back > 0:
+            if not legacy and back > 0:
                 last = ledger.move("RETURN", "PAPER", order.paper_type_id, back, job_id=job.id,
                                    reason=f"Trả giấy thừa khi viết xong (hỏng {waste})")
-            elif back < 0:
+            elif not legacy and back < 0:
                 last = ledger.move("ISSUE", "PAPER", order.paper_type_id, back, job_id=job.id, floor=True,
                                    reason=f"Dùng thêm khi viết (hỏng {waste})")
             row = self.catalog.paper(order.paper_type_id)
             stock["paper"] = {"id": order.paper_type_id, "used": written, "waste": waste, "taken": taken,
-                              "returned": max(back, 0), "extra": max(-back, 0) if not legacy else written,
+                              "returned": max(back, 0), "extra": max(-back, 0) if not legacy else 0,
                               "left": last.stock_after if last else row.stock_qty,
                               "shortfall": last.shortfall if last else 0, "legacy": legacy}
         job.finished_at, job.progress_pct = _now(), 100
