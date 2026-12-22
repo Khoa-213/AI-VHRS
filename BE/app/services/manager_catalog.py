@@ -363,13 +363,19 @@ class ManagerCatalogService:
         of part of the sheet (or of a stack seen from the side) would put the printed lines in the wrong place.
 
         With `read` (the default) the picture is also read for the paper's colour and printed ruling, so that a new paper
-        needs nothing but this upload to appear in the sketch with the text on its lines (`_specs_from_face`)."""
+        needs nothing but this upload to appear in the sketch with the text on its lines (`_specs_from_face`). Before that
+        (owner 2026-12-21) its printed lines are made straight and level (`sheet_reading.flatten`): a photographed sheet is
+        never flat, and both the reading and the sketch drawn on the picture need straight lines. What is stored is the
+        straightened picture."""
         from app.services import paper_look
         from app.services.stroke_ai.trajectory import sheet_mm
         row = self._locked(PaperType, paper_id, "Không tìm thấy loại giấy.")
         if media is None:
             raise AppError(503, "STORAGE_NOT_CONFIGURED", "Chưa cấu hình dịch vụ lưu trữ file.")
         stored, width, height = catalog_media.normalise(data, max_side=paper_look.FACE_MAX_SIDE)
+        straightened = self._flatten_face(stored) if read else None
+        if straightened is not None:
+            stored, moved = straightened
         sheet_w, sheet_h = sheet_mm(row.sheet)
         off = abs(width / height - sheet_w / sheet_h) / (sheet_w / sheet_h)
         if off > FACE_ASPECT_TOLERANCE:
@@ -385,10 +391,28 @@ class ManagerCatalogService:
         self.session.flush()
         self.session.refresh(row)
         self._audit("CATALOG_FACE_SET", "paper_type", row.id, {"face_path": old},
-                    {"face_path": path, "width": width, "height": height, "bytes": len(stored), "specs_read": filled})
+                    {"face_path": path, "width": width, "height": height, "bytes": len(stored), "specs_read": filled,
+                     "straightened_px": moved if straightened is not None else 0})
         if old and old != path:
             self._after_commit(lambda: media.delete(old))
         return row
+
+    @staticmethod
+    def _flatten_face(stored: bytes) -> tuple[bytes, float] | None:
+        """The stored picture with its printed lines straightened, and how far the most bent one moved (px); None when
+        there is nothing to straighten (no evenly spaced lines, or they are straight already)."""
+        import cv2
+        import numpy as np
+
+        from app.services.stroke_ai import sheet_reading
+        img = cv2.imdecode(np.frombuffer(stored, np.uint8), cv2.IMREAD_UNCHANGED)
+        if img is None:
+            return None
+        flat, moved = sheet_reading.flatten(img)
+        if not moved:
+            return None
+        ok, out = cv2.imencode(".webp", flat, [cv2.IMWRITE_WEBP_QUALITY, catalog_media.WEBP_QUALITY])
+        return (out.tobytes(), moved) if ok else None
 
     def remove_face(self, paper_id: int, media: Any) -> Any:
         """Take the sheet picture off a paper: its sketches are drawn on the paper's colour again."""
