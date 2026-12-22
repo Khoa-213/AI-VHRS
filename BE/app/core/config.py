@@ -213,6 +213,16 @@ class Settings(BaseSettings):
     # are system settings (htr_enabled, htr_daily_pages). Owner 2026-11-19: Gemini first, Claude when Gemini fails.
     htr_provider_order: str = "gemini"         # was "gemini,anthropic" until 2026-12-09 (owner: Gemini only)
     htr_timeout_seconds: float = 90.0
+    # 2026-12-19: Gemini's IMAGE model that returns a clean picture of the handwriting of an OT-1 photo (services/ai/
+    # ink_image.py; a map for the recovery, never the strokes themselves). Empty = off. The model's name and its price
+    # per picture are on the Gemini API pricing page; the price is used for the AI budget unless LLM_PRICES has the model.
+    gemini_image_model: str | None = None
+    gemini_image_price_usd: float = 0.07
+    # the size asked of the image model ("1K", "2K", "4K"; empty = the model's own, about 1K). A larger picture has wider
+    # lines, which the recovery follows more truly (owner 2026-12-19). Sent as generationConfig.imageConfig.imageSize; when
+    # the model refuses the request with it (400), the picture is asked for once more without it.
+    gemini_image_size: str | None = "2K"
+    gemini_image_timeout_seconds: float = 120.0
 
     @field_validator("gemini_thinking_level_chat", "gemini_thinking_level_htr", mode="before")
     @classmethod
