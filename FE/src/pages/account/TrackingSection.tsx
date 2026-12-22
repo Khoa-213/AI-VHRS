@@ -10,6 +10,7 @@ import { openChat } from '../../store/chatDock'
 import { fmt } from '../../utils/format'
 import { WORKSHOP_TZ } from '../../utils/pickupSlots'
 import './tracking.css'
+import { useReasonText } from '../../hooks/useReasonText'
 
 /** Orders that have not reached the customer yet: the next move is theirs or the workshop's. */
 export const TRACKED: OrderStatus[] = [...statusesOf('action'), ...statusesOf('workshop')]
@@ -211,6 +212,7 @@ function Detail({ order: o }: { order: Order }) {
 
 function Event({ event: e, first, when }: { event: TrackingEvent; first: boolean; when: string }) {
   const t = useT()
+  const reasonText = useReasonText()
   const ship = e.kind === 'SHIPMENT'
   const bad = ship && TROUBLE.includes(e.status)
   return (
@@ -220,7 +222,7 @@ function Event({ event: e, first, when }: { event: TrackingEvent; first: boolean
       <span className="tk-ev-body">
         <span className="tk-ev-title">{t(ship ? `sp.status.${e.status}` : `os.${e.status}`)}</span>
         {ship && e.waybillCode && <span className="tk-muted">{t('tk.ev.waybill', { code: e.waybillCode })}</span>}
-        {e.reason && <span className="tk-muted">{e.reason}</span>}
+        {e.reason && <span className="tk-muted">{reasonText(e.reason)}</span>}
         {ship && e.carrier && <span className="tk-tag">{e.carrier}</span>}
       </span>
     </li>

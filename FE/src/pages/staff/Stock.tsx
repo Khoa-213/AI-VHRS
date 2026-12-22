@@ -9,6 +9,7 @@ import {
 import { orderErrorKey } from '../../services/orders'
 import './materials.css'
 import { ErrorLine, intOnly, useRun } from './catalogKit'
+import { useReasonText } from '../../hooks/useReasonText'
 
 /*
  * Stock in and out (migration 0033). The Manager receives goods on one receipt with several lines and sets a minimum
@@ -355,6 +356,7 @@ function ReceiptForm({ clientRef, first, items, onCancel, onSaved }: {
 const PAGE = 50
 
 function Ledger() {
+  const reasonText = useReasonText()
   const t = useT()
   const locale = useLocale()
   const [kind, setKind] = useState<MoveKind | undefined>()
@@ -402,7 +404,7 @@ function Ledger() {
                 <td className="num">{m.after}{m.shortfall > 0 && <span className="mt-flag" title={t('mg.sk.shortfall', { n: m.shortfall })}> −{m.shortfall}</span>}</td>
                 <td>{m.receiptCode ?? (m.jobId ? `Job #${m.jobId}` : '–')}</td>
                 <td>{m.actor ?? '–'}</td>
-                <td>{m.reason ?? '–'}</td>
+                <td>{m.reason ? reasonText(m.reason) : '–'}</td>
               </tr>
             ))}
             {list.data && !list.data.items.length && <tr><td colSpan={8} className="sd-sub">{t('mg.sk.noMoves')}</td></tr>}

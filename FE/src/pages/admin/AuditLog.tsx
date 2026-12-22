@@ -10,6 +10,7 @@ import { useLocale, useT } from '../../i18n'
 import { listAudit, type AuditEntry } from '../../services/admin'
 import { errText, orderErrorKey } from '../../services/orders'
 import { AUDIT_KINDS, auditKind, auditLabel } from '../../utils/audit'
+import { useReasonText } from '../../hooks/useReasonText'
 
 const PAGE_SIZE = 20
 
@@ -90,6 +91,7 @@ export default function AuditLog() {
 }
 
 function Event({ e, locale, open, onToggle }: { e: AuditEntry; locale: string; open: boolean; onToggle: () => void }) {
+  const reasonText = useReasonText()
   const t = useT()
   const has = e.oldValue || e.newValue || e.reason
   return (
@@ -109,7 +111,7 @@ function Event({ e, locale, open, onToggle }: { e: AuditEntry; locale: string; o
       </div>
       {open && (
         <>
-          {e.reason && <p className="adm-reason"><b>{t('ad.au.reason')}:</b> {e.reason}</p>}
+          {e.reason && <p className="adm-reason"><b>{t('ad.au.reason')}:</b> {reasonText(e.reason)}</p>}
           <div className="adm-diff">
             {e.oldValue && <div><h4>{t('ad.au.before')}</h4><pre className="adm-json">{JSON.stringify(e.oldValue, null, 2)}</pre></div>}
             {e.newValue && <div><h4>{t('ad.au.after')}</h4><pre className="adm-json">{JSON.stringify(e.newValue, null, 2)}</pre></div>}
