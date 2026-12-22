@@ -321,3 +321,10 @@
 .adm-temp p{margin:0}
 .adm-temp-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .adm-temp-pass{padding:10px 16px;border:1px dashed var(--fx-08);border-radius:10px;background:var(--field,transparent);font-family:"JetBrains Mono",ui-monospace,monospace;font-size:20px;font-weight:700;letter-spacing:.04em;user-select:all}
+
+/* Announcements: the limits of a box under it, and what still stops the Send button (2026-12-21) */
+.adm .adm-rule{display:flex;justify-content:space-between;gap:12px;font-size:12px;font-weight:400;line-height:1.4;color:var(--t5);font-variant-numeric:tabular-nums}
+.adm .adm-rule.is-bad{color:var(--danger)}
+.adm .adm-need{font-size:13px;line-height:1.5;color:var(--t4)}
+.adm .adm-need b{display:block;color:var(--t1);font-weight:600}
+.adm .adm-need ul{margin:4px 0 0;padding-left:18px}

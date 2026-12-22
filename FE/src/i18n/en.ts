@@ -184,7 +184,6 @@ export const en = {
   "td.api.group.ready": "Scheduled and preparing",
   "td.api.group.attention": "Needs attention",
   "td.api.group.history": "History",
-  "ft.samplePhone": "Sample number",
   "ft.campusAddress": "FPT University, Ho Chi Minh City campus: Lot E2a-7, D1 Street, Saigon Hi-Tech Park, Tang Nhon Phu Ward, Ho Chi Minh City, Vietnam.",
   "ft.phone": "Phone",
   "ft.pending": "To be updated",
@@ -4759,6 +4758,15 @@ export const en = {
   "tk.pickup.code": "Give the order code {code} to the staff.",
   "tk.inOrder": "In the order",
   "tk.total": "Total",
+  "co.clear": "Clear choices",
+  "an.rule": "{min} to {max} characters",
+  "an.used": "{n} / {max}",
+  "an.need": "Not ready to send yet:",
+  "an.need.title": "The subject needs at least {min} characters.",
+  "an.need.body": "The message needs at least {min} characters.",
+  "an.need.roles": "Choose at least one group to send to.",
+  "an.need.nobody": "The chosen groups have no active account.",
+  "an.need.password": "Type your password to confirm.",
 } as const
 
 export type Key = keyof typeof en
