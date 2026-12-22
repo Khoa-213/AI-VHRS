@@ -1382,6 +1382,7 @@ export const ja: Record<Key, string> = {
   "co.restore.stale": "このプレビューの後に写真が変更されました。もう一度復元して新しい結果を確認してください。",
   "co.restore.notes": "復元時のメモ",
   "co.restore.aiMissing": "AIが写真から読み取った文字の一部が、この復元にありません。写真と見比べてください。用紙に合わせて切り抜くか、より鮮明な写真を撮り直すと改善することが多いです。",
+  "co.restore.tooMany": "この復元には、文字ではない線が多く含まれています。明るさが均一な場所で撮り直すか、文字の部分に合わせて切り抜いてから、もう一度復元してください。",
   "co.how.photo": "写真 {n}",
   "co.how.by.SYSTEM": "システムによる復元",
   "co.how.by.SYSTEM_AI": "システム + AI による復元",

@@ -1398,6 +1398,7 @@ export const en = {
   "co.restore.stale": "The photos changed after this preview. Restore again to see the new result.",
   "co.restore.notes": "Notes from the restoration",
   "co.restore.aiMissing": "The AI read words on your photo that are not in this restoration. Compare it with the photo; cropping the photo to the sheet or taking a sharper one usually helps.",
+  "co.restore.tooMany": "This restoration has marks that are not part of the writing. Take the photo again in even light, or crop it close to the writing, then restore it again.",
   "co.how.photo": "Photo {n}",
   "co.how.by.SYSTEM": "Restored by the system",
   "co.how.by.SYSTEM_AI": "Restored by the system + AI",

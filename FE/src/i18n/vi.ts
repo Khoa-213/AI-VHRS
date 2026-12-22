@@ -1383,6 +1383,7 @@ export const vi: Record<Key, string> = {
   "co.restore.stale": "Ảnh đã đổi sau bản xem trước này. Bấm Phục hồi lại để xem kết quả mới.",
   "co.restore.notes": "Ghi chú khi phục hồi",
   "co.restore.aiMissing": "AI đọc được trên ảnh những chữ mà bản phục hồi này chưa có. Hãy so lại với ảnh; cắt ảnh sát tờ giấy hoặc chụp lại rõ hơn thường sẽ khắc phục được.",
+  "co.restore.tooMany": "Bản phục hồi này có nhiều vệt không phải là chữ. Hãy chụp lại ở nơi ánh sáng đều hoặc cắt ảnh sát phần chữ, rồi phục hồi lại.",
   "co.how.photo": "Ảnh {n}",
   "co.how.by.SYSTEM": "Phục hồi do hệ thống",
   "co.how.by.SYSTEM_AI": "Phục hồi do hệ thống + AI",
