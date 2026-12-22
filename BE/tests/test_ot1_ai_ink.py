@@ -556,3 +556,38 @@ def test_a_pinhole_ring_goes_and_a_written_loop_stays():
     t = np.linspace(0, 2 * np.pi, 25)
     dot = np.c_[4 * np.sin(t), 4 * np.cos(t)]
     assert v1._unknot([dot], 10.0)[1] == 0                                         # a dot is its own ring
+
+
+def test_a_thick_line_is_cut_at_its_half_dark_edge():
+    """Order 20817, 2026-12-22: crumbs in the soft edge of a line grew twigs in its centre line."""
+    line = np.full((200, 160), 255, np.uint8)
+    cv2.line(line, (60, 30), (60, 150), 0, 16, cv2.LINE_AA)
+    big = cv2.GaussianBlur(line, (0, 0), 3)
+    mask = ((big < 245) * 255).astype(np.uint8)
+    ragged = mask.copy()
+    ragged[150:156, 57:63] = 0                                                      # a nick in the foot
+    ragged[90:94, 70:73] = 255                                                      # a lump on the side
+    out = R2._half(big, ragged, mask | ragged, 18.0)
+    rows = [np.nonzero(out[y])[0] for y in range(40, 145)]
+    assert max(np.ptp(r) for r in rows) - min(np.ptp(r) for r in rows) <= 1         # the same width all the way down
+    assert cv2.connectedComponents(255 - out, connectivity=4)[0] == 2               # no pinhole: the ink and one ground
+    assert out[155, 60]                                                             # the nick is filled
+
+    faint = line.copy()
+    cv2.line(faint, (60, 60), (130, 60), 215, 3)                                    # a faint hairline off the dark stem
+    hair = ((faint < 245) * 255).astype(np.uint8)
+    assert R2._half(faint, hair, hair, 18.0)[60, 120]                               # it is no soft edge: it stays
+
+
+def test_the_curl_at_the_top_of_a_stem_is_the_letters():
+    """The horn of "ơ" and "ư" turns at the top of its stroke; only the foot of a stem is straightened."""
+    from app.services.stroke_ai import recovery as v1
+    ink = np.zeros((200, 200), np.uint8)
+    cv2.line(ink, (100, 60), (100, 160), 255, 12)
+    cv2.circle(ink, (95, 60), 10, 255, -1)
+    down = np.r_[np.c_[np.full(95, 100.0), np.arange(155.0, 60, -1)], np.c_[100 - np.arange(1.0, 9), np.full(8, 60.0)]]
+    sk = np.zeros_like(ink)
+    q = down.astype(int)
+    sk[q[:, 1], q[:, 0]] = 1
+    assert v1._unhook([down], ink, sk, 12.0)[1] == 0
+    assert v1._unhook([down * (1, -1) + (0, 199)], ink[::-1], sk[::-1], 12.0)[1] == 1
