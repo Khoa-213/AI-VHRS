@@ -128,8 +128,8 @@ try {
   await wait(`document.readyState === 'complete'`, 'first load')
   await evaluate(`localStorage.setItem('aivhrs-lang', 'vi')`)
   await command('Page.reload')
-  await wait(`[...document.querySelectorAll('.mt-item')].some((b) => b.textContent.includes('Vintage Letter'))`, 'the paper in the list')
-  await evaluate(`[...document.querySelectorAll('.mt-item')].find((b) => b.textContent.includes('Vintage Letter')).click()`)
+  await wait(`[...document.querySelectorAll('.mt-item')].some((b) => b.textContent.includes('PAP-B6-001'))`, 'the paper in the list')
+  await evaluate(`[...document.querySelectorAll('.mt-item')].find((b) => b.textContent.includes('PAP-B6-001')).click()`)
 
   // ---- the paper's page: the picture with the writing area in use (the wrong 35.1 mm is plain to see)
   await wait(`!!document.querySelector('.mt-shots .smx-face .smx-area')`, 'the sheet picture with its writing area')
@@ -205,8 +205,8 @@ try {
   for (const lang of ['en', 'ja']) {
     await evaluate(`localStorage.setItem('aivhrs-lang', '${lang}')`)
     await command('Page.reload')
-    await wait(`[...document.querySelectorAll('.mt-item')].some((b) => b.textContent.includes('Vintage Letter'))`, `list (${lang})`)
-    await evaluate(`[...document.querySelectorAll('.mt-item')].find((b) => b.textContent.includes('Vintage Letter')).click()`)
+    await wait(`[...document.querySelectorAll('.mt-item')].some((b) => b.textContent.includes('PAP-B6-001'))`, `list (${lang})`)
+    await evaluate(`[...document.querySelectorAll('.mt-item')].find((b) => b.textContent.includes('PAP-B6-001')).click()`)
     await wait(`!!document.querySelector('.mt-actions .vh-btn--primary')`, `page (${lang})`)
     await evaluate(`document.querySelector('.mt-actions .vh-btn--primary').click()`)
     await wait(`!!document.querySelector('.sh-adjust')`, `edit (${lang})`)

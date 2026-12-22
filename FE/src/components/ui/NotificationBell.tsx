@@ -2,7 +2,8 @@ import {
   Bell, BellRinging, CalendarX, ChatCircleText, CheckCircle, CreditCard, FileText, Prohibit, Truck, Info,
 } from '@phosphor-icons/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useLocale, useT } from '../../i18n'
+import { useLang, useLocale, useT } from '../../i18n'
+import { notifText } from '../../utils/serverWords'
 import { navigate } from '../../router/router'
 import { openChat } from '../../store/chatDock'
 import type { AppNotification } from '../../services/notifications'
@@ -53,6 +54,7 @@ function target(n: AppNotification, role?: string): { to?: string; chat?: number
 export default function NotificationBell({ variant }: { variant: 'site' | 'landing' | 'adm' | 'ws' }) {
   const t = useT()
   const locale = useLocale()
+  const lang = useLang()
   const user = useUser()
   const state = useNotifications()
   const [open, setOpen] = useState(false)
@@ -134,8 +136,8 @@ export default function NotificationBell({ variant }: { variant: 'site' | 'landi
                 }}>
                   <span className="nbell-ico">{ICONS[n.type] ?? <Info size={18} aria-hidden />}</span>
                   <span className="nbell-txt">
-                    <b>{batch ? t('staff.queue.newOrders', { n: ids.length }) : n.title}</b>
-                    <span>{batch ? t('staff.queue.openBatch') : n.body}</span>
+                    <b>{batch ? t('staff.queue.newOrders', { n: ids.length }) : notifText(t, lang, locale, n).title}</b>
+                    <span>{batch ? t('staff.queue.openBatch') : notifText(t, lang, locale, n).body}</span>
                     <small>{!batch && n.orderId != null ? `${t('nt.order', { id: n.orderId })} · ` : ''}{when(n.createdAt)}</small>
                   </span>
                   {!n.isRead && <span className="nbell-dot" aria-label={t('nt.unread')} />}
