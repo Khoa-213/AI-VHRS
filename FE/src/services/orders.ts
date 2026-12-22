@@ -1,6 +1,6 @@
 import { API_BASE, ApiError, api } from './api'
 import type { PickupHours } from '../utils/pickupSlots'
-import type { Lang, TFn } from '../i18n'
+import { currentLang, type Lang, type TFn } from '../i18n'
 import { localizeOrderPolicy } from '../utils/privacy'
 
 /**
@@ -1162,26 +1162,45 @@ const ERROR_KEYS: Record<string, string> = {
 }
 
 /**
- * What to show for an error from the API: a translation key when the code has one, otherwise `msg:` plus the
- * backend's own (Vietnamese) message, so a code nobody mapped yet still says something useful. Show it with `errText`.
+ * What to show for an error from the API: a translation key when the code has one in `ERROR_KEYS`, otherwise
+ * `msg:<CODE>:<backend message>`. Show it with `errText`, which picks the words of the language in use.
  */
 export function orderErrorKey(e: unknown): string {
   if (!(e instanceof ApiError)) return 'err.unknown'
   const known = ERROR_KEYS[e.code]
   if (known) return known
   if (e.status >= 500) return 'auth.err.server'
-  return e.message && e.status >= 400 ? `msg:${e.message}` : 'err.unknown'
+  return e.status >= 400 ? `msg:${e.code}:${e.message ?? ''}` : 'err.unknown'
 }
 
-/** Text for a value from `orderErrorKey` (or any key). */
-export const errText = (t: (key: string) => string, key: string): string => (key.startsWith('msg:') ? key.slice(4) : t(key))
+/**
+ * Text for a value from `orderErrorKey` (or any key). For a `msg:` value: in Vietnamese the backend's own sentence (it
+ * is written in Vietnamese and carries the figures); in English and Japanese the code's `err.c.<CODE>` sentence, or the
+ * general one, so a page never mixes in words of a language that was not chosen.
+ */
+export const errText = (t: (key: string) => string, key: string): string => {
+  if (!key.startsWith('msg:')) return t(key)
+  const rest = key.slice(4)
+  const cut = rest.indexOf(':')
+  const code = cut < 0 ? '' : rest.slice(0, cut)
+  const said = cut < 0 ? rest : rest.slice(cut + 1)
+  if (currentLang() === 'vi' && said) return said
+  const own = `err.c.${code}`
+  const worded = code ? t(own) : own
+  return worded !== own ? worded : t('err.unknown')
+}
 
-/** Field problems of a 422 (`details: [{field, message}]`), as plain lines. */
-export function errDetails(e: unknown): string[] {
+/** Field problems of a 422 (`details: [{field}]`), one line per field in the language in use. */
+export function errDetails(e: unknown, t: (key: string, vars?: Record<string, string | number>) => string): string[] {
   if (!(e instanceof ApiError) || !Array.isArray(e.details)) return []
-  return (e.details as { field?: string; message?: string }[])
-    .map((d) => [d.field, d.message].filter(Boolean).join(': '))
+  return (e.details as { field?: string }[])
+    .map((d) => d.field ?? '')
     .filter(Boolean)
+    .map((field) => {
+      const name = field.split('.').pop() ?? field
+      const label = t(`err.f.${name}`)
+      return t('err.fieldBad', { field: label === `err.f.${name}` ? name : label })
+    })
 }
 
 /** Which part of the form a problem from `ORDER_INCOMPLETE` points at (`details[].field`). */
