@@ -63,10 +63,14 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
   /// An uploaded photo whose registration failed: retried without uploading it again.
   ({String key, PhotoKind kind})? _pending;
   final _failNote = TextEditingController();
+  final _copies = TextEditingController();
+  final _bad = TextEditingController();
 
   @override
   void dispose() {
     _failNote.dispose();
+    _copies.dispose();
+    _bad.dispose();
     super.dispose();
   }
 
@@ -265,6 +269,12 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
       ),
     );
 
+    // The photos show a few copies; every copy of the order is looked at (owner 2026-12-22).
+    final quantity = d?.quantity ?? 1;
+    final copiesChecked = int.tryParse(_copies.text.trim());
+    final copiesOk = quantity <= 1 || copiesChecked == quantity;
+    final copiesFailed = int.tryParse(_bad.text.trim());
+    final failedOk = quantity <= 1 || (copiesFailed != null && copiesFailed >= 1 && copiesFailed <= quantity);
     bool hasKind(PhotoKind k) => photos.any((p) => p.kind == k);
     final failing = photos.where((p) => p.qcResult != QcResult.pass).length;
     Widget check(String label, String value, Color color) => Container(
@@ -287,27 +297,51 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
           check(t('td.flow.photo.OVERALL'), hasKind(PhotoKind.overall) ? '✓' : '–', hasKind(PhotoKind.overall) ? AppColors.success : AppColors.warning),
           check(t('td.flow.photo.CLOSE_UP'), hasKind(PhotoKind.closeUp) ? '✓' : '–', hasKind(PhotoKind.closeUp) ? AppColors.success : AppColors.warning),
           check(t('td.api.passed'), '${photos.length - failing}/${photos.length}', failing == 0 && photos.isNotEmpty ? AppColors.success : AppColors.warning),
+          if (quantity > 1) ...[
+            const SizedBox(height: 12),
+            CustomTextField(
+              label: '${t('td.flow.copiesChecked')} (/$quantity)',
+              controller: _copies,
+              keyboardType: TextInputType.number,
+              enabled: editable && !blocked,
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 4),
+            Text(t('td.flow.copiesHelp', {'n': quantity}), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
+          ],
           const SizedBox(height: 16),
           TechButton(
             t('td.flow.submitPhotos'),
             expand: true,
-            onPressed: blocked || _pending != null || !photosReady(photos)
+            onPressed: blocked || _pending != null || !photosReady(photos) || !copiesOk
                 ? null
-                : () => run(() => api.submitPhotos(id), confirm: t('td.flow.confirmSubmitPhotos')),
+                : () => run(() => api.submitPhotos(id, copiesChecked: quantity > 1 ? copiesChecked : null), confirm: t('td.flow.confirmSubmitPhotos')),
           ),
           const SizedBox(height: 20),
           CardHead(t('td.flow.qcFail')),
           Text(t('td.flow.qcFailHelp'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
           const SizedBox(height: 12),
           CustomTextField(label: t('td.flow.reason'), controller: _failNote, maxLines: 2, maxLength: 500, enabled: !blocked, onChanged: (_) => setState(() {})),
+          if (quantity > 1) ...[
+            const SizedBox(height: 8),
+            CustomTextField(
+              label: '${t('td.flow.copiesFailed')} (/$quantity)',
+              controller: _bad,
+              keyboardType: TextInputType.number,
+              enabled: editable && !blocked,
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 4),
+            Text(t('td.flow.copiesFailedHelp'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
+          ],
           const SizedBox(height: 8),
           TechButton(
             t('td.flow.qcFail'),
             small: true,
             style: CustomButtonStyle.outline,
-            onPressed: blocked || _failNote.text.trim().length < 3
+            onPressed: blocked || _failNote.text.trim().length < 3 || !failedOk
                 ? null
-                : () => run(() => api.failQc(id, _failNote.text), confirm: t('td.flow.confirmQcFail')),
+                : () => run(() => api.failQc(id, _failNote.text, copiesFailed: quantity > 1 ? copiesFailed : null), confirm: t('td.flow.confirmQcFail')),
           ),
         ],
       ),

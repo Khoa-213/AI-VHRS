@@ -14,7 +14,7 @@ from app.core.ratelimit import rate_limit
 from app.api.ops_schemas import (FinishIn, IssueIn, JobStockOut, StockSettleIn, CalibrationFromSavedIn, CalibrationIn, CalibrationOut, IncidentIn, IncidentOut, JobEventIn, JobEventOut,
                                  JobCustomerOriginalOut, JobOut, JobPackageOut, JobReferenceOut, SimulationIn, TechJobDetail)
 from app.api.robot_schemas import ChooseRobotIn
-from app.api.photo_schemas import PhotoOut, PhotoQcIn, PhotoRegisterIn, PhotoUploadIn, PhotoUploadOut, QcFailIn
+from app.api.photo_schemas import PhotoOut, PhotoQcIn, PhotoRegisterIn, PhotoSubmitIn, PhotoUploadIn, PhotoUploadOut, QcFailIn
 from app.api.schemas import ErrorOut, Page
 from app.api.v1.orders import optional_storage
 from app.integrations.storage import ObjectStorage
@@ -262,14 +262,14 @@ def photo_remove(job_id: int, photo_id: int, svc: PhotoSvc) -> Response:
 
 
 @router.post("/jobs/{job_id}/photos/submit", response_model=JobOut,
-             summary="UC-38/39 Nộp ảnh: cần ≥ 2 ảnh (toàn cảnh + cận cảnh), mọi ảnh QC đạt (BR-21). Job → PHOTO_UPLOADED, đơn → AWAITING_ACCEPTANCE",
-             responses={**CONFLICT, 409: {"model": ErrorOut, "description": "PHOTO_REQUIREMENTS_NOT_MET / JOB_STATE_CONFLICT / STATE_CONFLICT"}})
-def photo_submit(job_id: int, svc: PhotoSvc) -> JobOut:
-    return _jobs_out(svc, [svc.submit(job_id)])[0]
+             summary="UC-38/39 Nộp ảnh: cần ≥ 2 ảnh (toàn cảnh + cận cảnh), mọi ảnh QC đạt (BR-21); đơn từ 2 bản cần `copies_checked` = số bản. Job → PHOTO_UPLOADED, đơn → AWAITING_ACCEPTANCE",
+             responses={**CONFLICT, 409: {"model": ErrorOut, "description": "PHOTO_REQUIREMENTS_NOT_MET / COPIES_NOT_CHECKED / JOB_STATE_CONFLICT / STATE_CONFLICT"}})
+def photo_submit(job_id: int, svc: PhotoSvc, body: PhotoSubmitIn | None = None) -> JobOut:
+    return _jobs_out(svc, [svc.submit(job_id, body.copies_checked if body else None)])[0]
 
 
 @router.post("/jobs/{job_id}/qc-fail", response_model=JobOut,
              summary="UC-38 Sản phẩm không đạt QC: job → REWRITE_REQUIRED, đơn về hàng đợi xếp lịch (không tính lượt viết lại miễn phí của khách)",
              responses=PHOTO_ERRORS)
 def qc_fail(job_id: int, body: QcFailIn, svc: PhotoSvc) -> JobOut:
-    return _jobs_out(svc, [svc.qc_fail(job_id, body.note)])[0]
+    return _jobs_out(svc, [svc.qc_fail(job_id, body.note, body.copies_failed)])[0]

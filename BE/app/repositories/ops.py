@@ -188,6 +188,11 @@ class JobRepository:
                 .order_by(ProductionJob.id.desc()).limit(1))
         return self.s.scalar(stmt.with_for_update() if lock else stmt)
 
+    def latest_not_cancelled(self, order_id: int) -> ProductionJob | None:
+        return self.s.scalar(select(ProductionJob).where(
+            ProductionJob.order_id == order_id, ProductionJob.status != JobStatus.CANCELLED)
+            .order_by(ProductionJob.id.desc()).limit(1))
+
     def previous_outcomes(self, order_id: int) -> set[JobStatus]:
         return set(self.s.scalars(select(ProductionJob.status).where(ProductionJob.order_id == order_id)))
 

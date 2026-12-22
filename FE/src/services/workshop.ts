@@ -474,6 +474,8 @@ export interface QueueRow {
   customerName: string
   type: string
   quantity: number
+  /** Copies the next job writes: fewer than `quantity` when only the ones that failed QC are written again. */
+  copies: number
   eta: string | null
   production: string
   confirmedAt: string | null
@@ -483,14 +485,14 @@ export interface QueueRow {
 export async function scheduleQueue(page = 1): Promise<Page<QueueRow>> {
   const r = await api<{
     items: {
-      order_id: number; code: string; customer_name: string; order_type: string; quantity: number; eta: string | null
+      order_id: number; code: string; customer_name: string; order_type: string; quantity: number; copies?: number; eta: string | null
       production_status: string; confirmed_at: string | null; duration_min: number | null
     }[]
     total: number; page: number; page_size: number
   }>(`/manager/schedule/queue?page=${page}&page_size=50`)
   return {
     items: r.items.map((x) => ({
-      orderId: x.order_id, code: x.code, customerName: x.customer_name, type: x.order_type, quantity: x.quantity, eta: x.eta,
+      orderId: x.order_id, code: x.code, customerName: x.customer_name, type: x.order_type, quantity: x.quantity, copies: x.copies ?? x.quantity, eta: x.eta,
       production: x.production_status, confirmedAt: x.confirmed_at, durationMin: x.duration_min,
     })),
     total: r.total, page: r.page, pageSize: r.page_size,

@@ -165,7 +165,7 @@ class StockService:
         # used to count one sheet per copy, so a document of several pages warned too late. The sheets per copy are the pages
         # of the job's sketch (one customer picture per page); a sketch from before those pictures counts as one page.
         rows = self.s.execute(
-            select(Order.paper_type_id, Order.quantity * func.greatest(func.coalesce(func.cardinality(Sketch.image_urls), 0), 1),
+            select(Order.paper_type_id, func.coalesce(ProductionJob.copies, Order.quantity) * func.greatest(func.coalesce(func.cardinality(Sketch.image_urls), 0), 1),
                    ProductionJob.id)
             .join(ProductionJob, ProductionJob.order_id == Order.id)
             .join(Sketch, Sketch.id == ProductionJob.sketch_id)

@@ -508,6 +508,7 @@ class ProductionQueueRow(BaseModel):
     customer_name: str
     order_type: str
     quantity: int
+    copies: int = Field(description="0046: copies the next job writes: `quantity`, or only the ones that failed QC.")
     eta: date | None
     production_status: str
     confirmed_at: datetime | None
@@ -546,6 +547,7 @@ class SuggestionOut(BaseModel):
     duration_min: int
     writing_sec_per_copy: int
     quantity: int
+    copies: int = Field(description="0046: copies this job would write (see the queue).")
     eta: date | None
     stock_warnings: list[str]
     suggestions: list[Suggestion]
@@ -1017,7 +1019,8 @@ class OpenRunInfo(BaseModel):
 
 class ManagerJobDetail(JobOut):
     """`GET /manager/jobs/{id}`: the job, plus what the Manager needs to decide on "written" (A02 / A06)."""
-    quantity: int = Field(default=1, description="Copies the order asks for.")
+    quantity: int = Field(default=1, description="Copies this job writes (0046: a rewrite may write only the bad ones).")
+    order_quantity: int = Field(default=1, description="Copies the order asks for.")
     copies_written: int = Field(default=0, description="Robot runs of this job that ended DONE (one per copy).")
     open_run: OpenRunInfo | None = Field(default=None, description="The run still open on the server; `orphan` = nobody is "
                                          "executing it, so `POST /manager/runs/{run_id}/close-orphan` may close it.")
@@ -1028,7 +1031,8 @@ class ManagerJobDetail(JobOut):
 
 class TechJobDetail(JobOut):
     order_type: str = ""
-    quantity: int = 1
+    quantity: int = Field(default=1, description="Copies THIS job writes (0046: a rewrite may write only the bad ones).")
+    order_quantity: int = Field(default=1, description="Copies the whole order asks for.")
     eta: date | None = None
     paper_name: str | None = None
     paper_type_id: int | None = None
