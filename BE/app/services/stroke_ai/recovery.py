@@ -647,7 +647,7 @@ def _unknot(raw: list[np.ndarray], width: float) -> tuple[list[np.ndarray], int]
     return out, n
 
 
-HOOK_TURN = 40.0          # `_unhook`: the end turns off at least this sharply (degrees, read over 0.7 pen widths each way)
+HOOK_TURN = 20.0          # `_unhook`: the end turns off at least this sharply (degrees, read over 0.7 pen widths each way)
 HOOK_BACK = 1.8           # ... within this many pen widths of the end,
 HOOK_STEM = 35.0          # ... of an upright stroke (degrees off upright): the tail of an "s" or a tilde turns there in earnest
 HOOK_OFF = 0.75           # and the ink it went to lies at most this many pen widths beside the straight end
@@ -691,6 +691,8 @@ def _unhook(raw: list[np.ndarray], ink: np.ndarray, sk: np.ndarray, width: float
             d /= norm
             if abs(float(d[1])) < math.cos(math.radians(HOOK_STEM)):
                 continue                                        # not a stem
+            if float(d[1]) <= 0:
+                continue                                        # its top: the curl there is the letter's (the horn of "ơ", "ư")
             rest = t[k:] - t[k]
             if float(np.abs(rest[:, 0] * d[1] - rest[:, 1] * d[0]).max()) > HOOK_OFF * width:
                 continue                                        # it really goes somewhere
