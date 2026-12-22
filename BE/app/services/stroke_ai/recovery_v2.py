@@ -488,6 +488,10 @@ FOLLOW_REJOIN_TIP = 0.0   # ... and up to this many along a line that ends in a 
                           # letters (the count on UJI is the same from 3.5 to 9; cursive stems need the longer one)
 NO_BACK = 120.0           # a join that turns the pen more than this many degrees (back over the line just drawn) is not made
                           # (`v1._rejoin(max_turn=...)`, owner 2026-12-21: the robot writes such turns badly; 0 = as before)
+FOLLOW_UNHOOK = True      # a followed map: the foot of a stem goes straight down instead of into the blot the resting pen left
+                          # (owner 2026-12-22: "m and n end in a hook turned inwards"; `v1._unhook`), and pinhole rings go
+FOLLOW_LOOK = 1.3         # ... and where lines meet, which one goes on is read over this many line widths. It was, while paths
+                          # were joined; without joining it had fallen back to ten pixels of a line sixteen wide
 TIPS = 1.5                # an end is drawn on to the tip of its line, at most this many line widths (`v1._to_tips`)
 # owner 2026-12-21: off as for a followed map (was 3.5)
 OWN_REJOIN = 0.0          # the recovery's own ink (no AI picture): the pen goes back over a line this many widths rather than lift
@@ -913,7 +917,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
             ruling.removed = ruling.removed | stubs
         removed["RULING"] = ruling.removed
     if hint is not None:                                    # the AI points, the photo is the witness (`ink_hint.py`)
-        ink, dropped, map_added, hint_info = hint_mod.apply(ink, flat, hint, ruling_mod._pen_px(ink))
+        ink, dropped, map_added, hint_info = hint_mod.apply(ink, flat, hint, ruling_mod._pen_px(ink), gray)
         map_grey = hint_info.pop("grey", None)
         if dropped is not None:
             removed["AI_MAP"] = dropped
@@ -960,7 +964,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
             traced,
             *((max(5, int(round(FOLLOW_SMOOTH * float(hint_info.get("line_px") or 6))) | 1), FOLLOW_EPS)
               if map_grey is not None and "line_px" in hint_info else (SMOOTH_WINDOW, SIMPLIFY_EPS)),
-            **({"rejoin": FOLLOW_REJOIN, "rejoin_tip": FOLLOW_REJOIN_TIP, "tips": TIPS, "note": hint_info, "spur": FOLLOW_SPUR, "corners": FOLLOW_CORNERS, "covered": FOLLOW_COVERED, "no_back": NO_BACK}
+            **({"rejoin": FOLLOW_REJOIN, "rejoin_tip": FOLLOW_REJOIN_TIP, "tips": TIPS, "note": hint_info, "spur": FOLLOW_SPUR, "corners": FOLLOW_CORNERS, "covered": FOLLOW_COVERED, "no_back": NO_BACK, "unhook": FOLLOW_UNHOOK, "look": FOLLOW_LOOK}
                if map_grey is not None else {"rejoin": OWN_REJOIN, "rejoin_tip": OWN_REJOIN, "tips": TIPS, "spur": OWN_SPUR, "no_back": NO_BACK,
                      "corners": OWN_CORNERS if opts.feet else 0.0}))
         if map_grey is not None:

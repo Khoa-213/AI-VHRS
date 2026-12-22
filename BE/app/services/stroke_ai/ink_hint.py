@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 
 from app.services import image_guard
+from app.services.stroke_ai.recovery import zhang_suen
 
 MIN_INK_SHARE = 0.0005    # a map with less ink than this share of the picture is empty,
 MAX_INK_SHARE = 0.30      # with more it is not black writing on white (the model returned the photo, or a dark picture)
@@ -31,6 +32,15 @@ MATCH_MIN = 0.6           # used only when at least this share of the recovery's
 LEFT_THIN = 1.5           # ... and what the map leaves out is not writing: pieces thinner than this many times its lines
 LEFT_OUT_MAX = 0.25       # and larger than a speck are at most this share of the ink the map has (`_writing_left_out`)
 MAP_ON_INK = 0.8          # ... or at least this share of the map's own lines lies on ink the recovery found
+SHOWN_MIN = 0.7           # ... or, whatever ink was found, the photo itself shows a line along at least this share of the
+                          # map's lines (`_shown`). Measured on 19 real photos: their own map 0.84 to 1.00; the map two
+                          # line widths off, mirrored, or of another photo at most 0.40
+SHOWN_REACH = 6.0         # "beside the line", for that: the surroundings, this many line widths across
+SHOWN_BEATS = 80          # a pixel of the map's line counts when it stands out more than this percentage of those beside it
+NOISY_INK = 0.3           # ... asked only when less than this share of the ink found lies on the map: that ink is then mostly
+                          # not writing. Above it a map that lies on the photo but misses a line of writing stays refused
+LEFT_CLEAR = 0.3          # there, ink the map leaves out is writing only when it stands out at least this much of what the
+                          # map's own lines do (the grain of the paper, a crease: less)
 LINE_WEAK = 232             # the AI's picture: lighter than this is its white ground
 LINE_GHOST = 250            # an almost white line of the picture (`drawn`), kept only as the going-on of a line:
 GHOST_SIDE = 0.8            # darker than the picture this many line widths away on both sides (the light rim every
@@ -227,11 +237,43 @@ def _follow(ink: np.ndarray, hint: np.ndarray, near: np.ndarray, seen: np.ndarra
         "not_in_photo": unseen, "photo_only": int(skipped.sum()), "dropped_px": int((dropped > 0).sum()), "dropped_pieces": int(drop.sum())}
 
 
-def _writing_left_out(ink: np.ndarray, near: np.ndarray, pen: float) -> float:
+def _shown(gray: np.ndarray, hint: np.ndarray) -> tuple[float, np.ndarray, float]:
+    """(share of the map's lines along which the photo shows a line, the photo's local contrast in the sense of the
+    writing: positive = like the pen, how much the map's lines stand out in it). Asks the photo and not the ink the
+    recovery found: on a rough sheet lit from the side that ink is mostly grain, and on a picture with light writing on
+    a dark ground it is not the writing at all (orders 20816, 20801). The writing may be darker or lighter than the
+    paper."""
+    lines = drawn(hint)
+    path = zhang_suen(lines) > 0
+    n = int(path.sum())
+    if n < 50:
+        return 0.0, np.zeros(gray.shape, np.float32), 0.0
+    width = max(float((lines > 0).sum()) / n, 1.5)
+    k = int(round(SHOWN_REACH * width)) | 1
+    photo = gray.astype(np.float32)
+    lift = cv2.blur(photo, (k, k)) - cv2.GaussianBlur(photo, (0, 0), max(width / 4, 0.6))
+    ys, xs = np.nonzero(path)
+    h, w = gray.shape
+
+    def at(dx: float, dy: float) -> np.ndarray:
+        y, x = ys + int(round(dy)), xs + int(round(dx))
+        ok = (y >= 0) & (y < h) & (x >= 0) & (x < w)
+        return lift[y[ok], x[ok]]
+
+    on = at(0, 0)
+    beside = np.concatenate([at(r * width * np.cos(t), r * width * np.sin(t))
+                             for r in (3, 5) for t in np.arange(0, 2 * np.pi, np.pi / 4)])
+    share, sign = max((float((s * on > np.percentile(s * beside, SHOWN_BEATS)).mean()), s) for s in (1.0, -1.0))
+    return round(share, 3), sign * lift, float(np.median(sign * on))
+
+
+def _writing_left_out(ink: np.ndarray, near: np.ndarray, pen: float, lift: np.ndarray | None = None,
+                      clear: float = 0.0) -> float:
     """How much ink that looks like writing the map leaves out, as a share of the ink the map does have: pieces off the
     map (DROP_ON_MAP) that are as thin as the writing the map has (LEFT_THIN) and larger than a speck (DROP_MAX_PENS). A painted flower
     or a printed ornament is thick; a line of writing the AI forgot is not, and a map that forgot one is not followed
-    (the rule "a word the AI left out stays")."""
+    (the rule "a word the AI left out stays"). With `lift` (`_shown`) only pieces that stand out from the paper like
+    writing count (at least `clear`): a rough sheet gives thousands of thin pieces that do not."""
     n, lb, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
     if n < 2:
         return 0.0
@@ -252,14 +294,15 @@ def _writing_left_out(ink: np.ndarray, near: np.ndarray, pen: float) -> float:
     order = np.argsort(thick[have])
     line = float(thick[have][order][np.searchsorted(np.cumsum(area[have][order]), 0.5 * area[have].sum())])
     written = off & (thick < LEFT_THIN * line) & (size > DROP_MAX_PENS * pen)
+    if lift is not None:
+        written &= np.bincount(lb.ravel(), weights=lift.ravel(), minlength=n) >= clear * np.maximum(area, 1.0)
     kept = float(area[have].sum())
     return round(float(area[written].sum()) / max(kept, 1.0), 3)
 
 
-def apply(ink: np.ndarray, flat: np.ndarray, hint: np.ndarray,
-          pen: float) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None, dict[str, Any]]:
-    """`ink` (uint8 0/255, the recovery's own, ruling removed), `flat` (flattened grey, 255 = paper) and `hint` (the AI's
-    picture in the same frame) -> (ink, what was dropped or None, what was added or None, record). See the module text
+def apply(ink: np.ndarray, flat: np.ndarray, hint: np.ndarray, pen: float, gray: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None, dict[str, Any]]:
+    """`ink` (uint8 0/255, the recovery's own, ruling removed), `flat` (flattened grey, 255 = paper), `hint` (the AI's
+    picture in the same frame) and `gray` (the photo as it is, for `_shown`) -> (ink, what was dropped or None, what was added or None, record). See the module text
     for the rules."""
     if not ink.any():
         return ink, None, None, {"status": "NO_INK"}
@@ -268,10 +311,12 @@ def apply(ink: np.ndarray, flat: np.ndarray, hint: np.ndarray,
         return float(((ink > 0) & (zone > 0)).sum()) / float((ink > 0).sum())
 
     fitted = fit(hint, ink)
+    placed = hint                                           # as the AI drew it, over the photo it was given
     near, moved = _on_map(hint, pen), _on_map(fitted, pen)
     if match(moved) > match(near):
         near, hint = moved, fitted
     score = round(match(near), 3)
+    shown: float | None = None                              # set when the photo, not the ink found, vouched for the map
     if score < MATCH_MIN:
         # Read the other way round too (owner 2026-12-20, order 20764: a poem on a sheet with painted flowers and a
         # printed border). The recovery's own ink was mostly the decoration, which the AI rightly left out, so little of
@@ -282,9 +327,19 @@ def apply(ink: np.ndarray, flat: np.ndarray, hint: np.ndarray,
         zone = cv2.dilate(ink, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
         back = round(float(((lines > 0) & (zone > 0)).sum()) / max(float((lines > 0).sum()), 1.0), 3)
         left = _writing_left_out(ink, near, pen)
-        if back < MAP_ON_INK or left > LEFT_OUT_MAX:
-            return ink, None, None, {"status": "MISALIGNED", "match": score, "map_on_ink": back, "writing_left_out": left}
-        score = back
+        if back >= MAP_ON_INK and left <= LEFT_OUT_MAX:
+            score = back
+        else:
+            # The ink found is the wrong witness when it is itself mostly noise (owner 2026-12-22, order 20816: a rough
+            # sheet lit from the side; every line of the map lay on the writing, the map was refused because it "left
+            # out" the grain, and the grain was traced: 1,160 strokes). The photo is asked instead.
+            seen_share, lift, clear = _shown(gray, placed) if gray is not None and score < NOISY_INK else (0.0, None, 0.0)
+            if seen_share >= SHOWN_MIN:
+                left = _writing_left_out(ink, _on_map(placed, pen), pen, lift, LEFT_CLEAR * clear)
+            if seen_share < SHOWN_MIN or left > LEFT_OUT_MAX:
+                return ink, None, None, {"status": "MISALIGNED", "match": score, "map_on_ink": back,
+                                         "writing_left_out": left, "shown": seen_share}
+            hint, near, score, shown = placed, _on_map(placed, pen), seen_share, seen_share
 
     # the photo's own witness, at a threshold that is only safe where the map points
     top, raw = _line_response(flat, pen)
@@ -304,7 +359,8 @@ def apply(ink: np.ndarray, flat: np.ndarray, hint: np.ndarray,
     seen = (keep[lb] * 255).astype(np.uint8)
     if score >= FOLLOW_MIN:
         seen_any = (((top >= med + EVIDENCE_LOW * mad) & own) * 255).astype(np.uint8) | ink
-        return _follow(ink, hint, near, seen_any, _ruling(lines, pen), pen, score)
+        out, dropped, added, info = _follow(ink, hint, near, seen_any, _ruling(lines, pen), pen, score)
+        return out, dropped, added, info if shown is None else {**info, "shown": shown}
     # beyond the soft edge of the ink already found, and long enough to be a stroke
     far = seen & ((cv2.distanceTransform(255 - ink, cv2.DIST_L2, 3) > RIM_PENS * pen) * 255).astype(np.uint8)
     n, lb, stats, _ = cv2.connectedComponentsWithStats(far, connectivity=8)
