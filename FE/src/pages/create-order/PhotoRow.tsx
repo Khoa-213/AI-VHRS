@@ -46,7 +46,7 @@ export default function PhotoRow({
   const q = input.quality
   const blocks = photoBlocking(input)
   const issues = blocks.length ? [] : photoIssues(input)           // a refused photo says why once, in the red block
-  const aiNotes = blocks.length ? [] : photoAiNotes(input)         // the AI's own findings, when they did not refuse the photo
+  const aiNotes = blocks.length ? [] : photoAiNotes(input, t)         // the AI's own findings, when they did not refuse the photo
   const rot = input.rotation
   const swap = rot === 90 || rot === 270
   const W = nat ? (swap ? nat.h : nat.w) : 1

@@ -290,14 +290,17 @@ export function photoBlocking(input: { quality: Record<string, unknown> | null }
 }
 
 /**
- * What the AI saw on a photo (owner 2026-12-03, `BE/docs/FE_API_GUIDE.md` 7z-22): sentences to show as they are, never codes.
+ * What the AI saw on a photo (owner 2026-12-03, `BE/docs/FE_API_GUIDE.md` 7z-22): one sentence per issue code, in the language in use.
  * Empty when the customer did not tick the box, the check is off or the AI found nothing. A suggestion: only what the system's
  * check found as well stops the order (it is then in `photoBlocking`).
  */
-export function photoAiNotes(input: { quality: Record<string, unknown> | null }): string[] {
-  const ai = input.quality?.ai as { status?: string; issue_texts?: unknown } | undefined
-  if (!ai || ai.status !== 'CHECKED' || !Array.isArray(ai.issue_texts)) return []
-  return ai.issue_texts.filter((x): x is string => typeof x === 'string')
+export function photoAiNotes(input: { quality: Record<string, unknown> | null }, t: (key: string) => string): string[] {
+  const ai = input.quality?.ai as { status?: string; issues?: unknown; issue_texts?: unknown } | undefined
+  if (!ai || ai.status !== 'CHECKED') return []
+  // Worded from the codes in the language in use; the backend's `issue_texts` are Vietnamese only.
+  const codes = Array.isArray(ai.issues) ? ai.issues.filter((x): x is string => typeof x === 'string') : []
+  if (codes.length) return codes.map((c) => (t(`co.ai.issue.${c}`) === `co.ai.issue.${c}` ? t('co.restore.note.other') : t(`co.ai.issue.${c}`)))
+  return Array.isArray(ai.issue_texts) && ai.issue_texts.length ? [t('co.restore.note.other')] : []
 }
 
 /** The AI took part for this photo: the customer ticked the box before the upload AND the AI answered. Its answer then
@@ -525,10 +528,10 @@ export async function prepareUpload(file: File): Promise<File | null> {
 }
 
 /** Whether the AI check of photos is on, and the sentence shown with the box above the upload area (7z-22). */
-export interface AiPhotoCheckInfo { available: boolean; consentText: string }
+export interface AiPhotoCheckInfo { available: boolean; consentText: string; providers: string[] }
 export async function getAiPhotoCheckInfo(): Promise<AiPhotoCheckInfo> {
-  const r = await api<{ available: boolean; consent_text: string }>('/orders/ai-photo-check/info')
-  return { available: r.available, consentText: r.consent_text }
+  const r = await api<{ available: boolean; consent_text: string; providers?: string[] }>('/orders/ai-photo-check/info')
+  return { available: r.available, consentText: r.consent_text, providers: r.providers ?? [] }
 }
 
 /**

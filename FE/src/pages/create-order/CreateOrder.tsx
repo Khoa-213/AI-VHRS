@@ -5,7 +5,7 @@ import { useAsync } from '../../hooks/useAsync'
 import { useDebounced } from '../../hooks/useDebounced'
 import { useStyledPreview } from '../../hooks/useStyledPreview'
 import { useSaveQueue } from '../../hooks/useSaveQueue'
-import { useT } from '../../i18n'
+import { useLang, useT } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
   ACCEPTED_UPLOADS, MAX_UPLOAD_MB, UPLOAD_PICKER_ACCEPT, prepareUpload, createOrder, deleteInput, editPhoto, estimate, getAiPhotoCheckInfo, getInks, getOrder, getPapers, getPens, getTemplates,
@@ -47,6 +47,7 @@ import '../landing/landing-redesign.css'
 import './create-order.css'
 import './order-entry.css'
 import { customerNotes, sketchNote } from '../../utils/sketchNotes'
+import { photoConsentText } from '../../utils/serverWords'
 import { RestoreHow } from './RestoreHow'
 import './co-home.css'
 import './ai/order-ai.css'
@@ -96,13 +97,14 @@ function savedKey(tx: { text: string | null; templateId: number | null; styleId:
 /** The order is a draft on the server from the first thing the customer enters; every change is saved there. */
 export default function CreateOrder({ orderId: given = null }: { orderId?: number | null }) {
   const t = useT()
+  const lang = useLang()
   const user = useUser()
 
   const [order, setOrder] = useState<Order | null>(null)
   const orderRef = useRef<Order | null>(null)
   // AI check of photos (owner 2026-12-03, BE 7z-22): the box above the upload area. Ticked, the AI looks at each photo as
   // it is uploaded; the box is remembered for this order on this device only.
-  const [aiPhotoInfo, setAiPhotoInfo] = useState<{ available: boolean; consentText: string } | null>(null)
+  const [aiPhotoInfo, setAiPhotoInfo] = useState<{ available: boolean; consentText: string; providers: string[] } | null>(null)
   const [aiPhotoOk, setAiPhotoOk] = useState(false)
   const aiPhotoOn = aiPhotoOk && !!aiPhotoInfo?.available
   const aiPhotoOkRef = useRef(false)
@@ -1356,7 +1358,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                               <span className="co-ai-consent-title">{t('co.ai.consent')}</span>
                               <span className="co-ai-consent-tag">{t('co.ai.recommended')}</span>
                             </span>
-                            <span className="co-ai-consent-text" id="co-ai-consent-text">{aiPhotoInfo.consentText}</span>
+                            <span className="co-ai-consent-text" id="co-ai-consent-text">{photoConsentText(t, lang, aiPhotoInfo)}</span>
                           </span>
                         </label>
                       )}

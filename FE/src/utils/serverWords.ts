@@ -27,3 +27,22 @@ export function switchNote(t: TFn, lang: Lang, note: string): string {
   const first = have[1].startsWith('chưa có') ? t('rs.note.haveNone') : t('rs.note.have', { names: have[1] })
   return lack ? `${first} ${t('rs.note.lack', { names: lack[1] })}` : first
 }
+
+/** Brand names of the AI providers, as the backend names them in the consent sentence (`htr_hints.PROVIDER_LABEL`). */
+const PROVIDER_LABEL: Record<string, string> = { gemini: 'Google (Gemini)', anthropic: 'Anthropic (Claude)' }
+
+/**
+ * The sentence under the "let the AI check the photo" box, which the customer agrees to. The backend writes it in
+ * Vietnamese (`photo_ai.consent_text`); in English and Japanese the same four points are said from its providers.
+ */
+export function photoConsentText(t: TFn, lang: Lang, info: { consentText: string; providers: string[] }): string {
+  if (lang === 'vi') return info.consentText
+  const names = info.providers.map((p) => PROVIDER_LABEL[p] ?? p)
+  const who = names.length === 0 ? t('co.ai.ct.anyAi') : names.length === 1 ? names[0]
+    : t('co.ai.ct.or', { list: names.slice(0, -1).join(', '), last: names[names.length - 1] })
+  const parts = [t('co.ai.ct.to', { who })]
+  if (info.providers.includes('gemini')) parts.push(t('co.ai.ct.gemini'))
+  if (info.providers.includes('anthropic')) parts.push(t('co.ai.ct.anthropic'))
+  parts.push(t('co.ai.ct.result'))
+  return parts.join(lang === 'ja' ? '' : ' ')
+}
