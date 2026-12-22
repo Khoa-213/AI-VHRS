@@ -85,7 +85,7 @@ function answer(method, host, path, postData) {
   if (path === '/catalog/pens') return [[{ id: 1, code: 'G1', name: 'Gel pen', category: 'GEL', stroke_width_mm: '0.5', surcharge: '0' }]]
   if (path === '/catalog/pens/1/inks') return [[{ id: 1, pen_type_id: 1, name: 'Black ink', hex_code: '#111111', unit_price: '0' }]]
   if (path === '/catalog/templates' || path.startsWith('/catalog/pens')) return [[]]
-  if (path === '/pricing/estimate') return [{ chars_min: 0, chars_max: 0, price_min: '10000', price_max: '12000', min_deposit_pct: '50', basis: 'IMAGE_ESTIMATE', materials_priced: false }]
+  if (path === '/pricing/estimate') return [{ chars_min: 0, chars_max: 0, ...(state.sketch ? { price_min: '21000', price_max: '26000' } : { price_min: '10000', price_max: '12000' }), min_deposit_pct: '50', basis: 'IMAGE_ESTIMATE', materials_priced: false }]
   if (path.includes('notifications')) return [{ items: [], total: 0, unread_count: 0 }]
   if (path.includes('conversations')) return [path.endsWith('unread-count') ? { unread_count: 0 } : { items: [], total: 0 }]
   if (path === '/orders' && method === 'POST') { state.order = newOrder(); return [orderOut(), 201] }
@@ -125,6 +125,7 @@ function answer(method, host, path, postData) {
     if (state.inputs.some((i) => i.mime_type === 'application/pdf')) return [{ error: { code: 'PDF_NOT_SUPPORTED_AI', message: 'PDF' } }, 422]
     if (state.failGenerate) return [{ error: { code: 'STORAGE_UNAVAILABLE', message: 'Kho lưu trữ đang lỗi.' } }, 503]
     state.sketch = { rev: (state.sketch?.rev ?? 40) + 1, changed: false }
+    state.order.last_saved_at = new Date(Date.parse(now) + state.generate.length * 1000).toISOString()   // the restoration prices the order again
     return [sketchOut(state.notes), 201]
   }
   if (path === '/orders/88/sketch' && method === 'GET') return state.sketch ? [sketchOut()] : [{ error: { code: 'SKETCH_NOT_GENERATED', message: 'No sketch' } }, 404]
@@ -208,6 +209,7 @@ try {
   await shot('restore-1-before.png')
   await wait(`!!document.querySelector('.co-restore .oa-view img.oa-view-img')`, 'restoration drawn by itself')
   assert.equal(state.generate.length, 1, 'drawn once, by itself')
+  await wait(`/26[.,]000/.test(document.querySelector('.co-rail').textContent)`, 'the price range follows the restoration (2026-12-22)')
   await wait(`!document.querySelector('.co-drop.is-locked') && !document.querySelector('.co-photo.is-locked')`, 'tools back when the restoration ends')
   assert.equal(await evaluate(`document.querySelector('.co-drop input.co-file').disabled`), false)
   assert.equal(await evaluate(`[...document.querySelectorAll('.co-pick--stack button')].some((b) => !b.disabled)`), true, 'input modes are on again')

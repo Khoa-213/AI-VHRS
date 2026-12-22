@@ -696,6 +696,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     }).then(undefined, fail)
   }
 
+  /** The server counts the letters again on the restoration it drew, so the draft (count, price) is read again after it. */
+  const repriced = (id: number) => {
+    enqueue(async () => {
+      const fresh = await getOrder(id)
+      if (orderRef.current?.id === id) adopt(fresh)
+    }).then(undefined, () => undefined) // the restoration is there: a price that could not be read again is no error of it
+  }
+
   const changePhoto = (id: number, change: { rotation_deg?: 0 | 90 | 180 | 270; crop_box?: CropBox | null }) => {
     const cur = orderRef.current
     if (!cur) return
@@ -797,6 +805,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
       // An upload order has no sketch edits of its own: edits left from another mode belong to content that is gone.
       setSketch(await redrawSketch(id, true))
       setRestoredFor(sig)
+      repriced(id)
     } catch (e) {
       // Not the "server is waking up" line of the other calls: this one waited four minutes for the workshop's AI.
       if (e instanceof ApiError && e.code === 'TIMEOUT') setErr('co.restore.timeout')
@@ -875,6 +884,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         const sig = photoSigRef.current
         try {
           const drawn = await redrawSketch(id, upload)
+          if (upload) repriced(id)
           if (!live) return
           setSketch(drawn)
           if (upload) setRestoredFor(sig)

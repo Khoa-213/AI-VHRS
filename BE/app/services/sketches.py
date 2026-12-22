@@ -508,9 +508,11 @@ def _regions_from_doc(doc: dict[str, Any], source_of, hints: dict[str, dict[str,
     return regions
 
 
-def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_size: str, seed: int | None) -> engine.Generated:
+def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_size: str, seed: int | None,
+               recount: bool = False) -> engine.Generated:
     """The AI pipeline on an order's inputs (OT-1 photos / OT-3 text + drawing). Shared by the Staff's official sketch and the
-    customer's working sketch (V2), so both run exactly the same code. Raises AppError with the engine's own codes."""
+    customer's working sketch (V2), so both run exactly the same code. Raises AppError with the engine's own codes.
+    `recount`: an OT-1 restoration also counts its letters (`Generated.page_chars`, in the order of the confirmed photos)."""
     catalog, orders = CatalogRepository(session), OrderRepository(session)
     pen = catalog.pen(order.pen_type_id) if order.pen_type_id else None
     v_max, category = (float(pen.v_max_mm_s) if pen else DEFAULT_V_MAX), (pen.category if pen else None)
@@ -546,7 +548,8 @@ def run_engine(session: Session, store: ObjectStorage, order: Order, *, paper_si
             sources.append(engine.ImageSource(data, r.rotation_deg or 0, r.crop_box, guide, state))
         return engine.generate_ot1(sources, paper_size=size, v_max_mm_s=v_max, pen_category=category,
                                    chars=order.char_count or 0, k_levels=catalog.k_levels(),
-                                   recovery_engine=catalog.setting("ot1_recovery_engine", "v2"))   # OT-1 v2, R4
+                                   recovery_engine=catalog.setting("ot1_recovery_engine", "v2"),   # OT-1 v2, R4
+                                   recount=recount)
     else:
         text_rows = [r for r in inputs if r.kind == OrderInputKind.TEXT_CONTENT]
         canvas_rows = [r for r in inputs if r.kind == OrderInputKind.CANVAS]

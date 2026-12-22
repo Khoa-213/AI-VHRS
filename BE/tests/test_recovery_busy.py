@@ -40,3 +40,13 @@ def test_a_restoration_still_waits_its_turn_and_the_count_works_when_idle():
     R2._ONE_AT_A_TIME.release()
     worker.join(30)
     assert done.is_set()
+
+
+def test_the_count_on_the_restoration_does_not_follow_the_paper_size():
+    counts = []
+    for sheet in ("A6", "A5", "A4"):
+        page, _, g = R2.recover_page(_photo(), paper_size=sheet)
+        counts.append(char_estimate.from_restored(page, g["mm_per_px"], g["size"]))
+    assert min(counts) > 0 and max(counts) - min(counts) <= 1
+    low, high, est = char_estimate.from_photo(_photo())
+    assert low <= counts[1] <= high                         # and stays inside the range shown at the upload
