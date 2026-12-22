@@ -252,3 +252,33 @@ void writeToolSetup(String dir,
   final tmp = File('${f.path}.tmp')..writeAsStringSync('${const JsonEncoder.withIndent('  ').convert(j)}\n');
   tmp.renameSync(f.path);
 }
+
+/// `start_point_mm` of `agent.json` in [dir]: the fixed point the pen waits at ("Về điểm chờ"), or null when it has none.
+List<double>? readStartPoint(String dir) {
+  try {
+    final v = _decode(_file(dir).readAsStringSync())['start_point_mm'];
+    return v is List && v.length == 3 && v.every((e) => _num(e) != null) ? [for (final e in v) _num(e)!] : null;
+  } on Object {
+    return null;
+  }
+}
+
+/// Owner 2026-12-21 (robot table moved): writes the pen tip read from the robot as `start_point_mm` of `agent.json` in
+/// [dir], keeping every other setting; the previous file stays as `agent.json.bak`. The running agent reads it again at
+/// every move (no restart). Paper positions saved before keep a safe box built around the old point: measure them again.
+void writeStartPoint(String dir, List<double> xyzMm, {DateTime? now}) {
+  if (xyzMm.length != 3 || xyzMm.any((v) => !v.isFinite)) throw ArgumentError('start_point_mm must be three numbers');
+  final f = _file(dir);
+  final text = f.readAsStringSync();
+  final j = _decode(text);
+  final old = j['start_point_mm'];
+  j['start_point_mm'] = [for (final v in xyzMm) (v * 1000).roundToDouble() / 1000];
+  j['_start_point_setup'] = {
+    'set_at': (now ?? DateTime.now()).toUtc().toIso8601String(),
+    'previous': old,
+    'note': 'Read from the robot in the desktop app (pen tip, robot base frame); previous file in agent.json.bak.',
+  };
+  File('${f.path}.bak').writeAsStringSync(text);
+  final tmp = File('${f.path}.tmp')..writeAsStringSync('${const JsonEncoder.withIndent('  ').convert(j)}\n');
+  tmp.renameSync(f.path);
+}

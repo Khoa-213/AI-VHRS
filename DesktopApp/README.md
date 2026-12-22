@@ -28,7 +28,7 @@ agent's web screen is no longer embedded; it still opens in a browser at `http:/
 - **Stop** sends a `STOP` line on the agent's stdin; closing or killing the app ends the process the agent watches
   (`--parent-pid`). A move in progress finishes its stroke, lifts the pen and stops, the robot session is given back to the
   backend, then the agent exits (killed only if still there after 40 s).
-- **REAL switch in the app**: on a job's REAL step, when this computer's agent drives the job's robot and has the `real`
+- **REAL switch in the app**: on Robot control's "Turn REAL on" step (the job page has no REAL step of its own since 2026-12-22), when this computer's agent drives the job's robot and has the `real`
   mode, the step shows **Turn REAL on (30 min)** / **Turn REAL off** instead of the command to copy. The button asks for
   confirmation, then calls the agent on 127.0.0.1 only (`POST /api/jobs/{id}/real-enable`), never the backend, so REAL can
   still only be switched on at the workstation. The agent checks the real robot read-only first: no answer reads
@@ -54,7 +54,7 @@ accounts get in. Customers and office staff are refused and their session is rev
 ## Flow
 
 Dashboard ("My robots": the robots the Manager gave me, `GET /technician/robots`, "Connected n / total · Working n"; a card
-filters the jobs by robot) → Jobs (list and open job: the twelve steps with ✓ and the reason a step waits, package with SHA-256
+filters the jobs by robot) → Jobs (list and open job: the four steps with ✓ and the reason a step waits, package with SHA-256
 check, signed package and material drift, choose one of my robots for a SCHEDULED job without one (`PUT .../robot`), prepare,
 calibration from the workstation's `calibration.json` or by hand (`POST .../calibration`), the `real-enable` command to copy,
 events, incidents, writing finished) → Robot control (3D view, commands, live data) → QC photos (upload, pass or

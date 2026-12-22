@@ -26,35 +26,25 @@ class JobStep {
   final String key;
   final bool done;
   final String? why;
-
-  /// No API on purpose (allowing the real arm): never ticked, shown with the workstation command.
-  final bool manual;
-  const JobStep(this.key, {this.done = false, this.why, this.manual = false});
+  const JobStep(this.key, {this.done = false, this.why});
 }
 
 const _afterPrepare = [JobStatus.preparing, JobStatus.writing, JobStatus.paused, JobStatus.written, JobStatus.photoUploaded, JobStatus.done];
 const _afterStart = [JobStatus.writing, JobStatus.paused, JobStatus.written, JobStatus.photoUploaded, JobStatus.done];
 const _afterFinish = [JobStatus.written, JobStatus.photoUploaded, JobStatus.done];
 
-/// The steps of a job, in order, with what is done and why the next ones wait. A LOAD, PREFLIGHT or DRY_RUN counts only
-/// when it finished after the current calibration, since a new calibration asks for them again.
-/// Owner 2026-12-21, fewer steps for the technician: no Prepare (materials are managed by people; the job moves to
-/// PREPARING by itself, [prepareJob]); the package is downloaded and verified by itself when the job opens; LOAD, the
-/// check (PREFLIGHT) and the simulation result are one step (one button, the result recorded by itself).
+/// The steps of a job, in order, with what is done and why the next ones wait.
+/// Owner 2026-12-22, four steps: choose the robot, calibrate, write, QC. Loading, the check, the dry run and the start are done
+/// in Robot control, so here they are all the write step, which ends with "Writing done".
 /// [soleRobot]: the technician's one robot in service when the job has none yet (owner 2026-11-30): it is attached when the
 /// job is prepared, so the robot step needs no click of its own. With two or more robots the technician still picks.
-List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotCommand> commands = const [], RobotStatus? soleRobot}) {
+List<JobStep> jobSteps(TechJobDetail d, {required bool verified, RobotStatus? soleRobot}) {
   final j = d.job;
   final s = j.status;
-  final cal = d.calibration;
-  final calibrated = cal?.isValid ?? false;
-  bool ran(CommandKind k) => commands.any((c) =>
-      c.jobId == j.id && c.kind == k && c.status == CommandStatus.done && (cal == null || !c.createdAt.isBefore(cal.createdAt)));
+  final calibrated = d.calibration?.isValid ?? false;
   final prepared = _afterPrepare.contains(s);
   final started = _afterStart.contains(s);
   final finished = _afterFinish.contains(s);
-  final loaded = started || ran(CommandKind.load);
-  final checked = started || (loaded && ran(CommandKind.preflight) && j.simulationPassed == true);
   return [
     JobStep('robot', done: j.robotId != null || soleRobot != null),
     JobStep('calibrate',
@@ -66,17 +56,13 @@ List<JobStep> jobSteps(TechJobDetail d, {required bool verified, List<RobotComma
                 : j.robotId == null && soleRobot == null
                     ? 'tw.why.robot'
                     : null),
-    JobStep('load', done: checked, why: calibrated ? null : 'tw.why.calibrate'),
-    JobStep('real', manual: true, why: loaded ? null : 'tw.why.load'),
-    JobStep('dryRun', done: started || ran(CommandKind.dryRun), why: checked ? null : 'tw.why.load'),
-    JobStep('write', done: started, why: checked ? null : 'tw.why.load'),
-    JobStep('finish', done: finished, why: s == JobStatus.writing || finished ? null : 'tw.why.finish'),
+    JobStep('write', done: finished, why: started || calibrated ? null : 'tw.why.calibrate'),
     JobStep('photos', done: s == JobStatus.photoUploaded || s == JobStatus.done, why: finished ? null : 'tw.why.photos'),
   ];
 }
 
 /// Steps done on the robot control page: robot control opens when one of them is the job's current step.
-const robotSteps = {'load', 'real', 'dryRun', 'write'};
+const robotSteps = {'write'};
 
 /// The workstation command that allows the real arm for this job: shown where the app does not run that robot's agent.
 /// On the workstation itself the REAL step is a button on the robot control page, after LOAD (`RealSwitch`, the agent's
@@ -92,9 +78,8 @@ class JobStepList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(tProvider);
-    final commands = ref.watch(jobCommandsProvider(detail.job.id)).valueOrNull ?? const <RobotCommand>[];
-    final steps = jobSteps(detail, verified: verified, commands: commands);
-    final current = steps.indexWhere((s) => !s.done && !s.manual && s.why == null);
+    final steps = jobSteps(detail, verified: verified);
+    final current = steps.indexWhere((s) => !s.done && s.why == null);
     final live = !const [JobStatus.cancelled, JobStatus.failed, JobStatus.rewriteRequired].contains(detail.job.status);
 
     Widget rows(int from, int to) => Column(
@@ -163,7 +148,7 @@ class _StepRow extends ConsumerWidget {
 
     return Semantics(
       label: [t('tw.step.${s.key}'), if (state != null) state].join(', '),
-      excludeSemantics: !s.manual,
+      excludeSemantics: true,
       child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -195,10 +180,6 @@ class _StepRow extends ConsumerWidget {
                         padding: const EdgeInsets.only(top: 2),
                         child: Text(t(s.why!), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
                       ),
-                    if (s.manual && !locked) ...[
-                      const SizedBox(height: 4),
-                      Text(t('dk.ctl.here'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
-                    ],
                   ],
                 ),
               ),
@@ -404,7 +385,13 @@ class CalibrationCard extends ConsumerStatefulWidget {
   final TechJobDetail detail;
   final bool disabled;
   final TechRun run;
-  const CalibrationCard({super.key, required this.detail, required this.disabled, required this.run});
+
+  /// Why the last action failed: shown again under the button here, since the page's own line is far above this long card.
+  final String? error;
+
+  /// A calibration was accepted, whatever the way it was taken.
+  final VoidCallback? onCalibrated;
+  const CalibrationCard({super.key, required this.detail, required this.disabled, required this.run, this.error, this.onCalibrated});
 
   @override
   ConsumerState<CalibrationCard> createState() => _CalibrationCardState();
@@ -415,6 +402,8 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
   /// comes first (0041).
   late String _mode = widget.detail.savedPosition != null ? 'saved' : (widget.detail.job.robotId != null ? 'corners' : 'file');
   String? _cornersError;
+  /// The last action on the job was sent from this card: only then its error belongs here.
+  bool _sent = false;
   bool get _manual => _mode == 'manual';
   String? _fileName;
   Map<String, dynamic>? _fileBody;
@@ -468,11 +457,20 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
   /// The force zero typed for a saved position: null when left empty (the backend keeps its default), NaN when not a number.
   double? get _savedOffset => _offset.text.trim().isEmpty ? null : (_num(_offset) ?? double.nan);
 
+  /// Runs one calibration; when accepted, the page moves on to the next step.
+  Future<bool> _calibrate(Future<void> Function() action, {String? confirm}) async {
+    setState(() => _sent = true);
+    final done = widget.onCalibrated;
+    final ok = await widget.run(action, confirm: confirm);
+    if (ok) done?.call();
+    return ok;
+  }
+
   Future<void> _sendSaved() async {
     final t = ref.read(tProvider);
     final d = widget.detail;
     final clears = d.job.simulationPassed != null || d.calibration != null;
-    await widget.run(
+    await _calibrate(
       () => ref.read(techApiProvider).calibrateSaved(d.job.id, checklist: Map.of(_checks), forceZeroOffset: _savedOffset),
       confirm: clears ? t('td.cal.confirmRedo') : null,
     );
@@ -525,7 +523,7 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
     );
     if (saved == true && mounted) {
       ref.invalidate(paperPositionsProvider(robot));
-      await widget.run(() async {});                       // loads the job again
+      await _calibrate(() async {});                       // loads the job again
     }
   }
 
@@ -576,7 +574,7 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
     final t = ref.read(tProvider);
     final d = widget.detail;
     final clears = d.job.simulationPassed != null || d.calibration != null;
-    final ok = await widget.run(
+    final ok = await _calibrate(
       () => ref.read(techApiProvider).calibrate(d.job.id, body),
       confirm: clears ? t('td.cal.confirmRedo') : null,
     );
@@ -844,6 +842,10 @@ class _CalibrationCardState extends ConsumerState<CalibrationCard> {
                 onPressed: off || manualBody == null || _checks.values.any((v) => !v) ? null : () => _send(manualBody),
               ),
             ),
+          ],
+          if (_sent && widget.error != null) ...[
+            const SizedBox(height: 10),
+            Text(widget.error!, style: const TextStyle(fontSize: 13, color: AppColors.error, height: 1.4)),
           ],
         ],
       ),

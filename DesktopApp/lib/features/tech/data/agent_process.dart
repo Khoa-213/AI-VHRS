@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/api_constants.dart';
@@ -283,7 +284,7 @@ const realMinutes = 120;
 
 final agentControllerProvider = StateNotifierProvider<AgentController, AgentState>((ref) {
   // Under `flutter test` the repository's own robot_agent must not be found (and never started).
-  final c = AgentController(dir: Platform.isWindows && !Platform.environment.containsKey('FLUTTER_TEST') ? findAgentDir() : null);
+  final c = AgentController(dir: !kIsWeb && Platform.isWindows && !Platform.environment.containsKey('FLUTTER_TEST') ? findAgentDir() : null);
   // The agent runs as the signed-in technician. It stops the safe way when that technician signs out, or when somebody else
   // signs in. S2 (2026-12-03): NOT when the app's session merely expires or the server does not answer: the agent holds its own
   // workstation key, and a robot in the middle of a stroke must not be stopped by a token. If that key ends too, the agent

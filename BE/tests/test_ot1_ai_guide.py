@@ -347,3 +347,19 @@ def test_an_ai_picture_that_breaks_the_recovery_leaves_its_reason_on_the_order(m
     ai = gen.engine["pages"][0]["ai"]
     assert ai["chosen"] == 0 and ai["ink_map"]["status"] == "NOT_USED"
     assert ai["ink_map"]["why"] == {"status": "ERROR", "detail": "MemoryError: Unable to allocate 32.0 MiB"}
+
+
+def test_far_more_strokes_than_letters_is_noise():
+    """Owner 2026-12-22 (order 20816): 1,160 strokes for a three-line poem, nearly all of them the grain of the paper."""
+    poem = "Ngủ sớm đi\nVì trong mơ\nCái gì cũng có"
+    assert G.mostly_noise(1160, poem) and not G.mostly_noise(80, poem)
+    assert not G.mostly_noise(99, "a b") and not G.mostly_noise(5000, "[?]") and not G.mostly_noise(5000, "")
+
+
+def test_a_drawing_that_is_mostly_noise_carries_a_warning(monkeypatch):
+    monkeypatch.setattr(G, "NOISE_MIN", 5)
+    guide = G.Guide(TEXT, {"sheet": "FILLS_PHOTO"})
+    assert "TOO_MANY_STROKES" not in _gen(engine.ImageSource(_photo(), guide=guide)).warnings
+    monkeypatch.setattr(G, "NOISE_PER_LETTER", 0.1)
+    assert "TOO_MANY_STROKES" in _gen(engine.ImageSource(_photo(), guide=guide)).warnings
+    assert "TOO_MANY_STROKES" not in _gen(engine.ImageSource(_photo())).warnings          # nothing was read: not judged

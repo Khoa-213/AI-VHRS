@@ -170,6 +170,9 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
             info["ai"] = ai
             if ai["words_missing"] and ai["tried"][ai["chosen"]]["coverage"] < ai_guide.GOOD:
                 warnings.append("AI_WORDS_MISSING")
+    for page, src, ai in zip(pages, images, guided):      # 2026-12-22: far more strokes than letters: the paper was traced
+        if ai is not None and src.guide is not None and ai_guide.mostly_noise(len(page.strokes), src.guide.transcript):
+            warnings.append("TOO_MANY_STROKES")
     warnings = sorted(set(warnings))
     page_chars: list[int] = []
     if recount and v2:

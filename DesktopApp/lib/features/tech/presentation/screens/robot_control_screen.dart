@@ -15,6 +15,7 @@ import '../widgets/job_flow.dart';
 import '../widgets/job_setup.dart';
 import '../widgets/job_workspace.dart';
 import '../widgets/job_widgets.dart';
+import '../widgets/ready_board.dart';
 import '../widgets/real_switch.dart';
 import '../widgets/robot_view_3d.dart';
 import '../widgets/tech_shell.dart';
@@ -61,8 +62,8 @@ String commandError(RobotCommand c, T t) {
 }
 
 /// Robot control through the backend (FE `RobotConsole.tsx`): the app sends commands, the Robot
-/// Agent on the workstation pulls and runs them on the real arm. Order of a job: LOAD, PREFLIGHT, turn REAL on,
-/// record the simulation, mount the pen, DRY_RUN (pen up), start writing, RUN, then PAUSE, RESUME, STOP. A
+/// Agent on the workstation pulls and runs them on the real arm. What writing needs (LOAD, REAL on, PREFLIGHT, DRY_RUN pen up)
+/// is a board of conditions, not a sequence; mounting the pen is optional. Then start writing, RUN, PAUSE, RESUME, STOP. A
 /// software Stop never replaces the physical E-Stop.
 class RobotControlScreen extends ConsumerStatefulWidget {
   final int jobId;
@@ -88,10 +89,16 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
   bool _controlBusy = false;
 
   /// REAL is on for this job on this workstation's agent (told by [RealSwitch]); null where this computer does not run the
-  /// job's robot: the step then shows the workstation command and does not hold up the steps after it.
+  /// job's robot: its tile then shows the workstation command and does not hold up the start of writing.
   bool? _realOn;
-  /// REAL is on for this job with the pen-up dry run waived: that step is skipped, "record start" comes next.
+  /// REAL is on for this job with the pen-up dry run waived: that condition counts as met.
   bool _dryWaived = false;
+
+  /// The tile the technician opened; null follows the next one to do.
+  String? _picked;
+
+  /// Keeps the one REAL switch alive (it tells whether REAL is on) while its tile is closed.
+  final _realKey = GlobalKey();
   /// Control commands sent and not answered yet. STOP may go out while another one waits (audit FU-13): halting the arm never
   /// waits for the answer to an earlier PAUSE.
   int _controlsPending = 0;
@@ -135,6 +142,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
       setState(() {
         if (done.status == CommandStatus.done) {
           _notice = doneText ?? t('rb.done', {'kind': t('rb.kind.${kind.code}')});
+          _picked = null;
         } else {
           _error = commandError(done, t);
         }
@@ -204,11 +212,13 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
   }
 
   /// "Change the pen": down onto the paper at a sheet corner (ALIGN_START with `corner`, the agent's pen-mount move).
-  Future<void> _penMount(String corner) {
+  Future<void> _penMount(String corner) async {
     final t = ref.read(tProvider);
     final name = t('dk.ctl.corner.$corner');
-    return _exec(CommandKind.alignStart,
+    final done = await _exec(CommandKind.alignStart,
         params: _modeParams({'corner': corner}), confirm: t('dk.ctl.penAsk', {'corner': name}), doneText: t('dk.ctl.penDone', {'corner': name}));
+    // the clamp is on the paper now: the next thing is the way back up
+    if (mounted && done?.status == CommandStatus.done) setState(() => _picked = 'pose');
   }
 
   Map<String, dynamic> _modeParams([Map<String, dynamic> extra = const {}]) => {'mode': _mode, 'authorization': _auth.text.trim(), ...extra};
@@ -281,7 +291,6 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     final simStale = j.status == JobStatus.paused && simulationStale(ref.watch(jobEventsProvider(j.id)).valueOrNull ?? const []);
     final writing = j.status == JobStatus.writing || j.status == JobStatus.paused;
     final paused = agentState == 'PAUSED';
-    final pct = (frame?.progressPct ?? j.progress ?? 0).clamp(0, 100).round();
     final compact = isCompact(context);
     final code = j.orderCode.isEmpty ? '${j.orderId}' : j.orderCode;
 
@@ -328,19 +337,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
       if (s == JobStatus.preparing || s == JobStatus.paused) await recordSimulation(ld, pf);
     }
 
-    final strip = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      child: Row(
-        children: [
-          MonoText('$pct%', color: AppColors.onInk),
-          const SizedBox(width: 16),
-          Expanded(child: _Bar(pct / 100, label: t('rb.progress'))),
-          const SizedBox(width: 16),
-          MonoText('${t('rb.stroke')} ${frame == null ? '–' : '${frame.stroke} / ${frame.totalStrokes}'}', size: 13, color: AppColors.onInkMuted),
-        ],
-      ),
-    );
-    final viewer = RobotView3D(robotId: robotId, robotCode: j.robotCode, height: compact ? 220 : 420, footer: ColoredBox(color: AppColors.inkSoft, child: strip));
+    final viewer = RobotView3D(robotId: robotId, robotCode: j.robotCode, height: compact ? 220 : 420);
 
     // RUN answered DONE for this job while it is still WRITING: the technician confirms Writing done on the job page.
     final runCmd = latest(CommandKind.run);
@@ -370,32 +367,42 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         );
     // owner 2026-12-03: write the whole job again from stroke 1 on a NEW sheet; the agent takes it only as `restart`
     final restartButton = TechButton(t('dk.ctl.restart'), small: true, style: CustomButtonStyle.outline,
-        onPressed: () => _exec(CommandKind.run, params: _modeParams({'restart': true}), confirm: t('dk.ctl.restartAsk')));
+        onPressed: !goEnabled ? null : () => _exec(CommandKind.run, params: _modeParams({'restart': true}), confirm: t('dk.ctl.restartAsk')));
     final rewriteButton = TechButton(t('dk.ctl.rewrite'), small: true, style: CustomButtonStyle.outline,
         onPressed: rewriteEnabled
             ? () => _exec(CommandKind.run, params: _modeParams({'restart': true}), confirm: t('dk.ctl.rewriteAsk'))
             : null);
-    final Widget? resumeChoice = alreadyWritten && !robotDone && rewriteEnabled
-        ? rewriteButton
-        : !goEnabled
+    // owner 2026-12-22: every way to go on stays in Tools beside "Back to the ready pose", dimmed while it cannot be used.
+    final canResume = paused && stopEnabled && !simStale;
+    final offerRewrite = alreadyWritten && !robotDone;
+    final resumeHelp = robotDone
         ? null
         : partial != null
-            ? Wrap(spacing: 8, runSpacing: 8, children: [
-                TechButton(t('dk.ctl.redoStroke', {'n': (partial[0] as num).toInt() + 1}), small: true,
-                    onPressed: () => goFrom((partial[0] as num).toInt())),
-                TechButton(t('dk.ctl.skip', {'n': (partial[1] as num).toInt() + 1}), small: true, style: CustomButtonStyle.outline,
-                    onPressed: () => goFrom((partial[1] as num).toInt(), ask: t('dk.ctl.skipAsk'))),
-                restartButton,
-              ])
+            ? 'dk.ctl.resumeHelp'
             : unknownOutcome
-                ? Wrap(spacing: 8, runSpacing: 8, children: [
-                    TechButton(t('dk.ctl.sawPaper'), small: true,
-                        onPressed: () => goFrom(null, confirmUnknown: true, ask: t('dk.ctl.sawPaperAsk'))),
-                    restartButton,
-                  ])
+                ? 'dk.ctl.unknownHelp'
                 : planChanged
-                    ? restartButton
-                    : null;
+                    ? 'dk.ctl.planChangedHelp'
+                    : alreadyWritten
+                        ? 'dk.ctl.rewriteHelp'
+                        : null;
+    final resumeButtons = [
+      TechButton(t('rb.do.RESUME'), small: true, style: CustomButtonStyle.outline,
+          onPressed: canResume ? () => _control(CommandKind.resume) : null),
+      TechButton(
+          partial == null ? t('dk.ctl.redoAny') : t('dk.ctl.redoStroke', {'n': (partial[0] as num).toInt() + 1}),
+          small: true, style: CustomButtonStyle.outline,
+          onPressed: goEnabled && partial != null ? () => goFrom((partial[0] as num).toInt()) : null),
+      TechButton(
+          partial == null ? t('dk.ctl.skipAny') : t('dk.ctl.skip', {'n': (partial[1] as num).toInt() + 1}),
+          small: true, style: CustomButtonStyle.outline,
+          onPressed: goEnabled && partial != null ? () => goFrom((partial[1] as num).toInt(), ask: t('dk.ctl.skipAsk')) : null),
+      if (unknownOutcome)
+        TechButton(t('dk.ctl.sawPaper'), small: true, style: CustomButtonStyle.outline,
+            onPressed: goEnabled ? () => goFrom(null, confirmUnknown: true, ask: t('dk.ctl.sawPaperAsk')) : null),
+      if (!robotDone && (partial != null || unknownOutcome || planChanged)) restartButton,
+      if (offerRewrite) rewriteButton,
+    ];
     final runRow = Row(
       children: [
         Expanded(
@@ -421,14 +428,15 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: paused
+          // Resume is in Tools; on a phone it also takes this place, in reach while the page scrolls.
+          child: paused && compact
               ? _BigButton(
                   label: t('rb.do.RESUME'),
                   icon: Icons.play_arrow_outlined,
                   bg: AppColors.surface,
                   fg: AppColors.textPrimary,
                   border: AppColors.border,
-                  onTap: stopEnabled && !simStale ? () => _control(CommandKind.resume) : null,
+                  onTap: canResume ? () => _control(CommandKind.resume) : null,
                 )
               : _BigButton(
                   label: t('rb.do.PAUSE'),
@@ -436,7 +444,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                   bg: AppColors.surface,
                   fg: AppColors.textPrimary,
                   border: AppColors.border,
-                  onTap: stopEnabled ? () => _control(CommandKind.pause) : null,
+                  onTap: stopEnabled && !paused ? () => _control(CommandKind.pause) : null,
                 ),
         ),
         const SizedBox(width: 8),
@@ -452,24 +460,6 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         ),
       ],
     );
-    final runButtons = resumeChoice == null
-        ? runRow
-        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            runRow,
-            const SizedBox(height: 8),
-            Text(
-                t(alreadyWritten && !robotDone
-                    ? 'dk.ctl.rewriteHelp'
-                    : partial != null
-                        ? 'dk.ctl.resumeHelp'
-                        : planChanged
-                            ? 'dk.ctl.planChangedHelp'
-                            : 'dk.ctl.unknownHelp'),
-                style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
-            const SizedBox(height: 6),
-            resumeChoice,
-          ]);
-
     final badges = Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -573,7 +563,6 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
     );
 
     // Tools (owner request 2026-11-29): back to the ready pose and the pen change at a sheet corner, as on the workstation page.
-    const hint = TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4);
     const warn = TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4);
     final toolsReady = !locked && loaded != null && authValid;
     final homeEnabled = toolsReady && !_controlBusy;
@@ -584,25 +573,20 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         children: [
           CardHead(t('dk.ctl.tools')),
           if (loaded == null) ...[Text(t('dk.ctl.needLoad'), style: warn), const SizedBox(height: 8)],
-          Text(t('dk.ctl.homeHelp'), style: hint),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TechButton(
-              t('dk.ctl.home'),
-              small: true,
-              icon: Icons.vertical_align_top_rounded,
-              onPressed: homeEnabled ? () => _home(robotId, busy: busy) : null,
-            ),
+          TechButton(
+            t('dk.ctl.home'),
+            expand: true,
+            icon: Icons.vertical_align_top_rounded,
+            onPressed: homeEnabled ? () => _home(robotId, busy: busy) : null,
           ),
+          const SizedBox(height: 12),
+          if (resumeHelp != null) ...[Text(t(resumeHelp), style: warn), const SizedBox(height: 8)],
+          Wrap(spacing: 8, runSpacing: 8, children: resumeButtons),
         ],
       ),
     );
-    // Mount the pen (owner 2026-11-30): a step of its own after the simulation is recorded, before the dry run. The clamp
-    // comes down at a sheet corner; the pen is fitted there, then Back to the ready pose (Tools). It stays usable afterwards
-    // to change the pen.
-    final penMounted = commands.any((c) =>
-        c.jobId == j.id && c.kind == CommandKind.alignStart && c.status == CommandStatus.done && c.params['corner'] != null);
+    // Mount the pen: the clamp comes down at a sheet corner, the pen is fitted there, then Back to the ready pose. Never
+    // required (owner 2026-12-22): the paper was measured already, so start writing does not wait for this move.
     final penAction = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -612,7 +596,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
             TechButton(
               _capital(t('dk.ctl.corner.$c')),
               small: true,
-              style: c == 'TL' ? CustomButtonStyle.primary : CustomButtonStyle.outline,
+              style: CustomButtonStyle.outline,
               onPressed: penEnabled ? () => _penMount(c) : null,
             ),
         ]),
@@ -671,140 +655,272 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                     if (context.mounted) context.go('${jobPath(j.id)}?step=calibrate');
                   },
           );
-    final prep = <_Prep>[
-      _Prep(
-        title: t('rb.kind.LOAD'),
+    // What writing needs, as conditions that depend on each other (owner 2026-12-22): each tile says how it stands now.
+    ReadyState stateOf({required bool ok, bool bad = false, bool wait = false, CommandKind? kind}) =>
+        kind != null && _pending?.kind == kind
+            ? ReadyState.busy
+            : ok
+                ? ReadyState.ok
+                : bad
+                    ? ReadyState.bad
+                    : wait
+                        ? ReadyState.wait
+                        : ReadyState.todo;
+    const gap = SizedBox(height: 10);
+    // REAL is off for sure (null: this computer cannot tell, the agent then answers for itself)
+    final realOff = _realOn == false;
+    final notLoaded = [if (loaded == null) 'plan'];
+    final needsReal = [...notLoaded, if (realOff) 'real'];
+    String waitWord(List<String> missing) => t(missing.first == 'plan' ? 'dk.ready.waitJob' : 'dk.ready.waitReal');
+
+    final checkOk = pre?['ok'] == true && simRecorded && !simStale;
+    final checkBad = (pre != null && pre['ok'] != true) || failed(preflight) || simStale || j.simulationPassed == false;
+    final toRecord = pre?['ok'] == true && (!simRecorded || simStale);
+    // A dry run counts for the plan it ran: a job loaded again with another plan needs a new one (the agent compares the
+    // same digest and would refuse the run).
+    final dryLoad = dryRun == null
+        ? null
+        : commands
+            .where((c) =>
+                c.jobId == j.id && c.kind == CommandKind.load && c.status == CommandStatus.done && !c.createdAt.isAfter(dryRun.createdAt))
+            .firstOrNull;
+    final digest = loadResult['plan_digest'], dryDigest = dryLoad?.result?['plan_digest'];
+    final dryStale = digest != null && dryDigest != null && digest != dryDigest;
+    final dryRan = dryRun?.status == CommandStatus.done && !dryStale;
+    final homeButton = TechButton(
+      t('dk.ctl.home'),
+      small: true,
+      icon: Icons.vertical_align_top_rounded,
+      style: CustomButtonStyle.outline,
+      onPressed: homeEnabled ? () => _home(robotId, busy: busy) : null,
+    );
+    final poseCode = '${pre?['code'] ?? preflight?.errorCode}';
+    final poseWrong = checkBad && _poseCodes.contains(poseCode);
+    // Where the last finished move of this job left the arm.
+    final lastMove = commands
+        .where((c) =>
+            c.jobId == j.id &&
+            c.status == CommandStatus.done &&
+            const [CommandKind.alignStart, CommandKind.dryRun, CommandKind.run].contains(c.kind))
+        .firstOrNull;
+    final atCorner = lastMove?.kind == CommandKind.alignStart && lastMove?.params['corner'] != null;
+    final atHome = lastMove?.kind == CommandKind.alignStart && !atCorner;
+
+    final planState = stateOf(ok: loaded != null && validationErrors == null, bad: failed(load) || validationErrors != null, wait: !canLoad, kind: CommandKind.load);
+    final checkState = stateOf(ok: checkOk, bad: checkBad, wait: loaded == null, kind: CommandKind.preflight);
+    final dryState = stateOf(ok: dryRan || _dryWaived, bad: failed(dryRun), wait: needsReal.isNotEmpty, kind: CommandKind.dryRun);
+    final realState = _realOn == null && loaded != null
+        ? ReadyState.idle
+        : stateOf(ok: _realOn == true, wait: loaded == null);
+    final realSwitch = RealSwitch(
+      key: _realKey,
+      jobId: j.id,
+      robotId: robotId,
+      fallback: CopyCommand(command: realEnableCommand(j.id)),
+      onChanged: (on) => setState(() {
+        _realOn = on;
+        if (on == true) _picked = null;
+      }),
+      onWaived: (w) => setState(() => _dryWaived = w),
+      suggestWaive: d.positionProven,
+    );
+    final showSwitch = loaded != null || _realOn == true;
+
+    final items = <ReadyItem>[
+      ReadyItem(
+        id: 'plan',
+        name: t('dk.ready.plan'),
+        state: planState,
+        word: t(switch (planState) {
+          ReadyState.ok => 'dk.ready.loaded',
+          ReadyState.bad => 'dk.ready.failed',
+          ReadyState.wait => 'dk.ready.needCal',
+          ReadyState.busy => 'dk.ready.running',
+          _ => 'dk.ready.notLoaded',
+        }),
         help: t(canLoad ? 'rb.help.LOAD' : 'rb.help.loadBlocked'),
-        done: loaded != null,
-        failed: loaded == null && failed(load),
-        result: loaded != null
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [resultText(loadSummary), for (final line in validationErrors ?? const <String>[]) resultText(line, bad: true)],
-              )
-            : (failed(load) ? resultText(commandError(load!, t), bad: true) : null),
-        // owner 2026-11-30: one button loads the job and runs the check before writing (it needs no REAL switch)
-        label: t('dk.ctl.loadCheck'),
-        onRun: loadEnabled
-            ? () async {
-                final c = await _exec(CommandKind.load);
-                if (c?.status != CommandStatus.done || !mounted) return;
-                final p = await _exec(CommandKind.preflight, params: {'mode': _mode});
-                await checkThenRecord(c, p);
-              }
-            : null,
-      ),
-      _Prep(
-        title: t('rb.kind.PREFLIGHT'),
-        help: t('dk.ctl.checkHelp'),
-        // The check counts once its simulation result is recorded too (owner 2026-12-21: recorded by itself, no step of its own)
-        done: pre?['ok'] == true && simRecorded && !simStale,
-        failed: (pre != null && pre['ok'] != true) || failed(preflight) || simStale || j.simulationPassed == false,
-        result: _withRecalibrate(
-          pre != null
-              ? (pre['ok'] == true
-                  ? (simStale
-                      ? resultText(t('rb.simStale'), bad: true)
-                      : resultText(t('rb.preflightOk', {'n': pre['moves'] ?? 0, 'mode': _mode})))
-                  : resultText('${pre['code']}: ${pre['message']}', bad: true))
-              : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
-          recalibrate,
-        ),
-        // A check that passed but whose result did not reach the server (a network error) is recorded again from here.
-        label: pre?['ok'] == true && (!simRecorded || simStale) ? t('rb.do.record') : t('rb.do.PREFLIGHT', {'mode': _mode}),
-        onRun: pre?['ok'] == true && (!simRecorded || simStale)
-            ? (recordEnabled ? recordSimulation : null)
-            : preflightEnabled
-                ? () async => checkThenRecord(loaded, await _exec(CommandKind.preflight, params: {'mode': _mode}))
+        body: [
+          if (loaded != null) resultText(loadSummary),
+          for (final line in validationErrors ?? const <String>[]) resultText(line, bad: true),
+          if (loaded == null && failed(load)) resultText(commandError(load!, t), bad: true),
+          gap,
+          // owner 2026-11-30: one button loads the job and runs the check before writing (it needs no REAL switch)
+          TechButton(
+            t(loaded != null ? 'dk.ctl.redo' : 'dk.ctl.loadCheck'),
+            small: true,
+            style: loaded != null ? CustomButtonStyle.outline : CustomButtonStyle.primary,
+            onPressed: loadEnabled
+                ? () async {
+                    final c = await _exec(CommandKind.load);
+                    if (c?.status != CommandStatus.done || !mounted) return;
+                    final p = await _exec(CommandKind.preflight, params: {'mode': _mode});
+                    await checkThenRecord(c, p);
+                  }
                 : null,
-      ),
-      // Turn REAL on is listed after the check (owner 2026-12-08), but its switch works as soon as the job is loaded: "Về điểm
-      // chờ" needs REAL, and the REAL check fails until the arm stands at the ready pose.
-      _Prep(
-        title: t('tw.step.real'),
-        help: t('dk.ws.desc.real'),
-        done: _realOn == true,
-        skip: _realOn == null,
-        label: t('dk.real.on'),
-        action: loaded == null
-            ? null
-            : RealSwitch(
-                jobId: j.id,
-                robotId: robotId,
-                fallback: CopyCommand(command: realEnableCommand(j.id)),
-                onChanged: (on) => setState(() => _realOn = on),
-                onWaived: (w) => setState(() => _dryWaived = w),
-                suggestWaive: d.positionProven,
-              ),
-      ),
-      _Prep(
-        title: t('dk.ctl.penStep'),
-        help: t('dk.ctl.penHelp'),
-        done: penMounted,
-        label: t('dk.ctl.penStep'),
-        action: penAction,
-      ),
-      _Prep(
-        title: t('rb.kind.DRY_RUN'),
-        help: t('rb.help.DRY_RUN'),
-        done: dryRun?.status == CommandStatus.done,
-        // the REAL switch was turned on with "skip the dry run": the step stays optional, Record start comes next
-        skip: _dryWaived && dryRun?.status != CommandStatus.done,
-        failed: failed(dryRun),
-        result: failed(dryRun)
-            ? resultText(commandError(dryRun!, t), bad: true)
-            : (_dryWaived && dryRun?.status != CommandStatus.done ? resultText(t('dk.real.waived')) : null),
-        label: t('rb.do.DRY_RUN', {'mode': _mode}),
-        onRun: dryEnabled ? () => _exec(CommandKind.dryRun, params: _modeParams(), confirm: t('rb.confirmReal')) : null,
-      ),
-      _Prep(
-        title: t('td.flow.start'),
-        done: writing,
-        result: Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              for (final (key, ok) in [
-                ('td.flow.verified', verified),
-                ('td.api.calibration', d.calibration?.isValid ?? false),
-                ('td.api.simulation', simRecorded),
-              ])
-                StatusPill(t(key), ok ? AppColors.success : AppColors.textSecondary),
-            ],
           ),
-        ),
-        label: t('td.flow.start'),
-        onRun: startEnabled ? () => run(() => ref.read(techApiProvider).start(j.id), confirm: t('td.flow.confirmStart')) : null,
-        extra: verified
-            ? null
-            : TechButton(
-                t('dk.control.preparing'),
-                small: true,
-                style: CustomButtonStyle.outline,
-                onPressed: disabled ? null : () => run(() => downloadPackage(ref, j.id)),
-              ),
-      ),
-    ];
-    // The step to do now: the first one not done. A step done further down (a simulation recorded earlier) keeps its tick.
-    // Once writing has started there is no step left to do here; the ones not done can still be run again.
-    final active = writing ? -1 : prep.indexWhere((p) => !p.done && !p.skip);
-    final prepareCard = TechCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CardHead(t('rb.prepare'), tag: t('dk.ctl.stepsDone', {'n': prep.where((p) => p.done).length, 'total': prep.length})),
-          for (final (i, p) in prep.indexed)
-            _PrepRow(
-              n: i + 1,
-              step: p,
-              state: i == active ? _PrepState.active : (active < 0 || i < active || p.done ? _PrepState.past : _PrepState.later),
-              last: i == prep.length - 1,
-              redo: t(p.failed ? 'dk.ctl.retry' : 'dk.ctl.redo'),
-            ),
         ],
       ),
+      ReadyItem(
+        id: 'real',
+        name: 'REAL',
+        state: realState,
+        word: t(switch (realState) {
+          ReadyState.ok => 'dk.ready.on',
+          ReadyState.idle => 'dk.ready.atStation',
+          ReadyState.wait => 'dk.ready.waitJob',
+          _ => 'dk.ready.off',
+        }),
+        help: t('dk.ws.desc.real'),
+        missing: _realOn == true ? const [] : notLoaded,
+        body: [if (showSwitch) ...[gap, realSwitch]],
+      ),
+      ReadyItem(
+        id: 'check',
+        name: t('rb.kind.PREFLIGHT'),
+        state: checkState,
+        word: t(switch (checkState) {
+          ReadyState.ok => 'dk.ready.passed',
+          ReadyState.bad => simStale ? 'dk.ready.again' : 'dk.ready.failed',
+          ReadyState.wait => 'dk.ready.waitJob',
+          ReadyState.busy => 'dk.ready.running',
+          _ => 'dk.ready.notChecked',
+        }),
+        help: t('dk.ctl.checkHelp'),
+        missing: checkOk ? const [] : notLoaded,
+        body: [
+          ?_withRecalibrate(
+            pre != null
+                ? (pre['ok'] == true
+                    ? (simStale
+                        ? resultText(t('rb.simStale'), bad: true)
+                        : (pre['moves'] == null ? null : resultText(t('rb.preflightOk', {'n': pre['moves'], 'mode': _mode}))))
+                    : resultText('${pre['code']}: ${pre['message']}', bad: true))
+                : (failed(preflight) ? resultText(commandError(preflight!, t), bad: true) : null),
+            recalibrate,
+          ),
+          if (loaded != null) ...[
+            gap,
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              // A check that passed but whose result did not reach the server (a network error) is recorded again from here.
+              TechButton(
+                toRecord ? t('rb.do.record') : t(checkOk ? 'dk.ctl.redo' : 'rb.do.PREFLIGHT', {'mode': _mode}),
+                small: true,
+                style: checkOk ? CustomButtonStyle.outline : CustomButtonStyle.primary,
+                onPressed: toRecord
+                    ? (recordEnabled ? recordSimulation : null)
+                    : preflightEnabled
+                        ? () async => checkThenRecord(loaded, await _exec(CommandKind.preflight, params: {'mode': _mode}))
+                        : null,
+              ),
+              // refused for where the arm stands: the way out is one button away
+              if (poseWrong) homeButton,
+            ]),
+          ],
+        ],
+      ),
+      ReadyItem(
+        id: 'dry',
+        name: t('rb.kind.DRY_RUN'),
+        state: dryState,
+        word: dryState == ReadyState.wait
+            ? waitWord(needsReal)
+            : t(switch (dryState) {
+                ReadyState.ok => dryRan ? 'dk.ready.ran' : 'dk.ready.skipped',
+                ReadyState.bad => 'dk.ready.failed',
+                ReadyState.busy => 'dk.ready.running',
+                _ => dryStale ? 'dk.ready.again' : 'dk.ready.notRun',
+              }),
+        help: t('rb.help.DRY_RUN'),
+        missing: dryState == ReadyState.ok ? const [] : needsReal,
+        body: [
+          if (failed(dryRun)) resultText(commandError(dryRun!, t), bad: true) else if (_dryWaived && !dryRan) resultText(t('dk.real.waived')),
+          if (needsReal.isEmpty) ...[
+            gap,
+            TechButton(
+              t(dryRan ? 'dk.ctl.redo' : 'rb.do.DRY_RUN', {'mode': _mode}),
+              small: true,
+              style: dryState == ReadyState.ok ? CustomButtonStyle.outline : CustomButtonStyle.primary,
+              onPressed: dryEnabled ? () => _exec(CommandKind.dryRun, params: _modeParams(), confirm: t('rb.confirmReal')) : null,
+            ),
+          ],
+        ],
+      ),
+      ReadyItem(
+        id: 'pen',
+        name: t('dk.ctl.penStep'),
+        optional: true,
+        state: needsReal.isNotEmpty ? ReadyState.wait : ReadyState.idle,
+        word: needsReal.isNotEmpty ? waitWord(needsReal) : t('dk.ready.optional'),
+        missing: needsReal,
+        body: [if (needsReal.isEmpty) penAction],
+      ),
+      ReadyItem(
+        id: 'pose',
+        name: t('dk.ready.pose'),
+        optional: true,
+        state: needsReal.isNotEmpty ? ReadyState.wait : (atCorner ? ReadyState.todo : (atHome ? ReadyState.ok : ReadyState.idle)),
+        word: needsReal.isNotEmpty
+            ? waitWord(needsReal)
+            : t(atCorner ? 'dk.ready.atCorner' : (atHome ? 'dk.ready.atHome' : 'dk.ready.optional')),
+        missing: needsReal,
+        body: [if (needsReal.isEmpty) homeButton],
+      ),
+    ];
+    // Once writing has started the agent checks the plan again by itself at RUN: only a check that failed still counts here.
+    final blocking = [
+      for (final i in items)
+        if (!i.optional && !i.ok && i.state != ReadyState.idle && !(writing && i.id == 'check' && i.state != ReadyState.bad)) i,
+    ];
+    final ready = blocking.isEmpty && _loadable.contains(j.status);
+    final next = blocking.where((i) => i.state != ReadyState.wait).firstOrNull ?? blocking.firstOrNull;
+    final picked = _picked ?? (busy || robotDone ? null : (next?.id ?? (atCorner ? 'pose' : null)));
+    // Written: the card above already says so and what to do next.
+    final (String head, String? sub) = busy
+            ? (t('dk.ready.busy'), null)
+            : robotDone || !_loadable.contains(j.status)
+                ? (t('rb.prepare'), null)
+                : ready
+                    ? (t('dk.ready.yes'), t(writing ? 'dk.ready.pressRun' : 'dk.ready.pressStart'))
+                    : (t(writing ? 'dk.ready.noRun' : 'dk.ready.no'), t('dk.ready.missing', {'list': blocking.map((i) => i.name).join(', ')}));
+    final prepareCard = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ReadyBoard(
+          headline: head,
+          subline: sub,
+          ready: ready && !busy && !robotDone,
+          items: items,
+          selected: picked,
+          onSelect: (id) => setState(() => _picked = id),
+          optionalLabel: t('dk.ready.whenNeeded'),
+          missingLabel: t('dk.ready.goMissing'),
+          footer: [
+            if (j.status == JobStatus.preparing) ...[
+              if (!verified) ...[
+                TechButton(
+                  t('dk.control.preparing'),
+                  small: true,
+                  style: CustomButtonStyle.outline,
+                  onPressed: disabled ? null : () => run(() => downloadPackage(ref, j.id)),
+                ),
+                const SizedBox(height: 8),
+              ] else if (ready && !d.canStart) ...[
+                Text(t('dk.ready.cannotStart'), style: warn),
+                const SizedBox(height: 8),
+              ],
+              TechButton(
+                t('td.flow.start'),
+                expand: true,
+                onPressed: ready && startEnabled
+                    ? () => run(() => ref.read(techApiProvider).start(j.id), confirm: t('td.flow.confirmStart'))
+                    : null,
+              ),
+            ],
+          ],
+        ),
+        // the closed REAL tile: its switch stays mounted, so the board knows when REAL goes on, off or expires
+        if (!(picked == 'real' && showSwitch)) Offstage(child: realSwitch),
+      ],
     );
 
     final historyCard = TechCard(
@@ -869,7 +985,6 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 Text(t('dk.ctl.doneBody'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
                 const SizedBox(height: 12),
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  TechButton(t('dk.ctl.backToFinish'), icon: Icons.arrow_back_rounded, onPressed: () => context.go(jobPath(j.id))),
                   rewriteButton,
                 ]),
                 const SizedBox(height: 6),
@@ -877,12 +992,29 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
               ],
             ),
           );
-    final sketchCard = JobSketchCard(jobId: j.id, verifiedPages: verified ? verifiedPack.pages : null);
+    // Written: recorded right here, beside the clock (owner 2026-12-22). The backend wants every copy written first.
+    final written = ref.watch(jobWritingTimeProvider(j.id)).valueOrNull?.wrote(d.quantity) ?? false;
+    final finishButton = j.status != JobStatus.writing || busy || !(robotDone || written)
+        ? null
+        : Tooltip(
+            message: written ? '' : t('dk.ws.why.finish'),
+            child: TechButton(
+              t('td.flow.finish'),
+              icon: Icons.check_rounded,
+              onPressed: disabled || !written
+                  ? null
+                  : () async {
+                      final ok = await run(() => ref.read(techApiProvider).finish(j.id), confirm: t('td.flow.confirmFinish'));
+                      if (ok && context.mounted) context.go(jobPath(j.id)); // opens on QC, the next step
+                    },
+            ),
+          );
 
     final page = TechPage(
       title: '$code · ${t('td.api.jobId', {'id': j.id})}',
       subtitle: [j.robotCode, d.paper, d.pen, d.ink].whereType<String>().where((s) => s.isNotEmpty).map(t.tn).join(' · '),
       actions: [
+        JobSketchButton(jobId: j.id, verifiedPages: verified ? verifiedPack.pages : null),
         TechButton(t('td.api.back'), small: true, style: CustomButtonStyle.outline, icon: Icons.arrow_back_rounded, onPressed: () => context.go(jobPath(j.id))),
         TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: () => reloadTechData(ref)),
       ],
@@ -890,31 +1022,29 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           feedback,
-          FlowMessages(busy: flowBusy, error: flowError, notice: flowNotice),
+          FlowMessages(busy: flowBusy, error: flowError),
           // The operator code, at the top of the page: filled in by the LOAD, needed by Dry run and Run.
           Align(
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: authField),
           ),
           const SizedBox(height: 16),
-          // how long the robot has written this job so far (writing runs only), refreshed while it writes
-          WritingTimeCard(jobId: j.id),
+          // how far the run is and how long it has taken, live
+          WritingTimeCard(jobId: j.id, live: robotLiveProvider(robotId), commands: commands, action: finishButton),
           LayoutBuilder(builder: (context, c) {
             // Left: what the arm does (3D view, Run / Pause / Stop and the link status under it, history, advanced).
-            // Right: the sketch being written, then the steps before writing.
+            // Right: what writing needs.
             if (c.maxWidth < 980) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (doneCard != null) ...[doneCard, const SizedBox(height: 16)],
                   viewer,
-                  if (!compact) ...[const SizedBox(height: 12), runButtons],
+                  if (!compact) ...[const SizedBox(height: 12), runRow],
                   const SizedBox(height: 12),
                   statusBar,
                   const SizedBox(height: 16),
                   toolsCard,
-                  const SizedBox(height: 16),
-                  sketchCard,
                   const SizedBox(height: 16),
                   prepareCard,
                   const SizedBox(height: 16),
@@ -933,7 +1063,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                     children: [
                       viewer,
                       const SizedBox(height: 12),
-                      runButtons,
+                      runRow,
                       const SizedBox(height: 12),
                       statusBar,
                       if (doneCard != null) ...[const SizedBox(height: 16), doneCard],
@@ -949,10 +1079,7 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
                 const SizedBox(width: 16),
                 SizedBox(
                   width: 400,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [sketchCard, const SizedBox(height: 16), prepareCard],
-                  ),
+                  child: prepareCard,
                 ),
               ],
             );
@@ -971,35 +1098,11 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
             color: AppColors.background,
             border: Border(top: BorderSide(color: AppColors.divider)),
           ),
-          child: runButtons,
+          child: runRow,
         ),
       ],
     );
   }
-}
-
-class _Bar extends StatelessWidget {
-  final double value;
-  final String label;
-  const _Bar(this.value, {required this.label});
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        label: label,
-        value: '${(value * 100).round()}%',
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: SizedBox(
-            height: 6,
-            child: Stack(
-              children: [
-                Container(color: AppColors.primaryLight),
-                FractionallySizedBox(widthFactor: value.clamp(0.0, 1.0), child: Container(color: const Color(0xFF6FBF8B))),
-              ],
-            ),
-          ),
-        ),
-      );
 }
 
 class _BigButton extends StatelessWidget {
@@ -1039,11 +1142,11 @@ class _BigButton extends StatelessWidget {
       );
 }
 
-enum _PrepState { past, active, later }
-
-/// One step before writing: what it is, whether it is done, its result line and its action.
 /// The agent's refusal of a job calibrated before the TCP was last saved on this workstation.
 const tcpStaleCode = 'CALIBRATION_BEFORE_TCP_CHANGE';
+
+/// The check refused for where the arm stands now: Back to the ready pose solves it.
+const _poseCodes = {'START_ORIENTATION_MISMATCH', 'START_POSE_UNSAFE', 'START_OUTSIDE_WORKSPACE', 'INVALID_START_POSE'};
 
 /// [result] with the recalibrate button under it, when there is one.
 Widget? _withRecalibrate(Widget? result, Widget? button) => button == null
@@ -1052,142 +1155,5 @@ Widget? _withRecalibrate(Widget? result, Widget? button) => button == null
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [?result, const SizedBox(height: 8), button],
       );
-
-class _Prep {
-  final String title;
-  final String? help;
-  final bool done, failed;
-  final Widget? result;
-  final String label;
-  final VoidCallback? onRun;
-  final Widget? extra;
-
-  /// A step whose own widget is its action (the REAL switch): shown in place of the button, also once the step is done.
-  final Widget? action;
-
-  /// Not done but not the step to do now either (REAL where this computer cannot switch it).
-  final bool skip;
-  const _Prep({
-    required this.title,
-    this.help,
-    required this.done,
-    this.failed = false,
-    this.result,
-    required this.label,
-    this.onRun,
-    this.extra,
-    this.action,
-    this.skip = false,
-  });
-}
-
-/// A step of the Prepare card as a vertical stepper: a marker with a line down to the next step, then the title and result.
-/// Only the active step carries a full button; a step behind can be run again with a small one; steps ahead wait greyed.
-class _PrepRow extends StatelessWidget {
-  final int n;
-  final _Prep step;
-  final _PrepState state;
-  final bool last;
-  final String redo;
-  const _PrepRow({required this.n, required this.step, required this.state, required this.last, required this.redo});
-
-  @override
-  Widget build(BuildContext context) {
-    final active = state == _PrepState.active;
-    // A step with its own widget (the REAL switch) never waits greyed: moving the arm to the ready pose needs REAL on, and
-    // the check before writing refuses until the arm is there (START_ORIENTATION_MISMATCH), so REAL must be reachable first.
-    final later = state == _PrepState.later && step.action == null;
-    final Color ring = step.done ? AppColors.ink : (step.failed ? AppColors.error : (active ? AppColors.ink : AppColors.border));
-    final marker = Container(
-      width: 28,
-      height: 28,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: step.done ? AppColors.ink : AppColors.surface,
-        shape: BoxShape.circle,
-        border: Border.all(color: ring, width: active ? 2 : 1.4),
-      ),
-      child: step.done
-          ? const Icon(Icons.check_rounded, size: 16, color: AppColors.onInk)
-          : step.failed
-              ? const Icon(Icons.priority_high_rounded, size: 15, color: AppColors.error)
-              : Text('$n', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: later ? AppColors.textTertiary : AppColors.textPrimary)),
-    );
-    final title = Text(
-      step.title,
-      style: TextStyle(
-        fontSize: 14,
-        height: 1.3,
-        fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-        color: later ? AppColors.textTertiary : AppColors.textPrimary,
-      ),
-    );
-    final again = state == _PrepState.past && step.onRun != null
-        ? TextButton(
-            onPressed: step.onRun,
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
-            ),
-            child: Text(redo, style: const TextStyle(fontSize: 13)),
-          )
-        : null;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: 28,
-            child: Column(
-              children: [
-                marker,
-                if (!last)
-                  Expanded(
-                    child: Center(
-                      child: Container(
-                        width: 1.4,
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        color: step.done ? AppColors.ink : AppColors.border,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(top: again == null ? 4 : 0, bottom: last ? 0 : 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [Expanded(child: title), ?again]),
-                  if (!later) ?step.result,
-                  if (step.action != null && !later) ...[
-                    if (active && step.help != null) ...[
-                      const SizedBox(height: 4),
-                      Text(step.help!, style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.textSecondary)),
-                    ],
-                    const SizedBox(height: 8),
-                    step.action!,
-                  ] else if (active) ...[
-                    if (step.help != null) ...[
-                      const SizedBox(height: 4),
-                      Text(step.help!, style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.textSecondary)),
-                    ],
-                    const SizedBox(height: 10),
-                    Wrap(spacing: 8, runSpacing: 8, children: [?step.extra, TechButton(step.label, small: true, onPressed: step.onRun)]),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 String _capital(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);

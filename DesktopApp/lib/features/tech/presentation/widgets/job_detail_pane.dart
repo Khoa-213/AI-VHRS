@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,12 +15,10 @@ import '../../i18n/tech_strings.dart';
 import 'job_flow.dart';
 import 'job_sections.dart';
 import 'job_setup.dart';
-import 'job_finish.dart';
 import 'job_widgets.dart';
 import 'job_workspace.dart';
 import 'tech_shell.dart';
 import 'tech_ui.dart';
-import 'writing_time_card.dart';
 
 /// The open job: assignment, materials, progress and its workflow up to writing finished. Robot
 /// control and the QC photos have their own pages, reached from the buttons here.
@@ -51,6 +50,21 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     if (fresh != null) await prepareJob(ref, fresh, soleRobot: soleRobot);
   }
 
+  /// Owner 2026-12-22: an accepted calibration finishes its step, so the page opens the next one and goes back to its top. The
+  /// job was loaded again by [run]; one the backend took but did not pass stays where it is.
+  void _afterCalibration() {
+    final d = ref.read(techJobProvider(widget.jobId)).valueOrNull;
+    if (!mounted || !(d?.calibration?.isValid ?? false)) return;
+    setState(() => _pickKey = null);
+    final page = Scrollable.maybeOf(context)?.position;
+    if (page == null) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      page.jumpTo(0);
+    } else {
+      page.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ref.watch(tProvider);
@@ -71,11 +85,11 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     final gates = d.permissions(verified?.hash);
     final disabled = flowBusy || q.hasError || q.isLoading;
     final canControl = previewJobStatuses.contains(j.status);
-    final commands = ref.watch(jobCommandsProvider(j.id)).valueOrNull ?? const <RobotCommand>[];
     // owner 2026-11-30: a technician with one robot in service does not pick it; preparing attaches it (two or more: they pick)
     final usable = (ref.watch(myRobotsProvider).valueOrNull?.robots ?? const <RobotStatus>[]).where((r) => !r.outOfService).toList();
     final soleRobot = j.robotId == null && j.status == JobStatus.scheduled && usable.length == 1 ? usable.single : null;
-    final steps = jobSteps(d, verified: current != null, commands: commands, soleRobot: soleRobot);
+    final written = ref.watch(jobWritingTimeProvider(j.id)).valueOrNull?.wrote(d.quantity) ?? false;
+    final steps = jobSteps(d, verified: current != null, soleRobot: soleRobot);
     // Owner 2026-12-21: the package is fetched and verified as soon as a job that still needs it is opened.
     if (!_autoFetched && gates.download && current == null && !flowBusy && !q.isLoading && !q.hasError) {
       _autoFetched = true;
@@ -85,7 +99,7 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     }
     final live = !const [JobStatus.cancelled, JobStatus.failed, JobStatus.rewriteRequired].contains(j.status);
     final now = live ? currentStepIndex(steps) : -1;
-    // One way into robot control, always in the header: it opens when the job reaches a robot step (LOAD to writing) and
+    // One way into robot control, always in the header: it opens once the job is calibrated and
     // stays open while the arm writes or is paused, so Stop is always reachable.
     final controlOpen = canControl &&
         j.robotId != null &&
@@ -197,7 +211,7 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
                       // No Prepare step (owner 2026-12-21): a verified package moves the job on to calibration.
                       onPressed: disabled ? null : () => run(() => _fetchAndPrepare(j.id, soleRobot)),
                     ),
-                    if (current != null && (Platform.isWindows || Platform.isMacOS || Platform.isLinux))
+                    if (current != null && !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux))
                       TechButton(
                         t('td.flow.saveFile'),
                         small: true,
@@ -214,8 +228,6 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
                 ),
                 if (current != null) ...[
                   const SizedBox(height: 12),
-                  SelectableText(current.hash, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontFeatures: [FontFeature.tabularFigures()])),
-                  const SizedBox(height: 6),
                   Text(t(current.info.signed ? 'td.pkg.signed' : 'td.pkg.legacy'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
                   if (current.info.materialDrift.isNotEmpty) ...[
                     const SizedBox(height: 8),
@@ -282,7 +294,6 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
         ],
       ),
     );
-    final Widget finishCard = FinishCard(jobId: j.id, disabled: disabled, run: run);
 
     final picked = _pickKey == null ? -1 : steps.indexWhere((s) => s.key == _pickKey);
     final fallback = now >= 0 ? now : (steps.lastIndexWhere((s) => s.done) + 1).clamp(0, steps.length - 1);
@@ -290,24 +301,39 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     final step = steps[sel];
     void pick(int i) => setState(() => _pickKey = i == now ? null : steps[i].key);
 
-    // The robot steps are done on the robot control page only (one place, no second set of step buttons here): the step
-    // carries its own way there (owner 2026-11-30), not only the header button.
-    final control = TechCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(t(controlOpen ? 'dk.ctl.here' : 'dk.ctl.hereLocked'),
-              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
-          const SizedBox(height: 10),
-          TechButton(
-            t('dk.ws.openControl'),
-            small: true,
-            icon: controlOpen ? Icons.precision_manufacturing_rounded : Icons.lock_outline_rounded,
-            onPressed: controlOpen ? () => context.go('${jobPath(j.id)}/control') : null,
+    // Everything on the robot is done on its own page, so the write step is two buttons and QC one (owner 2026-12-22).
+    final canFinish = gates.finish && written && !disabled;
+    final actions = switch (step.key) {
+      'write' => [
+          Tooltip(
+            message: controlOpen ? '' : controlWhy,
+            child: TechButton(
+              t('dk.ws.openControl'),
+              icon: controlOpen ? Icons.precision_manufacturing_rounded : Icons.lock_outline_rounded,
+              onPressed: controlOpen ? () => context.go('${jobPath(j.id)}/control') : null,
+            ),
+          ),
+          Tooltip(
+            message: gates.finish && !written ? t('dk.ws.why.finish') : '',
+            child: TechButton(
+              t('td.flow.finish'),
+              icon: Icons.check_rounded,
+              // the writing is over: this button is then the one to press
+              style: canFinish ? CustomButtonStyle.primary : CustomButtonStyle.outline,
+              onPressed: canFinish
+                  ? () async {
+                      final ok = await run(() => ref.read(techApiProvider).finish(j.id), confirm: t('td.flow.confirmFinish'));
+                      if (ok && mounted) setState(() => _pickKey = null);
+                    }
+                  : null,
+            ),
           ),
         ],
-      ),
-    );
+      'photos' => [
+          TechButton(t('dk.ws.openPhotos'), icon: Icons.photo_camera_outlined, onPressed: hasPhotos ? () => context.go('/tech/qc/${j.id}') : null),
+        ],
+      _ => null,
+    };
     final Widget? work = switch (step.key) {
       'robot' => gates.chooseRobot ? ChooseRobotCard(job: j, disabled: disabled, run: run) : null,
       // The package (fetched by itself) shows with the calibration, its first use: hash, preview, material changes.
@@ -318,36 +344,18 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
             if (j.status == JobStatus.scheduled)
               startCard
             else if (gates.calibrate)
-              CalibrationCard(detail: d, disabled: disabled, run: run),
+              CalibrationCard(detail: d, disabled: disabled, run: run, error: flowError, onCalibrated: _afterCalibration),
           ],
         ),
-      'load' || 'real' || 'dryRun' || 'write' => control,
-      'finish' => gates.finish ? finishCard : null,
-      'photos' => hasPhotos
-          ? TechCard(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TechButton(t('dk.ws.openPhotos'), small: true, onPressed: () => context.go('/tech/qc/${j.id}')),
-              ),
-            )
-          : null,
       _ => null,
     };
 
-    final rail = StepRail(steps: steps, current: now, selected: sel, onSelect: pick);
     final center = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FlowMessages(busy: flowBusy, error: flowError, notice: flowNotice),
-        StepPanel(
-          index: sel,
-          total: steps.length,
-          step: step,
-          current: sel == now,
-          work: work,
-          onPrev: sel > 0 ? () => pick(sel - 1) : null,
-          onNext: sel < steps.length - 1 ? () => pick(sel + 1) : null,
-        ),
+        FlowMessages(busy: flowBusy, error: flowError),
+        JobJourney(steps: steps, current: now, selected: sel, onSelect: pick, actions: actions),
+        if (work != null) ...[const SizedBox(height: 16), work],
       ],
     );
     final reference = JobReferenceColumn(
@@ -364,17 +372,13 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
         const SizedBox(height: 12),
         Text(t('td.flow.scope'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
         const SizedBox(height: 16),
-        // Always the three columns of the design (steps | work of the step | sketch, materials, instructions), whatever
-        // the step; the side columns narrow with the window. Only a phone-width window stacks them.
+        // The journey with its work, and the reference beside it whatever the step; a phone-width window stacks them.
         LayoutBuilder(builder: (context, c) {
           if (c.maxWidth >= 860) {
-            final railW = (c.maxWidth * 0.22).clamp(220.0, 280.0);
             final refW = (c.maxWidth * 0.28).clamp(280.0, 400.0);
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(width: railW, child: rail),
-                const SizedBox(width: 16),
                 Expanded(child: center),
                 const SizedBox(width: 16),
                 SizedBox(width: refW, child: reference),
@@ -383,13 +387,12 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [rail, const SizedBox(height: 16), center, const SizedBox(height: 16), reference],
+            children: [center, const SizedBox(height: 16), reference],
           );
         }),
         const SizedBox(height: 16),
-        WritingTimeCard(jobId: j.id),
         JobEventCards(job: d, disabled: disabled, run: run),
-        JobHistoryCards(job: d),
+        JobIncidentsCard(job: d),
       ],
     );
   }

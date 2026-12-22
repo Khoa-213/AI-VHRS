@@ -382,13 +382,16 @@ Map<String, dynamic>? motionForSheet(Map<String, dynamic>? motion, List<Mm3> cor
     y0 = math.min(y0, startPoint[1]);
     y1 = math.max(y1, startPoint[1]);
   }
-  double r(double v) => (v * 100).roundToDouble() / 100;
+  // To 0.01 mm, always outwards: rounding to the nearest cut the start point out of its own box (2026-12-21, start y 379.863
+  // against a box ending at 379.86: "Về điểm chờ" refused with START_OUTSIDE_WORKSPACE).
+  double down(double v) => (v * 100).floorToDouble() / 100;
+  double up(double v) => (v * 100).ceilToDouble() / 100;
   return {
     ...motion,
     'workspace': {
       ...ws,
-      'box_min_mm': [r(x0), r(y0), lo[2]],
-      'box_max_mm': [r(x1), r(y1), hi[2]],
+      'box_min_mm': [down(x0), down(y0), lo[2]],
+      'box_max_mm': [up(x1), up(y1), hi[2]],
     },
   };
 }

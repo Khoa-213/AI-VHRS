@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wv;
@@ -17,7 +18,11 @@ import 'tech_ui.dart';
 /// Builds the view of a backend page. A native web view on a device; replaced in widget tests,
 /// where no platform view exists.
 final robotWebViewProvider = Provider<Widget Function(String url)>(
-  (ref) => (url) => Platform.isWindows ? _WindowsView(url: url) : _NativeView(url: url),
+  (ref) => (url) => kIsWeb
+      ? const _NoWebView()
+      : Platform.isWindows
+          ? _WindowsView(url: url)
+          : _NativeView(url: url),
 );
 
 class _NativeView extends StatefulWidget {
@@ -84,16 +89,26 @@ class _WindowsViewState extends State<_WindowsView> {
       _ready ? win.Webview(_controller) : const Center(child: CircularProgressIndicator(strokeWidth: 2));
 }
 
+/// In a browser (a look at the screens only) there is no embedded view.
+class _NoWebView extends ConsumerWidget {
+  const _NoWebView();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(ref.watch(tProvider)('dk.view.appOnly'), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.onInkMuted)),
+        ),
+      );
+}
+
 /// The robot's live 3D view: the backend's read-only page, opened with a view ticket. A new ticket
 /// is asked for a minute before the old one ends, so the frame never goes blank (FE `RobotView3D`).
 class RobotView3D extends ConsumerStatefulWidget {
   final int robotId;
   final String robotCode;
   final double height;
-
-  /// The strip under the view: progress of the run.
-  final Widget footer;
-  const RobotView3D({super.key, required this.robotId, required this.robotCode, required this.height, required this.footer});
+  const RobotView3D({super.key, required this.robotId, required this.robotCode, required this.height});
 
   @override
   ConsumerState<RobotView3D> createState() => _RobotView3DState();
@@ -168,7 +183,6 @@ class _RobotView3DState extends ConsumerState<RobotView3D> {
               height: widget.height,
               child: Semantics(label: '${t('rb.view3d')}, ${widget.robotCode}', child: content),
             ),
-            widget.footer,
           ],
         ),
       ),

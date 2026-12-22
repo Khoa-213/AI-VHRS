@@ -132,11 +132,15 @@ final techJobProvider = StreamProvider.autoDispose.family<TechJobDetail, int>((r
           : const Duration(seconds: 30),
     ));
 
-/// How long the robot wrote one job (writing runs only): every 10 seconds while it writes, otherwise every minute.
+/// How long the robot wrote one job (writing runs only): every 10 seconds while a run is open or the job is WRITING (a run may
+/// open any moment), otherwise every minute.
 final jobWritingTimeProvider = StreamProvider.autoDispose.family<WritingTime, int>((ref, id) => pollStream(
       ref,
       () => ref.read(robotApiProvider).writingTime(id),
-      next: (w) => w.runs.any((r) => r.result == 'OPEN') ? const Duration(seconds: 10) : const Duration(seconds: 60),
+      next: (w) => w.openRun != null ||
+              (ref.exists(techJobProvider(id)) && ref.read(techJobProvider(id)).valueOrNull?.job.status == JobStatus.writing)
+          ? const Duration(seconds: 10)
+          : const Duration(seconds: 60),
     ));
 
 /// The sketch, materials and instructions beside a job's steps. The preview link is signed for 30 minutes: fetched again
@@ -209,7 +213,14 @@ final paperPositionsProvider = FutureProvider.autoDispose.family<RobotPapers, in
 );
 
 /// Live frames of a robot: 4 times a second while it runs, once a second otherwise.
-final robotLiveProvider = StreamProvider.autoDispose.family<LiveView, int>((ref, robotId) {
+final robotLiveProvider = StreamProvider.autoDispose.family<LiveView, int>(
+    (ref, robotId) => _liveStream(ref, robotId, (v) => Duration(milliseconds: v.live.status.busy ? 250 : 1000)));
+
+/// The same, every 2 seconds: how far a robot is, for the overview.
+final robotGlanceProvider = StreamProvider.autoDispose.family<LiveView, int>(
+    (ref, robotId) => _liveStream(ref, robotId, (_) => const Duration(seconds: 2)));
+
+Stream<LiveView> _liveStream(Ref ref, int robotId, Duration Function(LiveView) next) {
   var after = 0;
   LiveFrame? frame;
   return pollStream(
@@ -221,6 +232,6 @@ final robotLiveProvider = StreamProvider.autoDispose.family<LiveView, int>((ref,
       if (l.frames.isNotEmpty) frame = l.frames.last;
       return LiveView(l, frame);
     },
-    next: (v) => Duration(milliseconds: v.live.status.busy ? 250 : 1000),
+    next: next,
   );
-});
+}

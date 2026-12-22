@@ -132,6 +132,10 @@ class LiveFrame {
   final int level;
   final List<FrameAlert> alerts;
 
+  /// The run going on and its times so far, measured by the agent (2026-12-22); null from an older agent.
+  final String? runId;
+  final double? writingS, penUpS, waitS;
+
   const LiveFrame({
     required this.seq,
     required this.state,
@@ -149,6 +153,10 @@ class LiveFrame {
     this.forceN,
     this.fault,
     this.jointsDeg,
+    this.runId,
+    this.writingS,
+    this.penUpS,
+    this.waitS,
   });
 
   factory LiveFrame.fromJson(Map<String, dynamic> j) => LiveFrame(
@@ -170,6 +178,10 @@ class LiveFrame {
         alerts: [
           for (final a in (j['alerts'] as List<dynamic>? ?? const [])) FrameAlert.fromJson(a as Map<String, dynamic>),
         ],
+        runId: (j['run_id'] as String?)?.isEmpty ?? true ? null : j['run_id'] as String,
+        writingS: (j['writing_s'] as num?)?.toDouble(),
+        penUpS: (j['pen_up_s'] as num?)?.toDouble(),
+        waitS: (j['wait_s'] as num?)?.toDouble(),
       );
 }
 
