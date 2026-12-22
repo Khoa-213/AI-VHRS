@@ -360,7 +360,13 @@ export interface SketchInfo {
   document: SketchPage[]
   /** The engine's notes on a drawing just made (Vietnamese, shown as received). Empty when the sketch was only read back. */
   warnings: string[]
+  /** OT-1: how each photo was restored, in the photos' order (2026-12-20). Empty for another kind of sketch, or one
+   *  drawn before the backend said so. */
+  restored: RestoredHow[]
 }
+
+/** `by`: the system alone, or the system with the AI. `ai`: what the AI did, or why it gave nothing (see `RestoreHow`). */
+export interface RestoredHow { by: 'SYSTEM' | 'SYSTEM_AI'; ai: string }
 
 interface RawBox { bbox: [number, number, number, number] }
 interface RawSketch {
@@ -369,6 +375,7 @@ interface RawSketch {
   can_redo: boolean
   inputs_changed: boolean
   warnings?: string[]
+  restored?: { by?: string; ai?: string }[] | null
   document: {
     pages: {
       no: number; width_mm: number; height_mm: number
@@ -387,6 +394,7 @@ const toInfo = (s: RawSketch): SketchInfo => {
     canUndo: s.can_undo,
     canRedo: s.can_redo,
     inputsChanged: s.inputs_changed,
+    restored: (s.restored ?? []).map((r) => ({ by: r.by === 'SYSTEM_AI' ? 'SYSTEM_AI' : 'SYSTEM', ai: r.ai ?? 'NONE' })),
     warnings: s.warnings ?? [],
     document: pages.map((p) => ({
       no: p.no, width: p.width_mm, height: p.height_mm,
