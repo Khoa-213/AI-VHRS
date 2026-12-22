@@ -27,7 +27,9 @@ class Reader:
 
 @pytest.fixture
 def ai(monkeypatch):
-    env = {"settings": {"photo_ai_check_enabled": True, "qc_ai_enabled": True, "htr_daily_pages": 1000},
+    # The AI's clean picture (ot1_ai_ink_enabled) is off: these tests are about the reading, and no image model is called.
+    env = {"settings": {"photo_ai_check_enabled": True, "qc_ai_enabled": True, "htr_daily_pages": 1000,
+                        "ot1_ai_ink_enabled": False},
            "readers": [Reader({"issues": ["glare", "UNKNOWN"], "transcript": "Hôm nay trời đẹp"})]}
     monkeypatch.setattr(photo_ai.PhotoAiService, "setting", lambda self, k: env["settings"][k])
     monkeypatch.setattr(quality_ai.QualityAiService, "setting", lambda self, k: env["settings"][k])
