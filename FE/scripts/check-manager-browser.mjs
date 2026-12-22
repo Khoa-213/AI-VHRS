@@ -123,7 +123,7 @@ function answer(method, path, search) {
   if (path === '/workshop/orders') return { items: work, total: work.length, page: 1, page_size: 100 }
   if (path === '/manager/staff') return [{ id: 3, full_name: 'Nhân viên A', email: 'a@example.test', open_orders: 3 }, { id: 6, full_name: 'Nhân viên B', email: 'b@example.test', open_orders: 0 }]
   if (path === '/manager/quotations/pending-approval') return page([{ id: 9, order_id: 101, version: 2, sketch_id: 1, status: 'DRAFT', adjustment_status: 'PENDING_MANAGER', line_items: [], options: [], chosen_option: null, char_count: 40, quantity: 1, complexity: 'SIMPLE', computed_total: '100000', adjusted_total: '130000', adjustment_pct: '30', adjustment_reason: 'Giấy đặc biệt', final_total: '130000', min_deposit_pct: '50', eta: null, sent_at: null, valid_until: null, customer_note: null, created_at: now }])
-  if (path === '/manager/schedule/queue') return page([201, 202].map((id) => ({ order_id: id, code: `VHRS-B${id}`, customer_name: id === 202 ? 'Đặng Hoàng Anh' : 'Khách thử', order_type: 'OT3_TEMPLATE', quantity: 2, eta: today, production_status: 'PENDING_SCHEDULE', confirmed_at: now, duration_min: 21 })))
+  if (path === '/manager/schedule/queue') return page([201, 202].map((id) => ({ order_id: id, code: `VHRS-B${id}`, customer_name: id === 202 ? 'Đặng Hoàng Anh' : 'Khách thử', order_type: 'OT3_TEMPLATE', quantity: 2, copies: id === 201 ? 1 : 2, eta: today, production_status: 'PENDING_SCHEDULE', confirmed_at: now, duration_min: 21 })))
   if (path === '/manager/schedule/config') return { working_hours: { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00', utc_offset_min: 420 }, eta_buffer_days: 2, lead_min: 30, slot_step_min: 15 }
   if (path === '/workshop/refunds') return { refunds: [], orphans: [] }
   if (/^\/manager\/(papers|pens|inks|compatibility|templates|styles|robots|technicians|pricing-config\/versions)$/.test(path)) return []
@@ -219,6 +219,10 @@ try {
   // order is open, opens a popup with what the customer sent and its paper, pen and ink; it follows the order that is open.
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false })
   await go('/staff/schedule', '.wk-list')
+  // Only the copies that failed QC are written again (2026-12-22): the row says how many; a whole order says nothing more.
+  await wait(`!!document.querySelector('.wk-list a[href="/staff/schedule/201"]')`, 'Orders in the queue')
+  assert.match(await evaluate(`document.querySelector('.wk-list a[href="/staff/schedule/201"]').textContent`), /× 2 · \D*1\D+2/)
+  assert.doesNotMatch(await evaluate(`document.querySelector('.wk-list a[href="/staff/schedule/202"]').textContent`), /× 2 ·/)
   assert.equal(await evaluate(`!!document.querySelector('.sd-brief-open')`), false, 'No "View details" before an order is picked')
   for (const [id, other] of [[201, 202], [202, 201]]) {
     const want = { paper: catalogPapers.find((p) => p.id === toBook[id].paper), pen: catalogPens.find((p) => p.id === toBook[id].pen), ink: catalogInks[toBook[id].pen][0] }

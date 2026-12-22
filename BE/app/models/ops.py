@@ -180,6 +180,8 @@ class ProductionJob(Base):
     status: Mapped[JobStatus] = mapped_column(Enum(JobStatus, name="job_status", create_type=False),
                                               default=JobStatus.SCHEDULED)
     is_rewrite: Mapped[bool] = mapped_column(Boolean, default=False)
+    copies: Mapped[int | None] = mapped_column(Integer)             # 0046: copies this job writes; NULL = the whole order
+    copies_rejected: Mapped[int | None] = mapped_column(Integer)    # 0046: copies the QC rejected; NULL = no count
     slot_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     slot_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     estimated_duration_min: Mapped[int] = mapped_column(Integer)

@@ -726,7 +726,8 @@ chính người đó); không gửi thì job có `robot_id = null` và **kỹ th
   `409 SLOT_CONFLICT` với `details.resource = "robot"` cũng có nghĩa "không robot nào của người này rảnh",
   `409 ROBOT_HAS_ACTIVE_JOBS` (`details.job_ids`) khi giao lại / thu hồi robot mà người đang giữ còn job SCHEDULED/PREPARING/WRITING/PAUSED trên nó.
 - `JobOut.robot_id` có thể `null`, khi đó `robot_code = ""`: hiện "Kỹ thuật viên chưa chọn robot".
-- Thời lượng job = thời gian viết × số lượng + 15' chuẩn bị + 5' chụp ảnh. Giờ làm việc mặc định T2–T7, 08:00–17:00 (UTC+7); job dài tự nối sang ngày làm việc kế.
+- **Số bản của một job (0046, 2026-12-22):** hàng đợi và gợi ý xếp lịch có `copies` (số bản job kế tiếp sẽ viết) bên cạnh `quantity` (số bản của đơn). `copies` nhỏ hơn khi QC chỉ loại một phần, hoặc khi job viết lại một phần bị FAILED. Khách yêu cầu viết lại: viết lại cả đơn. `GET /technician/jobs/{id}` và `GET /manager/jobs/{id}`: `quantity` là số bản **của job**, `order_quantity` là số bản của đơn; gói job và tham chiếu vật tư cũng theo số bản của job.
+- Thời lượng job = thời gian viết × `copies` + 15' chuẩn bị + 5' chụp ảnh. Giờ làm việc mặc định T2–T7, 08:00–17:00 (UTC+7); job dài tự nối sang ngày làm việc kế.
 - `slot_start` **bắt buộc có múi giờ** (ví dụ `2026-10-20T09:00:00+07:00`) và nằm trong giờ làm việc.
 - Lỗi cần xử lý trên UI: `409 SLOT_CONFLICT` (`details.resource` = `robot`|`technician`), `409 ROBOT_UNAVAILABLE`, `422 ROBOT_NOT_SUITABLE` (robot không hỗ trợ loại bút), `422 OUTSIDE_WORKING_HOURS`, `422 SLOT_IN_PAST`, `409 JOB_ALREADY_STARTED`.
 - Vẽ lịch và xem trước giờ kết thúc theo `schedule/config`, không ghi cứng giờ làm. `eta` chỉ có ngày: `eta_risk` đúng khi ngày job xong (giờ xưởng) + `eta_buffer_days` sau `eta`, nên job nên xong trước hết ngày `eta - eta_buffer_days`.
@@ -803,10 +804,10 @@ job WRITTEN ──nộp ≥2 ảnh QC đạt──▶ job PHOTO_UPLOADED + đơn
 | Đánh dấu QC | `PATCH …/photos/{photo_id} {qc_result, qc_note}` (**FAIL bắt buộc có ghi chú**) |
 | Xoá ảnh | `DELETE …/photos/{photo_id}` → 204 (xoá mềm; ảnh đã xoá không tính vào BR-21 và không đăng ký lại được) |
 | Danh sách ảnh | `GET …/photos` (kèm liên kết xem có chữ ký) |
-| Nộp ảnh | `POST …/photos/submit` – cần ≥ 2 ảnh, **có cả OVERALL và CLOSE_UP**, mọi ảnh còn lại QC = PASS (BR-21). Thành công: job `PHOTO_UPLOADED`, đơn `AWAITING_ACCEPTANCE`, khách được báo (MSG12) |
-| Sản phẩm không đạt | `POST …/qc-fail {note}` → job `REWRITE_REQUIRED`, đơn vào hàng đợi xếp lịch của Manager |
+| Nộp ảnh | `POST …/photos/submit {copies_checked?}` (job từ 2 bản **bắt buộc** gửi `copies_checked` = `quantity` của job: kỹ thuật viên đã xem bằng mắt từng bản và đạt, 2026-12-22; job 1 bản không cần body) – cần ≥ 2 ảnh, **có cả OVERALL và CLOSE_UP**, mọi ảnh còn lại QC = PASS (BR-21). Thành công: job `PHOTO_UPLOADED`, đơn `AWAITING_ACCEPTANCE`, khách được báo (MSG12) |
+| Sản phẩm không đạt | `POST …/qc-fail {note, copies_failed?}` → job `REWRITE_REQUIRED`, đơn vào hàng đợi xếp lịch của Manager. `copies_failed` (0046, 2026-12-22): số bản hỏng, 1 đến `quantity` của job, sai thì `422 INVALID_COPIES_FAILED`; job sau **chỉ viết lại đúng số này**. Bỏ trống = mọi bản của job |
 
-Tối đa 10 ảnh/job. Lỗi: `409 PHOTO_REQUIREMENTS_NOT_MET` (`details`: `photos`, `missing_kinds`, `failed`, `unchecked`), `409 UPLOAD_NOT_FOUND`, `409 PHOTO_REMOVED`, `409 JOB_STATE_CONFLICT` (job không ở `WRITTEN`), `409 ORDER_NOT_ACTIVE`, `422 INVALID_PHOTO`, `422 PHOTO_TOO_SMALL`, `422 FILE_TOO_LARGE`, `422 TOO_MANY_PHOTOS`, `422 QC_NOTE_REQUIRED`, `422 INVALID_PHOTO_KEY`.
+Tối đa 10 ảnh/job. Đơn nhiều bản không cần chụp từng bản, nên chụp vài bản đại diện (đầu, giữa, cuối). Lỗi: `409 PHOTO_REQUIREMENTS_NOT_MET` (`details`: `photos`, `missing_kinds`, `failed`, `unchecked`), `409 COPIES_NOT_CHECKED` (`details`: `quantity`, `copies_checked`), `409 UPLOAD_NOT_FOUND`, `409 PHOTO_REMOVED`, `409 JOB_STATE_CONFLICT` (job không ở `WRITTEN`), `409 ORDER_NOT_ACTIVE`, `422 INVALID_PHOTO`, `422 PHOTO_TOO_SMALL`, `422 FILE_TOO_LARGE`, `422 TOO_MANY_PHOTOS`, `422 QC_NOTE_REQUIRED`, `422 INVALID_PHOTO_KEY`.
 
 **Khách hàng** (chỉ đơn của mình):
 
@@ -2107,6 +2108,7 @@ Mọi chức năng gọi nhà cung cấp AI ngoài (trợ lý chat, đọc chữ
 | `SERVICE_NOT_AVAILABLE` | 422/409 | Dịch vụ vận chuyển đã chọn không còn khả dụng | tải lại danh sách dịch vụ, cho chọn lại |
 | `SHIPMENT_*`, `CARRIER_*` | 409/502/503 | Vận đơn / hãng vận chuyển (mục 7e) | hiện `message` |
 | `PHOTO_REQUIREMENTS_NOT_MET` | 409 | Chưa đủ ≥ 2 ảnh toàn cảnh + cận cảnh QC đạt (BR-21) | hiện `details` (thiếu loại nào, bao nhiêu ảnh FAIL / chưa QC) |
+| `COPIES_NOT_CHECKED` | 409 | Đơn từ 2 bản: chưa xác nhận đã xem đủ mọi bản khi nộp ảnh | hiện `message`, cho nhập số bản đã kiểm tra |
 | `INVALID_PHOTO`, `PHOTO_TOO_SMALL`, `TOO_MANY_PHOTOS`, `QC_NOTE_REQUIRED`, `UPLOAD_NOT_FOUND`, `PHOTO_REMOVED` | 422/409 | Ảnh sản phẩm không hợp lệ (mục 7c) | nêu lỗi, cho chụp/tải lại |
 | `PHOTOS_NOT_AVAILABLE`, `ORDER_NOT_AWAITING_ACCEPTANCE`, `ACCEPTANCE_CLOSED` | 409 | Đơn chưa/không còn ở bước nghiệm thu | tải lại đơn |
 | `FINAL_PAYMENT_NOT_EXPECTED`, `FINAL_ALREADY_PAID`, `DELIVERY_NOT_CHOSEN`, `DELIVERY_NOT_READY` | 409 | Sai bước thanh toán cuối / chưa chọn cách nhận (mục 7d) | tải lại đơn, đưa khách về bước phù hợp |

@@ -101,6 +101,22 @@ def check_ready_for_submission(photos: list[PhotoView]) -> None:
             {"photos": len(photos), "missing_kinds": missing, "failed": failed, "unchecked": unchecked})
 
 
+def check_copies_checked(quantity: int, copies_checked: int | None) -> None:
+    """Owner 2026-12-22: the photos show only a few copies of a large order (at most MAX_PHOTOS_PER_JOB), so the technician
+    looks at EVERY copy and states how many were checked and passed. An order of one copy is covered by its photos."""
+    if quantity > 1 and copies_checked != quantity:
+        raise PhotoRuleError(
+            "COPIES_NOT_CHECKED",
+            f"Job có {quantity} bản. Hãy xem bằng mắt từng bản rồi nhập đủ số bản đã kiểm tra đạt ({quantity}) trước khi gửi ảnh.",
+            {"quantity": quantity, "copies_checked": copies_checked})
+
+
+def check_copies_failed(copies: int, copies_failed: int | None) -> None:
+    if copies_failed is not None and not 1 <= copies_failed <= copies:
+        raise PhotoRuleError("INVALID_COPIES_FAILED", f"Số bản hỏng phải từ 1 đến {copies}.",
+                             {"copies": copies, "copies_failed": copies_failed})
+
+
 def check_qc_note(result: str, note: str | None) -> None:
     if result == "FAIL" and len((note or "").strip()) < 3:
         raise PhotoRuleError("QC_NOTE_REQUIRED", "Ảnh không đạt QC cần ghi chú lý do.")

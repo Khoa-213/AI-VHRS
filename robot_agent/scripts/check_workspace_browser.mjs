@@ -121,7 +121,8 @@ function answer(method, path, body) {
   if (path === '/api/technician/jobs/12/photos' && method === 'POST') { photos.push({ id: photos.length + 1, kind: body.kind, qc_result: null, qc_note: null, url: null, url_expires_in: 0, created_at: now }); return [201, photos.at(-1)] }
   const qc = /^\/api\/technician\/jobs\/12\/photos\/(\d+)$/.exec(path)
   if (qc && method === 'PATCH') { const p = photos.find((x) => x.id === Number(qc[1])); p.qc_result = body.qc_result; return [200, p] }
-  if (path === '/api/technician/jobs/12/photos/submit') { assert.equal(photos.length, 2); job.status = 'PHOTO_UPLOADED'; return [200, job] }
+  if (path === '/api/technician/jobs/12/qc-fail') { assert.deepEqual(body, { note: 'mực loang', copies_failed: 1 }); return [200, job] }
+  if (path === '/api/technician/jobs/12/photos/submit') { assert.equal(photos.length, 2); assert.deepEqual(body, { copies_checked: 3 }); job.status = 'PHOTO_UPLOADED'; return [200, job] }
   return err(404, 'NOT_FOUND', path)
 }
 
@@ -289,6 +290,7 @@ try {
   await openStep('write')
   await act('write'); await wait(text('Đang viết'), 'writing')
   await act('finish'); await wait(text('Đã viết xong'), 'written')
+  job.quantity = 3; job.copies_written = 3
   // 12. Photos: one overall and one close-up, both pass, then send.
   for (const kind of ['OVERALL', 'CLOSE_UP']) {
     await wait(`!!document.querySelector('input[data-change="upload"]')`, 'upload field')
@@ -300,6 +302,15 @@ try {
   }
   for (const id of [1, 2]) { await evaluate(`document.querySelector('[data-act="qc"][data-id="${id}"][data-v="PASS"]').click()`); await wait(`document.querySelectorAll('.photo .pill.ok').length>=${id}`, 'qc ' + id) }
   await shot('3-photos-1440')
+  // An order of 3 copies: two photos are enough, but every copy must be confirmed as checked.
+  await act('submitPhotos'); await wait(text('nhập đủ 3 bản'), 'refused until every copy is checked')
+  assert.ok(!calls.includes('POST /api/technician/jobs/12/photos/submit'), 'nothing sent before the copies are checked')
+  // One bad copy of three: only that one is sent back (the mock keeps the job WRITTEN so the hand-over can follow).
+  await setField('qcfail', 'mực loang')
+  await act('qcFail'); await wait(text('Hãy nhập số bản hỏng'), 'the number of bad copies is required')
+  await setField('copiesbad12', '1')
+  await act('qcFail'); await wait(text('Đã báo QC không đạt'), 'sent back with one bad copy')
+  await setField('copiesok12', '3')
   await act('submitPhotos'); await wait(text('Đã gửi ảnh'), 'sent to the customer')
   assert.equal(await doneSteps(), 12, 'every step done (the REAL step too, while REAL is on)')
   assert.ok(calls.includes('PUT /api/technician/jobs/12/robot') && calls.includes('POST /api/jobs/12/real-enable'))

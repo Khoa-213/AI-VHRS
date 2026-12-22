@@ -205,6 +205,65 @@ def test_upload_validation_registration_and_qc(client, cust, staff, mgr, wcat, r
 
 
 # ---- BR-21 and the hand-over ---------------------------------------------------------------------------
+def test_an_order_of_several_copies_needs_every_copy_checked_not_every_copy_photographed(
+        client, cust, staff, mgr, wcat, robot, tech, store):
+    oid, jid = _running(client, cust, staff, mgr, wcat, robot, tech, qty=3)
+    _robot_wrote(client, tech, jid, copies=3)
+    _post(client, tech, jid, "finish", status=200)
+    _add(client, tech, store, jid, "OVERALL", seed=1)
+    _add(client, tech, store, jid, "CLOSE_UP", seed=2)
+    for body in (None, {}, {"copies_checked": 2}, {"copies_checked": 4}):
+        r = _post(client, tech, jid, "photos/submit", body, status=409)
+        assert _err(r) == "COPIES_NOT_CHECKED" and r.json()["error"]["details"]["quantity"] == 3
+    assert _status(jid) == "WRITTEN"
+    r = _post(client, tech, jid, "photos/submit", {"copies_checked": 3}, status=200)       # two photos are enough
+    assert r.json()["status"] == "PHOTO_UPLOADED" and _row(oid)["os"] == "AWAITING_ACCEPTANCE"
+
+
+def test_only_the_copies_that_failed_qc_are_written_again(client, cust, staff, mgr, wcat, robot, tech, store):
+    oid, jid = _running(client, cust, staff, mgr, wcat, robot, tech, qty=5)
+    _robot_wrote(client, tech, jid, copies=5)
+    _post(client, tech, jid, "finish", status=200)
+    for n in (6, 0):
+        assert _post(client, tech, jid, "qc-fail", {"note": "mực loang", "copies_failed": n}).status_code == 422
+    _post(client, tech, jid, "qc-fail", {"note": "mực loang", "copies_failed": 2}, status=200)
+
+    def queued():
+        page = client.get(f"{API}/manager/schedule/queue?page_size=100", headers=mgr[0] if isinstance(mgr, tuple) else mgr).json()
+        return next(r for r in page["items"] if r["order_id"] == oid)
+    row = queued()
+    assert (row["quantity"], row["copies"]) == (5, 2)
+    jid2 = _reschedule(client, mgr, oid, robot, tech)
+    assert _sql("select copies from production_jobs where id=:j", j=jid2) == 2
+    assert _sql("select estimated_duration_min from production_jobs where id=:j", j=jid2) == row["duration_min"]
+
+    # the Manager cancels the slot: the next one still writes two
+    r = client.post(f"{API}/manager/jobs/{jid2}/unschedule", headers=mgr[0] if isinstance(mgr, tuple) else mgr, json={"reason": "đổi lịch làm việc"})
+    assert r.status_code == 200, r.text
+    assert queued()["copies"] == 2
+    jid3 = _reschedule(client, mgr, oid, robot, tech, days=3)
+    d = client.get(f"{T}/jobs/{jid3}", headers=tech[0]).json()
+    assert (d["quantity"], d["order_quantity"], d["is_rewrite"]) == (2, 5, True)
+
+    assert client.get(f"{T}/jobs/{jid3}/package", headers=tech[0]).json()["quantity"] == 2
+    _post(client, tech, jid3, "prepare", status=200)
+    _post(client, tech, jid3, "calibration", CAL, status=201)
+    _post(client, tech, jid3, "simulation", {"passed": True}, status=200)
+    _post(client, tech, jid3, "start", status=200)
+    _robot_wrote(client, tech, jid3)
+    assert _err(_post(client, tech, jid3, "finish", status=409)) == "COPIES_MISSING"
+    _robot_wrote(client, tech, jid3)
+    _post(client, tech, jid3, "finish", status=200)                                       # two runs, not five
+    _add(client, tech, store, jid3, "OVERALL", seed=1)
+    _add(client, tech, store, jid3, "CLOSE_UP", seed=2)
+    _post(client, tech, jid3, "photos/submit", {"copies_checked": 2}, status=200)
+
+    # the customer's own free rewrite is about the whole order
+    r = client.post(f"{API}/orders/{oid}/rewrite", headers=cust, json={"reason_code": "WORKSHOP_ERROR", "note": "chữ bị lệch"})
+    assert r.status_code == 200, r.text
+    assert queued()["copies"] == 5
+
+
 def test_submit_needs_two_passing_photos_overall_and_close_up(client, cust, staff, mgr, wcat, robot, tech, store):
     oid, jid = _written(client, cust, staff, mgr, wcat, robot, tech)
     r = client.get(f"{PHOTOS}/{oid}/product-photos", headers=cust)

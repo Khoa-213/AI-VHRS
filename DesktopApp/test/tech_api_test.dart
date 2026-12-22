@@ -435,6 +435,7 @@ void main() {
         sent = o.data;
         return _route(o, {
           'POST /technician/jobs/276/photos/submit': _ok(_job(status: 'PHOTO_UPLOADED')),
+          'POST /technician/jobs/276/qc-fail': _ok(_job(status: 'REWRITE_REQUIRED')),
           'POST /technician/jobs/276/events': _ok({
             'id': 1,
             'event_type': 'ESTOP',
@@ -447,6 +448,13 @@ void main() {
       });
       final api = s.c.read(techApiProvider);
       expect((await api.submitPhotos(276)).status, JobStatus.photoUploaded);
+      expect(sent, isNull);
+      await api.submitPhotos(276, copiesChecked: 100);
+      expect(sent, {'copies_checked': 100});
+      await api.failQc(276, ' ink ', copiesFailed: 3);
+      expect(sent, {'note': 'ink', 'copies_failed': 3});
+      await api.failQc(276, 'ink');
+      expect(sent, {'note': 'ink'});
       await api.postEvent(276, ClientEvent.estop);
       expect(sent, {'event_type': 'ESTOP'});
     });
