@@ -28,7 +28,6 @@ const Map<String, String> enStrings = {
   'td.flow.error.ROBOT_UNAVAILABLE': 'That robot is in maintenance or broken. Choose another of your robots or contact the manager.',
   'td.flow.error.JOB_PACKAGE_INVALID': 'The job package is invalid. Contact the workshop.',
   'td.flow.scope': 'Robot commands go through the backend to the Robot Agent on the workstation (Robot control below). The event and incident forms are for recording by hand when the workstation cannot.',
-  'td.flow.saved': 'Recorded. Job data has been refreshed.',
   'td.flow.working': 'Processing. Please wait.',
   'td.flow.package': 'Job package and trajectory',
   'td.flow.packageHelp': 'Download the approved trajectory and verify its SHA-256 before preparation or start. Download again if the signed link expires or the page is reloaded.',
@@ -1248,4 +1247,9 @@ const Map<String, String> enStrings = {
   'err.sheetUnreadable': 'The page number on the sheet could not be read. Take a clearer photo.',
   'err.sheetMismatch': 'This photo is another page of the sheet.',
   'err.invalidStrokes': 'The strokes could not be saved. Try writing the box again.',
+  'err.showcaseNotAvailable': 'This piece has no photos yet, so this choice is not available.',
+  'err.showcaseConsentRequired': 'The customer has not allowed this order\'s photos on the home page, or took the permission back.',
+  'err.photoNotShowable': 'This photo cannot be posted: it has not passed QC, or the order has not been accepted yet.',
+  'err.photoFileGone': 'The photo file is no longer stored.',
+  'err.showcaseNotFound': 'This post no longer exists.',
 };

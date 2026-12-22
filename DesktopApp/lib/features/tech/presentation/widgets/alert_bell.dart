@@ -9,6 +9,30 @@ import '../../i18n/tech_strings.dart';
 import 'job_widgets.dart';
 import 'tech_ui.dart';
 
+/// The open robot alerts: a dialog by the bell on a desktop, a bottom sheet on a phone.
+void showAlertList(BuildContext context) {
+  if (isCompact(context)) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: const SafeArea(child: AlertList()),
+      ),
+    );
+  } else {
+    showDialog<void>(
+      context: context,
+      builder: (_) => const Dialog(
+        alignment: Alignment.topRight,
+        insetPadding: EdgeInsets.fromLTRB(24, 84, 40, 24),
+        backgroundColor: AppColors.surface,
+        child: SizedBox(width: 440, child: AlertList()),
+      ),
+    );
+  }
+}
+
 /// The open robot alerts behind a bell next to the language button: a dialog by the bell on a
 /// desktop, a bottom sheet on a phone. Red while a level 4 alert is open.
 class AlertBell extends ConsumerWidget {
@@ -23,35 +47,12 @@ class AlertBell extends ConsumerWidget {
     final red = alerts.any((a) => a.level >= 4);
     final fg = red ? Colors.white : AppColors.textPrimary;
 
-    void open() {
-      if (isCompact(context)) {
-        showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          builder: (_) => ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
-            child: const SafeArea(child: AlertList()),
-          ),
-        );
-      } else {
-        showDialog<void>(
-          context: context,
-          builder: (_) => const Dialog(
-            alignment: Alignment.topRight,
-            insetPadding: EdgeInsets.fromLTRB(24, 84, 40, 24),
-            backgroundColor: AppColors.surface,
-            child: SizedBox(width: 440, child: AlertList()),
-          ),
-        );
-      }
-    }
-
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: Tooltip(
         message: t('rb.bell'),
         child: Pressable(
-          onTap: open,
+          onTap: () => showAlertList(context),
           semanticLabel: count > 0 ? t('rb.bellCount', {'n': count}) : t('rb.bell'),
           child: Container(
             height: 40,

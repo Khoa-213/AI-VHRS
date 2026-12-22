@@ -75,7 +75,17 @@ class RobotApi {
   Future<RobotCommand> getCommand(String id) async => RobotCommand.fromJson(
       await _client.get<Map<String, dynamic>>('${ApiConstants.robotCommands}/${Uri.encodeComponent(id)}'));
 
+  /// The job's commands, newest first. Robot control reads the last LOAD, PREFLIGHT, DRY_RUN and RUN from this list, so when
+  /// newer commands (pauses, moves to the ready pose...) push one of them past the first [limit], the longer list is read:
+  /// otherwise a loaded job reads "not loaded" and Write is locked (2026-12-22).
   Future<List<RobotCommand>> jobCommands(int jobId, {int limit = 20}) async {
+    final recent = await _jobCommands(jobId, limit);
+    if (recent.length < limit) return recent;
+    const needed = {CommandKind.load, CommandKind.preflight, CommandKind.dryRun, CommandKind.run};
+    return recent.map((c) => c.kind).toSet().containsAll(needed) ? recent : _jobCommands(jobId, 200); // the backend's most
+  }
+
+  Future<List<RobotCommand>> _jobCommands(int jobId, int limit) async {
     final r = await _client.get<List<dynamic>>(
       '${ApiConstants.technicianJobs}/$jobId/robot-commands',
       queryParameters: {'limit': limit},

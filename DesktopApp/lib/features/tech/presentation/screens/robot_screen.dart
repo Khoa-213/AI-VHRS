@@ -17,6 +17,7 @@ import '../../i18n/tech_strings.dart';
 import '../widgets/force_monitor_card.dart';
 import '../widgets/block_paper_dialog.dart';
 import '../widgets/job_widgets.dart';
+import '../widgets/start_point_card.dart';
 import '../widgets/station_limits_card.dart';
 import '../widgets/tech_shell.dart';
 import '../widgets/tech_ui.dart';
@@ -105,6 +106,9 @@ class _RobotScreenState extends ConsumerState<RobotScreen> {
             const ForceMonitorCard(),
             const SizedBox(height: 16),
           ],
+          // owner 2026-12-21: the waiting point is set before the sheet is measured, so the sheet's safe box holds it
+          if (wired) pane(RobotStep.papers, StartPointCard(key: ValueKey('sp$selected'), dir: agentDir, robotId: selected)),
+          if (wired) const SizedBox(height: 16),
           pane(
             RobotStep.papers,
             PaperPositionsCard(

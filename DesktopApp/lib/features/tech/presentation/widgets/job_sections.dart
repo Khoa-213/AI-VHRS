@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -297,108 +295,37 @@ class _JobEventCardsState extends ConsumerState<JobEventCards> {
   }
 }
 
-/// The job's event history, latest first, and its incidents (FE `JobHistory.tsx`).
-class JobHistoryCards extends ConsumerStatefulWidget {
+/// The job's incident reports; nothing without one.
+class JobIncidentsCard extends ConsumerWidget {
   final TechJobDetail job;
-  const JobHistoryCards({super.key, required this.job});
+  const JobIncidentsCard({super.key, required this.job});
 
   @override
-  ConsumerState<JobHistoryCards> createState() => _JobHistoryCardsState();
-}
-
-class _JobHistoryCardsState extends ConsumerState<JobHistoryCards> {
-  static const _pageSize = 50;
-  int _page = 1;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(tProvider);
-    final id = widget.job.job.id;
-    final q = ref.watch(jobEventsProvider(id));
-    final events = q.valueOrNull ?? const <JobEvent>[];
-    final shown = events.skip((_page - 1) * _pageSize).take(_pageSize);
-    String eventName(String code) {
-      final key = 'td.flow.event.$code';
-      final name = t(key);
-      return name == key ? code : name;
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TechCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              CardHead(t('td.flow.history')),
-              JobFeedback(loading: q.isLoading && !q.hasValue, error: q.hasError ? q.error : null, retry: () => ref.invalidate(jobEventsProvider(id))),
-              for (final e in shown)
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.divider))),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text(eventName(e.eventType), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
-                          Text(jobStamp(t, e.occurredAt), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                        ],
-                      ),
-                      if (e.strokeIndex != null)
-                        Text('${t('td.flow.strokeIndex')}: ${e.strokeIndex}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                      if (e.payload != null || e.forceSummary != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: SelectableText(
-                            jsonEncode({if (e.payload != null) 'payload': e.payload, if (e.forceSummary != null) 'force_summary': e.forceSummary}),
-                            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                          ),
-                        ),
-                    ],
+    if (job.incidents.isEmpty) return const SizedBox.shrink();
+    return TechCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CardHead(t('td.flow.incidents')),
+          for (final i in job.incidents)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(t('td.flow.incident.${i.type}'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  Text(i.description, style: const TextStyle(fontSize: 14, height: 1.4)),
+                  Text(
+                    '${jobStamp(t, i.createdAt)} · ${t(i.resolvedAt != null ? 'td.flow.resolved' : 'td.flow.unresolved')}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
-                ),
-              if (q.hasValue && !q.hasError && events.isEmpty) Text(t('td.flow.noEvents'), style: _help),
-              if (events.length > _pageSize) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    TechButton(t('td.flow.previous'), small: true, style: CustomButtonStyle.outline, onPressed: _page <= 1 ? null : () => setState(() => _page--)),
-                    Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: MonoText('$_page')),
-                    TechButton(t('td.flow.next'), small: true, style: CustomButtonStyle.outline, onPressed: _page * _pageSize >= events.length ? null : () => setState(() => _page++)),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-        if (widget.job.incidents.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          TechCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                CardHead(t('td.flow.incidents')),
-                for (final i in widget.job.incidents)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(t('td.flow.incident.${i.type}'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                        Text(i.description, style: const TextStyle(fontSize: 14, height: 1.4)),
-                        Text(
-                          '${jobStamp(t, i.createdAt)} · ${t(i.resolvedAt != null ? 'td.flow.resolved' : 'td.flow.unresolved')}',
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
-      ],
+      ),
     );
   }
 }

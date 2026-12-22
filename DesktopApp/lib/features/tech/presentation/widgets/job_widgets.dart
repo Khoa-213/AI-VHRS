@@ -34,10 +34,12 @@ String jobStatusLabel(T t, JobStatus s) => s == JobStatus.unknown ? t('td.api.un
 
 class JobStatusPill extends ConsumerWidget {
   final JobStatus status;
-  const JobStatusPill(this.status, {super.key});
+  final bool onInk;
+  const JobStatusPill(this.status, {super.key, this.onInk = false});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => StatusPill(jobStatusLabel(ref.watch(tProvider), status), jobStatusColor(status));
+  Widget build(BuildContext context, WidgetRef ref) => 
+      StatusPill(jobStatusLabel(ref.watch(tProvider), status), onInk ? AppColors.onInk : jobStatusColor(status));
 }
 
 Color robotHealthColor(RobotHealth s) => switch (s) {
@@ -110,7 +112,8 @@ class JobFeedback extends ConsumerWidget {
   }
 }
 
-/// One job as a row: code, status, then number, start and duration.
+/// One job as a row: code, status, then number, start and duration. The job being written is on ink, so it is found at once in a
+/// long list (owner 2026-12-22).
 class JobRow extends ConsumerWidget {
   final TechJob job;
   /// Keeps the job list's filter when a row opens the job from there.
@@ -122,6 +125,7 @@ class JobRow extends ConsumerWidget {
     final t = ref.watch(tProvider);
     final j = job;
     final code = j.orderCode.isEmpty ? '${j.orderId}' : j.orderCode;
+    final writing = j.status == JobStatus.writing;
     final facts = [
       t('td.api.jobId', {'id': j.id}),
       if (j.isRewrite) t('wk.rewrite'),
@@ -139,7 +143,7 @@ class JobRow extends ConsumerWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             decoration: BoxDecoration(
-              color: AppColors.background,
+              color: writing ? AppColors.ink : AppColors.background,
               borderRadius: BorderRadius.circular(TechRadius.inner),
             ),
             child: Column(
@@ -148,14 +152,16 @@ class JobRow extends ConsumerWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(code, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                      child: Text(code,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: writing ? AppColors.onInk : AppColors.textPrimary)),
                     ),
                     const SizedBox(width: 8),
-                    Flexible(child: Align(alignment: Alignment.centerRight, child: JobStatusPill(j.status))),
+                    Flexible(child: Align(alignment: Alignment.centerRight, child: JobStatusPill(j.status, onInk: writing))),
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text(facts, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
+                Text(facts, style: TextStyle(fontSize: 12, color: writing ? AppColors.onInkMuted : AppColors.textSecondary, height: 1.4)),
               ],
             ),
           ),

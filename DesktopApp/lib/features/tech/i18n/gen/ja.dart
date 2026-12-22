@@ -28,7 +28,6 @@ const Map<String, String> jaStrings = {
   'td.flow.error.ROBOT_UNAVAILABLE': 'このロボットは保守中か故障中です。別のロボットを選ぶか、マネージャーに連絡してください。',
   'td.flow.error.JOB_PACKAGE_INVALID': 'ジョブパッケージが無効です。作業所に連絡してください。',
   'td.flow.scope': 'ロボットへの指示はバックエンド経由でワークステーションのRobot Agentに届きます(下のロボット操作)。イベントと障害のフォームは、ワークステーションが記録できないときの手動記録用です。',
-  'td.flow.saved': '記録し、ジョブ情報を更新しました。',
   'td.flow.working': '処理中です。お待ちください。',
   'td.flow.package': 'ジョブパッケージと軌跡',
   'td.flow.packageHelp': '準備・開始前に承認済み軌跡を取得し、SHA-256を確認します。リンクの期限切れやページ再読み込み時は再取得してください。',
@@ -1248,4 +1247,9 @@ const Map<String, String> jaStrings = {
   'err.sheetUnreadable': 'シートのページ番号を読み取れません。より鮮明に撮影してください。',
   'err.sheetMismatch': 'この写真はシートの別のページです。',
   'err.invalidStrokes': 'ストロークを保存できませんでした。その枠をもう一度書いてください。',
+  'err.showcaseNotAvailable': '作品の写真がまだないため、この項目は選べません。',
+  'err.showcaseConsentRequired': 'お客様がこの注文の写真をトップページに載せることを許可していないか、許可を取り消しました。',
+  'err.photoNotShowable': 'この写真は掲載できません。QC に合格していないか、注文がまだ検収されていません。',
+  'err.photoFileGone': '写真のファイルはもう保存されていません。',
+  'err.showcaseNotFound': 'この掲載はもうありません。',
 };

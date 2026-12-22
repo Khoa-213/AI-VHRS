@@ -25,7 +25,6 @@ export const en = {
   "td.flow.error.ROBOT_UNAVAILABLE": "That robot is in maintenance or broken. Choose another of your robots or contact the manager.",
   "td.flow.error.JOB_PACKAGE_INVALID": "The job package is invalid. Contact the workshop.",
   "td.flow.scope": "Robot commands go through the backend to the Robot Agent on the workstation (Robot control below). The event and incident forms are for recording by hand when the workstation cannot.",
-  "td.flow.saved": "Recorded. Job data has been refreshed.",
   "td.flow.working": "Processing. Please wait.",
   "td.flow.package": "Job package and trajectory",
   "td.flow.packageHelp": "Download the approved trajectory and verify its SHA-256 before preparation or start. Download again if the signed link expires or the page is reloaded.",

@@ -20,6 +20,8 @@ import 'package:ai_vhrs_mobile/features/tech/domain/robot.dart';
 import 'package:ai_vhrs_mobile/features/tech/i18n/tech_strings.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/job_photos_screen.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/robot_control_screen.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_workspace.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/ready_board.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_setup.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/robot_view_3d.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_ui.dart';
@@ -81,7 +83,28 @@ class _Robot implements RobotApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Info implements JobPackage {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Api implements TechApi {
+  final started = <int>[];
+
+  @override
+  Future<TechJob> start(int id) async {
+    started.add(id);
+    return _detail(JobStatus.writing).job;
+  }
+
+  final finished = <int>[];
+
+  @override
+  Future<TechJob> finish(int id) async {
+    finished.add(id);
+    return _detail(JobStatus.written).job;
+  }
+
   final events = <(int, ClientEvent, Map<String, dynamic>?)>[];
 
   @override
@@ -100,6 +123,15 @@ LiveView _live({bool online = true, bool busy = false, List<String> modes = cons
       null,
     );
 
+/// Opens a tile of the readiness board.
+Future<void> _tile(WidgetTester tester, String id) async {
+  final f = find.byKey(ValueKey('ready-$id'));
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
 Future<_Robot> _pumpControl(
   WidgetTester tester, {
   JobStatus status = JobStatus.preparing,
@@ -107,6 +139,8 @@ Future<_Robot> _pumpControl(
   List<RobotCommand> commands = const [],
   Size size = const Size(1440, 1400),
   TechApi? api,
+  bool verified = false,
+  List<Map<String, dynamic>> runs = const [],
 }) async {
   // A fresh ProviderScope each call: overrides of a scope already mounted are not replaced.
   await tester.pumpWidget(const SizedBox());
@@ -129,13 +163,15 @@ Future<_Robot> _pumpControl(
       notificationsProvider.overrideWith((ref) => Stream.value(const NotificationPage(items: [], unreadCount: 0))),
       robotApiProvider.overrideWithValue(robot),
       if (api != null) techApiProvider.overrideWithValue(api),
+      if (verified)
+        verifiedPackageProvider.overrideWith((ref, id) => VerifiedPackage(info: _Info(), bytes: Uint8List(0), pages: const [], hash: 'abc')),
       techJobProvider.overrideWith((ref, id) => Stream.value(_detail(status))),
       techJobsProvider.overrideWith((ref) => Stream.value(const [])),
       robotStatusProvider.overrideWith((ref) => Stream.value(const [])),
       robotLiveProvider.overrideWith((ref, id) => Stream.value(live ?? _live())),
       jobCommandsProvider.overrideWith((ref, id) async => commands),
       jobEventsProvider.overrideWith((ref, id) async => const []),
-      jobWritingTimeProvider.overrideWith((ref, id) => Stream.value(WritingTime.fromJson(const {'runs': [], 'total': {}}))),
+      jobWritingTimeProvider.overrideWith((ref, id) => Stream.value(WritingTime.fromJson({'runs': runs, 'total': const <String, dynamic>{}}))),
       jobPhotosProvider.overrideWith((ref, id) => Stream.value(const [])),
       jobQualityProvider.overrideWith((ref, id) async => const []),
       // The AI check of photos is off here: no call to the real backend.
@@ -169,13 +205,15 @@ void main() {
 
     testWidgets('an offline agent locks every command', (tester) async {
       final robot = await _pumpControl(tester, live: _live(online: false));
-      await tester.tap(find.text('Load job'), warnIfMissed: false);
+      await tester.tap(find.text(const T(Lang.en)('dk.ctl.loadCheck')), warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(robot.sent, isEmpty);
     });
 
     testWidgets('one button loads the job and then runs the check before writing (owner 2026-11-30)', (tester) async {
       final robot = await _pumpControl(tester);
+      await tester.ensureVisible(find.text(const T(Lang.en)('dk.ctl.loadCheck')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(const T(Lang.en)('dk.ctl.loadCheck')));
       await tester.pumpAndSettle();
       expect(robot.sent.first.$1, CommandKind.load);
@@ -221,6 +259,8 @@ void main() {
         ],
       );
       expect(find.text(t('dk.ctl.resumeHelp')), findsOneWidget);
+      await tester.ensureVisible(find.text(t('dk.ctl.redoStroke', {'n': 4})));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(t('dk.ctl.redoStroke', {'n': 4})));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirm'));
@@ -237,12 +277,38 @@ void main() {
           _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'}),
         ],
       );
+      await tester.ensureVisible(find.text(t('dk.ctl.skip', {'n': 5})));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(t('dk.ctl.skip', {'n': 5})));
       await tester.pumpAndSettle();
       expect(find.text(t('dk.ctl.skipAsk')), findsOneWidget);
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
       expect(again.sent.single.$2['resume_from'], 4);
+    });
+
+    testWidgets('Tools always lists the ways to go on, dimmed while they cannot be used (owner 2026-12-22)', (tester) async {
+      const t = T(Lang.en);
+      bool on(String label) => tester.widget<TechButton>(find.widgetWithText(TechButton, label)).onPressed != null;
+      final load = _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'});
+      final refused = _command(CommandKind.run, CommandStatus.failed, result: {'details': {'allowed': [3, 4], 'completed': 3}},
+          errorCode: 'PARTIAL_JOB_EXISTS');
+      await _pumpControl(tester, status: JobStatus.writing, commands: [load]);
+      expect([on(t('rb.do.RESUME')), on(t('dk.ctl.redoAny')), on(t('dk.ctl.skipAny')), on(t('dk.ctl.home'))], [false, false, false, true]);
+      // the choice is known but the job is not loaded: shown with its numbers, dimmed
+      await _pumpControl(tester, status: JobStatus.writing, commands: [refused]);
+      expect([on(t('dk.ctl.redoStroke', {'n': 4})), on(t('dk.ctl.skip', {'n': 5})), on(t('dk.ctl.restart'))], [false, false, false]);
+      // paused: Resume is the only one that works, and Pause does not
+      final robot = await _pumpControl(tester, status: JobStatus.paused, commands: [load],
+          live: LiveView(_live(busy: true).live, const LiveFrame(seq: 1, state: 'PAUSED', mode: 'REAL', moveKind: '', stroke: 3,
+              totalStrokes: 9, progressPct: 30, touching: false, message: '', level: 1, alerts: [])));
+      expect([on(t('rb.do.RESUME')), on(t('dk.ctl.redoAny')), on(t('dk.ctl.skipAny'))], [true, false, false]);
+      await tester.tap(find.text(t('rb.do.PAUSE')), warnIfMissed: false);
+      await tester.ensureVisible(find.text(t('rb.do.RESUME')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('rb.do.RESUME')));
+      await tester.pumpAndSettle();
+      expect(robot.sent.map((s) => s.$1), [CommandKind.resume]);
     });
 
     testWidgets('a run that ended without a result: one button after looking at the paper', (tester) async {
@@ -255,6 +321,8 @@ void main() {
           _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'}),
         ],
       );
+      await tester.ensureVisible(find.text(t('dk.ctl.sawPaper')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(t('dk.ctl.sawPaper')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirm'));
@@ -267,10 +335,9 @@ void main() {
       Finder corner(String c) => find.widgetWithText(TechButton, 'T${t('dk.ctl.corner.$c').substring(1)}');
       await _pumpControl(tester, status: JobStatus.writing);
       expect(find.text(t('dk.ctl.needLoad')), findsOneWidget);
-      for (final c in const ['TL', 'TR', 'BL', 'BR']) {
-        final f = find.widgetWithText(TechButton, t('dk.ctl.corner.$c').replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase()));
-        expect(tester.widget<TechButton>(f).onPressed, isNull, reason: c);
-      }
+      await _tile(tester, 'pen');
+      expect(corner('TL'), findsNothing);
+      expect(find.text(t('dk.ready.goMissing')), findsOneWidget, reason: 'says what it waits for');
       expect(tester.widget<TechButton>(find.widgetWithText(TechButton, t('dk.ctl.home'))).onPressed, isNull);
 
       final robot = await _pumpControl(
@@ -279,8 +346,10 @@ void main() {
         commands: [_command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'})],
       );
       expect(find.text(t('dk.ctl.needLoad')), findsNothing);
+      await _tile(tester, 'pen');
       final tl = corner('TL');
       await tester.ensureVisible(tl);
+      await tester.pumpAndSettle();
       await tester.tap(tl);
       await tester.pumpAndSettle();
       expect(robot.sent, isEmpty, reason: 'asks first');
@@ -291,20 +360,70 @@ void main() {
       expect(find.text(t('dk.ctl.penDone', {'corner': t('dk.ctl.corner.TL')})), findsOneWidget);
     });
 
-    testWidgets('Mount the pen is a step after the check, ticked once the clamp went down at a corner', (tester) async {
+    RobotCommand cmd(CommandKind kind, int minute, {Map<String, dynamic> params = const {}, Map<String, dynamic>? result}) => RobotCommand(
+        id: '$kind$minute', robotId: 46, jobId: 276, kind: kind, params: params, status: CommandStatus.done, result: result,
+        createdAt: DateTime.utc(2026, 12, 22, 9, minute), expiresAt: DateTime.utc(2026, 12, 22, 10));
+    final loaded = cmd(CommandKind.load, 1, result: {'authorization_token': 'AUTHORIZE-276-X', 'plan_digest': 'a'});
+    final checked = cmd(CommandKind.preflight, 2, result: {'ok': true, 'moves': 12});
+    final rehearsed = cmd(CommandKind.dryRun, 3);
+
+    testWidgets('mounting the pen is optional: writing can start without the arm ever going to a corner (owner 2026-12-22)', (tester) async {
       const t = T(Lang.en);
-      final load = _command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'});
-      await _pumpControl(tester, commands: [load]);
-      final titles = [t('rb.kind.PREFLIGHT'), t('dk.ctl.penStep'), t('rb.kind.DRY_RUN')].map((s) => tester.getTopLeft(find.text(s)).dy).toList();
-      expect(titles[0], lessThan(titles[1]));
-      expect(titles[1], lessThan(titles[2]));
-      // owner 2026-12-21: no "record the simulation" row of its own, it is recorded by itself after the check
-      expect(find.text(t('rb.recordSim')), findsNothing);
-      expect(find.text(t('dk.ctl.stepsDone', {'n': 1, 'total': 6})), findsOneWidget);
-      final mounted = RobotCommand(id: 'pen', robotId: 46, jobId: 276, kind: CommandKind.alignStart, params: const {'corner': 'TL'},
-          status: CommandStatus.done, createdAt: DateTime.utc(2026, 11, 30), expiresAt: DateTime.utc(2026, 11, 30));
-      await _pumpControl(tester, commands: [mounted, load]);
-      expect(find.text(t('dk.ctl.stepsDone', {'n': 2, 'total': 6})), findsOneWidget);
+      final api = _Api();
+      final robot = await _pumpControl(tester, commands: [rehearsed, checked, loaded], api: api, verified: true);
+      expect(find.text(t('dk.ready.yes')), findsOneWidget);
+      expect(find.text(t('dk.ready.optional')), findsNWidgets(2)); // the pen and the robot position
+      final start = find.text(t('td.flow.start'));
+      await tester.ensureVisible(start);
+      await tester.pumpAndSettle();
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(api.started, [276]);
+      expect(robot.sent, isEmpty, reason: 'the arm was never asked to move');
+    });
+
+    testWidgets('start writing stays off and the board names what is missing', (tester) async {
+      const t = T(Lang.en);
+      await _pumpControl(tester, commands: [checked, loaded]);
+      expect(find.text(t('dk.ready.missing', {'list': t('rb.kind.DRY_RUN')})), findsOneWidget);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, t('td.flow.start'))).onPressed, isNull);
+    });
+
+    testWidgets('writing already, but the load is gone: one tile says so and the others keep their state', (tester) async {
+      const t = T(Lang.en);
+      await _pumpControl(tester, status: JobStatus.writing, commands: [rehearsed, checked]);
+      expect(find.text(t('dk.ready.noRun')), findsOneWidget);
+      expect(find.text(t('dk.ready.notLoaded')), findsOneWidget);
+      expect(find.text(t('dk.ready.passed')), findsOneWidget);
+      expect(find.text(t('dk.ready.ran')), findsOneWidget);
+      expect(find.text(t('td.flow.start')), findsNothing);
+    });
+
+    testWidgets('a job loaded again with another plan needs a new dry run', (tester) async {
+      const t = T(Lang.en);
+      final other = cmd(CommandKind.load, 5, result: {'authorization_token': 'AUTHORIZE-276-Y', 'plan_digest': 'b'});
+      await _pumpControl(tester, commands: [other, rehearsed, checked, loaded]);
+      expect(find.text(t('dk.ready.again')), findsOneWidget);
+      final same = cmd(CommandKind.load, 5, result: {'authorization_token': 'AUTHORIZE-276-X', 'plan_digest': 'a'});
+      await _pumpControl(tester, commands: [same, rehearsed, checked, loaded]);
+      expect(find.text(t('dk.ready.ran')), findsOneWidget);
+    });
+
+    testWidgets('after the clamp went down at a corner the board says where the arm is, without blocking', (tester) async {
+      const t = T(Lang.en);
+      await _pumpControl(tester, commands: [cmd(CommandKind.alignStart, 4, params: const {'corner': 'TL'}), rehearsed, checked, loaded]);
+      expect(find.text(t('dk.ready.atCorner')), findsOneWidget);
+      expect(find.text(t('dk.ready.yes')), findsOneWidget);
+    });
+
+    testWidgets('the board fits a phone', (tester) async {
+      await _pumpControl(tester, size: const Size(360, 780), commands: [checked, loaded]);
+      for (final id in const ['plan', 'real', 'check', 'dry', 'pen', 'pose']) {
+        await _tile(tester, id);
+        expect(tester.takeException(), isNull, reason: id);
+      }
     });
 
     testWidgets('Back to the ready pose: the start pose without a corner, after a confirm', (tester) async {
@@ -316,6 +435,7 @@ void main() {
       );
       final home = find.widgetWithText(TechButton, t('dk.ctl.home'));
       await tester.ensureVisible(home);
+      await tester.pumpAndSettle();
       await tester.tap(home);
       await tester.pumpAndSettle();
       expect(find.text(t('dk.ctl.homeAsk')), findsOneWidget);
@@ -334,10 +454,12 @@ void main() {
         live: _live(busy: true),
         commands: [_command(CommandKind.load, CommandStatus.done, result: {'authorization_token': 'AUTHORIZE-276-X'})],
       );
+      await _tile(tester, 'pen');
       expect(find.text(t('dk.ctl.penBusy')), findsOneWidget);
       expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Top-left corner (P0)')).onPressed, isNull);
       final home = find.widgetWithText(TechButton, t('dk.ctl.home'));
       await tester.ensureVisible(home);
+      await tester.pumpAndSettle();
       await tester.tap(home);
       await tester.pumpAndSettle();
       expect(find.text(t('dk.ctl.homeStopAsk')), findsOneWidget);
@@ -361,52 +483,76 @@ void main() {
       expect(robot.sent.single.$1, CommandKind.stop);
     });
 
-    testWidgets('no telemetry boxes; the steps before writing read as a stepper with one action at a time', (tester) async {
+    testWidgets('no telemetry boxes; what writing needs is a board of conditions, the next one open', (tester) async {
       const t = T(Lang.en);
       await _pumpControl(tester, commands: [_command(CommandKind.load, CommandStatus.done, result: {'pages': 1, 'strokes': 34})]);
       expect(find.text(t('rb.agentState')), findsNothing);
       expect(find.text(t('rb.tcp')), findsNothing);
-      expect(find.text(t('dk.ctl.stepsDone', {'n': 1, 'total': 6})), findsOneWidget); // LOAD; the check waits
-      // Turn REAL on sits after PREFLIGHT (owner 2026-12-08) but does not wait for it: going to the ready pose needs REAL,
-      // and the REAL check refuses until the arm is there. No agent for this robot here, so it shows the workstation command.
-      expect(find.text(t('tw.step.real')), findsOneWidget);
-      expect(find.text(realEnableCommand(276)), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.text(t('rb.kind.PREFLIGHT'))).dy,
-        lessThan(tester.getTopLeft(find.text(t('tw.step.real'))).dy),
-      );
-      // LOAD is done: it can be run again with a small button; PREFLIGHT is the step to do now; the ones after wait.
-      expect(find.text(t('dk.ctl.redo')), findsOneWidget);
+      expect(find.text(t('dk.ready.loaded')), findsOneWidget);
+      expect(find.text(t('dk.ready.notChecked')), findsOneWidget);
+      // The check is the next thing to do, so it is the open tile.
       expect(find.text(t('rb.do.PREFLIGHT', {'mode': 'REAL'})), findsOneWidget);
       expect(find.text(t('rb.do.record')), findsNothing);
       expect(find.text(t('dk.ref.sketch')), findsOneWidget);
-      // No console card: the operator code is at the top of the page, above the 3D view; the sketch heads the right column.
+      // No console card: the operator code is at the top of the page, above the 3D view.
       expect(find.text(t('rb.title')), findsNothing);
       final codeTop = tester.getTopLeft(find.byType(TextFormField).first).dy;
       expect(codeTop, lessThan(tester.getTopLeft(find.text('3D https://x/viewer')).dy));
-      expect(tester.getTopLeft(find.text(t('dk.ref.sketch'))).dy, lessThan(tester.getTopLeft(find.text(t('rb.prepare'))).dy));
+      // the board stands beside the 3D view; the sketch is a button above that opens it (owner 2026-12-22)
+      expect(tester.getTopLeft(find.byType(ReadyBoard)).dy, tester.getTopLeft(find.byType(RobotView3D)).dy);
+      expect(find.byType(JobSketchCard), findsNothing);
+      await tester.tap(find.widgetWithText(TechButton, t('dk.ref.sketch')));
+      await tester.pumpAndSettle();
+      expect(find.byType(JobSketchCard), findsOneWidget);
+      await tester.tap(find.byTooltip(t('dk.ref.close')));
+      await tester.pumpAndSettle();
+      expect(find.byType(JobSketchCard), findsNothing);
+      // REAL never waits for the check. No agent for this robot here, so it shows the workstation command.
+      await _tile(tester, 'real');
+      expect(find.text(realEnableCommand(276)), findsOneWidget);
+      // The loaded job can be loaded again.
+      await _tile(tester, 'plan');
+      expect(find.text(t('dk.ctl.redo')), findsOneWidget);
       expect(tester.takeException(), isNull);
       // A check refused for the arm's pose leaves REAL reachable, and before the job is loaded REAL has nothing to switch.
       await _pumpControl(tester, commands: [
         _command(CommandKind.load, CommandStatus.done, result: {'pages': 1, 'strokes': 34}),
         _command(CommandKind.preflight, CommandStatus.done, result: {'ok': false, 'code': 'START_ORIENTATION_MISMATCH', 'message': 'x'}),
       ]);
+      // ... and offers the way out: back to the ready pose (also in Tools)
+      expect(find.widgetWithText(TechButton, t('dk.ctl.home')), findsNWidgets(2));
+      await _tile(tester, 'real');
       expect(find.text(realEnableCommand(276)), findsOneWidget);
       await _pumpControl(tester);
+      await _tile(tester, 'real');
       expect(find.text(realEnableCommand(276)), findsNothing);
     });
 
-    testWidgets('when the robot has written the job, a button leads back to the job to confirm Writing done', (tester) async {
+    testWidgets('when the robot has written the job, Writing done is recorded beside the clock', (tester) async {
       const t = T(Lang.en);
       await _pumpControl(tester, status: JobStatus.writing);
-      expect(find.text(t('dk.ctl.backToFinish')), findsNothing);
+      expect(find.text(t('td.flow.finish')), findsNothing);
       await _pumpControl(
         tester,
         status: JobStatus.writing,
         commands: [_command(CommandKind.run, CommandStatus.done, result: {'state': 'DONE', 'completed_strokes': 34, 'total_strokes': 34})],
       );
       expect(find.text(t('dk.ctl.doneTitle')), findsOneWidget);
-      expect(find.text(t('dk.ctl.backToFinish')), findsOneWidget);
+      // one copy of the order's is not on record yet: the button says what it waits for
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, t('td.flow.finish'))).onPressed, isNull);
+      expect(find.byTooltip(t('dk.ws.why.finish')), findsOneWidget);
+      final api = _Api();
+      await _pumpControl(tester, status: JobStatus.writing, api: api, runs: [
+        for (var i = 0; i < _detail(JobStatus.writing).quantity; i++)
+          {'run_id': 'r$i', 'mode': 'REAL', 'counts': true, 'result': 'DONE', 'started_at': '2026-12-22T07:0$i:00Z'},
+      ]);
+      await tester.tap(find.widgetWithText(TechButton, t('td.flow.finish')));
+      await tester.pumpAndSettle();
+      expect(api.finished, isEmpty, reason: 'asks first');
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(api.finished, [276]);
+      expect(find.textContaining('job 276'), findsOneWidget);
       // Run is off once written, even with a loaded job and its code.
       final robot = await _pumpControl(tester, status: JobStatus.writing, commands: [
         _command(CommandKind.run, CommandStatus.done, result: {'state': 'DONE'}),
@@ -417,6 +563,7 @@ void main() {
       expect(robot.sent, isEmpty);
       // owner 2026-12-08: written again from stroke 1 only through its own button, on a new sheet, after a confirm
       await tester.ensureVisible(find.text(t('dk.ctl.rewrite')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(t('dk.ctl.rewrite')));
       await tester.pumpAndSettle();
       expect(find.text(t('dk.ctl.rewriteAsk')), findsOneWidget);
@@ -432,6 +579,7 @@ void main() {
       ]);
       expect(find.text(t('dk.ctl.rewriteHelp')), findsOneWidget);
       await tester.ensureVisible(find.text(t('dk.ctl.rewrite')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(t('dk.ctl.rewrite')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirm'));
@@ -439,7 +587,7 @@ void main() {
       expect(again.sent.single.$2['restart'], isTrue);
       // A run that was stopped is not "written".
       await _pumpControl(tester, status: JobStatus.writing, commands: [_command(CommandKind.run, CommandStatus.done, result: {'state': 'STOPPED'})]);
-      expect(find.text(t('dk.ctl.backToFinish')), findsNothing);
+      expect(find.text(t('td.flow.finish')), findsNothing);
     });
 
     testWidgets('a job calibrated before the TCP change: one button pauses it and opens its calibration step', (tester) async {
@@ -456,6 +604,7 @@ void main() {
       final api = _Api();
       await _pumpControl(tester, status: JobStatus.writing, commands: [loaded, stale], api: api);
       await tester.ensureVisible(find.text(t('dk.ctl.recalibrate')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(t('dk.ctl.recalibrate')));
       await tester.pumpAndSettle();
       expect(find.text(t('dk.ctl.recalibrateConfirm')), findsOneWidget);
@@ -472,6 +621,7 @@ void main() {
         _command(CommandKind.preflight, CommandStatus.done, result: {'ok': false, 'code': 'CALIBRATION_BEFORE_TCP_CHANGE', 'message': 'x'}),
       ]);
       await tester.ensureVisible(find.text(t('dk.ctl.recalibrate')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(t('dk.ctl.recalibrate')));
       await tester.pumpAndSettle();
       expect(paused.events, isEmpty);

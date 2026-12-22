@@ -3,6 +3,28 @@ import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 import 'tech_ui.dart';
 
+/// Opens [child] full size over the page, with pan and zoom.
+Future<void> showZoom(BuildContext context, {required String close, required Widget child}) => showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(32),
+        child: Stack(
+          children: [
+            Positioned.fill(child: InteractiveViewer(maxScale: 6, child: Center(child: child))),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton.filledTonal(
+                tooltip: close,
+                onPressed: () => Navigator.of(ctx).pop(),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
 /// A picture that opens full size (pan and zoom) in a dialog.
 class Zoomable extends StatelessWidget {
   final String label, close;
@@ -29,28 +51,7 @@ class Zoomable extends StatelessWidget {
         message: label,
         child: InkWell(
           borderRadius: BorderRadius.circular(TechRadius.inner),
-          onTap: () => showDialog<void>(
-            context: context,
-            builder: (ctx) => Dialog(
-              insetPadding: const EdgeInsets.all(32),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: InteractiveViewer(maxScale: 6, child: Center(child: child(BoxFit.contain))),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: IconButton.filledTonal(
-                      tooltip: close,
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          onTap: () => showZoom(context, close: close, child: child(BoxFit.contain)),
           child: Container(
             height: height,
             decoration: BoxDecoration(

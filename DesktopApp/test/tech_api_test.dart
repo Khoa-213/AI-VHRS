@@ -471,6 +471,30 @@ void main() {
   });
 
   group('RobotApi', () {
+    // Robot control looks for the LOAD in this list: 20 newer commands must not make a loaded job read "not loaded".
+    List<Map<String, dynamic>> history(List<String> newestFirst) => [
+          for (final (i, k) in newestFirst.indexed) {..._command(status: 'DONE'), 'id': 'c$i', 'kind': k},
+        ];
+    ({ProviderContainer c, FakeApi api, FakeApi store}) commandsApi(List<Map<String, dynamic>> all) =>
+        _setup((o) => _ok(all.take(int.parse('${o.queryParameters['limit']}')).toList()));
+
+    test('job commands: a LOAD older than the newest 20 is still found', () async {
+      final s = commandsApi(history([for (var i = 0; i < 25; i++) 'ALIGN_START', 'PREFLIGHT', 'LOAD']));
+      final list = await s.c.read(robotApiProvider).jobCommands(276);
+      expect(list.where((c) => c.kind == CommandKind.load), hasLength(1));
+      expect(list.where((c) => c.kind == CommandKind.preflight), hasLength(1));
+      expect([for (final r in s.api.requests) r.queryParameters['limit']], [20, 200]);
+    });
+
+    test('job commands: one request when the short list has everything', () async {
+      final short = commandsApi(history(['ALIGN_START', 'PREFLIGHT', 'LOAD']));
+      expect(await short.c.read(robotApiProvider).jobCommands(276), hasLength(3));
+      expect(short.api.requests, hasLength(1));
+      final full = commandsApi(history(['RUN', 'DRY_RUN', 'PREFLIGHT', 'LOAD', for (var i = 0; i < 30; i++) 'STOP']));
+      expect(await full.c.read(robotApiProvider).jobCommands(276), hasLength(20));
+      expect(full.api.requests, hasLength(1));
+    });
+
     test('my robots read the counts and each robot\'s strip facts', () async {
       final s = _setup((o) => _route(o, {
             'GET /technician/robots': _ok({

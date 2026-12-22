@@ -47,7 +47,7 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  Future<void> pump(WidgetTester tester, {required AgentLocalApi? api, int? robotId = 46}) async {
+  Future<void> pump(WidgetTester tester, {required AgentLocalApi? api, int? robotId = 46, bool suggestWaive = false}) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         tProvider.overrideWithValue(const T(Lang.en)),
@@ -55,7 +55,7 @@ void main() {
         agentLocalApiProvider.overrideWithValue(api),
       ],
       child: MaterialApp(
-        home: Scaffold(body: RealSwitch(jobId: 276, robotId: robotId, fallback: const Text('copy the command'))),
+        home: Scaffold(body: RealSwitch(jobId: 276, robotId: robotId, fallback: const Text('copy the command'), suggestWaive: suggestWaive)),
       ),
     ));
     await tester.pumpAndSettle();
@@ -117,5 +117,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls, contains('enable 276 120 waive'));
     expect(find.text('Dry run skipped'), findsOneWidget);
+  });
+
+  testWidgets('a paper position that already wrote for real: the skip starts ticked and says why (2026-12-21)', (tester) async {
+    final api = _FakeApi();
+    await pump(tester, api: api, suggestWaive: true);
+    await tester.tap(find.text('Turn REAL on (120 min)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('already written a copy for real'), findsOneWidget);
+    expect(find.textContaining('touches the paper on the first stroke'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Turn REAL on (120 min)'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('enable 276 120 waive'));
   });
 }

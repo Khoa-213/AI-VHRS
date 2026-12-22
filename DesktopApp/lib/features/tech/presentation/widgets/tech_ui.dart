@@ -189,7 +189,9 @@ class Meter extends StatelessWidget {
   final Color color;
   final double height;
   final String? semanticLabel;
-  const Meter(this.value, {super.key, this.color = AppColors.ink, this.height = 6, this.semanticLabel});
+  final Color track;
+  const Meter(this.value,
+      {super.key, this.color = AppColors.ink, this.height = 6, this.semanticLabel, this.track = AppColors.surfaceVariant});
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -201,7 +203,7 @@ class Meter extends StatelessWidget {
         height: height,
         child: Stack(
           children: [
-            Container(color: AppColors.surfaceVariant),
+            Container(color: track),
             FractionallySizedBox(
               widthFactor: value.clamp(0.0, 1.0),
               child: Container(color: color),

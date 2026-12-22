@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -70,7 +71,7 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
     super.dispose();
   }
 
-  bool get _desktop => Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+  bool get _desktop => !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
   Future<void> _upload(Uint8List bytes) async {
     final api = ref.read(techApiProvider);
@@ -317,7 +318,7 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         JobFeedback(loading: !photosQ.hasValue && photosQ.isLoading, error: photosQ.hasError ? photosQ.error : null, retry: () => ref.invalidate(jobPhotosProvider(id))),
-        FlowMessages(busy: flowBusy, error: flowError, notice: flowNotice),
+        FlowMessages(busy: flowBusy, error: flowError),
         CustomerOriginalCard(jobId: id, hintKey: 'dk.orig.qcHint'),
         const SizedBox(height: 16),
         if (photos.isNotEmpty) grid,
