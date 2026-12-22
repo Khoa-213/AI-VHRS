@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import type { Paper } from '../../services/orders'
 import './paper-photo.css'
 
@@ -19,9 +19,10 @@ export function PaperThumb({ photo, small = false }: { photo: string | null; sma
 /** Keep the full catalog photo separate from the backend's faithful drawing and watermark. */
 export default function PaperPhoto({ paper }: { paper?: SelectedPaper | null }) {
   const t = useT()
+  const tn = useTn()
   const [failed, setFailed] = useState<string | null>(null)
   if (!paper) return null
-  const label = <><PaperThumb photo={paper.imageUrl} small /><span>{t('co.paperShown')} <strong>{paper.name}</strong></span></>
+  const label = <><PaperThumb photo={paper.imageUrl} small /><span>{t('co.paperShown')} <strong>{tn(paper.name)}</strong></span></>
   if (!paper.imageUrl) return <div className="co-paper-label">{label}</div>
   return (
     <details key={paper.imageUrl} className="co-paper-photo">
@@ -29,7 +30,7 @@ export default function PaperPhoto({ paper }: { paper?: SelectedPaper | null }) 
       {failed === paper.imageUrl ? (
         <p className="co-hint" role="status">{t('co.paperPhotoFailed')}</p>
       ) : (
-        <img className="co-paper-photo-full" src={paper.imageUrl} alt={paper.name} loading="lazy" onError={() => setFailed(paper.imageUrl)} />
+        <img className="co-paper-photo-full" src={paper.imageUrl} alt={tn(paper.name)} loading="lazy" onError={() => setFailed(paper.imageUrl)} />
       )}
     </details>
   )

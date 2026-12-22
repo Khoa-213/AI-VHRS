@@ -5,7 +5,7 @@ import { useAsync } from '../../hooks/useAsync'
 import { useDebounced } from '../../hooks/useDebounced'
 import { useStyledPreview } from '../../hooks/useStyledPreview'
 import { useSaveQueue } from '../../hooks/useSaveQueue'
-import { useLang, useT } from '../../i18n'
+import { useLang, useT, useTn } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
   ACCEPTED_UPLOADS, MAX_UPLOAD_MB, UPLOAD_PICKER_ACCEPT, prepareUpload, createOrder, deleteInput, editPhoto, estimate, getAiPhotoCheckInfo, getInks, getOrder, getPapers, getPens, getTemplates,
@@ -97,6 +97,7 @@ function savedKey(tx: { text: string | null; templateId: number | null; styleId:
 /** The order is a draft on the server from the first thing the customer enters; every change is saved there. */
 export default function CreateOrder({ orderId: given = null }: { orderId?: number | null }) {
   const t = useT()
+  const tn = useTn()
   const lang = useLang()
   const user = useUser()
 
@@ -1066,7 +1067,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const pen = pens.data?.find((p) => p.id === penId)
   const ink = inks.data?.find((i) => i.id === inkId)
   const template = templates.data?.find((x) => x.id === templateId)
-  const picked = [paper?.name, pen?.name, ink?.name].filter(Boolean).join(', ')
+  const picked = [paper?.name, pen?.name, ink?.name].filter((x): x is string => !!x).map(tn).join(', ')
   const leftToWorkshop = [!paperId && t('co.paper'), !penId && t('co.pen'), !inkId && t('co.ink')].filter(Boolean).join(', ')
   const materialsLabel = suggest
     ? (!leftToWorkshop ? picked : picked ? t('co.sum.suggestRest', { picked }) : t('co.sum.suggest'))
@@ -1080,7 +1081,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     {
       k: t('co.sum.content'),
       v: mode === 'text'
-        ? t('co.sum.textIn', { text: `${text.trim().slice(0, 48)}${text.trim().length > 48 ? '…' : ''}`, font: template?.name ?? '' })
+        ? t('co.sum.textIn', { text: `${text.trim().slice(0, 48)}${text.trim().length > 48 ? '…' : ''}`, font: template ? tn(template.name) : '' })
         : mode === 'upload' ? t(photos.length === 1 ? 'co.sum.photo' : 'co.sum.photos', { n: photos.length }) : t('co.sum.drawn', { n: strokes }),
       to: 0,
     },
@@ -1485,11 +1486,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
                   <div className="co-chain-row">
                   <ol className="co-chain" aria-label={t('co.chain')}>
-                    <li className={paper ? 'done' : 'now'}><b>1</b> {t('co.paper')}: <span>{paper ? <><PaperThumb photo={paper.imageUrl} small /> {paper.name}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
-                    <li className={pen ? 'done' : paper ? 'now' : ''}><b>2</b> {t('co.pen')}: <span>{pen?.name ?? t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
+                    <li className={paper ? 'done' : 'now'}><b>1</b> {t('co.paper')}: <span>{paper ? <><PaperThumb photo={paper.imageUrl} small /> {tn(paper.name)}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
+                    <li className={pen ? 'done' : paper ? 'now' : ''}><b>2</b> {t('co.pen')}: <span>{pen ? tn(pen.name) : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
                     <li className={ink ? 'done' : pen ? 'now' : ''}>
                       <b>3</b> {t('co.ink')}:{' '}
-                      <span>{ink ? <><i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} /> {ink.name}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span>
+                      <span>{ink ? <><i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} /> {tn(ink.name)}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span>
                     </li>
                   </ol>
                   {(!!paperId || !!penId || !!inkId) && (
@@ -1592,10 +1593,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     {/* What the picture is drawn in, so a paper or ink the assistant picked is seen to be on the order. */}
                     {(paper || ink) && (
                       <p className="co-sketch-mat" aria-live="polite">
-                        {paper && <span>{t('co.paper')}: <b>{paper.name}</b></span>}
+                        {paper && <span>{t('co.paper')}: <b>{tn(paper.name)}</b></span>}
                         {ink && (
                           <span>
-                            {t('co.ink')}: <i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} aria-hidden="true" /> <b>{ink.name}</b>
+                            {t('co.ink')}: <i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} aria-hidden="true" /> <b>{tn(ink.name)}</b>
                           </span>
                         )}
                       </p>
@@ -1746,9 +1747,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 )}
                 <PaperPhoto paper={paper} />
                 <EstimateTicket
-                  paper={paper ? { name: paper.name, swatch: paper.toneHex } : null}
-                  pen={pen ? { name: pen.name } : null}
-                  ink={ink ? { name: ink.name, swatch: ink.hex } : null}
+                  paper={paper ? { name: tn(paper.name), swatch: paper.toneHex } : null}
+                  pen={pen ? { name: tn(pen.name) } : null}
+                  ink={ink ? { name: tn(ink.name), swatch: ink.hex } : null}
                   fallback={materialsLabel}
                   qty={qty}
                   chars={charsLabel}

@@ -1,7 +1,7 @@
 import { MagnifyingGlass, Plus, Warning } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAsync } from '../../hooks/useAsync'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import { Link } from '../../router/router'
 import { ApiError } from '../../services/api'
 import {
@@ -73,6 +73,7 @@ const stockHref = (kind: 'PAPER' | 'PEN' | 'INK', id: number) => `/staff/catalog
 
 export default function Materials() {
   const t = useT()
+  const tn = useTn()
   const c = useCatalog()
   const [kind, setKind] = useState<Kind>('paper')
   const [sel, setSel] = useState<number | 'new' | null>(null)
@@ -171,7 +172,7 @@ export default function Materials() {
             <li key={p.id}>
               <button className={`mt-item${sel === p.id ? ' on' : ''}${p.active ? '' : ' off'}`} aria-current={sel === p.id || undefined} onClick={() => guard(() => open('paper', p.id))}>
                 <span className="mt-item-main">
-                  <b>{p.name}</b>
+                  <b>{tn(p.name)}</b>
                   <small>{p.code} · {p.size} · {p.gsm} gsm</small>
                 </span>
                 <span className="mt-item-side">
@@ -187,7 +188,7 @@ export default function Materials() {
             <li key={p.id}>
               <button className={`mt-item${sel === p.id ? ' on' : ''}${p.active ? '' : ' off'}`} aria-current={sel === p.id || undefined} onClick={() => guard(() => open('pen', p.id))}>
                 <span className="mt-item-main">
-                  <b>{p.name}</b>
+                  <b>{tn(p.name)}</b>
                   <small>{p.code} · {t(`pen.${p.category}`)}</small>
                   <InkDots inks={c.liveInks(p.id)} />
                 </span>
@@ -350,13 +351,14 @@ function StockFact({ kind, id, stock }: { kind: 'PAPER' | 'PEN'; id: number; sto
 
 function PaperView({ c, paper }: { c: Ctx; paper: AdminPaper }) {
   const t = useT()
+  const tn = useTn()
   const [w, h] = paper.sheetMm ?? [paper.sheetW ?? 0, paper.sheetH ?? 0]
   const pens = c.pens.filter((p) => c.pensOf(paper.id).has(p.id))
   return (
     <>
       <header className="mt-head">
         <div>
-          <h3>{paper.name}</h3>
+          <h3>{tn(paper.name)}</h3>
           <p className="sd-sub">{paper.code} · {paper.size} · {t(`surface.${paper.surface}`)} · {paper.gsm} gsm</p>
         </div>
       </header>
@@ -394,7 +396,7 @@ function PaperView({ c, paper }: { c: Ctx; paper: AdminPaper }) {
         <div className="mt-chips">
           {pens.map((p) => (
             <span key={p.id} className={`mt-chip${c.orderable(p.id) ? '' : ' off'}`}>
-              <InkDots inks={c.liveInks(p.id)} />{p.name}{p.active ? '' : ` · ${t('mg.inactive')}`}
+              <InkDots inks={c.liveInks(p.id)} />{tn(p.name)}{p.active ? '' : ` · ${t('mg.inactive')}`}
             </span>
           ))}
           {!pens.length && <span className="mt-flag">{t('mg.e.noneLinked')}</span>}
@@ -406,13 +408,14 @@ function PaperView({ c, paper }: { c: Ctx; paper: AdminPaper }) {
 
 function PenView({ c, pen }: { c: Ctx; pen: AdminPen }) {
   const t = useT()
+  const tn = useTn()
   const papers = c.papers.filter((p) => c.papersOf(pen.id).has(p.id))
   const inks = c.inksOf(pen.id)
   return (
     <>
       <header className="mt-head">
         <div>
-          <h3>{pen.name}</h3>
+          <h3>{tn(pen.name)}</h3>
           <p className="sd-sub">{pen.code} · {t(`pen.${pen.category}`)} · {pen.widthMm} mm · {pen.fMin}/{pen.fTarget}/{pen.fMax}/{pen.fHard} N · {pen.vMax} mm/s</p>
         </div>
       </header>
@@ -431,7 +434,7 @@ function PenView({ c, pen }: { c: Ctx; pen: AdminPen }) {
             <li key={i.id} className={i.active ? '' : 'off'}>
               <div className="mt-ink">
                 <span className="mt-swatch" style={{ background: i.hex ?? 'var(--ink3)' }} aria-hidden />
-                <b className="mt-ink-name">{i.name}{i.active ? '' : ` · ${t('mg.inactive')}`}</b>
+                <b className="mt-ink-name">{tn(i.name)}{i.active ? '' : ` · ${t('mg.inactive')}`}</b>
                 <span className="vh-mono mg-stock">{i.unitPrice.toLocaleString()} ₫</span>
                 <Link className="vh-link mg-stock" to={stockHref('INK', i.id)}>{t('mg.inStock', { n: i.stock })}</Link>
               </div>
@@ -443,7 +446,7 @@ function PenView({ c, pen }: { c: Ctx; pen: AdminPen }) {
       <div className="mt-sect">
         <h4>{t('mg.m.papersTitle')}</h4>
         <div className="mt-chips">
-          {papers.map((p) => <span key={p.id} className={`mt-chip${p.active ? '' : ' off'}`}>{p.name}{p.active ? '' : ` · ${t('mg.inactive')}`}</span>)}
+          {papers.map((p) => <span key={p.id} className={`mt-chip${p.active ? '' : ' off'}`}>{tn(p.name)}{p.active ? '' : ` · ${t('mg.inactive')}`}</span>)}
           {!papers.length && <span className="mt-flag">{t('mg.e.noneLinked')}</span>}
         </div>
       </div>
@@ -507,6 +510,7 @@ interface EditorProps { c: Ctx; onDirty: (v: boolean) => void; onSaved: (id: num
 
 function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { paper?: AdminPaper }) {
   const t = useT()
+  const tn = useTn()
   const isNew = !paper
   const base = useMemo(() => ({
     name: paper?.name ?? '', gsm: String(paper?.gsm ?? 80), surface: paper?.surface ?? 'PLAIN', price: paper ? String(paper.unitPrice) : '',
@@ -624,7 +628,7 @@ function PaperEditor({ c, paper, onDirty, onSaved, onCancel }: EditorProps & { p
               <label className={`mt-link${d.links.has(p.id) ? ' on' : ''}${p.active ? '' : ' off'}`}>
                 <input type="checkbox" checked={d.links.has(p.id)} onChange={(e) => set({ links: toggle(d.links, p.id, e.target.checked) })} />
                 <span className="mt-link-main">
-                  <b>{p.name}</b>
+                  <b>{tn(p.name)}</b>
                   <small>{t(`pen.${p.category}`)}{p.active ? '' : ` · ${t('mg.inactive')}`}{c.liveInks(p.id).length ? '' : ` · ${t('mg.m.noInkShort')}`}</small>
                 </span>
                 <InkDots inks={c.liveInks(p.id)} />
@@ -645,6 +649,7 @@ const blankInk = (): InkDraft => ({ key: `n${++inkSeq}`, id: null, name: '', hex
 
 function PenEditor({ c, pen, onDirty, onSaved, onCancel }: EditorProps & { pen?: AdminPen }) {
   const t = useT()
+  const tn = useTn()
   const isNew = !pen
   const base = useMemo(() => ({
     name: pen?.name ?? '', category: (pen?.category ?? 'GEL') as PenCategory, width: String(pen?.widthMm ?? 0.5), surcharge: String(pen?.surcharge ?? 0),
@@ -806,7 +811,7 @@ function PenEditor({ c, pen, onDirty, onSaved, onCancel }: EditorProps & { pen?:
               <label className={`mt-link${d.links.has(p.id) ? ' on' : ''}${p.active ? '' : ' off'}`}>
                 <input type="checkbox" checked={d.links.has(p.id)} onChange={(e) => set({ links: toggle(d.links, p.id, e.target.checked) })} />
                 <span className="mt-link-main">
-                  <b>{p.name}</b>
+                  <b>{tn(p.name)}</b>
                   <small>{p.size} · {t(`surface.${p.surface}`)} · {p.gsm} gsm{p.active ? '' : ` · ${t('mg.inactive')}`}</small>
                 </span>
               </label>

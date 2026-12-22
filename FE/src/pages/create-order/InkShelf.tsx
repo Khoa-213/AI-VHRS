@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Check } from '@phosphor-icons/react'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import type { Ink } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import Shelf from './Shelf'
@@ -20,6 +20,7 @@ export default function InkShelf({ inks, inkId, onPick }: {
   onPick: (id: number) => void
 }) {
   const t = useT()
+  const tn = useTn()
   const picked = inks.find((i) => i.id === inkId)
   const price = (i: Ink) => (i.unitPrice > 0 ? '+' + fmt(i.unitPrice) : t('co.included'))
 
@@ -37,7 +38,7 @@ export default function InkShelf({ inks, inkId, onPick }: {
         <p className="co-shelf-picked" role="status">
           <span className="co-shelf-dot co-inktile-dot" style={{ background: picked.hex ?? 'var(--t5)' }} aria-hidden="true" />
           <span>
-            <b>{picked.name}</b>
+            <b>{tn(picked.name)}</b>
             {' · '}{price(picked)}
           </span>
         </p>

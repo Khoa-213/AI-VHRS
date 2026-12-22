@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useTn } from '../../i18n'
 import './tile-name.css'
 
 /**
@@ -9,7 +10,8 @@ import './tile-name.css'
  * open dialog, which sits above <body>) so the shelf's scrolling row never cuts it.
  * Nothing shows on touch: a tap picks the tile.
  */
-export default function TileName({ name, detail, className = 'co-ptile-name' }: { name: string; detail?: string; className?: string }) {
+export default function TileName({ name: stored, detail, className = 'co-ptile-name' }: { name: string; detail?: string; className?: string }) {
+  const name = useTn()(stored)                                   // catalog names in the language in use
   const ref = useRef<HTMLSpanElement>(null)
   const tip = useRef<HTMLSpanElement>(null)
   const [at, setAt] = useState<{ rect: DOMRect; host: Element } | null>(null)

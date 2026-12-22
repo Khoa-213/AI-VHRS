@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { Check } from '@phosphor-icons/react'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import type { Paper } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import { PaperThumb } from './PaperPhoto'
@@ -23,6 +23,7 @@ export default function PaperShelf({ papers, paperId, onPick }: {
   onPick: (id: number) => void
 }) {
   const t = useT()
+  const tn = useTn()
   const picked = papers.find((p) => p.id === paperId)
   const groups = GROUPS.map((g) => ({ key: g, label: t(`co.shelf.group.${g}`), items: papers.filter((p) => paperGroup(p) === g) }))
 
@@ -40,7 +41,7 @@ export default function PaperShelf({ papers, paperId, onPick }: {
         <p className="co-shelf-picked" role="status">
           <span className="co-shelf-dot" style={{ background: picked.toneHex ?? '#fbfaf5' }} aria-hidden="true" />
           <span>
-            <b>{picked.name}</b>
+            <b>{tn(picked.name)}</b>
             {' · '}{t('co.paperSpec', { gsm: picked.gsm, surface: t(`surface.${picked.surface}`), size: picked.size })}
             {' · '}{t('co.perSheet', { price: fmt(picked.unitPrice) })}
             {picked.ruled && <>{' · '}{t('co.shelf.ruled')}</>}

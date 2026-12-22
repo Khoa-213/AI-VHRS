@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Job } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
-import { useLocale, useT } from '../../i18n'
+import { useLocale, useT, useTn } from '../../i18n'
 import { getInks, getPapers, getPens, orderErrorKey, errText } from '../../services/orders'
 import {
   COMPLEXITIES, adjustQuotation, approveAdjustment, cancelQuotation, clearAdjustment, createQuotation, listQuotations, quotationPdf,
@@ -221,6 +221,7 @@ export default function QuotationPanel({ order, readOnly = false, onChanged }: {
 /** One material option of a quotation: paper, then a pen that works with it, then an ink for that pen. */
 function OptionRow({ value, fixed, onChange, onRemove }: { value: MaterialOption; fixed: MaterialOption; onChange: (v: MaterialOption) => void; onRemove: () => void }) {
   const t = useT()
+  const tn = useTn()
   const papers = useAsync(getPapers, [])
   const pens = useAsync(() => (value.paper_type_id ? getPens(value.paper_type_id) : Promise.resolve([])), [value.paper_type_id])
   const inks = useAsync(() => (value.pen_type_id ? getInks(value.pen_type_id) : Promise.resolve([])), [value.pen_type_id])
@@ -228,15 +229,15 @@ function OptionRow({ value, fixed, onChange, onRemove }: { value: MaterialOption
     <div className="wk-form wk-option">
       <select className="vh-select" aria-label={t('co.paper')} value={value.paper_type_id || ''} disabled={!!fixed.paper_type_id} onChange={(e) => onChange({ paper_type_id: Number(e.target.value), pen_type_id: fixed.pen_type_id, ink_color_id: fixed.ink_color_id })}>
         <option value="">{t('co.paper')}</option>
-        {(papers.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        {(papers.data ?? []).map((p) => <option key={p.id} value={p.id}>{tn(p.name)}</option>)}
       </select>
       <select className="vh-select" aria-label={t('co.pen')} value={value.pen_type_id || ''} disabled={!value.paper_type_id || !!fixed.pen_type_id} onChange={(e) => onChange({ ...value, pen_type_id: Number(e.target.value), ink_color_id: fixed.ink_color_id })}>
         <option value="">{t('co.pen')}</option>
-        {(pens.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        {(pens.data ?? []).map((p) => <option key={p.id} value={p.id}>{tn(p.name)}</option>)}
       </select>
       <select className="vh-select" aria-label={t('co.ink')} value={value.ink_color_id || ''} disabled={!value.pen_type_id || !!fixed.ink_color_id} onChange={(e) => onChange({ ...value, ink_color_id: Number(e.target.value) })}>
         <option value="">{t('co.ink')}</option>
-        {(inks.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+        {(inks.data ?? []).map((i) => <option key={i.id} value={i.id}>{tn(i.name)}</option>)}
       </select>
       <button className="vh-btn vh-btn--ghost vh-btn--sm" onClick={onRemove}>{t('co.remove')}</button>
     </div>

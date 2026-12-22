@@ -4,7 +4,7 @@ import type { Job } from '../../services/async'
 import { STATUS_COLOR } from '../../constants/orderStatus'
 import { useAsync } from '../../hooks/useAsync'
 import { useMaterials } from '../../hooks/useMaterials'
-import { useLocale, useT } from '../../i18n'
+import { useLocale, useT, useTn } from '../../i18n'
 import { Link } from '../../router/router'
 import { orderErrorKey, errText } from '../../services/orders'
 import {
@@ -32,6 +32,7 @@ const AFTER_QUOTE = ['AWAITING_PRIVACY', 'QUOTED', 'AWAITING_DEPOSIT', 'CONFIRME
 /** One order for the workshop: what the customer sent, intake decisions, sketch, quotation, payments, jobs and chat. */
 export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' }: { id: number; onChanged: () => void; returnTo?: string }) {
   const t = useT()
+  const tn = useTn()
   const locale = useLocale()
   const user = useUser()
   const manager = isManagerRole(user?.apiRole)
@@ -99,9 +100,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   const rows: [string, string][] = [
     [t('ov.type'), t(`ot.${order.type}`)],
     [t('or.qty'), String(order.quantity)],
-    [t('or.paper'), order.workshopSuggest && !mats.paper ? t('co.sum.suggest') : mats.paper?.name ?? '–'],
-    [t('or.pen'), mats.pen?.name ?? '–'],
-    [t('or.ink'), mats.ink?.name ?? '–'],
+    [t('or.paper'), order.workshopSuggest && !mats.paper ? t('co.sum.suggest') : mats.paper ? tn(mats.paper.name) : '–'],
+    [t('or.pen'), mats.pen ? tn(mats.pen.name) : '–'],
+    [t('or.ink'), mats.ink ? tn(mats.ink.name) : '–'],
     [t('wk.chars'), order.charCount !== null ? String(order.charCount) : '–'],
     [t(order.total !== null ? 'or.total' : 'ov.estimate'), order.total !== null ? fmt(order.total) : order.estMax !== null ? (order.estMin === order.estMax ? fmt(order.estMax) : `${fmt(order.estMin ?? 0)} – ${fmt(order.estMax)}`) : '–'],
     [t('wk.submitted'), day(order.submittedAt)],

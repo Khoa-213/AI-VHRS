@@ -2,7 +2,7 @@ import { X } from '@phosphor-icons/react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import { useMaterials } from '../../hooks/useMaterials'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import { Link } from '../../router/router'
 import { errText, orderErrorKey } from '../../services/orders'
 import { getWork } from '../../services/workshop'
@@ -19,6 +19,7 @@ function withFacts(name: string, facts: string[]) {
  *  full order. What the customer sent is `OrderContent`, the block of `OrderDetail.tsx`. */
 export default function ScheduleOrderBrief({ id, code, onClose }: { id: number; code: string; onClose: () => void }) {
   const t = useT()
+  const tn = useTn()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current
@@ -45,12 +46,12 @@ export default function ScheduleOrderBrief({ id, code, onClose }: { id: number; 
   const rows: [string, React.ReactNode][] = [
     [t('ov.type'), t(`ot.${order.type}`)],
     [t('or.qty'), String(order.quantity)],
-    [t('or.paper'), paper ? withFacts(paper.name, [paper.size, `${paper.gsm} gsm`]) : order.workshopSuggest ? t('co.sum.suggest') : '–'],
-    [t('or.pen'), pen ? withFacts(pen.name, [`${pen.strokeWidthMm} mm`]) : '–'],
+    [t('or.paper'), paper ? withFacts(tn(paper.name), [paper.size, `${paper.gsm} gsm`]) : order.workshopSuggest ? t('co.sum.suggest') : '–'],
+    [t('or.pen'), pen ? withFacts(tn(pen.name), [`${pen.strokeWidthMm} mm`]) : '–'],
     [t('or.ink'), ink ? (
       <>
         {ink.hex && <span aria-hidden style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: ink.hex, marginRight: 6, verticalAlign: 'middle' }} />}
-        {ink.name}
+        {tn(ink.name)}
       </>
     ) : '–'],
     [t('wk.chars'), order.charCount !== null ? String(order.charCount) : '–'],

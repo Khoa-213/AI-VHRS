@@ -2,7 +2,7 @@ import { CheckCircle, Eye, ListChecks, LockKeyOpen, WarningOctagon, XCircle } fr
 import { useState } from 'react'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
-import { useLocale, useT } from '../../i18n'
+import { useLocale, useT, useTn } from '../../i18n'
 import { Link } from '../../router/router'
 import type { Job } from '../../services/async'
 import {
@@ -52,6 +52,7 @@ const jobFromUrl = () => {
  */
 export default function Robots() {
   const t = useT()
+  const tn = useTn()
   const locale = useLocale()
   const status = useAsync(managerRobotStatus, [], 15000, { cache: 'mgr-robot-status' })
   const [picked, setPicked] = useState<number | null>(null)
@@ -131,7 +132,7 @@ export default function Robots() {
   const retirePosition = (x: PaperPosition, code: string) => {
     const key = `p${x.id}`
     const reason = (notes[key] ?? '').trim()
-    if (reason.length < RETIRE_REASON_MIN || !window.confirm(t('mgr.pp.retireAsk', { paper: x.paperName, code }))) return
+    if (reason.length < RETIRE_REASON_MIN || !window.confirm(t('mgr.pp.retireAsk', { paper: tn(x.paperName), code }))) return
     void act(key, () => retirePaperPosition(x.id, reason), async () => { setRetiring(null); await papers.reload() }, t('mgr.pp.retired'))
   }
 
@@ -436,7 +437,7 @@ export default function Robots() {
                 <tbody>
                   {papers.data.positions.map((x) => (
                     <tr key={x.id}>
-                      <td>{x.paperSize ? `${x.paperName} · ${x.paperSize}` : x.paperName}</td>
+                      <td>{x.paperSize ? `${tn(x.paperName)} · ${x.paperSize}` : tn(x.paperName)}</td>
                       <td>{when(x.measuredAt)}</td>
                       <td>{x.measuredBy || '–'}</td>
                       <td className="num">{x.points}</td>
@@ -457,7 +458,7 @@ export default function Robots() {
             const reason = notes[key] ?? ''
             return (
               <>
-                <h3 className="mgr-h3">{t('mgr.pp.retireTitle', { paper: x.paperName })}</h3>
+                <h3 className="mgr-h3">{t('mgr.pp.retireTitle', { paper: tn(x.paperName) })}</h3>
                 <p className="mgr-callout">{t('mgr.pp.retireHint')}</p>
                 <div className="mgr-actions">
                   <label className="vh-label">
