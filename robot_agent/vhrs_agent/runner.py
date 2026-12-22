@@ -263,6 +263,11 @@ class Snapshot:
     joints_deg: list | None = None                  # joint angles for the 3D viewer (None when the robot has no joint model)
     level: int = 1                                  # highest open alert level (4 = press the E-Stop now)
     alerts: list = field(default_factory=list)      # [{code, level, title_vi, action_vi, estop_advised}]
+    # The run so far, for the desktop app's writing-time card (owner 2026-12-22): the same three times the run is closed with.
+    run_id: str = ""
+    writing_s: float | None = None
+    pen_up_s: float | None = None
+    wait_s: float | None = None
 
 
 class JobRunner:
@@ -293,6 +298,8 @@ class JobRunner:
         self._forces: list[float] = []
         self.info = None
         self.run_id = ""
+        self._run_t0: float | None = None            # the run's start (monotonic) while it executes, else None
+        self._moving: tuple[str, float] | None = None  # (kind, start) of the move going on
         self._stop_lock = threading.Lock()
         self._bg: queue.Queue = queue.Queue()        # PROGRESS events waiting to be sent to the backend, in order
         self._bg_thread: threading.Thread | None = None
@@ -301,8 +308,23 @@ class JobRunner:
     def _emit(self, **kw: Any) -> None:
         for k, v in kw.items():
             setattr(self.snap, k, v)
+        self._emit_times()
         if self.on_snapshot:
             self.on_snapshot(self.snap)
+
+    def _emit_times(self) -> None:
+        """The run's times so far, the move going on included. Left as they are when no run executes."""
+        t0, moving, now = self._run_t0, self._moving, time.monotonic()
+        if t0 is None:
+            return
+        write, up = self._times["writing_s"], self._times["pen_up_s"]
+        if moving is not None:
+            if moving[0] == "write":
+                write += now - moving[1]
+            else:
+                up += now - moving[1]
+        self.snap.writing_s, self.snap.pen_up_s = round(write, 2), round(up, 2)
+        self.snap.wait_s = round(max(0.0, now - t0 - write - up), 2)
 
     def _event(self, kind: str, **payload: Any) -> None:
         if self.log:
@@ -571,7 +593,8 @@ class JobRunner:
         self._forces = []
         self._stats, self._monitor, self._stop_request_s = ForceStats(), None, None
         self._times = {"writing_s": 0.0, "pen_up_s": 0.0, "first_write_at": None, "last_write_at": None}
-        self.snap = Snapshot(mode=self.robot.mode.value, job_id=job_id, state="PREFLIGHT")
+        self._run_t0 = self._moving = None
+        self.snap = Snapshot(mode=self.robot.mode.value, job_id=job_id, state="PREFLIGHT", run_id=run_id)
         store = ProgressStore(job_dir / "progress.json")
         with ControllerLock(self.run_dir / "agent.lock") as lock:
             if lock.cleared is not None:
@@ -627,7 +650,7 @@ class JobRunner:
                                          limits=self.limits)
                 if self.record_force and not dry_run:
                     recorder = self.hall.recorder = ForceRecorder(job_dir / f"force-{run_id}.csv")
-            t0 = time.monotonic()
+            t0 = self._run_t0 = time.monotonic()
             try:
                 result = self._execute(job_id, moves_by_stroke, frame, cfg, monitor, dry_run, start, total, digest, store, prog)
             except RunRefused as exc:                             # e.g. the pen starts too low: refused, nothing moved
@@ -640,6 +663,7 @@ class JobRunner:
                 self.ops.close_run(run_id, result="UNKNOWN", completed=0, total=total, summary={"reason": "agent crashed"})
                 raise
             finally:
+                self._run_t0 = None
                 self.ops.stop_heartbeat()
                 self._drain_events()                              # the last strokes' progress reaches the backend before the run is closed
                 if self.hall is not None:
@@ -708,9 +732,11 @@ class JobRunner:
     def _timed(self, kind: str, fn, *args):
         """One move of the arm, its time added to the run's writing time (pen down) or pen-up time, even when it is stopped."""
         start, wall = time.monotonic(), time.time()
+        self._moving = (kind, start)
         try:
             return fn(*args)
         finally:
+            self._moving = None
             spent = time.monotonic() - start
             if kind == "write":
                 self._times["writing_s"] += spent
