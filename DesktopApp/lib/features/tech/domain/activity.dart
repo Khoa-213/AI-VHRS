@@ -1,6 +1,8 @@
 /// What the robots really did (`GET /technician/robot-activity`, BE `services/robot_activity.py`, owner 2026-11-30).
 library;
 
+import 'robot.dart';
+
 enum ActivityKind {
   write('WRITE'),
   dryRun('DRY_RUN'),
@@ -225,6 +227,20 @@ class WritingRun {
       );
 }
 
+/// How long writing the whole loaded job should take, known from its LOAD on, so it does not move while the robot writes (owner
+/// 2026-12-22); null when no LOAD of a plan with [strokes] strokes says it. The plan's own `estimated_seconds` leaves out what the
+/// arm needs to speed up, slow down and settle. The two numbers fit the six jobs written in one go by then (6733 to 6741, 88 to
+/// 542 strokes) within 5 %: fit them again when the writing speed changes.
+double? expectedSeconds(List<RobotCommand> commands, {int? strokes}) {
+  for (final c in commands) {
+    if (c.kind != CommandKind.load || c.status != CommandStatus.done) continue;
+    final planned = _num(c.result?['estimated_seconds']), n = _int(c.result?['strokes']);
+    if (planned == null || n == null || n == 0 || (strokes != null && n != strokes)) continue;
+    return 2.08 * planned + 0.55 * n;
+  }
+  return null;
+}
+
 /// How long the robot wrote one job: only its writing runs, never the time since the job started.
 class WritingTime {
   final List<WritingRun> runs;
@@ -252,6 +268,34 @@ class WritingTime {
     this.firstWriteAt,
     this.lastWriteAt,
   });
+
+  /// The run writing now. The backend knows its strokes and times only once it is closed: until then they are 0 there, and
+  /// the real ones are in the agent's live frames.
+  WritingRun? get openRun => runs.where((r) => r.counts && r.result == 'OPEN').lastOrNull;
+
+  /// The robot has written [copies] copies and no run is open: what the backend asks before it takes "Writing done"
+  /// (`written_runs`: one finished run per copy, a run sent later from the workstation's log is no evidence).
+  bool wrote(int copies) =>
+      runs.every((r) => r.result != 'OPEN') && runs.where((r) => r.counts && r.result == 'DONE' && !r.backfilled).length >= copies;
+
+  /// The stroke [run] began at (0 for the first), or null when nothing here says it. A run goes on from where another stopped
+  /// (`resume_from`) or starts again on a new sheet (`restart`); the backend keeps only the last stroke of each run.
+  int? startStroke(WritingRun run, List<RobotCommand> commands) {
+    final before = runs.where((r) => r.counts && r.runId != run.runId && r.startedAt.isBefore(run.startedAt)).lastOrNull;
+    // the first run, or the next copy after a finished one
+    if (before == null || before.completedStrokes == 0 || before.result == 'DONE') return 0;
+    if (run.result != 'OPEN' && run.completedStrokes < before.completedStrokes) return 0; // written again from the start
+    final sent = commands
+        .where((c) =>
+            c.kind == CommandKind.run &&
+            c.createdAt.isBefore(run.startedAt.add(const Duration(seconds: 30))) &&
+            c.createdAt.isAfter(run.startedAt.subtract(const Duration(minutes: 2))))
+        .firstOrNull; // newest first
+    if (sent == null) return null;
+    if (sent.params['restart'] == true) return 0;
+    if (sent.params['resume_from'] case final num from) return from.toInt();
+    return sent.params['confirm_unknown'] == true ? before.completedStrokes : null;
+  }
 
   factory WritingTime.fromJson(Map<String, dynamic> j) {
     final t = (j['total'] as Map<String, dynamic>?) ?? const {};

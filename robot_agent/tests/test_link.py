@@ -263,6 +263,29 @@ def test_a_configured_start_point_is_used_for_align_and_the_return(tmp_path):
     assert be.results[cid]["ok"] is False and be.results[cid]["error_code"] == "INVALID_CONFIG"
 
 
+def test_a_waiting_point_saved_in_agent_json_applies_without_a_restart(tmp_path):
+    """Owner 2026-12-21 (robot table moved): the desktop app writes a new start_point_mm; the next align goes there."""
+    svc, link, be, _ = make(tmp_path)
+    f = tmp_path / "agent.json"
+    svc.cfg.config_path = f
+    svc.cfg.start_point_mm = [-310.0, 0.0, 60.0]                      # read at start: no longer what counts
+    f.write_text(json.dumps({"start_point_mm": [-300.0, 0.0, 60.0]}), encoding="utf-8")
+    be.send("LOAD")
+    link.tick()
+    cid = be.send("ALIGN_START", mode="SIM")
+    link.tick()
+    assert be.results[cid]["ok"] is True and be.results[cid]["result"]["target_mm"] == [-300.0, 0.0, 60.0]
+    f.write_text(json.dumps({"start_point_mm": [-290.0, 5.0, 60.0]}), encoding="utf-8")       # saved again, agent still running
+    cid = be.send("ALIGN_START", mode="SIM")
+    link.tick()
+    assert be.results[cid]["ok"] is True and be.results[cid]["result"]["target_mm"] == [-290.0, 5.0, 60.0]
+    for broken in ("{not json", json.dumps({"start_point_mm": [1, "x", 3]})):
+        f.write_text(broken, encoding="utf-8")
+        cid = be.send("ALIGN_START", mode="SIM")
+        link.tick()
+        assert be.results[cid]["ok"] is False and be.results[cid]["error_code"] == "INVALID_CONFIG"
+
+
 
 def test_the_backend_cannot_switch_real_on_and_the_status_shows_the_switch(tmp_path):
     """Owner 2026-11-26: REAL is switched on only at the workstation (desktop button or CLI). A command from the backend cannot."""

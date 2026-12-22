@@ -27,7 +27,6 @@ export const ja: Record<Key, string> = {
   "td.flow.error.ROBOT_UNAVAILABLE": "このロボットは保守中か故障中です。別のロボットを選ぶか、マネージャーに連絡してください。",
   "td.flow.error.JOB_PACKAGE_INVALID": "ジョブパッケージが無効です。作業所に連絡してください。",
   "td.flow.scope": "ロボットへの指示はバックエンド経由でワークステーションのRobot Agentに届きます(下のロボット操作)。イベントと障害のフォームは、ワークステーションが記録できないときの手動記録用です。",
-  "td.flow.saved": "記録し、ジョブ情報を更新しました。",
   "td.flow.working": "処理中です。お待ちください。",
   "td.flow.package": "ジョブパッケージと軌跡",
   "td.flow.packageHelp": "準備・開始前に承認済み軌跡を取得し、SHA-256を確認します。リンクの期限切れやページ再読み込み時は再取得してください。",

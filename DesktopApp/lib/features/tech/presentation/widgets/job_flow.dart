@@ -28,6 +28,7 @@ Future<void> refreshJob(WidgetRef ref, int id) async {
   ref.invalidate(jobEventsProvider(id));
   ref.invalidate(jobPhotosProvider(id));
   ref.invalidate(jobCommandsProvider(id));
+  ref.invalidate(jobWritingTimeProvider(id));
   try {
     // ignore: unused_result
     await ref.refresh(techJobProvider(id).future);
@@ -61,7 +62,6 @@ mixin JobRunner<W extends ConsumerStatefulWidget> on ConsumerState<W> {
 
   bool flowBusy = false;
   String? flowError;
-  String? flowNotice;
 
   Future<bool> run(Future<void> Function() action, {String? confirm}) async {
     if (flowBusy) return false;
@@ -71,7 +71,6 @@ mixin JobRunner<W extends ConsumerStatefulWidget> on ConsumerState<W> {
     setState(() {
       flowBusy = true;
       flowError = null;
-      flowNotice = null;
     });
     var ok = false;
     String? error;
@@ -90,23 +89,21 @@ mixin JobRunner<W extends ConsumerStatefulWidget> on ConsumerState<W> {
     setState(() {
       flowBusy = false;
       flowError = error;
-      flowNotice = ok ? t('td.flow.saved') : null;
     });
     return ok;
   }
 }
 
-/// The outcome line of the last action.
+/// The action going on, or why the last one failed. A success says nothing (owner 2026-12-22): the page shows its result.
 class FlowMessages extends ConsumerWidget {
   final bool busy;
   final String? error;
-  final String? notice;
-  const FlowMessages({super.key, required this.busy, this.error, this.notice});
+  const FlowMessages({super.key, required this.busy, this.error});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(tProvider);
-    final text = error ?? (busy ? t('td.flow.working') : notice);
+    final text = error ?? (busy ? t('td.flow.working') : null);
     if (text == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),

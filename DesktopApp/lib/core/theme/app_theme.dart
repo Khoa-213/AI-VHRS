@@ -284,7 +284,8 @@ class AppTheme {
           fontFamily: fontFamily,
           fontSize: 13,
           fontWeight: FontWeight.w500,
-          color: textPrimary,
+          // a chosen chip is filled with the accent, so its text takes the colour that reads on it
+          color: WidgetStateColor.resolveWith((s) => s.contains(WidgetState.selected) ? onAccent : textPrimary),
         ),
       ),
       sliderTheme: SliderThemeData(

@@ -593,6 +593,25 @@ def test_boxes_written_for_the_next_character_are_flagged_and_nothing_else():
     assert ss.misplaced([ss.read_drawn(_drawn_page(p), p) for p in (1, 2, 3)]) == {}
 
 
+def test_a_slipped_box_is_reported_the_moment_it_is_left():
+    """Owner 2026-12-07 ("the feature does not work"): on the web pad the page is checked every time a box is left, so the
+    check must speak from the first letters (MIN_PAIRS was 10: nothing before the 11th box). Page 1 written box by box."""
+    order = [c.id for c in ss.layout() if c.page == 1]
+    so_far = lambda cells, k: [{"page_no": 1, "cells": [c for c in cells if c["cell"] in order[:k]]}]   # noqa: E731
+    slip = {_box_of("b"): "a"}                                                 # the first "b" box (box 4) holds an "a"
+    cells = ss.read_drawn(_hand_page(1, slip), 1)["cells"]
+    assert ss.misplaced(so_far(cells, 3)) == {}                               # a, a, a: nothing to judge yet
+    assert ss.misplaced(so_far(cells, 4)) == slip                             # the slipped box, as soon as it is written
+    # a box written for the letter AFTER it is judged once that letter's first box exists (before, the writer has no "d")
+    ahead = {_box_of("c", 0): "d"}
+    cells = ss.read_drawn(_hand_page(1, ahead), 1)["cells"]
+    assert ss.misplaced(so_far(cells, 9)) == {}
+    assert ss.misplaced(so_far(cells, 10)) == ahead
+    # a clean page raises no warning anywhere along the way
+    clean = ss.read_drawn(_hand_page(1), 1)["cells"]
+    assert all(ss.misplaced(so_far(clean, k)) == {} for k in range(1, len(order) + 1))
+
+
 def test_a_slip_that_runs_on_is_flagged_all_along():
     # style 618: "A" in both "B" boxes, so "B" in both "C" boxes and no box holds a "B" of the writer's to compare with
     chain = {_box_of("B", 0): "A", _box_of("B", 1): "A", _box_of("C", 0): "B", _box_of("C", 1): "B"}

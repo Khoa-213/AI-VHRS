@@ -112,3 +112,11 @@ nhau (< 1,3 × trung vị của người viết, sàn 0,025), (3) gần ô đó 
   chuẩn bên cạnh, gần những gì người viết viết cho chữ đó), và khi mọi ô của một chữ đều lệch về một phía thì xét chữ kế tiếp
   ở phía kia. #618: bắt đủ 4 ô; #573, #574, #606 vẫn không gắn cờ; phiếu tổng hợp lệch dây chuyền 20/20; rung ±10 %: 58/60, 2 báo
   nhầm (như trước); rất ẩu: 41/60, 0 báo nhầm. Chỉ chạy từ cờ đã có nên phiếu sạch vẫn sạch.
+- **Báo ngay khi vừa viết (2026-12-07, chủ dự án: "tính năng không hoạt động")**: trên web, trang được kiểm mỗi lần rời một ô,
+  nhưng `MIN_PAIRS = 10` (số ô có ô cùng chữ cần có để biết khoảng cách thường của người viết) nên trước ô thứ 11 không xét
+  gì: ô "b" đầu viết thành "a" (ô 4) chỉ được báo sau 7 ô nữa. Mô phỏng viết lần lượt trang 1 trên phiếu tổng hợp (20 seed,
+  tay thường và tay run ±10 % / 0,1 mm, script trong phiên): với 10, lệch kiểu #580 báo trễ trung vị 4 ô (tối đa 7); với 3
+  (một chữ đã viết đủ 3 ô) báo trễ 0 ô; lệch sang chữ SAU (ô "c" viết "d") báo khi ô "d" đầu được viết (trễ 3 ô, vì cần một
+  ô "d" thật của người viết để so, như trước); báo nhầm không đổi ở cả hai ngưỡng: 0/20 trang tay thường, 1/20 trang tay run.
+  Chọn `MIN_PAIRS = 3`. Chưa đo lại trên 5 phiếu thật (phiên này không truy cập DB); các ngưỡng (1)–(4) không đổi nên kết quả
+  trên phiếu thật đã viết đủ ô giữ nguyên.

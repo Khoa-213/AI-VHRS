@@ -516,6 +516,24 @@ def test_a_run_records_its_writing_time_apart_from_pen_up_and_waiting(tmp_path):
     assert end["writing_s"] == res.writing_s and end["first_write_at"] == res.first_write_at
 
 
+def test_the_live_state_carries_the_times_of_the_run_going_on(tmp_path):
+    """Owner 2026-12-22: the desktop app shows the writing time while the robot writes, not only once the run is closed."""
+    seen = []
+    r, robot = runner(tmp_path, robot=SimRobot(START, speed_factor=20.0),
+                      on_snapshot=lambda s: seen.append((s.state, s.run_id, s.writing_s, s.pen_up_s, s.wait_s)))
+    res = run(r)
+    assert res.state == "DONE"
+    live = [s for s in seen if s[0] == "WRITING" and s[2] is not None]
+    assert len(live) > 3 and {s[1] for s in live} == {r.run_id}
+    assert 0 < max(s[2] for s in live[:-1]) <= res.writing_s + 0.05
+    assert [s[2] for s in live] == sorted(s[2] for s in live)
+    assert seen[-1][0] == "DONE"
+    assert seen[-1][2:4] == (pytest.approx(res.writing_s, abs=0.05), pytest.approx(res.pen_up_s, abs=0.05))
+    before = seen[-1]
+    r._emit()                                                       # after the run the numbers stay as they ended
+    assert seen[-1][2:] == before[2:]
+
+
 def test_a_pen_up_rehearsal_has_no_writing_time(tmp_path):
     r, robot = runner(tmp_path, robot=SimRobot(START, speed_factor=20.0))
     res = run(r, dry_run=True)

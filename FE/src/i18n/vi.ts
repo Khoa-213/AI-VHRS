@@ -28,7 +28,6 @@ export const vi: Record<Key, string> = {
   "td.flow.error.ROBOT_UNAVAILABLE": "Robot này đang bảo trì hoặc hỏng. Hãy chọn robot khác của bạn hoặc liên hệ quản lý.",
   "td.flow.error.JOB_PACKAGE_INVALID": "Gói job không hợp lệ. Liên hệ xưởng.",
   "td.flow.scope": "Lệnh robot đi qua hệ thống tới Robot Agent ở máy trạm (bảng Điều khiển robot bên dưới). Form sự kiện và sự cố dùng để ghi tay khi máy trạm không tự ghi được.",
-  "td.flow.saved": "Đã ghi nhận và tải lại dữ liệu job.",
   "td.flow.working": "Đang xử lý, vui lòng chờ.",
   "td.flow.package": "Gói job và quỹ đạo",
   "td.flow.packageHelp": "Tải quỹ đạo đã duyệt và kiểm tra SHA-256 trước khi chuẩn bị hoặc bắt đầu. Tải lại nếu liên kết hết hạn hoặc bạn tải lại trang.",

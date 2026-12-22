@@ -30,7 +30,13 @@ FONT_RATIO = 0.7          # 1.
 NEAR_OWN_N = 1.3          # 2. times the writer's usual distance between two boxes of one letter
 SCORE = 0.5               # 4.
 USUAL_MIN = 0.025         # 1.6 raster cells: closer than that is the raster's rounding, not the hand
-MIN_PAIRS = 10            # boxes with a sibling needed to know the writer's usual distance
+# Boxes with a sibling needed to know the writer's usual distance. Was 10 (owner 2026-12-07: "the feature does not work"):
+# on the web pad the customer writes box by box and nothing was judged before the 11th box, so the first "b" written as an
+# "a" (box 4) was only reported 7 boxes later. 3 = one letter written in its three boxes. Replayed box by box on the synthetic
+# hand pages (20 seeds, usual and wobbly hands, docs/benchmarks/O2_real_sheets_2026-12-05.md section 6): every slip caught
+# the moment the box is left (the box written for the letter after it: once that letter's first box exists), and the false
+# alarms are the same pages as with 10 (0 usual, 1/20 wobbly).
+MIN_PAIRS = 3
 
 
 class _Shape:
