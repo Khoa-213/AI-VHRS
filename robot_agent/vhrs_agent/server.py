@@ -761,10 +761,22 @@ class AgentService:
     def start_point(self, ctx: "JobCtx") -> np.ndarray:
         """The fixed start of this job: the configured `start_point_mm` (read from the robot's own display), else above the sheet near its
         top-left corner at the pen-up height plus a margin."""
-        if self.cfg.start_point_mm is not None:
-            if len(self.cfg.start_point_mm) != 3:
+        point = self.cfg.start_point_mm
+        if self.cfg.config_path is not None:
+            # owner 2026-12-21: read again at every use, like station_limits and the pen TCP, so a waiting point saved in the
+            # desktop app (after the robot table moved) applies without restarting the agent; never the value read at start
+            try:
+                point = json.loads(Path(self.cfg.config_path).read_text(encoding="utf-8-sig")).get("start_point_mm")
+            except (OSError, ValueError, AttributeError) as exc:
+                raise ApiError(409, "INVALID_CONFIG", "Không đọc được start_point_mm trong agent.json.") from exc
+        if point is not None:
+            try:
+                xyz = np.asarray(point, dtype=np.float64)
+            except (TypeError, ValueError):
+                xyz = np.asarray([])
+            if xyz.shape != (3,) or not np.all(np.isfinite(xyz)):
                 raise ApiError(409, "INVALID_CONFIG", "start_point_mm phải có 3 số: x, y, z (mm).")
-            return np.asarray(self.cfg.start_point_mm, dtype=np.float64)
+            return xyz
         frame = build_frame(ctx.probes)
         page = ctx.pages[0]
         u, w = min(self.ALIGN_MARGIN_MM, page.width_mm / 4), min(self.ALIGN_MARGIN_MM, page.height_mm / 4)
