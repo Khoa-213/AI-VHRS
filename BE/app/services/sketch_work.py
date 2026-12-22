@@ -242,7 +242,9 @@ class SketchWorkService:
                                {"edited_strokes": summary["edited"], "current_revision_id": current.id,
                                 "by": {k: summary[k] for k in geo.EDITORS},
                                 "edits": len(ops), "reapplicable_edits": back})
-        gen = run_engine(self.session, self._store(), order, paper_size=paper.sheet if paper else "A4", seed=None)
+        gen = run_engine(self.session, self._store(), order, paper_size=paper.sheet if paper else "A4", seed=None,
+                         recount=True)
+        self._price_restoration(order, gen.page_chars)
         regions = gen.regions if order.order_type == OrderType.OT1_COPY_RESTORE else None
         doc = geo.from_generated(gen.pages, gen.engine, regions, self._word_texts(order),
                                  order_word_paragraphs(self.session, order))
@@ -258,6 +260,22 @@ class SketchWorkService:
                          complexity=gen.complexity, in_hash=inputs_hash(self.session, order),
                          snapshot=inputs_snapshot(self.session, order))
         return rev, doc, gen.warnings
+
+    def _price_restoration(self, order: Order, page_chars: list[int]) -> None:
+        """The price range follows the restoration the customer sees (owner 2026-12-22): the letters counted on its strokes
+        replace the count made at the upload, which is only a rough one when a restoration was running at that moment."""
+        if not page_chars:
+            return
+        from app.services import char_estimate
+        from app.services.orders import OrderService
+        photos = [r for r in OrderRepository(self.session).inputs(order.id)
+                  if r.kind == OrderInputKind.ORIGINAL_IMAGE and r.quality_result is not None]     # as `run_engine`
+        for row, est in zip(photos, page_chars, strict=True):
+            low, high = char_estimate.spread(est)
+            row.quality_result = {**row.quality_result, "analysed": True, "chars_min": low, "chars_max": high,
+                                  "chars_estimate": est, "method": char_estimate.METHOD_RESTORED}
+        self.session.flush()
+        OrderService(self.session, self.customer)._touch_and_price(order)
 
     def _same_restoration(self, order: Order, current: SketchRevision | None, old: dict[str, Any] | None,
                           sheet: str) -> tuple[SketchRevision, dict[str, Any], list[str]] | None:

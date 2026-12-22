@@ -57,6 +57,7 @@ class Generated:
     complexity: str
     warnings: list[str] = field(default_factory=list)
     regions: list = field(default_factory=list)          # U4: regions.RegionDraft per word (OT-1 only)
+    page_chars: list[int] = field(default_factory=list)  # OT-1 with `recount`: letters counted on each restored page
 
 
 @dataclass(frozen=True)
@@ -118,10 +119,13 @@ def suggest_complexity(**kwargs: Any) -> str:
 
 
 def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: float, pen_category: str | None,
-                 chars: int, recovery_engine: str = "v1", k_levels: dict[str, Any] | None = None) -> Generated:
+                 chars: int, recovery_engine: str = "v1", k_levels: dict[str, Any] | None = None,
+                 recount: bool = False) -> Generated:
     """`recovery_engine` "v1" = recovery.py (unchanged); "v2" = recovery_v2.py (docs/OT1_RECOVERY_V2_PLAN.md): sheet found and
     straightened, ruling / creases / edge shadow removed, tolerant-F1 similarity, `noise_removed` per page in the engine
-    record. Any other value is treated as "v1"."""
+    record. Any other value is treated as "v1".
+    `recount` (v2 only): the letters are counted on the restored strokes (`page_chars`, one per image) and the complexity is
+    judged with that count instead of `chars`. A page that cannot be counted leaves `chars` and an empty `page_chars`."""
     if not images:
         raise AppError(422, "NO_ORIGINAL_IMAGE", "Đơn chưa có ảnh bản gốc để phục dựng.")
     if len(images) > MAX_AI_PAGES:
@@ -167,6 +171,14 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
             if ai["words_missing"] and ai["tried"][ai["chosen"]]["coverage"] < ai_guide.GOOD:
                 warnings.append("AI_WORDS_MISSING")
     warnings = sorted(set(warnings))
+    page_chars: list[int] = []
+    if recount and v2:
+        from app.services import char_estimate              # here: it imports the recovery
+        page_chars = [char_estimate.from_restored(p, g["mm_per_px"], g["size"]) for p, g in zip(pages, geos)]
+        if all(page_chars):
+            chars = sum(page_chars)
+        else:
+            page_chars = []
     complexity, engine["complexity"] = judge_complexity(
         order_type=OrderType.OT1_COPY_RESTORE, pen_category=pen_category, metrics=metrics, chars=chars, has_canvas=False,
         similarity=similarity, similarity_method=method, k_levels=k_levels)
@@ -176,7 +188,7 @@ def generate_ot1(images: list[ImageSource], *, paper_size: str, v_max_mm_s: floa
     engine["regions"] = {"method": "word-local-ink-f1-v2" if v2 else "word-local-ink-iou-v1",
                          "uncertain_below": regions_mod.UNCERTAIN_BELOW}
     engine["path_order"] = order_summary
-    return Generated(pages, engine, metrics, similarity, complexity, warnings, regions)
+    return Generated(pages, engine, metrics, similarity, complexity, warnings, regions, page_chars)
 
 
 def _recover_guided(src: ImageSource, paper_size: str):

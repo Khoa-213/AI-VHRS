@@ -49,6 +49,9 @@ ORDER_FIELDS = ("order_type", "paper_type_id", "pen_type_id", "ink_color_id", "q
 WRITABLE_FIELDS = tuple(f for f in ORDER_FIELDS if f != "order_type")      # the assistant has no tool that changes the type
 TEXT_FIELDS = ("text_content", "template_id", "handwriting_style_id", "font_size_mm", "alignment", "layout")
 DERIVED_FIELDS = ("char_count", "estimated_price_min", "estimated_price_max", "last_saved_at")
+# 2026-12-22: a restoration counts the letters of its photos again (`SketchWorkService._price_restoration`). The count goes with
+# the state, or a proposal nobody applied would change the price. In "derived": it is no change the customer made (no hash).
+PHOTO_COUNT_FIELDS = ("chars_min", "chars_max", "chars_estimate", "method")
 # D02 (audit 2026-11-27): what the sketch box's Undo cannot bring back. The web app applies a proposal by itself only when it
 # touches none of these and throws away nothing the customer did by hand; otherwise the customer decides (Apply / Skip).
 UNTRACKED_FIELDS = ("quantity", "customer_note", "physical_watermark", "restoration_mode", "workshop_suggest_materials")
@@ -74,6 +77,7 @@ def capture(session: Session, order: Order) -> dict[str, Any]:
     """The order state a proposal is made on / proposes (JSON)."""
     text = canvas = None
     images = []
+    photo_counts = {}
     for r in OrderRepository(session).inputs(order.id):
         if r.kind == OrderInputKind.TEXT_CONTENT:
             text = {k: _plain(getattr(r, k)) for k in TEXT_FIELDS}
@@ -83,9 +87,11 @@ def capture(session: Session, order: Order) -> dict[str, Any]:
             canvas = _sha(r.canvas_data)
         elif r.kind == OrderInputKind.ORIGINAL_IMAGE:
             images.append([r.id, r.file_url, r.rotation_deg, r.crop_box])
+            if r.quality_result is not None:
+                photo_counts[str(r.id)] = {k: r.quality_result[k] for k in PHOTO_COUNT_FIELDS if k in r.quality_result}
     return {"version": STATE_VERSION, "order": {k: _plain(getattr(order, k)) for k in ORDER_FIELDS}, "text": text,
             "canvas_sha256": canvas, "images": images,
-            "derived": {k: _plain(getattr(order, k)) for k in DERIVED_FIELDS}}
+            "derived": {**{k: _plain(getattr(order, k)) for k in DERIVED_FIELDS}, "photo_counts": photo_counts}}
 
 
 def state_hash(state: dict[str, Any]) -> str:
@@ -111,6 +117,11 @@ def restore(session: Session, customer: Account, order: Order, state: dict[str, 
         else:
             for k, v in fields.items():
                 setattr(row, k, v)
+    counts = (state.get("derived") or {}).get("photo_counts") or {}          # absent in proposals made before 2026-12-22
+    for r in repo.inputs(order.id):
+        count = counts.get(str(r.id))
+        if count and r.quality_result is not None and any(r.quality_result.get(k) != v for k, v in count.items()):
+            r.quality_result = {**r.quality_result, **count}
     session.flush()
     if exact:
         d = state["derived"]
