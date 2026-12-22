@@ -212,7 +212,14 @@ try {
   const restoreBtn = `document.querySelector('.co-restore-head button')`
   const upload = (name, mime) => evaluate(`(() => { const input = document.querySelector('.co-drop input[type=file]'); const dt = new DataTransfer(); dt.items.add(${fileFor(name, mime)}); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   // A saved draft with content opens on the materials step: go back to the first one.
-  const firstStep = async () => { await wait(`!!document.querySelector('.co-step')`, 'steps'); await evaluate(`document.querySelector('.co-step').click()`); await sleep(150) }
+  // Clicked only once the draft has moved on from step 1 and the step is free (it is locked while a restoration is loading or
+  // drawn): on a slow machine an earlier click is lost and the page stays on the materials step.
+  const firstStep = async () => {
+    const dot = `document.querySelector('.co-step')`
+    await wait(`!!${dot} && !${dot}.classList.contains('cur') && !${dot}.disabled`, 'the first step can be opened')
+    await evaluate(`${dot}.click()`)
+    await wait(`${dot}.classList.contains('cur')`, 'back on the first step')
+  }
   const setLang = async (lang) => { await evaluate(`localStorage.setItem('aivhrs-lang', ${JSON.stringify(lang)})`) }
 
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false })

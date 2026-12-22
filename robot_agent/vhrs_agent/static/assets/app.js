@@ -513,8 +513,8 @@ function photosBody(d) {
   const canEdit = d.status === 'WRITTEN';
   if (!ps) return '<p class="hint">Đang tải ảnh…</p>';
   const ready = ps.length >= 2 && ps.length <= 10 && ['OVERALL', 'CLOSE_UP'].every((k) => ps.some((p) => p.kind === k)) && ps.every((p) => p.qc_result === 'PASS');
-  const q = S.quality[id] || {};
-  return `<p class="hint">Cần ít nhất một ảnh toàn cảnh và một ảnh cận cảnh (tối đa 10), mọi ảnh đạt QC, rồi gửi khách.</p>
+  const q = S.quality[id] || {}, n = d.quantity || 1;
+  return `<p class="hint">Cần ít nhất một ảnh toàn cảnh và một ảnh cận cảnh (tối đa 10), mọi ảnh đạt QC, rồi gửi khách.${n > 1 ? ` Job ${n} bản: không cần chụp hết, nên chụp vài bản đại diện (bản đầu, giữa và cuối).` : ''}</p>
     ${canEdit ? `<div class="row"><select data-f="pkind" aria-label="Loại ảnh">${[['OVERALL', 'Toàn cảnh'], ['CLOSE_UP', 'Cận cảnh'], ['OTHER', 'Khác']].map(([v, t]) => `<option value="${v}" ${val('pkind', 'OVERALL') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <input type="file" accept="image/jpeg,image/png,image/webp" data-change="upload" aria-label="Tải ảnh lên" ${S.busy ? 'disabled' : ''}></div>` : ''}
     <div class="photos" style="margin-top:10px">${ps.map((p) => `<div class="photo">
@@ -526,9 +526,13 @@ function photosBody(d) {
         <div class="row" style="margin-top:6px">${btn('qc', 'Đạt', { extra: `data-id="${p.id}" data-v="PASS"` })}${btn('qc', 'Không đạt', { extra: `data-id="${p.id}" data-v="FAIL"` })}
         ${btn('evaluate', 'Đánh giá', { extra: `data-id="${p.id}"` })}${btn('delPhoto', 'Xoá', { extra: `data-id="${p.id}"` })}</div>` : ''}
     </div>`).join('')}</div>
+    ${canEdit && n > 1 ? `<label class="row" style="margin-top:10px">Số bản đã xem bằng mắt và đạt <input data-f="copiesok${id}" type="number" min="0" max="${n}" value="${esc(val('copiesok' + id))}" style="width:100px"> / ${n}</label>
+      <p class="hint">Xem từng bản, không chỉ bản được chụp. Phải đủ ${n}/${n} bản mới gửi được.</p>` : ''}
     ${canEdit ? `<div class="row" style="margin-top:10px">${btn('submitPhotos', 'Gửi ảnh cho khách', { tone: 'go', disabled: !ready })}</div>
       <details style="margin-top:10px"><summary>QC không đạt: viết lại</summary>
         <textarea data-f="qcfail" placeholder="Lý do (bắt buộc)" aria-label="Lý do QC không đạt">${esc(val('qcfail'))}</textarea>
+        ${n > 1 ? `<label class="row" style="margin:6px 0">Số bản hỏng <input data-f="copiesbad${id}" type="number" min="1" max="${n}" value="${esc(val('copiesbad' + id))}" style="width:100px"> / ${n}</label>
+        <p class="hint">Chỉ viết lại đúng số bản hỏng. Giữ riêng các bản đạt để giao cùng.</p>` : ''}
         <div class="row">${btn('qcFail', 'Báo QC không đạt', { tone: 'danger' })}</div></details>` : ''}`;
 }
 
@@ -585,7 +589,7 @@ function renderDetail(force = false) {
   const dead = ['CANCELLED', 'FAILED', 'REWRITE_REQUIRED'].includes(d.status);
   box.innerHTML = `
     <div class="row" style="justify-content:space-between"><div class="row"><h2 style="margin:0;font-size:22px">${esc(d.order_code || '#' + d.order_id)}</h2>${pill(JOB_STATUS[d.status] || d.status, jobTone(d.status))}</div>
-      <span class="hint">Job #${d.id}${d.is_rewrite ? ' · viết lại' : ''}${(d.quantity || 1) > 1 ? ` · bản ${Math.min(d.copies_written || 0, d.quantity)}/${d.quantity}` : ''}</span></div>
+      <span class="hint">Job #${d.id}${d.is_rewrite ? ` · viết lại${(d.order_quantity || 1) > (d.quantity || 1) ? ` ${d.quantity} trong ${d.order_quantity} bản` : ''}` : ''}${(d.quantity || 1) > 1 ? ` · bản ${Math.min(d.copies_written || 0, d.quantity)}/${d.quantity}` : ''}</span></div>
     <div class="facts">
       <div class="fact"><span>Robot</span><b>${esc(robotLabel(d.robot_id))}</b></div>
       <div class="fact"><span>Bắt đầu theo lịch</span><b>${esc(fmt(d.slot_start))}</b></div>
@@ -802,11 +806,18 @@ const ACTIONS = {
     S.quality[id] = { ...(S.quality[id] || {}), [el.dataset.id]: r };
   }),
   delPhoto: (el) => act(async () => { await tech(`jobs/${S.sel}/photos/${el.dataset.id}`, { method: 'DELETE' }); delete S.photos[S.sel]; }, { confirm: 'Xoá ảnh này?' }),
-  submitPhotos: () => act(() => tech(`jobs/${S.sel}/photos/submit`, { method: 'POST' }), { confirm: 'Gửi ảnh cho khách?', ok: 'Đã gửi ảnh cho khách.' }),
+  submitPhotos: () => {
+    const id = S.sel, n = S.detail.quantity || 1, checked = Number(S.f['copiesok' + id] || 0);
+    if (n > 1 && checked !== n) return toast(`Job có ${n} bản: hãy xem từng bản rồi nhập đủ ${n} bản đã đạt.`, true);
+    act(() => tech(`jobs/${id}/photos/submit`, { method: 'POST', ...(n > 1 ? { body: { copies_checked: checked } } : {}) }),
+      { confirm: n > 1 ? `Xác nhận đã xem đủ ${n}/${n} bản và gửi ảnh cho khách?` : 'Gửi ảnh cho khách?', ok: 'Đã gửi ảnh cho khách.' });
+  },
   qcFail: () => {
     const note = (S.f.qcfail || '').trim();
     if (!note) return toast('Hãy nhập lý do QC không đạt.', true);
-    act(() => tech(`jobs/${S.sel}/qc-fail`, { method: 'POST', body: { note } }), { confirm: 'Báo QC không đạt? Job sẽ phải viết lại.', ok: 'Đã báo QC không đạt.' });
+    const id = S.sel, n = S.detail.quantity || 1, bad = Number(S.f['copiesbad' + id] || 0);
+    if (n > 1 && !(Number.isInteger(bad) && bad >= 1 && bad <= n)) return toast(`Hãy nhập số bản hỏng, từ 1 đến ${n}.`, true);
+    act(() => tech(`jobs/${id}/qc-fail`, { method: 'POST', body: { note, ...(n > 1 ? { copies_failed: bad } : {}) } }), { confirm: n > 1 ? `Báo QC không đạt và viết lại ${bad} trong ${n} bản?` : 'Báo QC không đạt? Job sẽ phải viết lại.', ok: 'Đã báo QC không đạt.' });
   },
   home: () => {
     const id = S.sel, mode = S.f.mode;

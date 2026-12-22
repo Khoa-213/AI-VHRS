@@ -347,19 +347,49 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
   // ---------- materials, quantity, note ----------
 
+  // Owner 2026-12-21: a second press on the chosen paper, pen or ink takes it back (and what hangs on it: the pens shown
+  // belong to the paper, the inks to the pen). `declined`: the pen / ink just taken back is not chosen again by the
+  // "only one fits" rule below, or the press would seem to do nothing.
+  const declined = useRef<{ pen: number | null; ink: number | null }>({ pen: null, ink: null })
   const pickPaper = (id: number) => {
+    declined.current = { pen: null, ink: null }
+    if (id === paperId) {
+      setPaperId(null); setPenId(null); setInkId(null)
+      void patch({ paper_type_id: null, pen_type_id: null, ink_color_id: null })
+      return
+    }
     // Only the paper is sent: the backend keeps a pen that still fits and clears one that does not.
     setPaperId(id)
     void patch({ paper_type_id: id })
   }
-  const pickPen = (id: number) => {
+  const pickPen = (id: number, auto = false) => {
+    if (id === penId && !auto) {
+      declined.current = { pen: id, ink: null }
+      setPenId(null); setInkId(null)
+      void patch({ pen_type_id: null, ink_color_id: null })
+      return
+    }
+    declined.current = { pen: null, ink: null }
     setPenId(id)
     setInkId(null)
     void patch({ pen_type_id: id, ink_color_id: null })
   }
-  const pickInk = (id: number) => {
+  const pickInk = (id: number, auto = false) => {
+    if (id === inkId && !auto) {
+      declined.current.ink = id
+      setInkId(null)
+      void patch({ ink_color_id: null })
+      return
+    }
+    declined.current.ink = null
     setInkId(id)
     void patch({ ink_color_id: id })
+  }
+  const clearMaterials = () => {
+    if (!paperId && !penId && !inkId) return
+    declined.current = { pen: null, ink: null }
+    setPaperId(null); setPenId(null); setInkId(null)
+    void patch({ paper_type_id: null, pen_type_id: null, ink_color_id: null })
   }
   /**
    * A paper, pen or ink picked on the cards under an assistant's answer. Pens come for the paper the assistant looked up, so a
@@ -388,11 +418,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const onlyPen = !loading && !suggest && !!paperId && !penId && !pens.loading && pens.data?.length === 1 ? pens.data[0].id : null
   const onlyInk = !loading && !suggest && !!penId && !inkId && !inks.loading && inks.data?.length === 1 ? inks.data[0].id : null
   useEffect(() => {
-    if (onlyPen !== null) pickPen(onlyPen)
+    if (onlyPen !== null && declined.current.pen !== onlyPen) pickPen(onlyPen, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onlyPen])
   useEffect(() => {
-    if (onlyInk !== null) pickInk(onlyInk)
+    if (onlyInk !== null && declined.current.ink !== onlyInk) pickInk(onlyInk, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onlyInk])
   const toggleSuggest = (on: boolean) => {
@@ -696,6 +726,14 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     }).then(undefined, fail)
   }
 
+  /** The server counts the letters again on the restoration it drew, so the draft (count, price) is read again after it. */
+  const repriced = (id: number) => {
+    enqueue(async () => {
+      const fresh = await getOrder(id)
+      if (orderRef.current?.id === id) adopt(fresh)
+    }).then(undefined, () => undefined) // the restoration is there: a price that could not be read again is no error of it
+  }
+
   const changePhoto = (id: number, change: { rotation_deg?: 0 | 90 | 180 | 270; crop_box?: CropBox | null }) => {
     const cur = orderRef.current
     if (!cur) return
@@ -797,6 +835,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
       // An upload order has no sketch edits of its own: edits left from another mode belong to content that is gone.
       setSketch(await redrawSketch(id, true))
       setRestoredFor(sig)
+      repriced(id)
     } catch (e) {
       // Not the "server is waking up" line of the other calls: this one waited four minutes for the workshop's AI.
       if (e instanceof ApiError && e.code === 'TIMEOUT') setErr('co.restore.timeout')
@@ -875,6 +914,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         const sig = photoSigRef.current
         try {
           const drawn = await redrawSketch(id, upload)
+          if (upload) repriced(id)
           if (!live) return
           setSketch(drawn)
           if (upload) setRestoredFor(sig)
@@ -1441,6 +1481,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
                   {notice && <p className="co-notice" role="status">{t(notice)}</p>}
 
+                  <div className="co-chain-row">
                   <ol className="co-chain" aria-label={t('co.chain')}>
                     <li className={paper ? 'done' : 'now'}><b>1</b> {t('co.paper')}: <span>{paper ? <><PaperThumb photo={paper.imageUrl} small /> {paper.name}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
                     <li className={pen ? 'done' : paper ? 'now' : ''}><b>2</b> {t('co.pen')}: <span>{pen?.name ?? t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
@@ -1449,6 +1490,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                       <span>{ink ? <><i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} /> {ink.name}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span>
                     </li>
                   </ol>
+                  {(!!paperId || !!penId || !!inkId) && (
+                    <button type="button" className="co-clear" onClick={clearMaterials}>{t('co.clear')}</button>
+                  )}
+                  </div>
 
                   <div className="co-group">
                     <span className="co-group-label">1. {t('co.paper')}</span>

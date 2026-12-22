@@ -80,7 +80,7 @@ export default function Schedule({ id }: { id?: number }) {
                 <Link to={`/staff/schedule/${r.orderId}`} className={`wk-item${r.orderId === id ? ' on' : ''}`}>
                   <span className="wk-item-main">
                     <b>{r.code}</b>
-                    <span>{r.customerName} · {t(`ot.${r.type}`)} × {r.quantity}</span>
+                    <span>{r.customerName} · {t(`ot.${r.type}`)} × {r.quantity}{r.copies < r.quantity && ` · ${t('wk.sched.rewriteCopies', { n: r.copies, total: r.quantity })}`}</span>
                     <span>{r.eta ? t('wk.cal.etaOn', { date: new Date(`${r.eta}T00:00:00Z`).toLocaleDateString(locale, { timeZone: 'UTC', day: '2-digit', month: '2-digit' }) }) : t('wk.cal.noEta')}</span>
                   </span>
                   <span className="wk-item-side">

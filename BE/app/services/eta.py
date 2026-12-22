@@ -67,7 +67,7 @@ class EtaService:
             sketch = sched.sketches.final(order.id)
             if sketch is None or sketch.estimated_writing_sec is None:
                 return None
-            minutes = sr.job_minutes(sketch.estimated_writing_sec, order.quantity, p["prep_min"], p["photo_min"])
+            minutes = sr.job_minutes(sketch.estimated_writing_sec, sched.copies_due(order), p["prep_min"], p["photo_min"])
             earliest = max(start or _now(), _now())
             robot_busy, _ = sched._busy()
             ends = []

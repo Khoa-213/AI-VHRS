@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.db.session import set_actor
 from app.domain import eta_rules as er
+from app.domain import job_rules as jr
 from app.domain import scheduling_rules as sr
 from app.models.account import Account, AccountStatus, RoleCode
 from app.models.ops import Incident, JobEvent, JobStatus, ProductionJob, Robot, RobotStatus
@@ -81,12 +82,18 @@ class SchedulingService:
         return self.orders.production_queue(production_statuses=list(SCHEDULABLE), offset=(page - 1) * page_size,
                                             limit=page_size)
 
+    def copies_due(self, order: Order) -> int:
+        """Copies the next job writes: the whole order, or only the ones that failed QC (0046)."""
+        last = self.jobs.latest_not_cancelled(order.id)
+        return jr.copies_due(order.quantity, last.status if last else None, last.copies if last else None,
+                             last.copies_rejected if last else None)
+
     def duration_min(self, order: Order) -> int | None:
         sketch = self.sketches.final(order.id)
         if sketch is None or sketch.estimated_writing_sec is None:
             return None
         _, p = self._params()
-        return sr.job_minutes(sketch.estimated_writing_sec, order.quantity, p["prep_min"], p["photo_min"])
+        return sr.job_minutes(sketch.estimated_writing_sec, self.copies_due(order), p["prep_min"], p["photo_min"])
 
     # ------------------------------------------------------------------ checks
     def _schedulable_order(self, order_id: int, *, lock: bool = False) -> Order:
@@ -132,7 +139,7 @@ class SchedulingService:
         order = self._schedulable_order(order_id)
         sketch = self._sketch(order)
         cal, p = self._params()
-        minutes = sr.job_minutes(sketch.estimated_writing_sec, order.quantity, p["prep_min"], p["photo_min"])
+        minutes = sr.job_minutes(sketch.estimated_writing_sec, self.copies_due(order), p["prep_min"], p["photo_min"])
         earliest = _now() + timedelta(minutes=p["lead_min"])
         robot_busy, tech_busy = self._busy()
         role = self.accounts.role_by_code(RoleCode.TECHNICAL_STAFF.value)
@@ -163,7 +170,8 @@ class SchedulingService:
                         "slot_end": end, "finish_by": finish_by,
                         "eta_risk": bool(order.eta and er.eta_from(finish_by, p["eta_delivery_days"]) > order.eta)})
         return {"order_id": order.id, "duration_min": minutes, "writing_sec_per_copy": sketch.estimated_writing_sec,
-                "quantity": order.quantity, "eta": order.eta, "stock_warnings": self._stock_warnings(order),
+                "quantity": order.quantity, "copies": self.copies_due(order), "eta": order.eta,
+                "stock_warnings": self._stock_warnings(order),
                 "suggestions": out}
 
     def _stock_warnings(self, order: Order) -> list[str]:
@@ -171,8 +179,8 @@ class SchedulingService:
         paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
         pen = self.catalog.pen(order.pen_type_id) if order.pen_type_id else None
         ink = self.catalog.ink(order.ink_color_id) if order.ink_color_id else None
-        if paper and paper.stock_qty < order.quantity:
-            out.append(f"Giấy '{paper.name}' còn {paper.stock_qty}, đơn cần ít nhất {order.quantity} tờ.")
+        if paper and paper.stock_qty < (need := self.copies_due(order)):
+            out.append(f"Giấy '{paper.name}' còn {paper.stock_qty}, đơn cần ít nhất {need} tờ.")
         if pen and pen.stock_qty < 1:
             out.append(f"Bút '{pen.name}' đã hết hàng.")
         if ink and ink.stock_qty < 1:
@@ -233,7 +241,8 @@ class SchedulingService:
             raise AppError(422, "SLOT_IN_PAST", "Không thể xếp lịch vào thời điểm đã qua.")
         if cal.next_open(slot_start) != slot_start.astimezone(cal.tz):
             raise AppError(422, "OUTSIDE_WORKING_HOURS", "Giờ bắt đầu nằm ngoài giờ làm việc của xưởng.")
-        minutes = sr.job_minutes(sketch.estimated_writing_sec, order.quantity, p["prep_min"], p["photo_min"])
+        copies = self.copies_due(order)
+        minutes = sr.job_minutes(sketch.estimated_writing_sec, copies, p["prep_min"], p["photo_min"])
         slot_end = cal.add_working_minutes(slot_start, minutes)
         robot_busy, tech_busy = self._busy(exclude_job_id=_replacing.id if _replacing else None)
         slot = (slot_start, slot_end)
@@ -261,7 +270,7 @@ class SchedulingService:
         try:
             job = self._add_job(ProductionJob(
                 order_id=order.id, sketch_id=sketch.id, robot_id=robot.id if robot else None, technician_id=tech.id,
-                scheduled_by=self.manager.id, status=JobStatus.SCHEDULED, is_rewrite=rewrite, slot_start=slot_start,
+                scheduled_by=self.manager.id, status=JobStatus.SCHEDULED, is_rewrite=rewrite, copies=copies, slot_start=slot_start,
                 slot_end=slot_end, estimated_duration_min=minutes, package_uri=sketch.trajectory_uri,
                 package_hash=sketch.content_hash, packaged_at=_now(), snapshot_id=snapshot.id))   # FR-38: the job's package
         except IntegrityError as exc:
@@ -287,7 +296,7 @@ class SchedulingService:
         audit.record(self.session, actor_id=self.manager.id, action="JOB_SCHEDULE", entity_type="production_job",
                      entity_id=job.id, new={"order_id": order.id, "robot_id": robot.id if robot else None, "technician_id": tech.id,
                                             "slot_start": slot_start.isoformat(), "slot_end": slot_end.isoformat(),
-                                            "is_rewrite": rewrite}, reason=note, ip=self.ip)
+                                            "is_rewrite": rewrite, "copies": copies}, reason=note, ip=self.ip)
         notifications.notify(self.session, account_id=tech.id, order_id=order.id, msg_code="JOB_ASSIGNED", code=order.code,
                              slot_start=slot_start.isoformat())
         return job

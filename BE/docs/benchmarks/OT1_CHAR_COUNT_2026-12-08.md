@@ -27,4 +27,4 @@ Thời gian phân tích một ảnh (máy phát triển macOS): trung vị 1,4 s
 - Hệ số 3,1 được chỉnh trên chính bộ đo này, và bộ đo gần như toàn chữ giả lập: **chưa kiểm chứng trên tập ảnh chữ viết tay thật**.
 - Chữ nối nét thường đếm dư, chữ in rời thường đếm thiếu. Hình vẽ trong ảnh cũng bị tính là chữ.
 - Đây là ước lượng cho khoảng giá; Staff vẫn nên nhập số ký tự đúng khi lập báo giá.
-- Ảnh tải lên trước thay đổi giữ số cũ cho tới khi được phân tích lại.
+- Ảnh tải lên trước thay đổi giữ số cũ cho tới khi được phân tích lại hoặc phục dựng lại (từ 2026-12-22 bản phục dựng của khách đếm lại trên chính nét của nó).

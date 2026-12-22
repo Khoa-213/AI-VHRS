@@ -18,6 +18,7 @@ import numpy as np
 from app.services import image_guard
 from app.core.errors import AppError
 from app.db.session import set_actor
+from app.domain import job_rules as jr
 from app.domain import photo_rules as pr
 from app.models.ops import JobStatus, PhotoKind, ProductionJob, ProductPhoto, QcResult
 from app.models.order import Order, OrderStatus, ProductionStatus
@@ -27,7 +28,7 @@ from app.services.handwriting_image import sniff_mime
 from app.services.technician import TechnicianJobService
 
 PHOTO_URL_TTL = 1800                                  # seconds a signed photo link stays valid
-_CONFLICT = {"REWRITE_LIMIT_REACHED", "PHOTO_REQUIREMENTS_NOT_MET"}
+_CONFLICT = {"REWRITE_LIMIT_REACHED", "PHOTO_REQUIREMENTS_NOT_MET", "COPIES_NOT_CHECKED"}
 
 
 def rule_error(exc: pr.PhotoRuleError) -> AppError:
@@ -171,29 +172,37 @@ class ProductPhotoService(TechnicianJobService):
                 pass
 
     # ------------------------------------------------------------------ hand over to the customer / back to the queue
-    def submit(self, job_id: int) -> ProductionJob:
+    def submit(self, job_id: int, copies_checked: int | None = None) -> ProductionJob:
         job, order = self._photo_step(job_id)
         live = self.photos.live(job.id)
+        copies = jr.job_copies(job.copies, order.quantity)
         try:
             pr.check_ready_for_submission([pr.PhotoView(p.kind.value, p.qc_result.value if p.qc_result else None) for p in live])
+            pr.check_copies_checked(copies, copies_checked)
         except pr.PhotoRuleError as exc:
             raise rule_error(exc) from exc
         advance_after_writing(self.session, self.tech.id, job, order, JobStatus.PHOTO_UPLOADED,
                               order_status=OrderStatus.AWAITING_ACCEPTANCE, reason="Đã tải ảnh sản phẩm, QC đạt")
         audit.record(self.session, actor_id=self.tech.id, action="JOB_PHOTOS_SUBMIT", entity_type="production_job",
-                     entity_id=job.id, new={"order_id": order.id, "photos": len(live)}, ip=self.ip)
+                     entity_id=job.id, new={"order_id": order.id, "photos": len(live), "copies": copies,
+                                            "copies_checked": copies_checked}, ip=self.ip)
         notifications.notify(self.session, account_id=order.customer_id, order_id=order.id, msg_code="MSG12", code=order.code)
         return job
 
-    def qc_fail(self, job_id: int, note: str) -> ProductionJob:
+    def qc_fail(self, job_id: int, note: str, copies_failed: int | None = None) -> ProductionJob:
+        """`copies_failed` (0046): how many of this job's copies are bad; only those are written again. None = all of them."""
         job, order = self._photo_step(job_id)
+        copies = jr.job_copies(job.copies, order.quantity)
         try:
             pr.check_qc_note("FAIL", note)
+            pr.check_copies_failed(copies, copies_failed)
         except pr.PhotoRuleError as exc:
             raise rule_error(exc) from exc
+        job.copies_rejected = copies_failed or copies
         advance_after_writing(self.session, self.tech.id, job, order, JobStatus.REWRITE_REQUIRED, order_status=None,
                               reason=f"QC không đạt: {note}"[:200])
         audit.record(self.session, actor_id=self.tech.id, action="JOB_QC_FAIL", entity_type="production_job",
-                     entity_id=job.id, new={"order_id": order.id}, reason=note, ip=self.ip)
+                     entity_id=job.id, new={"order_id": order.id, "copies": copies, "copies_rejected": job.copies_rejected},
+                     reason=note, ip=self.ip)
         notifications.notify(self.session, account_id=job.scheduled_by, order_id=order.id, msg_code="QC_FAILED", code=order.code)
         return job

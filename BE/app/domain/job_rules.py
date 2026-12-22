@@ -146,6 +146,23 @@ class StockUse:
     ink: int
 
 
+def job_copies(copies: int | None, quantity: int) -> int:
+    """Copies one job writes (0046). A job from before the column writes the whole order."""
+    return copies or max(quantity, 1)
+
+
+def copies_due(quantity: int, last_status: JobStatus | None, last_copies: int | None, last_rejected: int | None) -> int:
+    """Copies the NEXT job of an order writes, from its latest job that was not cancelled (owner 2026-12-22).
+
+    QC rejected some copies: only those. The job failed: what it was writing (a rewrite of 3 copies that failed stays a
+    rewrite of 3). Anything else, the customer's free rewrite included: the whole order."""
+    if last_status == JobStatus.REWRITE_REQUIRED and last_rejected:
+        return min(last_rejected, max(quantity, 1))
+    if last_status == JobStatus.FAILED:
+        return job_copies(last_copies, quantity)
+    return max(quantity, 1)
+
+
 def stock_use(quantity: int, pages: int) -> StockUse:
     """Materials used up when a job reaches WRITTEN.
 

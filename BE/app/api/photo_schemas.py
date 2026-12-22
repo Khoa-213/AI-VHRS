@@ -31,8 +31,16 @@ class PhotoQcIn(BaseModel):
     qc_note: str | None = Field(default=None, max_length=500, description="Bắt buộc khi FAIL.")
 
 
+class PhotoSubmitIn(BaseModel):
+    copies_checked: int | None = Field(default=None, ge=0, le=10000, description=(
+        "Số bản kỹ thuật viên đã xem bằng mắt và thấy đạt. Job từ 2 bản: bắt buộc, phải bằng `quantity` của job "
+        "(sai hoặc thiếu: 409 COPIES_NOT_CHECKED). Job 1 bản: không cần gửi."))
+
+
 class QcFailIn(BaseModel):
     note: str = Field(min_length=3, max_length=500, description="Vì sao sản phẩm không đạt; job quay về hàng đợi xếp lại.")
+    copies_failed: int | None = Field(default=None, ge=1, le=10000, description=(
+        "Số bản hỏng (1 đến số bản của job). Job sau chỉ viết lại đúng số này. Bỏ trống: mọi bản của job đều hỏng."))
 
 
 class PhotoOut(BaseModel):

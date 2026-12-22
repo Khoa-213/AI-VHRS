@@ -232,7 +232,8 @@ class TechnicianJobService:
             "has_motion": _has_motion(pos.frame_transform), "measured_at": pos.created_at,
             "measured_by_name": getattr(self.accounts.get(pos.measured_by), "full_name", "") if pos.measured_by else "",
             "note": pos.note}
-        return {"order_type": order.order_type.value, "quantity": order.quantity, "eta": order.eta,
+        return {"order_type": order.order_type.value, "quantity": jr.job_copies(job.copies, order.quantity),
+                "order_quantity": order.quantity, "eta": order.eta,
                 "paper_type_id": order.paper_type_id, "paper_size": paper.sheet if paper else None,
                 # 0041: the sheet the job calibrates and writes on, and on a ruled paper each printed line in robot coordinates
                 # from this job's calibration
@@ -279,7 +280,8 @@ class TechnicianJobService:
         order = self.orders.get(job.order_id)
         sketch = self.sketches.get_by_id(job.sketch_id)
         pages, assumed = self._pages(job) if self.storage is not None else (1, True)
-        use = jr.stock_use(order.quantity, pages)
+        copies = jr.job_copies(job.copies, order.quantity)
+        use = jr.stock_use(copies, pages)
         paper = self.catalog.paper(order.paper_type_id) if order.paper_type_id else None
         pen = self.catalog.pen(order.pen_type_id) if order.pen_type_id else None
         ink = self.catalog.ink(order.ink_color_id) if order.ink_color_id else None
@@ -290,7 +292,7 @@ class TechnicianJobService:
             except AppError:
                 preview = None                                    # a preview is a convenience, the job does not need it
         return {
-            "job_id": job.id, "order_code": order.code, "quantity": order.quantity,
+            "job_id": job.id, "order_code": order.code, "quantity": copies,
             "pages": pages, "pages_assumed": assumed,
             "preview_url": preview, "preview_url_expires_in": PACKAGE_URL_TTL if preview else None,
             "sketch_version": sketch.version if sketch is not None else None,
@@ -392,7 +394,7 @@ class TechnicianJobService:
             except AppError:
                 preview = None                                    # a preview is a convenience, the job does not need it
         return {"job_id": job.id, "order_code": order.code, "order_type": order.order_type.value,
-                "quantity": order.quantity, "is_rewrite": job.is_rewrite,
+                "quantity": jr.job_copies(job.copies, order.quantity), "is_rewrite": job.is_rewrite,
                 "estimated_duration_min": job.estimated_duration_min, "package_hash": actual,
                 "trajectory_url": store.create_download_url(uri, PACKAGE_URL_TTL),
                 "trajectory_url_expires_in": PACKAGE_URL_TTL, "trajectory_format": tj.FORMAT, "pages": len(pages),
@@ -708,13 +710,14 @@ class TechnicianJobService:
                                "robot) rồi mới ghi nhận viết xong. Nếu robot đã dừng mà lần chạy vẫn mở (máy trạm mất kết nối "
                                "lúc kết thúc), hãy đóng lần chạy đó kèm lý do rồi thử lại.",
                                {"open_run_id": open_run.run_id, "orphan": orphan})
+        copies = jr.job_copies(job.copies, order.quantity)
         done_runs = self._written_runs(job.id)
         written_run = done_runs[-1] if done_runs else None
-        if len(done_runs) < order.quantity and override_by is None:
+        if len(done_runs) < copies and override_by is None:
             ignored = simulated_runs_not_counted(self.session, job.id)
             sim_note = (f" Có {ignored} lần chạy mô phỏng (SIM / MOCK) đã xong nhưng không được tính: trên robot thật chỉ lần "
                         "chạy REAL mới là một bản đã viết.") if ignored else ""
-            details = {"written": len(done_runs), "quantity": order.quantity, "simulated_runs_not_counted": ignored}
+            details = {"written": len(done_runs), "quantity": copies, "simulated_runs_not_counted": ignored}
             if not done_runs:
                 raise AppError(409, "RUN_EVIDENCE_REQUIRED",
                                "Chưa có lần chạy robot nào của job này kết thúc thành công, nên chưa thể ghi nhận viết xong."
@@ -722,11 +725,11 @@ class TechnicianJobService:
                                "lý do.", details)
             # A02 (cross-check 2026-11-28): one run writes one copy; the agent never repeats a job by itself
             raise AppError(409, "COPIES_MISSING",
-                           f"Đơn cần {order.quantity} bản, robot mới viết xong {len(done_runs)} bản." + sim_note + " Đặt tờ giấy "
+                           f"Job cần viết {copies} bản, robot mới viết xong {len(done_runs)} bản." + sim_note + " Đặt tờ giấy "
                            "mới, xác nhận giấy mới ở máy trạm rồi cho robot viết bản tiếp theo. Nếu đã đủ bản mà máy trạm không "
                            "báo về được, nhờ Quản lý ghi nhận thay kèm lý do.", details)
         pages, assumed = self._pages(job)
-        written = jr.stock_use(order.quantity, pages).paper
+        written = jr.stock_use(copies, pages).paper
         stock: dict[str, Any] = {"pages": pages, "pages_assumed": assumed}
         if order.paper_type_id:
             ledger = Ledger(self.session, self.tech.id)
@@ -755,11 +758,11 @@ class TechnicianJobService:
         self._event(job, JobEventType.WRITTEN, payload={"stock": stock, **({"override_by": override_by.id} if override_by else {})})
         audit.record(self.session, actor_id=self.tech.id, action="JOB_WRITTEN", entity_type="production_job",
                      entity_id=job.id, new={"order_id": order.id, "stock": stock, "run_id": written_run,
-                                            "copies_written": len(done_runs), "quantity": order.quantity}, ip=self.ip)
+                                            "copies_written": len(done_runs), "quantity": copies}, ip=self.ip)
         if override_by is not None:
             audit.record(self.session, actor_id=override_by.id, action="JOB_FINISH_OVERRIDE", entity_type="production_job",
                          entity_id=job.id, new={"order_id": order.id, "had_done_run": written_run is not None,
-                                                  "copies_written": len(done_runs), "quantity": order.quantity},
+                                                  "copies_written": len(done_runs), "quantity": copies},
                          reason=override_reason, ip=self.ip)
         return job
 
@@ -768,7 +771,7 @@ class TechnicianJobService:
         job = job or self._job(job_id)
         order = order or self.orders.get(job.order_id)
         pages, assumed = self._pages(job) if self.storage is not None else (1, True)
-        need = jr.stock_use(order.quantity, pages).paper
+        need = jr.stock_use(jr.job_copies(job.copies, order.quantity), pages).paper
         ledger = Ledger(self.session, self.tech.id)
         net = ledger.job_net(job.id)
         lines = []

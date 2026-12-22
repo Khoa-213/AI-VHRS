@@ -107,3 +107,37 @@ def test_without_a_photo_or_with_a_pdf_nothing_is_drawn(client, cust, wcat, stor
     assert _tools_of(r.json()["reply"]) == [("get_order", True)] and r.json()["proposal"] is None   # the engine is not asked
     assert _sql("select count(*) from sketch_revisions where order_id=:o", o=pdf) == 0
     assert _err(client.get(f"{API}/orders/{pdf}{SK}", headers=cust)) is not None
+
+
+def test_a_restoration_only_proposed_does_not_change_the_price_until_it_is_applied(client, cust, wcat, store, providers):
+    """2026-12-22: the restoration counts the letters again; that count belongs to the proposal like the price it gives."""
+    from app.services import char_estimate
+    from app.services.stroke_ai import recovery_v2
+    recovery_v2._ONE_AT_A_TIME.acquire()                    # uploaded while another restoration runs: the rough count
+    try:
+        oid = _draft(client, cust, wcat, store)
+    finally:
+        recovery_v2._ONE_AT_A_TIME.release()
+
+    def price():
+        o = client.get(f"{API}/orders/{oid}", headers=cust).json()
+        est = client.post(f"{API}/pricing/estimate", headers=cust, json={
+            "order_type": "OT1_COPY_RESTORE", "order_id": oid, "paper_type_id": wcat["paper"], "pen_type_id": wcat["gel"],
+            "ink_color_id": wcat["gel_ink"]}).json()
+        q = next(i for i in o["inputs"] if i["kind"] == "ORIGINAL_IMAGE")["quality_result"]
+        return q, o["char_count"], (est["chars_min"], est["chars_max"], est["price_min"], est["price_max"])
+
+    before = price()
+    assert before[0]["method"] == "opencv-heuristic-v1"
+    turn = lambda: _say(client, cust, oid, "Phục dựng ảnh này").json()["proposal"]["id"]   # noqa: E731
+    providers["list"] = [Script("anthropic", [_call("generate_sketch"), Reply("Xong.", [], 5, 5)])]
+    pid = turn()
+    assert price() == before                                # pending
+    assert client.post(f"{API}/orders/{oid}/assistant/proposals/{pid}/reject", headers=cust).status_code == 200
+    assert client.patch(f"{API}/orders/{oid}", headers=cust, json={"customer_note": "x"}).status_code == 200
+    assert price() == before                                # refused, then priced again by an ordinary change
+    providers["list"] = [Script("anthropic", [_call("generate_sketch"), Reply("Xong.", [], 5, 5)])]
+    pid = turn()
+    assert client.post(f"{API}/orders/{oid}/assistant/proposals/{pid}/apply", headers=cust).status_code == 200
+    q, count, est = price()
+    assert q["method"] == char_estimate.METHOD_RESTORED and count != before[1] and est[:2] == (q["chars_min"], q["chars_max"])

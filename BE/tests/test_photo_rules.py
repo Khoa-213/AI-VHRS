@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.domain import job_rules as jr
 from app.domain import photo_rules as pr
 from app.models.ops import JobStatus
 
@@ -36,6 +37,34 @@ def test_submission_is_refused_until_the_requirements_are_met(photos, expect):
         pr.check_ready_for_submission(photos)
     assert e.value.code == "PHOTO_REQUIREMENTS_NOT_MET"
     assert all(e.value.details[k] == v for k, v in expect.items()), e.value.details
+
+
+def test_every_copy_of_a_larger_order_must_be_checked():
+    pr.check_copies_checked(1, None)                    # one copy: the photos show it
+    pr.check_copies_checked(100, 100)
+    for n in (None, 0, 2, 99, 101):
+        with pytest.raises(pr.PhotoRuleError) as e:
+            pr.check_copies_checked(100, n)
+        assert e.value.code == "COPIES_NOT_CHECKED" and e.value.details == {"quantity": 100, "copies_checked": n}
+
+
+def test_the_number_of_failed_copies_is_within_the_job():
+    for n in (None, 1, 3, 100):
+        pr.check_copies_failed(100, n)
+    for n in (0, 101):
+        with pytest.raises(pr.PhotoRuleError) as e:
+            pr.check_copies_failed(100, n)
+        assert e.value.code == "INVALID_COPIES_FAILED"
+
+
+def test_the_next_job_writes_only_what_is_still_missing():
+    due = jr.copies_due
+    assert due(100, None, None, None) == 100
+    assert due(100, JobStatus.REWRITE_REQUIRED, 100, 3) == 3            # QC rejected 3
+    assert due(100, JobStatus.REWRITE_REQUIRED, 3, 1) == 1              # of those 3, one is bad again
+    assert due(100, JobStatus.FAILED, 3, None) == 3                     # the rewrite of 3 broke down
+    assert due(100, JobStatus.FAILED, None, None) == 100                # a job from before the column
+    assert due(100, JobStatus.REWRITE_REQUIRED, 3, None) == 100         # the customer asked: the whole order
 
 
 def test_failed_qc_needs_a_note():

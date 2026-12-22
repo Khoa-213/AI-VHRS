@@ -6,7 +6,7 @@ import { PayLogo } from '../ui/PaymentLogos'
 import './site-footer.css'
 
 const CONTACT_EMAIL = 'Seventeengfa97@gmail.com'
-const CONTACT_PHONE = '0900 000 000'
+const CONTACT_PHONE = '0888 320 822'
 const YEAR = new Date().getFullYear()
 /** The methods the workshop takes (owner 2026-12-08: VietQR, the main one, and MoMo only). */
 const PAY_LOGOS = ['VietQR', 'MoMo']
@@ -21,7 +21,7 @@ export default function SiteFooter({ framed = false }: { framed?: boolean }) {
         <section className="sf-block sf-contact-block" aria-label={t('ft.contact')}>
           <h2>{t('ft.contact')}</h2>
           <div className="sf-contact-item"><span>{t('login.email')}</span><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></div>
-          <div className="sf-contact-item"><span>{t('ft.phone')}</span><p>{CONTACT_PHONE}</p><small>{t('ft.samplePhone')}</small></div>
+          <div className="sf-contact-item"><span>{t('ft.phone')}</span><a href={`tel:${CONTACT_PHONE.replace(/\s/g, '')}`}>{CONTACT_PHONE}</a></div>
           <div className="sf-contact-item"><span>{t('ft.location')}</span><address>{t('ft.campusAddress')}</address></div>
         </section>
         <nav className="sf-block" aria-label={t('ft.explore')}>

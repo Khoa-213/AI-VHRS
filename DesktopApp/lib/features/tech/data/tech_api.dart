@@ -334,8 +334,12 @@ class TechApi {
   }
 
   Future<void> removePhoto(int id, int photoId) => _guard(() => _client.delete<void>('${_job(id)}/photos/$photoId'));
-  Future<TechJob> submitPhotos(int id) => _action(id, 'photos/submit');
-  Future<TechJob> failQc(int id, String note) => _action(id, 'qc-fail', {'note': note.trim()});
+  /// [copiesChecked]: how many copies were looked at and passed. An order of 2 copies or more needs all of them.
+  Future<TechJob> submitPhotos(int id, {int? copiesChecked}) =>
+      _action(id, 'photos/submit', copiesChecked == null ? null : {'copies_checked': copiesChecked});
+  /// [copiesFailed]: how many copies are bad; only those are written again. Null: all copies of the job.
+  Future<TechJob> failQc(int id, String note, {int? copiesFailed}) =>
+      _action(id, 'qc-fail', {'note': note.trim(), 'copies_failed': ?copiesFailed});
 }
 
 /// Returns the lowercase SHA-256 of [bytes], or fails when it differs from [expected].

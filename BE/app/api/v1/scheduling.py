@@ -46,7 +46,7 @@ def _jobs_out(svc: SchedulingService, jobs: list[ProductionJob]) -> list[JobOut]
 def queue(svc: Svc, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)) -> Page[ProductionQueueRow]:
     rows, total = svc.queue(page, page_size)
     items = [ProductionQueueRow(order_id=o.id, code=o.code, customer_name=name, order_type=o.order_type.value,
-                                quantity=o.quantity, eta=o.eta, production_status=o.production_status.value,
+                                quantity=o.quantity, copies=svc.copies_due(o), eta=o.eta, production_status=o.production_status.value,
                                 confirmed_at=o.confirmed_at, duration_min=svc.duration_min(o)) for o, name in rows]
     return Page(items=items, total=total, page=page, page_size=page_size)
 
@@ -103,13 +103,15 @@ def jobs(svc: Svc, status_: Annotated[list[JobStatus] | None, Query(alias="statu
 @router.get("/jobs/{job_id}", response_model=ManagerJobDetail,
             summary="Chi tiết job, kèm số bản robot đã viết xong và lần chạy còn mở (để quyết định ghi nhận viết xong thay)")
 def job_detail(job_id: int, svc: Svc, session: SessionDep) -> ManagerJobDetail:
+    from app.domain import job_rules as jr
     from app.models.order import Order
     from app.services.technician import open_run_info, written_runs
     job = svc.get(job_id)
     order = session.get(Order, job.order_id)
     from app.services.stock import ENDED_UNFINISHED, paper_held, stock_settled
     held = sum(paper_held(session, job.id).values())
-    return ManagerJobDetail(**_jobs_out(svc, [job])[0].model_dump(), quantity=order.quantity if order else 1,
+    return ManagerJobDetail(**_jobs_out(svc, [job])[0].model_dump(), quantity=jr.job_copies(job.copies, order.quantity if order else 1),
+                            order_quantity=order.quantity if order else 1,
                             copies_written=len(written_runs(session, job.id)), open_run=open_run_info(session, job.id),
                             paper_held=held,
                             can_settle_stock=job.status in ENDED_UNFINISHED and held > 0 and not stock_settled(session, job.id))

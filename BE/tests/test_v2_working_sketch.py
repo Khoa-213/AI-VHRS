@@ -237,3 +237,38 @@ def test_geometry_refusals(op, ids, params, code):
     with pytest.raises(AppError) as e:
         geo.apply(d, op, ids, params, geo.FREE_LIMITS)
     assert e.value.code == code
+
+
+def test_a_restoration_counts_its_letters_and_prices_the_order_again(client, cust, wcat, store):
+    """2026-12-22: a photo uploaded while another restoration runs only gets the rough count; the restoration replaces it."""
+    from app.services import char_estimate
+    from app.services.stroke_ai import recovery_v2
+    oid = client.post(f"{API}/orders", headers=cust, json={"order_type": "OT1_COPY_RESTORE"}).json()["id"]
+    assert client.patch(f"{API}/orders/{oid}", headers=cust, json={
+        "paper_type_id": wcat["paper"], "pen_type_id": wcat["gel"], "ink_color_id": wcat["gel_ink"]}).status_code == 200
+    recovery_v2._ONE_AT_A_TIME.acquire()                    # another customer's restoration is running
+    try:
+        assert _upload(client, cust, oid, store, _scan())[0].status_code == 200
+    finally:
+        recovery_v2._ONE_AT_A_TIME.release()
+
+    def photo(o):
+        return next(i for i in o["inputs"] if i["kind"] == "ORIGINAL_IMAGE")["quality_result"]
+    before = client.get(f"{API}/orders/{oid}", headers=cust).json()
+    assert photo(before)["method"] == "opencv-heuristic-v1"
+
+    w = _work(client, cust, oid)
+    after = client.get(f"{API}/orders/{oid}", headers=cust).json()
+    q = photo(after)
+    assert q["method"] == char_estimate.METHOD_RESTORED and (q["chars_min"], q["chars_max"]) == char_estimate.spread(q["chars_estimate"])
+    assert {k: v for k, v in q.items() if k not in ("chars_min", "chars_max", "chars_estimate", "method")} == {
+        k: v for k, v in photo(before).items() if k not in ("chars_min", "chars_max", "chars_estimate", "method")}
+    assert after["char_count"] == (q["chars_min"] + q["chars_max"]) // 2 != before["char_count"]
+    est = client.post(f"{API}/pricing/estimate", headers=cust, json={
+        "order_type": "OT1_COPY_RESTORE", "order_id": oid, "paper_type_id": wcat["paper"], "pen_type_id": wcat["gel"],
+        "ink_color_id": wcat["gel_ink"]}).json()
+    assert (est["chars_min"], est["chars_max"]) == (q["chars_min"], q["chars_max"])
+    assert float(est["price_min"]) == float(after["estimated_price_min"])
+    assert float(est["price_max"]) == float(after["estimated_price_max"])
+    assert w["document"]["engine"]["complexity"]["chars"] == q["chars_estimate"]      # the K_cx suggestion uses it too
+    assert not client.get(f"{API}/orders/{oid}{SK}", headers=cust).json()["inputs_changed"]
