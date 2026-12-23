@@ -175,6 +175,10 @@ function JobList({ jobs, onChanged }: { jobs: Job[]; onChanged: () => void }) {
                 <b>{j.orderCode}</b> · {j.robotCode || t('tw.noRobot')} · {j.technicianName}{j.isRewrite ? ` · ${t('wk.rewrite')}` : ''}
                 <br />
                 <span className="sd-sub">{when(j.slotStart)} → {when(j.slotEnd)} · {t(`js.${j.status}`)}</span>
+                {(j.slotState === 'LATE' || j.slotState === 'MISSED' || j.slotState === 'OVERRUN') && (
+                  <><br /><span className={`chip ${j.slotState === 'MISSED' ? 'bad' : 'warn'}`}>{t(`wk.slot.${j.slotState}`, { when: when(j.expectedEnd) })}</span></>
+                )}
+                {j.startReason && <><br /><span className="sd-sub">{t('wk.slot.offSchedule', { reason: j.startReason })}</span></>}
               </span>
               {j.status === 'SCHEDULED' && !asking && (
                 <span className="wk-inline">

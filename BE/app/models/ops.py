@@ -195,6 +195,12 @@ class ProductionJob(Base):
     progress_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), default=0)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 0048: the slot is enforced (services/slot_guard.py)
+    start_exception: Mapped[dict[str, Any] | None] = mapped_column(JSONB)       # started early / out of order, with the reason
+    late_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    late_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    missed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    overrun_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue(),
                                                  server_onupdate=FetchedValue())

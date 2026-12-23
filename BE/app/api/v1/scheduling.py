@@ -18,6 +18,7 @@ from app.integrations.storage import ObjectStorage
 from app.models.account import Account, RoleCode
 from app.models.ops import JobStatus, ProductionJob
 from app.services.scheduling import SchedulingService, robot_owners
+from app.services.slot_guard import SlotGuard
 
 router = APIRouter(prefix="/manager", tags=["Scheduling"])
 ManagerDep = Annotated[Account, Depends(require_roles(RoleCode.MANAGER.value))]
@@ -32,11 +33,14 @@ Svc = Annotated[SchedulingService, Depends(_svc)]
 
 def _jobs_out(svc: SchedulingService, jobs: list[ProductionJob]) -> list[JobOut]:
     names = svc.labels(jobs)
+    guard = SlotGuard(svc.session)
     out = []
     for j in jobs:
         row = JobOut.model_validate(j)
         row.order_code, row.robot_code = names["order"].get(j.order_id, ""), names["robot"].get(j.robot_id, "")
         row.technician_name = names["tech"].get(j.technician_id, "")
+        for field, value in guard.view(j).items():
+            setattr(row, field, value)
         out.append(row)
     return out
 
@@ -68,7 +72,7 @@ def suggestion(order_id: int, svc: Svc) -> SuggestionOut:
 @router.post("/orders/{order_id}/schedule", response_model=JobOut, status_code=status.HTTP_201_CREATED,
              summary="FR-37 Xếp lịch sản xuất cho một Technical Staff (robot tuỳ chọn, phải là robot của người đó)",
              responses={409: {"model": ErrorOut, "description": "SLOT_CONFLICT / ROBOT_UNAVAILABLE / NOT_SCHEDULABLE"},
-                        422: {"model": ErrorOut, "description": "OUTSIDE_WORKING_HOURS / ROBOT_NOT_SUITABLE / ROBOT_NOT_ASSIGNED / "
+                        422: {"model": ErrorOut, "description": "OUTSIDE_WORKING_HOURS / SLOT_TOO_SOON / ROBOT_NOT_SUITABLE / ROBOT_NOT_ASSIGNED / "
                                                                  "TECHNICIAN_HAS_NO_ROBOT / ..."}})
 def schedule(order_id: int, body: ScheduleIn, svc: Svc) -> JobOut:
     job = svc.schedule(order_id, robot_id=body.robot_id, technician_id=body.technician_id,

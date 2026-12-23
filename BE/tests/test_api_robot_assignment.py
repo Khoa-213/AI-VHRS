@@ -136,7 +136,7 @@ def test_the_technician_picks_one_of_their_robots_before_preparing(client, cust,
 
     # prepare needs a robot; so does a robot command
     _sql("update production_jobs set downloaded_at=now() where id=:j returning 1", j=jid)
-    r = client.post(f"{T}/jobs/{jid}/prepare", headers=tech[0])
+    r = client.post(f"{T}/jobs/{jid}/prepare", headers=tech[0], json={"reason": "Test làm trước lịch"})
     assert r.status_code == 409 and _err(r) == "ROBOT_NOT_SELECTED"
     r = client.post(f"{T}/robot-commands", headers=tech[0], json={"kind": "LOAD", "job_id": jid, "params": {}})
     assert r.status_code == 409 and _err(r) == "ROBOT_NOT_SELECTED"
@@ -165,7 +165,7 @@ def test_the_technician_picks_one_of_their_robots_before_preparing(client, cust,
 
     # once preparing, the robot is fixed
     issue_paper(client, tech[0], jid)
-    assert client.post(f"{T}/jobs/{jid}/prepare", headers=tech[0]).status_code == 200
+    assert client.post(f"{T}/jobs/{jid}/prepare", headers=tech[0], json={"reason": "Test làm trước lịch"}).status_code == 200
     r = pick(robot)
     assert r.status_code == 409 and _err(r) == "JOB_STATE_CONFLICT"
     _sql("update robots set status='MAINTENANCE' where id in (:a,:b) returning 1", a=spare, b=foreign)

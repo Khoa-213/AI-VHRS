@@ -32,6 +32,8 @@ const GROUPS: { id: string; keys: string[] }[] = [
   // Orders that wait too long after production: the balance, and a collection nobody comes for.
   { id: 'followup', keys: ['final_payment_remind_days', 'final_payment_overdue_days', 'pickup_overdue_days', 'pickup_overdue_remind_days',
     'pickup_cancel_after_contact_days', 'pickup_cancel_unreachable_days'] },
+  // The schedule is enforced (2026-12-23): when a job may start, and who hears that it did not.
+  { id: 'schedule', keys: ['schedule_early_start_min', 'schedule_late_remind_min', 'schedule_late_alert_min'] },
   { id: 'orders', keys: ['order_types_enabled', 'max_upload_mb', 'max_pages_per_order'] },
   { id: 'photos', keys: ['image_retention_days', 'photo_purge_enabled'] },
   { id: 'ai', keys: ['ai_assistant_enabled', 'ai_daily_messages_per_customer', 'ai_daily_model_calls', 'ai_max_tool_calls', 'ai_daily_cost_cap_cents',

@@ -129,7 +129,8 @@ class TechApi {
   /// `PUT /technician/jobs/{id}/robot`: picks or changes the robot of a SCHEDULED job, one of the robots the Manager gave me.
   Future<TechJob> chooseRobot(int id, int robotId) async => TechJob.fromJson(await _put('${_job(id)}/robot', {'robot_id': robotId}));
 
-  Future<TechJob> prepare(int id) => _action(id, 'prepare');
+  /// [reason] is needed to start before the job's window or before an earlier job of the robot (409 START_REASON_REQUIRED).
+  Future<TechJob> prepare(int id, {String? reason}) => _action(id, 'prepare', reason == null ? null : {'reason': reason});
 
   /// `POST /technician/jobs/{id}/calibration` (`CalibrationIn`). A new calibration clears the job's earlier simulation result
   /// (on a PAUSED job it makes it stale), so preflight and simulation have to run again.

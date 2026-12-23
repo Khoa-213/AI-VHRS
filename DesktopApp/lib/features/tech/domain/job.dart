@@ -60,6 +60,11 @@ class TechJob {
   final bool? simulationPassed;
   final String? packageHash;
 
+  /// Where the job stands against its slot, from the backend (2026-12-23): WAITING, OPEN, LATE, MISSED, RUNNING, OVERRUN, CLOSED.
+  final String slotState;
+  /// When preparing opens without a reason.
+  final DateTime? opensAt;
+
   const TechJob({
     required this.id,
     required this.orderId,
@@ -79,6 +84,8 @@ class TechJob {
     this.finishedAt,
     this.simulationPassed,
     this.packageHash,
+    this.slotState = 'OPEN',
+    this.opensAt,
   });
 
   factory TechJob.fromJson(Map<String, dynamic> j) => TechJob(
@@ -100,6 +107,8 @@ class TechJob {
         finishedAt: _time(j['finished_at']),
         simulationPassed: j['simulation_passed'] as bool?,
         packageHash: j['package_hash'] as String?,
+        slotState: j['slot_state'] as String? ?? 'OPEN',
+        opensAt: _time(j['opens_at']),
       );
 }
 

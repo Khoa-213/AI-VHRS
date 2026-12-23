@@ -85,7 +85,9 @@ def schedule(man: Api, a: argparse.Namespace, oid: int, cfg: dict) -> None:
     robot = next((r for r in man("GET", "/manager/robots") if r["id"] == a.robot), None)
     if robot is None or not robot.get("technician_id"):
         raise Stop(f"Robot {a.robot} không có hoặc chưa giao cho kỹ thuật viên nào.")
-    slot = (datetime.now(timezone.utc) + timedelta(minutes=5)).replace(microsecond=0).isoformat()
+    # the backend books at least `lead_min` ahead (2026-12-23); robot_console.py prepare then starts it early with a reason
+    lead = man("GET", "/manager/schedule/config")["lead_min"]
+    slot = (datetime.now(timezone.utc) + timedelta(minutes=lead + 1)).replace(microsecond=0).isoformat()
     job = man("POST", f"/manager/orders/{oid}/schedule",
               json={"technician_id": robot["technician_id"], "robot_id": a.robot, "slot_start": slot, "note": f"Test: {a.text}"})
     print(f"  JOB {job['id']} ({job.get('status')}) cho {robot.get('technician_name')} trên robot {a.robot}")

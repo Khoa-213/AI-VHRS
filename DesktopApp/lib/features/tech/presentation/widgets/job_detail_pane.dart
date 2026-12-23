@@ -43,13 +43,6 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
   /// The package was fetched by itself once on this page (owner 2026-12-21: no click for it); the button stays for a retry.
   bool _autoFetched = false;
 
-  /// Downloads and verifies the package, then moves a SCHEDULED job on to calibration ([prepareJob]).
-  Future<void> _fetchAndPrepare(int jobId, RobotStatus? soleRobot) async {
-    await downloadPackage(ref, jobId);
-    final fresh = ref.read(techJobProvider(jobId)).valueOrNull?.job;
-    if (fresh != null) await prepareJob(ref, fresh, soleRobot: soleRobot);
-  }
-
   /// Owner 2026-12-22: an accepted calibration finishes its step, so the page opens the next one and goes back to its top. The
   /// job was loaded again by [run]; one the backend took but did not pass stays where it is.
   void _afterCalibration() {
@@ -90,11 +83,12 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     final soleRobot = j.robotId == null && j.status == JobStatus.scheduled && usable.length == 1 ? usable.single : null;
     final written = ref.watch(jobWritingTimeProvider(j.id)).valueOrNull?.wrote(d.quantity) ?? false;
     final steps = jobSteps(d, verified: current != null, soleRobot: soleRobot);
-    // Owner 2026-12-21: the package is fetched and verified as soon as a job that still needs it is opened.
+    // Owner 2026-12-21: the package is fetched and verified as soon as a job that still needs it is opened. Opening never
+    // changes the job's status (owner 2026-12-23): a job only looked at must not take the robot from the others.
     if (!_autoFetched && gates.download && current == null && !flowBusy && !q.isLoading && !q.hasError) {
       _autoFetched = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) run(() => _fetchAndPrepare(j.id, soleRobot));
+        if (mounted) run(() => downloadPackage(ref, j.id));
       });
     }
     final live = !const [JobStatus.cancelled, JobStatus.failed, JobStatus.rewriteRequired].contains(j.status);
@@ -208,8 +202,7 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
                     TechButton(
                       t('td.flow.download'),
                       small: true,
-                      // No Prepare step (owner 2026-12-21): a verified package moves the job on to calibration.
-                      onPressed: disabled ? null : () => run(() => _fetchAndPrepare(j.id, soleRobot)),
+                      onPressed: disabled ? null : () => run(() => downloadPackage(ref, j.id)),
                     ),
                     if (current != null && !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux))
                       TechButton(
@@ -267,17 +260,24 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
             ),
           );
 
-    // No Prepare step (owner 2026-12-21): the job is prepared by itself when its package is verified (or its robot picked).
-    // Shown only when that did not happen (the robot busy with another job, a network error): one button to try again.
-    final canPrepare = current != null && j.downloadedAt != null && (j.robotId != null || soleRobot != null);
+    // A SCHEDULED job starts only on this button (owner 2026-12-23): from then on it holds the robot and the Manager can no
+    // longer move it.
+    // A missed slot is not started any more: the Manager reschedules the job (owner 2026-12-23).
+    final missed = j.slotState == 'MISSED';
+    final canPrepare = !missed && current != null && j.downloadedAt != null && (j.robotId != null || soleRobot != null);
     final waitsForRobot = current != null && j.robotId == null && soleRobot == null;
     final Widget startCard = TechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           CardHead(t('tw.step.calibrate')),
-          Text(t(canPrepare ? 'dk.ws.notPrepared' : waitsForRobot ? 'tw.why.robot' : 'dk.ws.downloadFirst'),
+          Text(t(missed ? 'dk.slot.missed' : canPrepare ? 'dk.ws.prepareHelp' : waitsForRobot ? 'tw.why.robot' : 'dk.ws.downloadFirst'),
               style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+          if (j.slotState == 'WAITING' && j.opensAt != null) ...[
+            const SizedBox(height: 6),
+            Text(t('dk.slot.waiting', {'at': jobStamp(t, j.slotStart), 'opens': jobStamp(t, j.opensAt!)}),
+                style: const TextStyle(fontSize: 13, height: 1.4)),
+          ],
           if (soleRobot != null) ...[
             const SizedBox(height: 6),
             Text(t('dk.auto.robot', {'code': soleRobot.robotCode}), style: const TextStyle(fontSize: 13, height: 1.4)),
@@ -286,9 +286,10 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
           Align(
             alignment: Alignment.centerLeft,
             child: TechButton(
-              t('dk.ws.openCalibration'),
+              t('td.flow.prepare'),
               small: true,
-              onPressed: disabled || !canPrepare ? null : () => run(() => prepareJob(ref, j, soleRobot: soleRobot)),
+              onPressed: disabled || !canPrepare ? null : () => run(() => prepareJob(ref, j,
+                      soleRobot: soleRobot, askReason: () async => mounted ? askStartReason(context, t, j) : null)),
             ),
           ),
         ],
@@ -340,10 +341,9 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
       'calibrate' => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (j.status == JobStatus.scheduled) ...[startCard, const SizedBox(height: 16)],
             if (package != null) ...[package, const SizedBox(height: 16)],
-            if (j.status == JobStatus.scheduled)
-              startCard
-            else if (gates.calibrate)
+            if (gates.calibrate)
               CalibrationCard(detail: d, disabled: disabled, run: run, error: flowError, onCalibrated: _afterCalibration),
           ],
         ),

@@ -39,6 +39,7 @@ from app.repositories.orders import OrderRepository
 from app.repositories.workshop import SketchRepository
 from app.services import audit, notifications
 from app.services.motion import plan as motion_plan
+from app.services.slot_guard import check_start
 from app.services.production_snapshot import SnapshotService, material_drift, materials_of
 from app.services.stock import ENDED_UNFINISHED, UNIT, Ledger, list_movements, paper_held, settle_job, stock_settled
 from app.services.motion import validate as motion_validate
@@ -441,7 +442,8 @@ class TechnicianJobService:
         return job
 
     # ------------------------------------------------------------------ UC-33: prepare and calibrate
-    def prepare(self, job_id: int) -> ProductionJob:
+    def prepare(self, job_id: int, reason: str | None = None) -> ProductionJob:
+        """`reason`: why the job starts before its window or before an earlier job of the robot (services/slot_guard.py)."""
         job = self._job(job_id, lock=True)
         order = self._order(job)
         self._require_open(job, order)
@@ -457,8 +459,9 @@ class TechnicianJobService:
         if busy is not None:
             raise AppError(409, "ROBOT_HAS_ACTIVE_JOB", f"Robot đang làm job #{busy}. Hoàn tất hoặc báo sự cố job đó trước khi "
                            "chuẩn bị job này.", {"job_id": busy})
+        check_start(self.session, job, reason, tech=self.tech, ip=self.ip)
         # owner 2026-12-21: materials are managed by people, outside the app: Prepare no longer waits for a stock issue
-        # (0033 Q3 dropped). The DesktopApp has no Prepare step any more; it calls this right after the package is verified.
+        # (0033 Q3 dropped). The DesktopApp calls this only on "Begin preparation" (owner 2026-12-23), never on opening a job.
         self._move(job, order, JobStatus.PREPARING, "Technical Staff bắt đầu chuẩn bị")
         audit.record(self.session, actor_id=self.tech.id, action="JOB_PREPARE", entity_type="production_job",
                      entity_id=job.id, new={"order_id": order.id}, ip=self.ip)

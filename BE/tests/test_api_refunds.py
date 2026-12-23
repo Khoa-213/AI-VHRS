@@ -118,7 +118,7 @@ def test_after_scheduling_the_setup_fee_is_kept_and_the_job_is_cancelled(client,
     refunds = _refunds(oid)
     assert [Decimal(r["amount"]) for r in refunds] == ([deposit - setup] if deposit > setup else [])
     # the technician can no longer touch the job
-    r = client.post(f"{API}/technician/jobs/{job}/prepare", headers=tech[0])
+    r = client.post(f"{API}/technician/jobs/{job}/prepare", headers=tech[0], json={"reason": "Test làm trước lịch"})
     assert r.status_code == 409
 
 
