@@ -1066,6 +1066,7 @@ const ERROR_KEYS: Record<string, string> = {
   ROBOT_NOT_SELECTED: 'err.robotNotSelected',
   OUTSIDE_WORKING_HOURS: 'err.outsideHours',
   SLOT_IN_PAST: 'err.slotPast',
+  SLOT_TOO_SOON: 'err.slotSoon',
   JOB_ALREADY_STARTED: 'err.jobStarted',
   STOCK_NEGATIVE: 'err.stockNegative',
   CODE_TAKEN: 'err.codeTaken',

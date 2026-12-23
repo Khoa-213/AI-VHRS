@@ -394,18 +394,26 @@ export interface Job {
   slotStart: string
   slotEnd: string
   durationMin: number
+  /** Against its slot (2026-12-23). MISSED: only a reschedule helps. OVERRUN: still running after `slotEnd`, until about `expectedEnd`. */
+  slotState: SlotState
+  expectedEnd: string
+  /** Why the technician started off schedule; null when as planned. */
+  startReason: string | null
 }
+
+export type SlotState = 'WAITING' | 'OPEN' | 'LATE' | 'MISSED' | 'RUNNING' | 'OVERRUN' | 'CLOSED'
 
 interface RawJob {
   id: number; order_id: number; order_code?: string; robot_id: number | null; robot_code?: string; technician_id: number
   technician_name?: string; status: JobStatus; is_rewrite: boolean; slot_start: string; slot_end: string
-  estimated_duration_min: number
+  estimated_duration_min: number; slot_state?: SlotState; expected_end?: string | null; start_exception?: { reason: string } | null
 }
 
 const toJob = (j: RawJob): Job => ({
   id: j.id, orderId: j.order_id, orderCode: j.order_code ?? '', robotId: j.robot_id, robotCode: j.robot_code ?? '',
   technicianId: j.technician_id, technicianName: j.technician_name ?? '', status: j.status, isRewrite: j.is_rewrite,
   slotStart: j.slot_start, slotEnd: j.slot_end, durationMin: j.estimated_duration_min,
+  slotState: j.slot_state ?? 'CLOSED', expectedEnd: j.expected_end ?? j.slot_end, startReason: j.start_exception?.reason ?? null,
 })
 
 export const orderJobs = async (orderId: number) => (await api<RawJob[]>(`/workshop/orders/${orderId}/jobs`)).map(toJob)

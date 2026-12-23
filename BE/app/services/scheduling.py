@@ -22,6 +22,7 @@ from app.db.session import set_actor
 from app.domain import eta_rules as er
 from app.domain import job_rules as jr
 from app.domain import scheduling_rules as sr
+from app.domain import slot_rules as sl
 from app.models.account import Account, AccountStatus, RoleCode
 from app.models.ops import Incident, JobEvent, JobStatus, ProductionJob, Robot, RobotStatus
 from app.models.order import Order, OrderStatus, ProductionStatus
@@ -33,11 +34,10 @@ from app.repositories.workshop import SketchRepository
 from app.services import audit, notifications
 from app.services.eta import EtaService
 from app.services.production_snapshot import SnapshotService
+from app.services.slot_guard import SlotGuard
 from app.services.stock import return_unprepared
 
 SCHEDULABLE = (ProductionStatus.PENDING_SCHEDULE, ProductionStatus.FAILED, ProductionStatus.REWRITE_REQUIRED)
-DEFAULT_LEAD_MIN = 60            # earliest start = now + lead (time to prepare paper/pen)
-DEFAULT_ETA_BUFFER_DAYS = 2      # finish -> photo -> acceptance -> hand-over margin
 MAX_SUGGESTIONS = 5
 
 
@@ -59,19 +59,14 @@ class SchedulingService:
 
     # ------------------------------------------------------------------ configuration
     def _params(self) -> tuple[sr.WorkCalendar, dict[str, int]]:
-        try:
-            cal = sr.WorkCalendar.from_setting(self.catalog.setting("working_hours"))
-        except (ValueError, KeyError, TypeError) as exc:
-            raise AppError(503, "WORKING_HOURS_INVALID", "Cấu hình giờ làm việc (working_hours) không hợp lệ.") from exc
-        raw = self.catalog.setting("schedule_params") or {}
-        p = {"prep_min": sr.DEFAULT_PREP_MIN, "photo_min": sr.DEFAULT_PHOTO_MIN, "lead_min": DEFAULT_LEAD_MIN,
-             "eta_buffer_days": DEFAULT_ETA_BUFFER_DAYS, "eta_delivery_days": er.DEFAULT_DELIVERY_DAYS}
-        p.update({k: int(v) for k, v in raw.items() if k in p})
-        return cal, p
+        guard = SlotGuard(self.session)
+        return guard.cal, guard.params
 
     def config(self) -> dict[str, Any]:
-        cal, p = self._params()
-        return {"working_hours": {"days": sorted(cal.days), "start": cal.start.strftime("%H:%M"),
+        guard = SlotGuard(self.session)
+        cal, p, rules = guard.cal, guard.params, guard.rules
+        return {"early_start_min": rules.early_min, "late_remind_min": rules.remind_min, "late_alert_min": rules.alert_min,
+                "working_hours": {"days": sorted(cal.days), "start": cal.start.strftime("%H:%M"),
                                   "end": cal.end.strftime("%H:%M"),
                                   "utc_offset_min": int(cal.tz.utcoffset(None).total_seconds() // 60)},
                 "eta_buffer_days": p["eta_buffer_days"], "eta_delivery_days": p["eta_delivery_days"], "lead_min": p["lead_min"],
@@ -126,12 +121,14 @@ class SchedulingService:
         return acc
 
     def _busy(self, *, exclude_job_id: int | None = None):
+        guard, now = SlotGuard(self.session), _now()
         robot_busy: dict[int, list[sr.Interval]] = {}
         tech_busy: dict[int, list[sr.Interval]] = {}
-        for j in self.jobs.busy(since=_now(), exclude_job_id=exclude_job_id):
+        for j in self.jobs.busy(since=now, exclude_job_id=exclude_job_id):
+            slot = guard.interval(j, now)            # a job that runs over holds them until it is done, not until its slot ends
             if j.robot_id is not None:
-                robot_busy.setdefault(j.robot_id, []).append((j.slot_start, j.slot_end))
-            tech_busy.setdefault(j.technician_id, []).append((j.slot_start, j.slot_end))
+                robot_busy.setdefault(j.robot_id, []).append(slot)
+            tech_busy.setdefault(j.technician_id, []).append(slot)
         return robot_busy, tech_busy
 
     # ------------------------------------------------------------------ suggestion
@@ -239,6 +236,11 @@ class SchedulingService:
             raise AppError(422, "INVALID_SLOT", "slot_start phải có múi giờ.")
         if slot_start < _now() - timedelta(minutes=1):
             raise AppError(422, "SLOT_IN_PAST", "Không thể xếp lịch vào thời điểm đã qua.")
+        # The lead time of the suggestions binds a booking by hand too; a job that keeps its time (only its people change) is free
+        kept = _replacing is not None and _replacing.slot_start == slot_start
+        if not kept and slot_start < _now() + timedelta(minutes=p["lead_min"] - sl.LEAD_GRACE_MIN):
+            raise AppError(422, "SLOT_TOO_SOON", f"Cần xếp trước ít nhất {p['lead_min']} phút để kỹ thuật viên kịp chuẩn bị.",
+                           {"lead_min": p["lead_min"]})
         if cal.next_open(slot_start) != slot_start.astimezone(cal.tz):
             raise AppError(422, "OUTSIDE_WORKING_HOURS", "Giờ bắt đầu nằm ngoài giờ làm việc của xưởng.")
         copies = self.copies_due(order)
@@ -297,9 +299,19 @@ class SchedulingService:
                      entity_id=job.id, new={"order_id": order.id, "robot_id": robot.id if robot else None, "technician_id": tech.id,
                                             "slot_start": slot_start.isoformat(), "slot_end": slot_end.isoformat(),
                                             "is_rewrite": rewrite, "copies": copies}, reason=note, ip=self.ip)
-        notifications.notify(self.session, account_id=tech.id, order_id=order.id, msg_code="JOB_ASSIGNED", code=order.code,
-                             slot_start=slot_start.isoformat())
+        if _replacing is not None and _replacing.technician_id == tech.id:
+            notifications.notify(self.session, account_id=tech.id, order_id=order.id, msg_code="JOB_RESCHEDULED", code=order.code,
+                                 old_start=_replacing.slot_start.isoformat(), slot_start=slot_start.isoformat(), reason=note)
+        else:
+            notifications.notify(self.session, account_id=tech.id, order_id=order.id, msg_code="JOB_ASSIGNED", code=order.code,
+                                 slot_start=slot_start.isoformat())
+            if _replacing is not None:
+                self._tell_removed(_replacing, order, note)
         return job
+
+    def _tell_removed(self, job: ProductionJob, order: Order, reason: str | None) -> None:
+        notifications.notify(self.session, account_id=job.technician_id, order_id=order.id, msg_code="JOB_UNSCHEDULED",
+                             code=order.code, slot_start=job.slot_start.isoformat(), reason=reason)
 
     # ------------------------------------------------------------------ change / cancel a planned job
     def _planned_job(self, job_id: int) -> tuple[ProductionJob, Order]:
@@ -320,6 +332,7 @@ class SchedulingService:
         return_unprepared(self.session, job, actor_id=self.manager.id, reason=f"huỷ lịch: {reason}", ip=self.ip)   # K1
         audit.record(self.session, actor_id=self.manager.id, action="JOB_UNSCHEDULE", entity_type="production_job",
                      entity_id=job.id, new={"order_id": order.id}, reason=reason, ip=self.ip)
+        self._tell_removed(job, order, reason)
         return job
 
     def reschedule(self, job_id: int, *, robot_id: int | None, technician_id: int | None,

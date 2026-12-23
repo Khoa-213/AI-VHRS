@@ -45,7 +45,12 @@ def _job(client, cust, staff, mgr, wcat, robot, tech, **kw):
     return oid, r.json()["id"]
 
 
+EARLY = {"reason": "Test làm trước lịch"}        # the test jobs are booked for tomorrow: starting them now needs a reason
+
+
 def _post(client, tech, jid, path, body=None, status=None):
+    if path == "prepare" and body is None:
+        body = EARLY
     r = client.post(f"{T}/jobs/{jid}/{path}", headers=tech[0], json=body)
     if status is not None:
         assert r.status_code == status, (path, r.status_code, r.text)

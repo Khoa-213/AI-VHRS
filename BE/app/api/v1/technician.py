@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from app.api.deps import SessionDep, client_ip, require_roles
 from app.core.ratelimit import rate_limit
 from app.api.ops_schemas import (FinishIn, IssueIn, JobStockOut, StockSettleIn, CalibrationFromSavedIn, CalibrationIn, CalibrationOut, IncidentIn, IncidentOut, JobEventIn, JobEventOut,
-                                 JobCustomerOriginalOut, JobOut, JobPackageOut, JobReferenceOut, SimulationIn, TechJobDetail)
+                                 JobCustomerOriginalOut, JobOut, JobPackageOut, JobReferenceOut, PrepareIn, SimulationIn, TechJobDetail)
 from app.api.robot_schemas import ChooseRobotIn
 from app.api.photo_schemas import PhotoOut, PhotoQcIn, PhotoRegisterIn, PhotoSubmitIn, PhotoUploadIn, PhotoUploadOut, QcFailIn
 from app.api.schemas import ErrorOut, Page
@@ -22,6 +22,7 @@ from app.models.account import Account, RoleCode
 from app.models.ops import JobStatus, ProductionJob
 from app.services.product_photos import ProductPhotoService
 from app.services.scheduling import job_labels
+from app.services.slot_guard import SlotGuard
 from app.services.technician import TechnicianJobService
 
 router = APIRouter(prefix="/technician", tags=["Technician"])
@@ -47,11 +48,14 @@ PhotoSvc = Annotated[ProductPhotoService, Depends(_photo_svc)]
 
 def _jobs_out(svc: TechnicianJobService, jobs: list[ProductionJob]) -> list[JobOut]:
     names = job_labels(svc.session, jobs)
+    guard = SlotGuard(svc.session)
     out = []
     for j in jobs:
         row = JobOut.model_validate(j)
         row.order_code, row.robot_code = names["order"].get(j.order_id, ""), names["robot"].get(j.robot_id, "")
         row.technician_name = names["tech"].get(j.technician_id, "")
+        for field, value in guard.view(j).items():
+            setattr(row, field, value)
         out.append(row)
     return out
 
@@ -126,9 +130,10 @@ def choose_robot(job_id: int, body: ChooseRobotIn, svc: Svc) -> JobOut:
 
 @router.post("/jobs/{job_id}/prepare", response_model=JobOut,
              summary="UC-33 Bắt đầu chuẩn bị robot (SCHEDULED → PREPARING; cần đã tải gói job và đã chọn robot)",
-             responses={409: {"model": ErrorOut, "description": "JOB_STATE_CONFLICT / JOB_NOT_DOWNLOADED / ROBOT_NOT_SELECTED / ROBOT_UNAVAILABLE"}})
-def prepare(job_id: int, svc: Svc) -> JobOut:
-    return _jobs_out(svc, [svc.prepare(job_id)])[0]
+             responses={409: {"model": ErrorOut, "description": "JOB_STATE_CONFLICT / JOB_NOT_DOWNLOADED / ROBOT_NOT_SELECTED / ROBOT_UNAVAILABLE / "
+                                                                 "SLOT_MISSED / START_REASON_REQUIRED / EARLY_START_CONFLICT"}})
+def prepare(job_id: int, svc: Svc, body: PrepareIn | None = None) -> JobOut:
+    return _jobs_out(svc, [svc.prepare(job_id, body.reason if body else None)])[0]
 
 
 @router.post("/jobs/{job_id}/calibration", response_model=CalibrationOut, status_code=status.HTTP_201_CREATED,

@@ -4,6 +4,8 @@ import type { Job, ScheduleConfig, Technician } from '../../services/workshop'
 
 const MINUTE = 60_000
 const DAY_MS = 86_400_000
+/** A suggestion stays bookable this long after it was shown (`LEAD_GRACE_MIN` in the backend). */
+const LEAD_GRACE_MIN = 15
 
 export const hm = (v: string) => {
   const [h, m] = v.split(':').map(Number)
@@ -71,6 +73,7 @@ export type Verdict =
   | { kind: 'robot'; status: string }
   | { kind: 'closed' }
   | { kind: 'past' }
+  | { kind: 'soon'; minutes: number }
   | { kind: 'robotBusy'; code: string }
   | { kind: 'allRobotsBusy' }
   | { kind: 'techBusy'; code: string }
@@ -87,8 +90,10 @@ export function checkSlot(c: ScheduleConfig, tech: Technician, robotId: number |
   if (robot && robot.status !== 'AVAILABLE') return { kind: 'robot', status: robot.status }
   if (!isOpen(c, start)) return { kind: 'closed' }
   if (start < now - MINUTE) return { kind: 'past' }
+  if (start < now + (c.leadMin - LEAD_GRACE_MIN) * MINUTE) return { kind: 'soon', minutes: c.leadMin }
   const end = addWorkingMinutes(c, start, minutes)
-  const live = jobs.filter((j) => Date.parse(j.slotEnd) > now && Date.parse(j.slotStart) < end && start < Date.parse(j.slotEnd))
+  // A job that runs over holds its robot and technician until `expectedEnd`, not until its slot ends.
+  const live = jobs.filter((j) => Date.parse(j.expectedEnd) > now && Date.parse(j.slotStart) < end && start < Date.parse(j.expectedEnd))
   const techClash = live.find((j) => j.technicianId === tech.id)
   if (techClash) return { kind: 'techBusy', code: techClash.orderCode }
   if (robot) {

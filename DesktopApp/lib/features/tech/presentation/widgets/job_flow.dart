@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/network_exceptions.dart';
+import '../../../../core/widgets/widgets.dart';
 import '../../data/providers.dart';
 import '../../data/tech_api.dart';
 import '../../domain/job.dart';
@@ -44,14 +45,65 @@ Future<void> downloadPackage(WidgetRef ref, int id) async {
   holder.state = await ref.read(techApiProvider).downloadPackage(id);
 }
 
-/// Moves a SCHEDULED job to PREPARING (owner 2026-12-21: no Prepare step, materials are managed by people). Attaches the
+/// Moves a SCHEDULED job to PREPARING, only when the technician asks for it (owner 2026-12-23). Attaches the
 /// technician's only robot in service first when the job has none ([soleRobot]). Does nothing when the job is not ready.
-Future<void> prepareJob(WidgetRef ref, TechJob job, {RobotStatus? soleRobot}) async {
+/// A job off its schedule needs a reason: the backend says so, [askReason] asks for it, and no answer leaves the job as it was.
+Future<void> prepareJob(WidgetRef ref, TechJob job, {RobotStatus? soleRobot, Future<String?> Function()? askReason}) async {
   if (job.status != JobStatus.scheduled) return;
   if (job.robotId == null && soleRobot == null) return;
   final api = ref.read(techApiProvider);
   if (job.robotId == null) await api.chooseRobot(job.id, soleRobot!.robotId);
-  await api.prepare(job.id);
+  try {
+    await api.prepare(job.id);
+  } on ConflictException catch (e) {
+    if (e.code != 'START_REASON_REQUIRED' || askReason == null) rethrow;
+    final reason = await askReason();
+    if (reason != null) await api.prepare(job.id, reason: reason);
+  }
+}
+
+/// Why the job starts off its schedule; null when the technician changed their mind. The Manager is told the reason.
+Future<String?> askStartReason(BuildContext context, T t, TechJob job) async {
+  final early = job.slotState == 'WAITING';
+  var text = '';
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setInner) => Dialog(
+        backgroundColor: AppColors.surface,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(t(early ? 'dk.slot.earlyTitle' : 'dk.slot.orderTitle'), style: Theme.of(ctx).textTheme.headlineSmall),
+                const SizedBox(height: 8),
+                Text(t(early ? 'dk.slot.earlyBody' : 'dk.slot.orderBody', {'at': jobStamp(t, job.slotStart)}),
+                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+                const SizedBox(height: 16),
+                CustomTextField(
+                    label: t('td.flow.reason'), maxLines: 2, maxLength: 500, autofocus: true, onChanged: (v) => setInner(() => text = v)),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    TechButton(t('td.flow.prepare'),
+                        small: true, onPressed: text.trim().length < 5 ? null : () => Navigator.of(ctx).pop(text.trim())),
+                    TechButton(t('dk.confirm.cancel'),
+                        small: true, style: CustomButtonStyle.text, onPressed: () => Navigator.of(ctx).pop()),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// One write action at a time on a job (FE `JobWorkflow.run`): asks first when told to, reports

@@ -704,7 +704,7 @@ Trường: `u_ot1/2/3` (đ/ký tự), `w_min`, `s_ot1/2/3` (phí setup), `k_simp
 ### 7.3 Lập lịch sản xuất (đơn đã cọc)
 ```
 GET  /manager/schedule/queue                       đơn PENDING_SCHEDULE / FAILED / REWRITE_REQUIRED (+ duration_min ước tính)
-GET  /manager/schedule/config                      {working_hours{days,start,end,utc_offset_min}, eta_buffer_days, lead_min, slot_step_min}
+GET  /manager/schedule/config                      {working_hours{days,start,end,utc_offset_min}, eta_buffer_days, lead_min, slot_step_min, early_start_min, late_remind_min, late_alert_min}
 GET  /manager/orders/{id}/schedule-suggestion      ≤5 gợi ý, MỖI KỸ THUẬT VIÊN MỘT gợi ý {technician, robot của người đó, slot_start, slot_end, finish_by, eta_risk} + stock_warnings
 POST /manager/orders/{id}/schedule {technician_id, slot_start, robot_id?, note?}   → JobOut (201)   (0032: robot_id tuỳ chọn)
      (U1: khoá + ký gói sản xuất của đơn; 503 PRODUCTION_SIGNING_NOT_CONFIGURED khi máy chủ chưa có khoá ký,
@@ -732,6 +732,16 @@ chính người đó); không gửi thì job có `robot_id = null` và **kỹ th
 - Lỗi cần xử lý trên UI: `409 SLOT_CONFLICT` (`details.resource` = `robot`|`technician`), `409 ROBOT_UNAVAILABLE`, `422 ROBOT_NOT_SUITABLE` (robot không hỗ trợ loại bút), `422 OUTSIDE_WORKING_HOURS`, `422 SLOT_IN_PAST`, `409 JOB_ALREADY_STARTED`.
 - Vẽ lịch và xem trước giờ kết thúc theo `schedule/config`, không ghi cứng giờ làm. `eta` chỉ có ngày: `eta_risk` đúng khi ngày job xong (giờ xưởng) + `eta_buffer_days` sau `eta`, nên job nên xong trước hết ngày `eta - eta_buffer_days`.
 - Đây chỉ là **lịch**; không điều khiển robot.
+- **Lịch có ràng buộc (migration 0048, 2026-12-23).** `JobOut` có thêm:
+  - `slot_state`: `WAITING` (chưa tới giờ mở) | `OPEN` | `LATE` (trễ quá `late_remind_min`) | `MISSED` (lỡ lịch) | `RUNNING` | `OVERRUN` (đang làm, quá giờ) | `CLOSED`.
+  - `opens_at`: giờ được bấm Chuẩn bị mà không cần lý do (`slot_start - early_start_min`); `expected_end`: giờ dự kiến xong, lịch trên màn hình phải coi robot và kỹ thuật viên bận tới giờ này.
+  - `start_exception`: `null`, hoặc lý do (`reason`) khi kỹ thuật viên bắt đầu ngoài lịch.
+  - Khung giờ ngắn vẫn có ít nhất `late_alert_min` phút kể từ `slot_start` trước khi thành `MISSED`. Job `MISSED` chỉ còn cách xếp lại (`reschedule`) hoặc huỷ lịch.
+  - `schedule` / `reschedule`: giờ bắt đầu phải cách hiện tại ít nhất `lead_min` (châm chước 15 phút) → nếu không `422 SLOT_TOO_SOON`. Đổi lịch mà giữ nguyên giờ thì không bị chặn.
+  - Job đang làm dở luôn giữ robot và kỹ thuật viên dù đã quá `slot_end`.
+  - `POST /technician/jobs/{id}/prepare` nhận body tuỳ chọn `{reason}` (5–500 ký tự). Lỗi mới: `409 SLOT_MISSED`; `409 START_REASON_REQUIRED` (`details {kinds: ["EARLY"|"OUT_OF_ORDER"], slot_start, opens_at, earlier_jobs[{id, order_code, slot_start}]}`: hỏi lý do rồi gửi lại); `409 EARLY_START_CONFLICT` (`details {order_code, slot_start}`: làm sớm sẽ lấn job khác, có lý do cũng không được). Được làm sớm thì khung giờ của job dời về hiện tại.
+  - Thông báo mới: kỹ thuật viên nhận `JOB_RESCHEDULED`, `JOB_UNSCHEDULED`, `JOB_START_LATE`, `JOB_SLOT_MISSED_TECH`; Manager nhận `JOB_START_LATE_MANAGER`, `JOB_SLOT_MISSED`, `JOB_OVERRUN` (kèm các job phía sau bị ảnh hưởng và giờ gợi ý), `JOB_OFF_SCHEDULE`. Do việc nền `schedule_watch` gửi, mỗi loại một lần cho mỗi khung giờ; hệ thống chỉ báo, không tự dừng robot, không tự đổi lịch.
+  - Tham số Admin: `schedule_early_start_min` (30), `schedule_late_remind_min` (15), `schedule_late_alert_min` (60).
 - Xem diễn biến sau khi xếp lịch (Phase 4a, chỉ đọc): `GET /manager/jobs/{id}/events` (nhật ký: tải gói, hiệu chuẩn, mô phỏng, tiến độ, dừng khẩn cấp, sự cố), `GET /manager/incidents?resolved=&robot_id=` và `POST /manager/incidents/{id}/resolve {note}`. `JobOut` có thêm `progress_pct`, `downloaded_at`, `started_at`, `finished_at`, `simulation_passed`. Đơn có sự cố quay lại `schedule/queue` với `production_status=FAILED`; đổi trạng thái robot về `AVAILABLE` (API robot) rồi xếp lại như bình thường.
 
 ## 7b. Luồng Technical Staff (`/technician/*`) – Phase 4a

@@ -188,7 +188,7 @@ export async function listAudit(f: { actorId?: number; action?: string; entityTy
 
 // ---------- background jobs (Phase 5a) ----------
 
-export const BACKGROUND_JOBS = ['quotation_expiry', 'deposit_deadline', 'acceptance', 'stuck_orders', 'robot_watch', 'email_retry', 'photo_purge', 'ai_chat_purge'] as const
+export const BACKGROUND_JOBS = ['quotation_expiry', 'deposit_deadline', 'acceptance', 'stuck_orders', 'robot_watch', 'schedule_watch', 'email_retry', 'photo_purge', 'ai_chat_purge'] as const
 export type BackgroundJob = (typeof BACKGROUND_JOBS)[number]
 
 export interface JobsRun {

@@ -155,13 +155,13 @@ def cmd_status(c: Client, _a: argparse.Namespace) -> None:
         print(f"  CẢNH BÁO ĐANG MỞ mức {a['level']}: {a['title_vi']} -> {a['action_vi']}")
 
 
-def cmd_prepare(c: Client, _a: argparse.Namespace) -> None:
+def cmd_prepare(c: Client, a: argparse.Namespace) -> None:
     pkg = c.call("GET", f"/technician/jobs/{c.job}/package")
     print(f"Đã tải gói: order {pkg.get('order_code')}, hash {pkg['package_hash'][:12]}…, bút: {(pkg.get('pen') or {}).get('name')}")
     paper, pen = pkg.get("paper") or {}, pkg.get("pen") or {}
     print(f"Giấy: {paper.get('name')} | khổ: {paper.get('size')} | số trang: {pkg.get('pages')}")
     print(f"Hồ sơ bút: lực mục tiêu {pen.get('f_target_n')} N | tốc độ tối đa {pen.get('v_max_mm_s')} mm/s")
-    j = c.call("POST", f"/technician/jobs/{c.job}/prepare")
+    j = c.call("POST", f"/technician/jobs/{c.job}/prepare", json={"reason": a.reason} if a.reason else None)
     print("Job:", j["status"])
 
 
@@ -362,6 +362,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     p.add_argument("--config", default=str(ROOT / "console.json"))
     p.add_argument("--file", default=str(ROOT / "calibration.json"), help="calibrate: file số đo")
     p.add_argument("--mode", choices=["MOCK", "SIM", "REAL"], default=None, help="mặc định lấy từ console.json")
+    p.add_argument("--reason", default=None, help="prepare: lý do khi làm sớm hơn lịch hoặc trước job đến lượt (ít nhất 5 ký tự)")
     p.add_argument("--corner", choices=["TL", "TR", "BL", "BR"], default="TL", help="pen-mount: góc giấy (TL = P0 trên-trái)")
     p.add_argument("--speed", type=float, default=None, help="SIM: hệ số tốc độ mô phỏng (1 = thời gian thật)")
     p.add_argument("--resume-from", type=int, default=None, dest="resume_from", help="run: viết tiếp từ nét số (chỉ khi job viết dở)")
