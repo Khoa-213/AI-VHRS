@@ -73,19 +73,30 @@ bút, mũi tên là chỗ nhấc bút) và `page1_inksight.png` (nét InkSight v
   cụm nào không khớp thì giữ thứ tự cũ, các cụm khác vẫn dùng.
 - Sai số đo theo chiều cao chữ, không theo chiều dài dòng. Bản trước đo theo chiều dài nên nhận cả chữ InkSight viết sai; vì vậy
   dạng kết quả là `vhrs-stroke-order/2` và BE từ chối bản `/1`: **máy chưa cập nhật thì kết quả bị bỏ, phác thảo giữ thứ tự cũ**.
-- Mỗi lượt gọi mô hình gồm nhiều cụm (`--batch`, mặc định 8). Card thiếu bộ nhớ thì tự giảm một nửa.
+- Mỗi lượt gọi mô hình một cụm (`--batch`, mặc định 1). Gộp nhiều cụm chậm hơn trên cả hai loại card đã đo.
+- **Nhiều card:** `run` tự tìm các card (`nvidia-smi`) và chia các cụm của một phác thảo cho mọi card; card nào rảnh thì lấy cụm tiếp.
+  Chỉ chạy **một** chương trình cho cả máy, tên máy cũng chỉ cần một. Card hỏng giữa chừng thì card còn lại làm tiếp; hết card thì
+  chương trình dừng và BE giao lại việc. Muốn giới hạn card: `CUDA_VISIBLE_DEVICES=0 python -m vhrs_strokes run`.
 
 Đo tốc độ, không cần BE (dòng cuối in `model_ms`, thời gian chạy mô hình):
 
 ```bash
-python -m vhrs_strokes --batch 1 offline --document document.json --out do_1
-python -m vhrs_strokes --batch 8 offline --document document.json --out do_8
+CUDA_VISIBLE_DEVICES=0 python -m vhrs_strokes offline --document document.json --out mot_card
+python -m vhrs_strokes offline --document document.json --out moi_card
 ```
 
-## Đã đo (2026-12-23)
+## Đã đo (2026-12-23, 2026-12-24)
 
-- RTX 4060 Laptop 8 GB, **bản cũ** (từng từ một, chưa cắt dòng): 244 giây cho trang 17 từ, 160 giây cho trang 20 từ. Bản này chưa đo
-  trên GPU.
+Thời gian chạy mô hình, giây; hai trang chữ viết tay, một card:
+
+| Card | Cụm mỗi lượt | `hw_18` (17 từ, 36 cụm) | `hw_08` (20 từ, 23 cụm) |
+|---|---|---|---|
+| RTX 4060 Laptop 8 GB | 1 / 8 / 16 | 405 / 521 / 673 | 162 / 213 / 448 |
+| RTX 4070 Ti 12 GB | 1 / 8 | 238 / 379 | 79 / 178 |
+
+- Từng cụm một thì mọi từ của hai trang đều dùng được; gộp 8 hoặc 16 thì `hw_08` mất 1 đến 2 từ. Chưa rõ vì sao gộp lại chậm hơn.
+- Chia cho hai card: **chưa đo**.
+- RTX 4060 Laptop, bản đầu (chưa cắt dòng dài): 244 và 160 giây, nhưng ở dòng dài InkSight viết sai chữ.
 - Bản này, một trang 17 từ (`hw_18`, 36 cụm) trên CPU: cả 36 cụm khớp, trung vị sai số từng từ 0,4 đến 1,3 %, che phủ từ 98,5 % trở lên.
 - Mac M4 Pro, chỉ CPU: khoảng 0,27 giây một token. InkSight có lúc lặp ở một chỗ tới khi hết token; nét lặp bị bỏ khi khớp.
 - Gộp nhiều ảnh vào một lượt cho câu trả lời hơi khác chạy từng ảnh, nên mọi câu trả lời đều được so lại với phác thảo.
@@ -100,6 +111,7 @@ python -m vhrs_strokes --batch 8 offline --document document.json --out do_8
 | `pieces.py` | Cắt dòng dài thành cụm |
 | `match.py`, `sketch.py` | Khớp nét, xếp thứ tự, khi nào giữ nguyên |
 | `redraw.py` | Làm mượt nét InkSight cho bản để Staff chọn |
+| `cards.py` | Chia một phác thảo cho nhiều card, mỗi card một tiến trình |
 | `weights.py`, `model.py` | Trọng số đã ghim; InkSight (chỗ duy nhất cần TensorFlow) |
 | `link.py`, `config.py` | Gọi BE; cấu hình |
 | `numbered.py` | Ảnh đánh số nét |

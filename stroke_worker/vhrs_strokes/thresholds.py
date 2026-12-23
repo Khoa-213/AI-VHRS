@@ -43,7 +43,7 @@ class Thresholds:
 DEFAULT = Thresholds()
 
 # The picture shown to the model
-BATCH = 8                            # pictures per call of the model (`--batch`)
+BATCH = 1                            # pictures per call (`--batch`); more was slower on an RTX 4060 Laptop and an RTX 4070 Ti
 IMAGE_SIZE = 224                     # fixed by InkSight
 MARGIN = 0.08                        # white border around the word, share of its long side
 LINE_PX = 3.0                        # line width in the 224 x 224 picture
