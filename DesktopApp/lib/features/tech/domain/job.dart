@@ -88,6 +88,9 @@ class TechJob {
     this.opensAt,
   });
 
+  /// Its slot passed before it was started: only the Manager can bring it back, by scheduling it again.
+  bool get isMissed => status == JobStatus.scheduled && slotState == 'MISSED';
+
   factory TechJob.fromJson(Map<String, dynamic> j) => TechJob(
         id: j['id'] as int,
         orderId: j['order_id'] as int,
