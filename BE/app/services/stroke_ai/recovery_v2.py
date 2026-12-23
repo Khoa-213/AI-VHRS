@@ -554,6 +554,8 @@ FOLLOW_UNHOOK = True      # a followed map: the foot of a stem goes straight dow
                           # (owner 2026-12-22: "m and n end in a hook turned inwards"; `v1._unhook`), and pinhole rings go
 FOLLOW_LOOK = 1.3         # ... and where lines meet, which one goes on is read over this many line widths. It was, while paths
                           # were joined; without joining it had fallen back to ten pixels of a line sixteen wide
+FOLLOW_FAR = True         # ... and past the junction when that leaves two ways nearly as straight; the line that goes on goes on
+                          # straight (owner 2026-12-23: stem of an "a" in three crooked pieces; `v1._heading`, `v1._through`)
 TIPS = 1.5                # an end is drawn on to the tip of its line, at most this many line widths (`v1._to_tips`)
 # owner 2026-12-21: off as for a followed map (was 3.5)
 OWN_REJOIN = 0.0          # the recovery's own ink (no AI picture): the pen goes back over a line this many widths rather than lift
@@ -1069,7 +1071,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
             traced,
             *((max(5, int(round(FOLLOW_SMOOTH * float(hint_info.get("line_px") or 6))) | 1), FOLLOW_EPS)
               if map_grey is not None and "line_px" in hint_info else (SMOOTH_WINDOW, SIMPLIFY_EPS)),
-            **({"rejoin": FOLLOW_REJOIN, "rejoin_tip": FOLLOW_REJOIN_TIP, "tips": TIPS, "note": hint_info, "spur": FOLLOW_SPUR, "corners": FOLLOW_CORNERS, "covered": FOLLOW_COVERED, "no_back": NO_BACK, "unhook": FOLLOW_UNHOOK, "look": FOLLOW_LOOK}
+            **({"rejoin": FOLLOW_REJOIN, "rejoin_tip": FOLLOW_REJOIN_TIP, "tips": TIPS, "note": hint_info, "spur": FOLLOW_SPUR, "corners": FOLLOW_CORNERS, "covered": FOLLOW_COVERED, "no_back": NO_BACK, "unhook": FOLLOW_UNHOOK, "look": FOLLOW_LOOK, "far": FOLLOW_FAR}
                if map_grey is not None else {"rejoin": OWN_REJOIN, "rejoin_tip": OWN_REJOIN, "tips": TIPS, "spur": OWN_SPUR, "no_back": NO_BACK,
                      "corners": OWN_CORNERS if opts.feet else 0.0}))
         if map_grey is not None:
