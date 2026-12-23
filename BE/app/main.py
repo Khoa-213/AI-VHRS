@@ -15,7 +15,7 @@ from app.api.deps import SessionDep
 from app.api.schemas import ErrorOut
 from app.api.v1 import (force_live, reviews, quality, robot_link, acceptance, admin, robot_ops, auth, catalog, customer_quotes, delivery, locations, manager,
                         manager_ops, me, conversations, eta, messages, notifications, orders, payments, pricing, refunds, reports, scheduling, shipments,
-                        studio, styles, technician, verify, workshop, order_sketch, order_assistant, ai_chat, photo_ai)
+                        studio, styles, technician, stroke_worker, verify, workshop, order_sketch, order_assistant, ai_chat, photo_ai)
 from app.core.config import get_settings
 from app.core.errors import internal_error_response, register_error_handlers
 
@@ -51,6 +51,7 @@ TAGS = [
     {"name": "Scheduling", "description": "FR-37, FR-40 · BR-18. Manager: hàng đợi, gợi ý và xếp lịch sản xuất, đổi lịch."},
     {"name": "Technician", "description": "UC-31..39 · FR-43..49 · BR-19. Chỉ TECHNICAL_STAFF, chỉ job được giao: tải gói job (hash), chuẩn bị, hiệu chuẩn, kết quả mô phỏng, bắt đầu/kết thúc viết, sự kiện an toàn, sự cố. Robot do Robot Agent ở máy trạm điều khiển và báo về qua nhóm Robot operations / Robot link; \"viết xong\" cần đủ lần chạy robot kết thúc DONE (mỗi bản một lần)."},
     {"name": "Robot operations", "description": "Vận hành robot: lần chạy của Robot Agent, cảnh báo 4 mức (đỏ = bấm E-Stop ngay, kèm email), heartbeat, tình trạng robot, sức khoẻ, tuân thủ quy trình, danh mục cảnh báo."},
+    {"name": "Stroke worker", "description": "Máy GPU xếp thứ tự nét (InkSight): báo còn sống, nhận việc, gửi kết quả. Khoá riêng STROKE_WORKER_KEY, không dùng được cho nhóm khác."},
     {"name": "Acceptance", "description": "UC-18 · FR-28 · BR-13. Khách xem ảnh sản phẩm thật, nghiệm thu hoặc yêu cầu viết lại (1 lần miễn phí); tự nghiệm thu sau 7 ngày."},
     {"name": "Delivery", "description": "FR-18, FR-21, FR-23 · UC-20. Khách chọn giao hàng / nhận tại xưởng, thanh toán cuối (G − D) + phí ship (MOCK), xác nhận đã nhận. Staff bàn giao tại xưởng (`/workshop/orders/{id}/pickup/confirm`)."},
     {"name": "Shipments", "description": "FR-21, FR-22 · UC-29 · MSG15. Vận đơn: Staff tạo vận đơn đúng hãng + dịch vụ khách chọn; hãng GHN báo hành trình qua callback; khách tra cứu. Mặc định hãng MOCK."},
@@ -230,6 +231,7 @@ v1.include_router(robot_link.technician_router)
 v1.include_router(robot_link.manager_router)
 v1.include_router(robot_link.agent_router)
 v1.include_router(robot_link.viewer_router)
+v1.include_router(stroke_worker.router)
 v1.include_router(quality.technician_router)
 v1.include_router(quality.manager_router)
 v1.include_router(acceptance.router)

@@ -44,6 +44,8 @@ services:
         sync: false                      # server has re-validated it. Code default: false (the client's "passed" is trusted)
       - key: PRODUCTION_SIGNING_KEY    # Ed25519 private key (scripts/production_key.py new). Without it nothing can be scheduled
         sync: false
+      - key: STROKE_WORKER_KEY         # GPU machine that finds the stroke order (stroke_worker/); empty = off
+        sync: false
       - key: SENTRY_DSN                # error reports to Sentry (BE/app/core/monitoring.py); empty = off
         sync: false
       - key: SENTRY_ENVIRONMENT        # production (default) | demo

@@ -23,6 +23,7 @@ ROLES = [CUSTOMER, STAFF, TECH, MANAGER, ADMIN]
 PUBLIC, ANY, SIGNED = "PUBLIC", "ANY_AUTHENTICATED", "SIGNED_WEBHOOK"
 VIEW_TICKET = "VIEW_TICKET"        # read-only 3D view: a signed short-lived ticket in the path, never a login
 AGENT_KEY = "AGENT_KEY"            # Robot Agent credential (Bearer vhrs_ak_...): a user's JWT must not open it
+WORKER_KEY = "WORKER_KEY"          # the GPU machine's own key (STROKE_WORKER_KEY)
 VNPAY_IPN = "VNPAY_IPN"            # signed by VNPay; answers HTTP 200 with RspCode 97 when the signature is missing/invalid
 READ = {"GET"}
 WRITE = {"POST", "PUT", "PATCH", "DELETE"}
@@ -42,6 +43,7 @@ RULES: list[tuple[str, set[str], object]] = [
     (r"^/webhooks/payments/payos$", ALL, SIGNED),
     (r"^/webhooks/payments/\{gateway\}$", ALL, SIGNED),                      # no token: authenticated by the HMAC signature
     (r"^/agent/", ALL, AGENT_KEY),
+    (r"^/stroke-worker/", ALL, WORKER_KEY),
     (r"^/robot-model/", READ, PUBLIC),                                       # vendor SDK files (public), served from storage
     (r"^/verify/\{code\}$", READ, PUBLIC),                                    # U8: product verification page (rate limited)
     (r"^/viewer/\{ticket\}/", READ, VIEW_TICKET),
@@ -105,7 +107,9 @@ def test_oauth_form_login_is_the_only_unlisted_form_route():
     assert _rule("POST", "/auth/token") is PUBLIC
 
 
-def test_permission_matrix_is_enforced_on_every_route(client, tokens):
+def test_permission_matrix_is_enforced_on_every_route(client, tokens, monkeypatch):
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "stroke_worker_key", "matrix-only-worker-key")    # unset, the routes answer 503
     problems: list[str] = []
     for method, path in _routes():
         who = _rule(method, path)
@@ -129,6 +133,12 @@ def test_permission_matrix_is_enforced_on_every_route(client, tokens):
                 r = client.request(method, url, json=body, headers=headers)
                 if r.status_code != 401 or _code(r) != "INVALID_AGENT_KEY":
                     problems.append(f"{method} {path}: call without a valid agent key got {r.status_code} {_code(r)}")
+            continue
+        if who is WORKER_KEY:
+            for headers in ({}, tokens[MANAGER], tokens[ADMIN], {"Authorization": "Bearer nope"}):
+                r = client.request(method, url, json=body, headers=headers)
+                if r.status_code != 401 or _code(r) != "INVALID_STROKE_WORKER_KEY":
+                    problems.append(f"{method} {path}: call without the worker key got {r.status_code} {_code(r)}")
             continue
         if who is VNPAY_IPN:
             for headers in ({}, tokens[MANAGER], tokens[ADMIN]):

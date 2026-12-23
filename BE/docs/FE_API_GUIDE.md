@@ -2039,6 +2039,22 @@ Mọi chức năng gọi nhà cung cấp AI ngoài (trợ lý chat, đọc chữ
 - `totals`: cộng trong khoảng `from`–`to`. `budget`: cộng dồn từ `ai_budget_since`, **không** phụ thuộc khoảng xem; `budget_usd = 0` (không đặt) thì `remaining_usd`, `percent` là `null`; `daily_cap_usd` là `null` khi không đặt trần ngày.
 - **Mọi con số USD là ƯỚC TÍNH** (token nhà cung cấp báo nhân bảng giá; không tính giảm giá cache nên có thể cao hơn hoá đơn). FE hiện rõ chữ "ước tính" và dẫn Admin đối chiếu trang Billing của Google AI Studio. Số liệu của các lần gọi trước 2026-12-09 không có chi phí (mô hình cũ không có giá).
 
+### 7z-28. Thứ tự nét giống người viết (InkSight): tham số Admin (2026-12-23, migration 0047)
+
+Sau khi lưu phác thảo, một máy GPU riêng tìm thứ tự và chiều viết của các nét trong từng từ. Hình chữ không đổi. **Hiện kết quả mới được lưu ở máy chủ; bước chốt và route cho Staff xem trạng thái chưa có**, sẽ ghi thêm ở đây khi xong.
+
+`GET /admin/settings` có thêm 3 tham số, sửa bằng `PUT /admin/settings/{key}` như các tham số khác:
+
+| `key` | Kiểu | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `stroke_order_engine` | `choice`: `inksight`, `shadow`, `off` | `inksight` | `inksight`: dùng; `shadow`: chỉ chạy thử và ghi lại; `off`: tắt |
+| `stroke_order_types` | `order_types` | `["OT1_COPY_RESTORE"]` | Loại đơn được xếp lại thứ tự nét |
+| `stroke_order_wait_seconds` | `int`, 0 đến 600 | `60` | Chờ máy GPU tối đa khi chốt, tính từ lúc tạo việc |
+
+Việc cho FE: thêm nhãn `st.<key>` và `st.help.<key>` (en, ja, vi) và xếp 3 tham số vào một nhóm trong trang Cài đặt.
+
+Các route `/stroke-worker/*` dành cho máy GPU, có khoá riêng; FE không gọi.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
