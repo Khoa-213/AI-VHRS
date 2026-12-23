@@ -220,7 +220,7 @@ def test_the_real_worker_code_talks_to_this_backend(client, cust, staff, wcat, s
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "stroke_worker"))
     try:
-        from vhrs_strokes import link, picture
+        from vhrs_strokes import link, picture, pieces
         from vhrs_strokes.config import Config
     finally:
         sys.path.pop(0)
@@ -229,11 +229,13 @@ def test_the_real_worker_code_talks_to_this_backend(client, cust, staff, wcat, s
     inks = []
     for p in document["pages"]:
         for w in p["words"]:
-            strokes = [s["points"] for s in p["strokes"] if s["word"] == w["id"] and s["kind"] in wo.MOVABLE]
-            _, at = picture.draw_word(strokes)
-            inks.append([[tuple(xy) for xy in at.to_px(s[::-1])] for s in strokes[::-1]])
+            mine = [s for s in p["strokes"] if s["word"] == w["id"] and s["kind"] in wo.MOVABLE]
+            for piece in pieces.cut([s["points"] for s in mine], [s["kind"] == "mark" for s in mine]):
+                strokes = [mine[i]["points"] for i in piece]
+                _, at = picture.draw_word(strokes)
+                inks.append([[tuple(xy) for xy in at.to_px(s[::-1])] for s in strokes[::-1]])
     monkeypatch.setattr(link, "REVISION", REVISION)
-    machine = link.Link(Config("https://testserver", KEY, gpu["worker"]), lambda img: inks.pop(0), device="test",
+    machine = link.Link(Config("https://testserver", KEY, gpu["worker"]), lambda pictures: [inks.pop(0) for _ in pictures], device="test",
                         transport=client._transport)
     machine.beat()
     assert machine.once() is True and machine.once() is False and not inks
