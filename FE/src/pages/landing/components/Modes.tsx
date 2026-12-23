@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowCounterClockwise, DeviceTablet, PencilSimple, Play, Waveform } from '@phosphor-icons/react'
 import { ORDER_HREF } from '../../../constants'
 import Reveal from '../../../components/ui/Reveal'
@@ -13,10 +13,11 @@ import { LEARNED_PHRASES, SAMPLE_GLYPHS, TEMPLATE_SAMPLE, type Strokes } from '.
  * visitor's cursor sweeps the colour over their part (`[[...]]` in `lp.modes.title`); the AI's cursor runs a highlighter over
  * its part (`{{...}}`), so the two ideas never look alike. Accents above and below the letters stay whole: every painted
  * layer reaches past the line box.
- * Under it a bento of five cards, two wide over three (owner 2026-12-07, after a reference of soft grey cards with white
- * pieces of interface floating on them). The learned handwriting (order type OT-2) is told in two cards, its two moments:
- * the first time the visitor fills in a sample sheet and the AI learns it; every time after, a new message writes itself in
- * that hand. Then the three ways to give the words: typed text with a template, a photo of handwriting, drawing on a tablet.
+ * Under it the five ways as numbered columns side by side, in one screen like the hero and the FR3 section (owner
+ * 2026-12-08, after a reference): the open column is in the other colour of the page and shows its scene, copy and link;
+ * the closed ones show their number, their name and a cut of their scene. The learned handwriting (order type OT-2) is
+ * told in two ways, its two moments: the first time the visitor fills in a sample sheet and the AI learns it; every time
+ * after, a new message writes itself in that hand. Then typed text with a template, a photo of handwriting, a tablet.
  * Every letter of handwriting is the robot's own strokes (`learnedStrokes.ts`), never a web font.
  */
 
@@ -85,22 +86,7 @@ const SENT = ['Gửi mẹ, con nhớ mẹ nhiều', 'Chúc mừng sinh nhật em
 /** The typed message of the text card: the words of `TEMPLATE_SAMPLE`, so the preview under it writes the same line. */
 const TYPED = 'Bình an hạnh phúc'
 
-/** The card frame: flag, title, copy, the scene, and the link at the foot. */
 type Kind = 'learn' | 'again' | 'text' | 'upload' | 'draw'
-function Card({ kind, wide, delay, href, children }: { kind: Kind; wide?: boolean; delay: number; href: string; children: ReactNode }) {
-  const t = useT()
-  return (
-    <Reveal className={`lp-bn-cell${wide ? ' lp-bn-cell--wide' : ''}`} delay={delay} dur=".8s">
-      <article className={`lp-bn-card lp-bn-card--${kind}`}>
-        <span className="lp-bn-flag">{t(`lp.mode.${kind}.tag`)}</span>
-        <h3>{t(`lp.mode.${kind}.title`)}</h3>
-        <p>{t(`lp.mode.${kind}.copy`)}</p>
-        <div className="lp-bn-art" aria-hidden="true">{children}</div>
-        <a className="lp-bn-link" href={href}>{t(`lp.mode.${kind}.link`)}</a>
-      </article>
-    </Reveal>
-  )
-}
 
 /** A white chip with a square mark, a bold line and a small line. */
 function Chip({ ink, icon, title, sub, className }: { ink?: boolean; icon: ReactNode; title: string; sub: string; className: string }) {
@@ -137,15 +123,10 @@ function FirstArt() {
   )
 }
 
-/** Card 2: every time after. The list of messages already written, and in front a new one writing itself, again and again. */
-function AgainArt({ on }: { on: boolean }) {
+/** Card 2: every time after. The list of messages already written, and in front a new one writing itself. */
+function AgainArt() {
   const t = useT()
-  const [turn, setTurn] = useState(0)
-  useEffect(() => {
-    if (!on || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const every = window.setInterval(() => setTurn((n) => n + 1), 3600)
-    return () => window.clearInterval(every)
-  }, [on])
+  const turn = 0      // the note writes itself once, when the section comes into view (owner 2026-12-19: no replay)
   const states = ['done', 'done', 'writing', 'draft'] as const
   return (
     <>
@@ -239,6 +220,32 @@ function DrawArt() {
   )
 }
 
+/** The five ways, in the order they are told: the learned hand (its two moments), then typed text, a photo, the tablet. */
+const MODES: { kind: Kind; href: string; wide?: boolean }[] = [
+  { kind: 'learn', href: ORDER_HREF, wide: true },
+  { kind: 'again', href: '/account/styles', wide: true },
+  { kind: 'text', href: `${ORDER_HREF}#mode=text` },
+  { kind: 'upload', href: `${ORDER_HREF}#mode=upload` },
+  { kind: 'draw', href: `${ORDER_HREF}#mode=draw` },
+]
+/** Each scene is laid out at this size and scaled to the row, the same scale open or closed, so opening a column only
+ *  uncovers more of it and nothing jumps. */
+const SCENE = { wide: [600, 400], narrow: [380, 400] } as const
+/** How much wider the open column is than a closed one. */
+const GROW = 2.6
+/** Room the number at the top and the words at the foot take in a column (px), the scene gets the rest. */
+const TOP = 64
+const FOOT = 176
+const GAP = 12
+
+function Scene({ kind }: { kind: Kind }) {
+  if (kind === 'learn') return <FirstArt />
+  if (kind === 'again') return <AgainArt />
+  if (kind === 'text') return <TextArt />
+  if (kind === 'upload') return <UploadArt />
+  return <DrawArt />
+}
+
 export default function Modes() {
   const t = useT()
   const { ref, seen } = useReveal<HTMLElement>()
@@ -249,6 +256,57 @@ export default function Modes() {
   const again = () => {
     if (performance.now() - last.current > 2600) setRound((r) => r + 1)
   }
+
+  // The site header floats over the page on wide screens and grows to two rows on some widths: the section keeps its
+  // heading clear of it by its real height (0 when the header scrolls with the page).
+  useEffect(() => {
+    const el = ref.current
+    const head = document.querySelector<HTMLElement>('.lp-header')
+    if (!el || !head) return
+    const put = () => el.style.setProperty('--lp-head', `${getComputedStyle(head).position === 'fixed' ? head.offsetHeight : 0}px`)
+    const ro = new ResizeObserver(put)
+    ro.observe(head)
+    window.addEventListener('resize', put)
+    put()
+    return () => { ro.disconnect(); window.removeEventListener('resize', put) }
+  }, [ref])
+
+  // Columns side by side, one open (owner 2026-12-08, after a reference of numbered columns with a cut picture in each):
+  // the column under the pointer, or focused, or tapped, opens and turns to the other colour of the page (black on the light
+  // page, white on the dark one), lifts a little, and its scene comes up in full colour, as it stands: the scenes play once,
+  // when the section comes into view, never again when a column opens (owner 2026-12-19). The last one opened
+  // stays open. Widths and the scene's scale are worked out from the row's size, so the words keep their lines while a
+  // column opens.
+  const [active, setActive] = useState(0)
+  const open = (i: number) => {
+    if (i !== active) setActive(i)
+  }
+  // A column opens when the pointer rests on it for a moment, so sweeping across the row does not open each one in turn.
+  const intent = useRef(0)
+  const rest = (i: number) => {
+    window.clearTimeout(intent.current)
+    intent.current = window.setTimeout(() => open(i), 110)
+  }
+  useEffect(() => () => window.clearTimeout(intent.current), [])
+  const rowRef = useRef<HTMLOListElement>(null)
+  useLayoutEffect(() => {
+    const row = rowRef.current
+    if (!row) return
+    const put = () => {
+      const { width, height } = row.getBoundingClientRect()
+      const stacked = window.matchMedia('(max-width:900px)').matches
+      const col = (width - GAP * (MODES.length - 1)) / (MODES.length - 1 + GROW)
+      const fit = stacked ? Math.min(0.8, (width - 32) / SCENE.wide[0]) : Math.max(0.4, Math.min((height - TOP - FOOT) / SCENE.wide[1], (col * GROW - 24) / SCENE.wide[0], 1.1))
+      row.style.setProperty('--col', `${col}px`)
+      row.style.setProperty('--col-on', `${col * GROW}px`)
+      row.style.setProperty('--fit', String(fit))
+    }
+    const ro = new ResizeObserver(put)
+    ro.observe(row)
+    put()
+    return () => ro.disconnect()
+  }, [])
+
   return (
     <section id="modes" ref={ref} className="lp-modes" data-on={seen || undefined}>
       <div className="lp-modes-inner">
@@ -259,13 +317,47 @@ export default function Modes() {
           <p className="lp-modes-lede">{t('lp.modes.lede')}</p>
         </Reveal>
 
-        <div className="lp-bn-grid">
-          <Card kind="learn" wide delay={0} href={ORDER_HREF}><FirstArt /></Card>
-          <Card kind="again" wide delay={0.1} href="/account/styles"><AgainArt on={seen} /></Card>
-          <Card kind="text" delay={0.2} href={`${ORDER_HREF}#mode=text`}><TextArt /></Card>
-          <Card kind="upload" delay={0.3} href={`${ORDER_HREF}#mode=upload`}><UploadArt /></Card>
-          <Card kind="draw" delay={0.4} href={`${ORDER_HREF}#mode=draw`}><DrawArt /></Card>
-        </div>
+        <Reveal className="lp-ac-wrap" delay={0.15} dur=".8s">
+          <ol ref={rowRef} className="lp-ac" style={{ ['--grow' as string]: GROW }}>
+            {MODES.map((m, i) => {
+              const on = i === active
+              const [w, h] = m.wide ? SCENE.wide : SCENE.narrow
+              return (
+                <li
+                  key={m.kind}
+                  className={`lp-ac-item${on ? ' lp-ac-item--on' : ''}`}
+                  onPointerEnter={(e) => { if (e.pointerType === 'mouse') rest(i) }}
+                  onPointerLeave={() => window.clearTimeout(intent.current)}
+                  onClick={() => open(i)}
+                >
+                  <div className="lp-ac-top">
+                    <span className="lp-ac-rule" aria-hidden="true" />
+                    <span className="lp-ac-num">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="lp-bn-flag lp-ac-tag" aria-hidden="true">{t(`lp.mode.${m.kind}.tag`)}</span>
+                  </div>
+                  <div className="lp-ac-art" aria-hidden="true">
+                    <div className="lp-ac-scene" style={{ width: w, height: h }}>
+                      <Scene kind={m.kind} />
+                    </div>
+                  </div>
+                  <div className="lp-ac-foot">
+                    <h3 className="lp-ac-title">
+                      <button type="button" className="lp-ac-pick" aria-expanded={on} aria-controls={`lp-ac-${m.kind}`} onFocus={() => open(i)}>
+                        {t(`lp.mode.${m.kind}.title`)}
+                      </button>
+                    </h3>
+                    <div id={`lp-ac-${m.kind}`} className="lp-ac-more" inert={!on}>
+                      <div>
+                        <p>{t(`lp.mode.${m.kind}.copy`)}</p>
+                        <a className="lp-ac-go" href={m.href}>{t(`lp.mode.${m.kind}.link`)}</a>
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </Reveal>
       </div>
     </section>
   )

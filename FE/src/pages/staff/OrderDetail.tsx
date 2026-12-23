@@ -1,17 +1,15 @@
-import { ChatCircleDots } from '@phosphor-icons/react'
 import { useState } from 'react'
 import type { Job } from '../../services/async'
 import { STATUS_COLOR } from '../../constants/orderStatus'
 import { useAsync } from '../../hooks/useAsync'
 import { useMaterials } from '../../hooks/useMaterials'
-import { useLocale, useT } from '../../i18n'
+import { useLocale, useT, useTn } from '../../i18n'
 import { Link } from '../../router/router'
 import { orderErrorKey, errText } from '../../services/orders'
 import {
   REJECT_REASONS, acceptOrder, assignStaff, getStaffDirectory, getWork, orderJobs, orderPayments, rejectOrder, requestInfo,
   type RejectReason,
 } from '../../services/workshop'
-import { openChat } from '../../store/chatDock'
 import { useUser } from '../../store/store'
 import { fmt } from '../../utils/format'
 import ChangeRequests from './ChangeRequests'
@@ -29,9 +27,10 @@ import SketchPanel from './SketchPanel'
 const PHOTO_STATES = ['CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING', 'COMPLETED']
 const AFTER_QUOTE = ['AWAITING_PRIVACY', 'QUOTED', 'AWAITING_DEPOSIT', 'CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING', 'COMPLETED']
 
-/** One order for the workshop: what the customer sent, intake decisions, sketch, quotation, payments, jobs and chat. */
+/** One order for the workshop: what the customer sent, intake decisions, sketch, quotation, payments and jobs. */
 export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' }: { id: number; onChanged: () => void; returnTo?: string }) {
   const t = useT()
+  const tn = useTn()
   const locale = useLocale()
   const user = useUser()
   const manager = isManagerRole(user?.apiRole)
@@ -50,9 +49,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   const [note, setNote] = useState('')
   const [reason, setReason] = useState<RejectReason>('OTHER')
   const [staffId, setStaffId] = useState<number | null>(null)
-  const [accepted, setAccepted] = useState(false)
   const [claimedElsewhere, setClaimedElsewhere] = useState(false)
-  const [showSketch, setShowSketch] = useState(false)
 
   const run = async (job: Job, intake = false) => {
     if (busy) return
@@ -60,12 +57,16 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
     setErr('')
     try {
       await job()
-      if (intake) setAccepted(true)
       setPanel('')
       setNote('')
       await q.reload()
       onChanged()
-      if (intake) requestAnimationFrame(() => document.querySelector('.staff-intake-success')?.scrollIntoView({ block: 'start' }))
+      // The pressed button is gone: go on at the sketch, the next thing to do.
+      if (intake) requestAnimationFrame(() => {
+        const next = document.getElementById('staff-sketch')
+        next?.focus({ preventScroll: true })
+        next?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      })
     } catch (e) {
       const code = (e as { code?: string }).code
       if (intake && ['ALREADY_ASSIGNED', 'ORDER_NOT_FOUND', 'STATE_CONFLICT'].includes(code ?? '')) {
@@ -98,10 +99,11 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
 
   const rows: [string, string][] = [
     [t('ov.type'), t(`ot.${order.type}`)],
+    ...(order.type === 'OT1_COPY_RESTORE' ? [[t('co.mode.title'), t(order.restorationMode === 'ASSISTED' ? 'co.mode.assisted' : 'co.mode.faithful')] as [string, string]] : []),
     [t('or.qty'), String(order.quantity)],
-    [t('or.paper'), order.workshopSuggest && !mats.paper ? t('co.sum.suggest') : mats.paper?.name ?? '–'],
-    [t('or.pen'), mats.pen?.name ?? '–'],
-    [t('or.ink'), mats.ink?.name ?? '–'],
+    [t('or.paper'), order.workshopSuggest && !mats.paper ? t('co.sum.suggest') : mats.paper ? tn(mats.paper.name) : '–'],
+    [t('or.pen'), mats.pen ? tn(mats.pen.name) : '–'],
+    [t('or.ink'), mats.ink ? tn(mats.ink.name) : '–'],
     [t('wk.chars'), order.charCount !== null ? String(order.charCount) : '–'],
     [t(order.total !== null ? 'or.total' : 'ov.estimate'), order.total !== null ? fmt(order.total) : order.estMax !== null ? (order.estMin === order.estMax ? fmt(order.estMax) : `${fmt(order.estMin ?? 0)} – ${fmt(order.estMax)}`) : '–'],
     [t('wk.submitted'), day(order.submittedAt)],
@@ -115,14 +117,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         <span className="vh-chip" style={{ color: STATUS_COLOR[order.status] }}>{t(`os.${order.status}`)}</span>
       </header>
 
-      {!manager && accepted && order.status === 'ACCEPTED' && <section className="wk-block staff-intake-success" role="status">
-        <h3>{t('staff.queue.accepted')}</h3>
-        <div className="wk-actions">
-          <button className="vh-btn vh-btn--primary vh-btn--md" onClick={() => { setShowSketch(true); requestAnimationFrame(() => document.getElementById('staff-sketch')?.scrollIntoView({ block: 'start', behavior: 'smooth' })) }}>{t('staff.queue.makeSketch')}</button>
-          <Link className="vh-btn vh-btn--ghost vh-btn--md" to={returnTo}>{t('staff.queue.back')}</Link>
-        </div>
-      </section>}
-
       {canAssign && <section className="wk-block">
         <label className="vh-label">{t('wk.reassign')}
           <select className="vh-select" value={order.assignedStaffId ?? ''} disabled={busy || staff.loading} onChange={(e) => { if (e.target.value) void run(() => assignStaff(id, Number(e.target.value))) }}>
@@ -134,13 +128,12 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       </section>}
 
       <PickupFollowup order={order} onChanged={async () => { await q.reload(); onChanged() }} />
-      <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
 
       {PAID_STATES.includes(order.status) && <PaidOrderDesk order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
 
       {FULFILLMENT_STATES.includes(order.status) && <FulfillmentPanel order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
 
-      {/* What the customer sent on the left; the facts, the decision and the chat in a column on the right
+      {/* What the customer sent on the left; the facts and the decision in a column on the right
           (owner 2026-12-06: read the order, decide beside it). Everything about later stages stays full width below. */}
       <div className="wk-top">
       <OrderContent order={order} inkColor={mats.ink?.hex} paper={mats.paper} penMm={mats.pen?.strokeWidthMm} />
@@ -211,12 +204,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         </section>
       )}
 
-      {order.status !== 'DRAFT' && (
-        <button type="button" className="vh-btn vh-btn--ghost vh-btn--md wk-link" onClick={() => openChat(order.id, false)}>
-          <ChatCircleDots size={18} aria-hidden />
-          {t('cd.ws.ask')}
-        </button>
-      )}
         </div>
       </div>
 
@@ -227,8 +214,8 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
 
       {order.status === 'NEED_INFO' && <p className="sd-sub">{t('wk.waitingInfo')}</p>}
 
-      {order.status === 'ACCEPTED' && (!accepted || showSketch) && (
-        <div id="staff-sketch">
+      {order.status === 'ACCEPTED' && (
+        <div id="staff-sketch" tabIndex={-1}>
           <SketchPanel order={order} onChanged={() => { void q.reload(); onChanged() }} />
           <QuotationPanel order={order} onChanged={() => { void q.reload(); onChanged() }} />
         </div>
@@ -273,6 +260,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         <Link to={`/staff/schedule/${order.id}`} className="vh-btn vh-btn--primary vh-btn--md wk-link">{t('wk.goSchedule')}</Link>
       )}
 
+      {/* Last on the page (owner 2026-12-23), in every status, so what it says after a cancel stays. The chat is the round
+          button of the page (ChatDock), which opens this order's thread. */}
+      <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
     </div>
   )
 }

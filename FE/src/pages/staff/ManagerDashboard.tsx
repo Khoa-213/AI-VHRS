@@ -7,7 +7,7 @@ import { Kpi, avatarTone, initials } from '../../components/ws/parts'
 import Shell from '../../components/ws/Shell'
 import { goToStep, startFlow } from '../../components/ws/attentionFlow'
 import { useAsync } from '../../hooks/useAsync'
-import { useLocale, useT } from '../../i18n'
+import { useLocale, useT, useTn } from '../../i18n'
 import { Link, navigate } from '../../router/router'
 import { managerDashboard, managerRobotStatus } from '../../services/managerOps'
 import { errText, orderErrorKey } from '../../services/orders'
@@ -25,6 +25,7 @@ const PERIODS = [7, 30] as const
  */
 export default function ManagerDashboard() {
   const t = useT()
+  const tn = useTn()
   const locale = useLocale()
   const dash = useAsync(managerDashboard, [], 30000, { cache: 'mgr-dashboard' })
   const robots = useAsync(managerRobotStatus, [], 30000, { cache: 'mgr-robot-status' })
@@ -224,7 +225,7 @@ export default function ManagerDashboard() {
           <div className="list">
             {(d?.lowStock ?? []).map((s) => (
               <div key={`${s.kind}${s.id}`} className="item">
-                <div className="t"><b>{s.name}</b><span>{t(`wk.stockKind.${s.kind.toLowerCase()}`)}</span></div>
+                <div className="t"><b>{tn(s.name)}</b><span>{t(`wk.stockKind.${s.kind.toLowerCase()}`)}</span></div>
                 <Chip tone={s.stock <= 0 ? 'bad' : 'warn'}>{t('wk.left', { n: s.stock })}</Chip>
               </div>
             ))}

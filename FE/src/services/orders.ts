@@ -1,6 +1,6 @@
 import { API_BASE, ApiError, api } from './api'
 import type { PickupHours } from '../utils/pickupSlots'
-import type { Lang, TFn } from '../i18n'
+import { currentLang, type Lang, type TFn } from '../i18n'
 import { localizeOrderPolicy } from '../utils/privacy'
 
 /**
@@ -290,14 +290,17 @@ export function photoBlocking(input: { quality: Record<string, unknown> | null }
 }
 
 /**
- * What the AI saw on a photo (owner 2026-12-03, `BE/docs/FE_API_GUIDE.md` 7z-22): sentences to show as they are, never codes.
+ * What the AI saw on a photo (owner 2026-12-03, `BE/docs/FE_API_GUIDE.md` 7z-22): one sentence per issue code, in the language in use.
  * Empty when the customer did not tick the box, the check is off or the AI found nothing. A suggestion: only what the system's
  * check found as well stops the order (it is then in `photoBlocking`).
  */
-export function photoAiNotes(input: { quality: Record<string, unknown> | null }): string[] {
-  const ai = input.quality?.ai as { status?: string; issue_texts?: unknown } | undefined
-  if (!ai || ai.status !== 'CHECKED' || !Array.isArray(ai.issue_texts)) return []
-  return ai.issue_texts.filter((x): x is string => typeof x === 'string')
+export function photoAiNotes(input: { quality: Record<string, unknown> | null }, t: (key: string) => string): string[] {
+  const ai = input.quality?.ai as { status?: string; issues?: unknown; issue_texts?: unknown } | undefined
+  if (!ai || ai.status !== 'CHECKED') return []
+  // Worded from the codes in the language in use; the backend's `issue_texts` are Vietnamese only.
+  const codes = Array.isArray(ai.issues) ? ai.issues.filter((x): x is string => typeof x === 'string') : []
+  if (codes.length) return codes.map((c) => (t(`co.ai.issue.${c}`) === `co.ai.issue.${c}` ? t('co.restore.note.other') : t(`co.ai.issue.${c}`)))
+  return Array.isArray(ai.issue_texts) && ai.issue_texts.length ? [t('co.restore.note.other')] : []
 }
 
 /** The AI took part for this photo: the customer ticked the box before the upload AND the AI answered. Its answer then
@@ -331,6 +334,8 @@ export interface OrderInput {
   fileUrl: string | null
 }
 
+export type RestorationMode = 'FAITHFUL' | 'ASSISTED'
+
 export interface Order {
   id: number
   code: string
@@ -341,6 +346,8 @@ export interface Order {
   penId: number | null
   inkId: number | null
   workshopSuggest: boolean
+  /** OT-1: ASSISTED lets the workshop redraw strokes with AI and fill what is missing. A null from the backend is FAITHFUL. */
+  restorationMode: RestorationMode
   quantity: number
   charCount: number | null
   estMin: number | null
@@ -387,6 +394,7 @@ export interface RawOrder {
   workshop_suggest_materials: boolean; quantity: number; char_count: number | null
   estimated_price_min: string | null; estimated_price_max: string | null
   total_amount?: string | null; deposit_pct?: string | null; deposit_amount?: string | null
+  restoration_mode?: RestorationMode | null
   customer_note: string | null; info_request_note: string | null; reject_reason: string | null; reject_note: string | null
   eta: unknown; last_saved_at: string; submitted_at: string | null; created_at: string
   inputs?: RawInput[]; warnings?: string[]
@@ -407,7 +415,7 @@ export const toInput = (i: RawInput): OrderInput => ({
 export const toOrder = (o: RawOrder): Order => ({
   id: o.id, code: o.code, type: o.order_type, status: o.order_status, production: o.production_status,
   paperId: o.paper_type_id, penId: o.pen_type_id, inkId: o.ink_color_id,
-  workshopSuggest: o.workshop_suggest_materials, quantity: o.quantity, charCount: o.char_count,
+  workshopSuggest: o.workshop_suggest_materials, restorationMode: o.restoration_mode ?? 'FAITHFUL', quantity: o.quantity, charCount: o.char_count,
   estMin: num(o.estimated_price_min), estMax: num(o.estimated_price_max),
   total: num(o.total_amount), depositPct: num(o.deposit_pct), depositAmount: num(o.deposit_amount),
   note: o.customer_note, infoRequestNote: o.info_request_note, rejectReason: o.reject_reason, rejectNote: o.reject_note,
@@ -455,6 +463,7 @@ export interface OrderPatch {
   workshop_suggest_materials?: boolean
   quantity?: number
   customer_note?: string | null
+  restoration_mode?: RestorationMode
 }
 
 export const patchOrder = async (id: number, patch: OrderPatch): Promise<Order> =>
@@ -525,10 +534,10 @@ export async function prepareUpload(file: File): Promise<File | null> {
 }
 
 /** Whether the AI check of photos is on, and the sentence shown with the box above the upload area (7z-22). */
-export interface AiPhotoCheckInfo { available: boolean; consentText: string }
+export interface AiPhotoCheckInfo { available: boolean; consentText: string; providers: string[] }
 export async function getAiPhotoCheckInfo(): Promise<AiPhotoCheckInfo> {
-  const r = await api<{ available: boolean; consent_text: string }>('/orders/ai-photo-check/info')
-  return { available: r.available, consentText: r.consent_text }
+  const r = await api<{ available: boolean; consent_text: string; providers?: string[] }>('/orders/ai-photo-check/info')
+  return { available: r.available, consentText: r.consent_text, providers: r.providers ?? [] }
 }
 
 /**
@@ -1163,26 +1172,45 @@ const ERROR_KEYS: Record<string, string> = {
 }
 
 /**
- * What to show for an error from the API: a translation key when the code has one, otherwise `msg:` plus the
- * backend's own (Vietnamese) message, so a code nobody mapped yet still says something useful. Show it with `errText`.
+ * What to show for an error from the API: a translation key when the code has one in `ERROR_KEYS`, otherwise
+ * `msg:<CODE>:<backend message>`. Show it with `errText`, which picks the words of the language in use.
  */
 export function orderErrorKey(e: unknown): string {
   if (!(e instanceof ApiError)) return 'err.unknown'
   const known = ERROR_KEYS[e.code]
   if (known) return known
   if (e.status >= 500) return 'auth.err.server'
-  return e.message && e.status >= 400 ? `msg:${e.message}` : 'err.unknown'
+  return e.status >= 400 ? `msg:${e.code}:${e.message ?? ''}` : 'err.unknown'
 }
 
-/** Text for a value from `orderErrorKey` (or any key). */
-export const errText = (t: (key: string) => string, key: string): string => (key.startsWith('msg:') ? key.slice(4) : t(key))
+/**
+ * Text for a value from `orderErrorKey` (or any key). For a `msg:` value: in Vietnamese the backend's own sentence (it
+ * is written in Vietnamese and carries the figures); in English and Japanese the code's `err.c.<CODE>` sentence, or the
+ * general one, so a page never mixes in words of a language that was not chosen.
+ */
+export const errText = (t: (key: string) => string, key: string): string => {
+  if (!key.startsWith('msg:')) return t(key)
+  const rest = key.slice(4)
+  const cut = rest.indexOf(':')
+  const code = cut < 0 ? '' : rest.slice(0, cut)
+  const said = cut < 0 ? rest : rest.slice(cut + 1)
+  if (currentLang() === 'vi' && said) return said
+  const own = `err.c.${code}`
+  const worded = code ? t(own) : own
+  return worded !== own ? worded : t('err.unknown')
+}
 
-/** Field problems of a 422 (`details: [{field, message}]`), as plain lines. */
-export function errDetails(e: unknown): string[] {
+/** Field problems of a 422 (`details: [{field}]`), one line per field in the language in use. */
+export function errDetails(e: unknown, t: (key: string, vars?: Record<string, string | number>) => string): string[] {
   if (!(e instanceof ApiError) || !Array.isArray(e.details)) return []
-  return (e.details as { field?: string; message?: string }[])
-    .map((d) => [d.field, d.message].filter(Boolean).join(': '))
+  return (e.details as { field?: string }[])
+    .map((d) => d.field ?? '')
     .filter(Boolean)
+    .map((field) => {
+      const name = field.split('.').pop() ?? field
+      const label = t(`err.f.${name}`)
+      return t('err.fieldBad', { field: label === `err.f.${name}` ? name : label })
+    })
 }
 
 /** Which part of the form a problem from `ORDER_INCOMPLETE` points at (`details[].field`). */

@@ -7,12 +7,14 @@ import { getWorkshopEta, orderRefunds, setWorkshopEta, workshopCancel, workshopC
 import type { WorkOrder } from '../../services/workshop'
 import { useUser } from '../../store/store'
 import { fmt } from '../../utils/format'
+import { useReasonText } from '../../hooks/useReasonText'
 
 export const PAID_STATES = ['CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING', 'COMPLETED', 'CANCELLED']
 
 /** Workshop view after the deposit: the delivery date and who moved it (UC-30), cancelling for the workshop (FR-19) and the refund rows. */
 export default function PaidOrderDesk({ order, onChanged }: { order: WorkOrder; onChanged: Job }) {
   const t = useT()
+  const reasonText = useReasonText()
   const locale = useLocale()
   const user = useUser()
   const canWrite = user?.apiRole === 'STAFF' && order.assignedStaffId === user.id
@@ -68,7 +70,7 @@ export default function PaidOrderDesk({ order, onChanged }: { order: WorkOrder; 
                 {e.history.map((h) => (
                   <li key={`${h.changedAt}-${h.newEta}`}>
                     <b>{h.oldEta ? `${day(h.oldEta)} → ${day(h.newEta)}` : day(h.newEta)}</b>
-                    {h.reason && <span> · {h.reason}</span>}
+                    {h.reason && <span> · {reasonText(h.reason)}</span>}
                     <small> · {h.actorId == null ? t('eta.bySystem') : t('eta.byStaff', { id: h.actorId })} · {new Date(h.changedAt).toLocaleString(locale)}</small>
                   </li>
                 ))}
@@ -94,7 +96,7 @@ export default function PaidOrderDesk({ order, onChanged }: { order: WorkOrder; 
 
       {(refunds.data ?? []).map((r) => (
         <dl key={r.id} className="wk-rows">
-          <div><dt>{t(r.status === 'SUCCESS' ? 'rf.doneTitle' : 'rf.pendingTitle', { amount: fmt(r.amount) })}</dt><dd>{r.reason ?? ''}</dd></div>
+          <div><dt>{t(r.status === 'SUCCESS' ? 'rf.doneTitle' : 'rf.pendingTitle', { amount: fmt(r.amount) })}</dt><dd>{reasonText(r.reason)}</dd></div>
           {r.account && <div><dt>{t('rf.accName')}</dt><dd>{r.account.bankName} · {r.account.accountNumber} · {r.account.accountName}</dd></div>}
         </dl>
       ))}

@@ -137,8 +137,8 @@ try {
 
   // Picking another paper on the materials step repaints the sheet.
   await evaluate(`document.querySelectorAll('.co-step')[1]?.click()`)
-  await wait(`[...document.querySelectorAll('button')].some(b => b.textContent.includes('Giấy trắng A5'))`, 'materials step')
-  await evaluate(`[...document.querySelectorAll('button')].filter(b => b.textContent.includes('Giấy trắng A5')).at(-1)?.click()`)
+  await wait(`[...document.querySelectorAll('button')].some(b => b.textContent.includes('White paper A5'))`, 'materials step')
+  await evaluate(`[...document.querySelectorAll('button')].filter(b => b.textContent.includes('White paper A5')).at(-1)?.click()`)
   await wait(`getComputedStyle(document.querySelector('.co-rail .co-preview svg.opv-svg')).backgroundColor === 'rgb(251, 250, 245)'`, 'paper change follows')
   await shot('draw-paper-2-white.png', '.co-rail')
 

@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { Check } from '@phosphor-icons/react'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import type { Pen } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import Shelf from './Shelf'
+import TileName from './TileName'
 import './paper-shelf.css'
 import './pen-shelf.css'
 
@@ -22,6 +23,7 @@ export default function PenShelf({ pens, penId, onPick }: {
   onPick: (id: number) => void
 }) {
   const t = useT()
+  const tn = useTn()
   const picked = pens.find((p) => p.id === penId)
   // A few pens sit in one row; a long list is split by kind of pen, as the backend names it.
   const kinds = [...new Set(pens.map((p) => p.category))]
@@ -43,7 +45,7 @@ export default function PenShelf({ pens, penId, onPick }: {
         <p className="co-shelf-picked" role="status">
           <span className="co-shelf-dot co-pen-dot" aria-hidden="true" />
           <span>
-            <b>{picked.name}</b>
+            <b>{tn(picked.name)}</b>
             {' · '}{t(`pen.${picked.category}`)}
             {' · '}{t('co.penSpec', { mm: picked.strokeWidthMm })}
             {' · '}{picked.surcharge ? '+' + fmt(picked.surcharge) : t('co.included')}
@@ -83,11 +85,11 @@ function LineTile({ on, onClick, title, widthMm, badge, name, price }: {
   price: string
 }) {
   return (
-    <button type="button" className={`co-pentile${on ? ' on' : ''}`} aria-pressed={on} title={title} onClick={onClick}>
+    <button type="button" className={`co-pentile${on ? ' on' : ''}`} aria-pressed={on} onClick={onClick}>
       <PenCard widthMm={widthMm} badge={badge}>
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
       </PenCard>
-      <span className="co-ptile-name">{name}</span>
+      <TileName name={name} detail={title} />
       <span className="co-ptile-price">{price}</span>
     </button>
   )

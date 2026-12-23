@@ -235,7 +235,7 @@ try {
   /** Hands a file to the assistant with its picture button (the hidden file field of the composer). */
   const attach = (name, mime) => evaluate(`(() => { const input = document.querySelector('.oa-bar input[type=file]'); const dt = new DataTransfer(); dt.items.add(${fileFor(name, mime)}); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   const typeInto = (selector, value) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
-  const fromChoice = () => evaluate(`[...document.querySelectorAll('.co-tray--2[role=radiogroup] button')].map(b => b.querySelector('.co-opt-name').textContent.trim() + ':' + b.getAttribute('aria-checked')).join('|')`)
+  const fromChoice = () => evaluate(`[...document.querySelectorAll('.co-tray--2[role=radiogroup]:not([aria-labelledby=co-mode-h]) button')].map(b => b.querySelector('.co-opt-name').textContent.trim() + ':' + b.getAttribute('aria-checked')).join('|')`)
 
   // 1. Upload mode, then "AI assistant": the assistant stays on photos (before, it always moved to the text mode).
   await command('Page.navigate', { url: `http://127.0.0.1:${port}/create-order#mode=upload` })

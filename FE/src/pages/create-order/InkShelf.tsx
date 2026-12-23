@@ -1,9 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Check } from '@phosphor-icons/react'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import type { Ink } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import Shelf from './Shelf'
+import TileName from './TileName'
 import './paper-shelf.css'
 import './ink-shelf.css'
 
@@ -19,6 +20,7 @@ export default function InkShelf({ inks, inkId, onPick }: {
   onPick: (id: number) => void
 }) {
   const t = useT()
+  const tn = useTn()
   const picked = inks.find((i) => i.id === inkId)
   const price = (i: Ink) => (i.unitPrice > 0 ? '+' + fmt(i.unitPrice) : t('co.included'))
 
@@ -36,7 +38,7 @@ export default function InkShelf({ inks, inkId, onPick }: {
         <p className="co-shelf-picked" role="status">
           <span className="co-shelf-dot co-inktile-dot" style={{ background: picked.hex ?? 'var(--t5)' }} aria-hidden="true" />
           <span>
-            <b>{picked.name}</b>
+            <b>{tn(picked.name)}</b>
             {' · '}{price(picked)}
           </span>
         </p>
@@ -47,11 +49,11 @@ export default function InkShelf({ inks, inkId, onPick }: {
 
 function InkTile({ ink, on, price, onPick }: { ink: Ink; on: boolean; price: string; onPick: (id: number) => void }) {
   return (
-    <button type="button" className={`co-inktile${on ? ' on' : ''}`} aria-pressed={on} title={ink.name} onClick={() => onPick(ink.id)}>
+    <button type="button" className={`co-inktile${on ? ' on' : ''}`} aria-pressed={on} onClick={() => onPick(ink.id)}>
       <InkCard hex={ink.hex}>
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
       </InkCard>
-      <span className="co-ptile-name">{ink.name}</span>
+      <TileName name={ink.name} />
       <span className="co-ptile-price">{price}</span>
     </button>
   )

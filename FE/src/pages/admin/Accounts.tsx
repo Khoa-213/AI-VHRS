@@ -392,7 +392,7 @@ function CreateForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
       else onDone()
     } catch (e) {
       setErr(orderErrorKey(e))
-      setLines(errDetails(e))
+      setLines(errDetails(e, t))
     } finally {
       setBusy(false)
     }

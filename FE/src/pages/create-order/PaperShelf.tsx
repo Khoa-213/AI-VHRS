@@ -1,10 +1,11 @@
 import { useState, type CSSProperties } from 'react'
 import { Check } from '@phosphor-icons/react'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import type { Paper } from '../../services/orders'
 import { fmt } from '../../utils/format'
 import { PaperThumb } from './PaperPhoto'
 import Shelf from './Shelf'
+import TileName from './TileName'
 import './paper-shelf.css'
 
 /**
@@ -22,6 +23,7 @@ export default function PaperShelf({ papers, paperId, onPick }: {
   onPick: (id: number) => void
 }) {
   const t = useT()
+  const tn = useTn()
   const picked = papers.find((p) => p.id === paperId)
   const groups = GROUPS.map((g) => ({ key: g, label: t(`co.shelf.group.${g}`), items: papers.filter((p) => paperGroup(p) === g) }))
 
@@ -39,7 +41,7 @@ export default function PaperShelf({ papers, paperId, onPick }: {
         <p className="co-shelf-picked" role="status">
           <span className="co-shelf-dot" style={{ background: picked.toneHex ?? '#fbfaf5' }} aria-hidden="true" />
           <span>
-            <b>{picked.name}</b>
+            <b>{tn(picked.name)}</b>
             {' · '}{t('co.paperSpec', { gsm: picked.gsm, surface: t(`surface.${picked.surface}`), size: picked.size })}
             {' · '}{t('co.perSheet', { price: fmt(picked.unitPrice) })}
             {picked.ruled && <>{' · '}{t('co.shelf.ruled')}</>}
@@ -61,7 +63,6 @@ function Sheet({ paper, on, onPick }: { paper: Paper; on: boolean; onPick: (id: 
       type="button"
       className={`co-ptile${on ? ' on' : ''}`}
       aria-pressed={on}
-      title={t('co.paperSpec', { gsm: paper.gsm, surface: t(`surface.${paper.surface}`), size: paper.size })}
       onClick={() => onPick(paper.id)}
     >
       <span className="co-ptile-paper" style={style}>
@@ -73,7 +74,7 @@ function Sheet({ paper, on, onPick }: { paper: Paper; on: boolean; onPick: (id: 
         <span className="co-ptile-size" aria-hidden="true">{paper.size}</span>
         {on && <span className="co-ptile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
       </span>
-      <span className="co-ptile-name">{paper.name}</span>
+      <TileName name={paper.name} detail={t('co.paperSpec', { gsm: paper.gsm, surface: t(`surface.${paper.surface}`), size: paper.size })} />
       <span className="co-ptile-price">{t('co.perSheet', { price: fmt(paper.unitPrice) })}</span>
     </button>
   )

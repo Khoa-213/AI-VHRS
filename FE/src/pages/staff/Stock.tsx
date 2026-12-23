@@ -1,7 +1,7 @@
 import { Plus, Trash, Warning } from '@phosphor-icons/react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useAsync } from '../../hooks/useAsync'
-import { useLocale, useT } from '../../i18n'
+import { useLocale, useT, useTn } from '../../i18n'
 import {
   createReceipt, setMinQty, stockInk, stockMoves, stockOverview, stockPaper, stockPen,
   type ItemKind, type MoveKind, type Receipt, type StockChange, type StockItem,
@@ -9,6 +9,7 @@ import {
 import { orderErrorKey } from '../../services/orders'
 import './materials.css'
 import { ErrorLine, intOnly, useRun } from './catalogKit'
+import { useReasonText } from '../../hooks/useReasonText'
 
 /*
  * Stock in and out (migration 0033). The Manager receives goods on one receipt with several lines and sets a minimum
@@ -93,6 +94,7 @@ function Levels({ items, error, reload, onReceive, focus }: {
   items: StockItem[] | undefined; error: unknown; reload: () => void; onReceive: (key: string) => void; focus: string | null
 }) {
   const t = useT()
+  const tn = useTn()
   const [filter, setFilter] = useState<LevelFilter>(focus === 'attention' ? 'attention' : 'all')
   const [adjusting, setAdjusting] = useState<string | null>(null)
   // Opened from another screen for one item: bring its row into view once the levels are in.
@@ -150,7 +152,7 @@ function Levels({ items, error, reload, onReceive, focus }: {
                   <span className="mg-name">
                     <b>
                       {i.kind === 'INK' && i.hex && <span aria-hidden style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: i.hex, marginRight: 6, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.2)' }} />}
-                      {i.name}
+                      {tn(i.name)}
                     </b>
                     <small>{t(`mg.sk.k.${i.kind}`)}{i.spec ? ` · ${i.spec}` : ''}{i.active ? '' : ` · ${t('mg.m.f.off')}`}</small>
                   </span>
@@ -264,6 +266,7 @@ function ReceiptForm({ clientRef, first, items, onCancel, onSaved }: {
   clientRef: string; first: string[]; items: StockItem[]; onCancel: () => void; onSaved: (r: Receipt) => void
 }) {
   const t = useT()
+  const tn = useTn()
   const [supplier, setSupplier] = useState('')
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [note, setNote] = useState('')
@@ -316,7 +319,7 @@ function ReceiptForm({ clientRef, first, items, onCancel, onSaved }: {
                   <option value="">{t('mg.sk.pick')}</option>
                   {KINDS.map((k) => (
                     <optgroup key={k} label={t(`mg.sk.k.${k}`)}>
-                      {active.filter((x) => x.kind === k).map((x) => <option key={key(x)} value={key(x)}>{x.name}{x.spec ? ` · ${x.spec}` : ''}</option>)}
+                      {active.filter((x) => x.kind === k).map((x) => <option key={key(x)} value={key(x)}>{tn(x.name)}{x.spec ? ` · ${x.spec}` : ''}</option>)}
                     </optgroup>
                   ))}
                 </select>
@@ -355,6 +358,7 @@ function ReceiptForm({ clientRef, first, items, onCancel, onSaved }: {
 const PAGE = 50
 
 function Ledger() {
+  const reasonText = useReasonText()
   const t = useT()
   const locale = useLocale()
   const [kind, setKind] = useState<MoveKind | undefined>()
@@ -402,7 +406,7 @@ function Ledger() {
                 <td className="num">{m.after}{m.shortfall > 0 && <span className="mt-flag" title={t('mg.sk.shortfall', { n: m.shortfall })}> −{m.shortfall}</span>}</td>
                 <td>{m.receiptCode ?? (m.jobId ? `Job #${m.jobId}` : '–')}</td>
                 <td>{m.actor ?? '–'}</td>
-                <td>{m.reason ?? '–'}</td>
+                <td>{m.reason ? reasonText(m.reason) : '–'}</td>
               </tr>
             ))}
             {list.data && !list.data.items.length && <tr><td colSpan={8} className="sd-sub">{t('mg.sk.noMoves')}</td></tr>}

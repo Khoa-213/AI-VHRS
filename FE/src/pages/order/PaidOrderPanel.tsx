@@ -8,6 +8,7 @@ import {
   type RefundAccount,
 } from '../../services/refunds'
 import { fmt } from '../../utils/format'
+import { useReasonText } from '../../hooks/useReasonText'
 
 const EMPTY: RefundAccount = { bankName: '', accountNumber: '', accountName: '' }
 const accountOk = (a: RefundAccount) => a.bankName.trim().length >= 2 && /^[0-9]{6,20}$/.test(a.accountNumber.trim()) && a.accountName.trim().length >= 2
@@ -98,6 +99,7 @@ export function RefundRow({ order, refund, onChanged }: { order: Order; refund: 
  */
 export default function PaidOrderPanel({ order, onChanged }: { order: Order; onChanged: Job }) {
   const t = useT()
+  const reasonText = useReasonText()
   const locale = useLocale()
   const eta = useAsync(() => getEta(order.id), [order.id, order.status], 60000)
   const refunds = useAsync(() => orderRefunds(order.id), [order.id, order.status], 30000)
@@ -144,7 +146,7 @@ export default function PaidOrderPanel({ order, onChanged }: { order: Order; onC
                 {e.history.map((h) => (
                   <li key={`${h.changedAt}-${h.newEta}`}>
                     <b>{h.oldEta ? `${day(h.oldEta)} → ${day(h.newEta)}` : day(h.newEta)}</b>
-                    {h.reason && <span> · {h.reason}</span>}
+                    {h.reason && <span> · {reasonText(h.reason)}</span>}
                     <small> · {new Date(h.changedAt).toLocaleString(locale)}</small>
                   </li>
                 ))}

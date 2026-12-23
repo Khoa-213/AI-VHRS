@@ -493,7 +493,7 @@ try {
   bell = [note(1, 'PAY_LATE', 'Đơn VHRS-T1 chờ thanh toán cuối quá lâu'), note(2, 'REFUND_DUE', 'Cần hoàn tiền đơn VHRS-T1'), note(3, null, 'Thông báo thanh toán cũ')]
   await go('/staff/robots', '.mgr-robot')
   const went = []
-  for (const [title, expected] of [['chờ thanh toán cuối quá lâu', '/staff/review/101'], ['Cần hoàn tiền', '/staff/refunds'], ['Thông báo thanh toán cũ', '/staff/review/101']]) {
+  for (const [title, expected] of [['waited too long for the final payment', '/staff/review/101'], ['Refund needed', '/staff/refunds'], ['Thông báo thanh toán cũ', '/staff/review/101']]) {
     await evaluate(`window.__went=null;history.pushState=(s,t,url)=>{window.__went=String(url)}`)      // record the destination, stay on this page
     if (!(await evaluate(`!!document.querySelector('.nbell-pop')`))) await evaluate(`document.querySelector('.nbell-btn').click()`)
     await wait(`[...document.querySelectorAll('.nbell-pop li button')].some(b=>b.textContent.includes(${JSON.stringify(title)}))`, `bell lists: ${title}`)

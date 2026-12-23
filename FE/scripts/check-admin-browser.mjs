@@ -40,7 +40,7 @@ const errors = []
 const patches = []          // what the account form sent
 const sent = []             // what the settings page sent: [method, path, body]
 // Settings as the backend lists them (2026-11-30): each says what it is, so the page has an editor for every one. The last
-// one stands for a setting added later, which the page has no words for: it shows the backend's label, never a raw key.
+// one stands for a setting added later, which the page has no words for: in Vietnamese it shows the backend's label, in English and Japanese its key (a technical identifier), never Vietnamese.
 const setting = (key, value, meta, label = key) => ({ key, label, value, is_default: true, updated_by: null, updated_at: null, ...meta })
 const days = (min, max) => ({ type: 'int', min, max })
 const settingRows = [
@@ -273,7 +273,7 @@ try {
   const text = async () => evaluate(`document.querySelector('.adm-app').innerText`)
   const all = await text()
   assert.ok(!/\b(st|rs|adm)\.[a-z_.]+/.test(all), 'No raw translation key on the page: ' + (all.match(/\b(st|rs|adm)\.[a-z_.]+/)||[''])[0])
-  assert.ok(all.includes('Tham số thêm sau') && !all.includes('something_added_later'), 'A setting added later shows the backend label')
+  assert.ok(all.includes('something_added_later') && !all.includes('Tham số thêm sau'), 'A setting added later shows its key, not the Vietnamese label, in English')
   assert.equal(await evaluate(`document.querySelectorAll('.adm-json').length`),0,'No setting is left read-only')
   const setInput = (sel, value) => evaluate(`(()=>{const i=document.querySelector(${JSON.stringify(sel)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(value)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`)
   // a number of days added with the collection follow-up is edited like the others
@@ -320,7 +320,7 @@ try {
   assert.deepEqual(sent.at(-1),['POST','/admin/runtime-switches/sms_text_notifications_enabled/reset',{reason:'Turned on by mistake',password:PASSWORD}])
   // a mode the server has no keys for cannot be chosen, and the server's reason is shown
   assert.deepEqual(await evaluate(`[...${row('payment_mode')}.querySelector('select').options].map(o=>[o.value,o.disabled])`),[['mock',false],['sandbox',false],['live',true]])
-  assert.ok((await evaluate(`${row('payment_mode')}.querySelector('[data-blocked=live]').innerText`)).includes('Máy chủ chưa có khoá VNPay thật.'))
+  assert.ok((await evaluate(`${row('payment_mode')}.querySelector('[data-blocked=live]').innerText`)).includes('This server cannot run that choice'), 'the server\'s reason, in English')
   assert.equal(await evaluate(`${row('carrier_mode')}.querySelectorAll('[data-blocked]').length`),0)
   // choosing a mode asks first too, and Undo drops the choice without sending anything
   const n = sent.length
@@ -417,7 +417,7 @@ try {
   await wait(`${row('maintenance_message')}.innerText.includes('changed by an Admin (Preview)')`,'text switch saved')
   assert.deepEqual(sent.at(-1),['PUT','/admin/runtime-switches/maintenance_message',{value:'Back at 10 pm'}])
   // a model name is a paid choice: it asks first; the line under it says the server has no key for this provider
-  assert.ok((await evaluate(`${row('gemini_model')}.querySelector('[data-note]').innerText`)).includes('chưa có khoá'))
+  assert.ok((await evaluate(`${row('gemini_model')}.querySelector('[data-note]').innerText`)).includes('The server has no key for this provider'), 'the key note, in English')
   const before3 = sent.length
   await setInput('[data-switch="gemini_model"] input[type=text]','gemini-test-1')
   await evaluate(`(${rowButton('gemini_model','Save')}).click()`)
@@ -463,7 +463,7 @@ try {
   assert.deepEqual(errors,[])
   console.log('PASS: third batch: text switch saved, a model change asks first, maintenance on the dashboard, announcement (roles with counts, password, question, list), maintenance notice for an account kept out.')
   console.log('PASS: accounts: lock by wrong passwords shown, filtered and lifted; devices listed and signed out; reset e-mail; new password (reason + own password); name of an internal account. Settings: number switch, backend groups, test e-mail, rate-limit counters.')
-  console.log('PASS: settings page: an editor for every setting (backend type, range, choices; backend label for a later setting), run-time switches (plain click; reason + password for sensitive ones, wrong password, reset, unavailable mode with the server reason, undo).')
+  console.log('PASS: settings page: an editor for every setting (backend type, range, choices; key for a later setting in English), run-time switches (plain click; reason + password for sensitive ones, wrong password, reset, unavailable mode with the server reason, undo).')
   console.log('PASS: widget navigation and back links; dropdown pointer/keyboard selection, Escape, focus, viewport positioning, disabled self role; locking an account that holds work (list, forced with a reason); light/dark, vi/ja, desktop/mobile. API fixture isolation.')
 
 } finally {

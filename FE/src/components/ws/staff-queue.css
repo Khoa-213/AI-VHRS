@@ -15,8 +15,20 @@
 .ws.ws-staff .staff-queue-pages>div{display:flex;gap:8px}
 .ws.ws-staff .staff-queue-pages .ol-more{display:inline-flex;width:auto;margin:0;padding:8px}
 .ws.ws-staff .staff-queue-pages button:disabled{opacity:.4;cursor:default}
-.ws.ws-staff .staff-intake-success{border-color:var(--ink3)}
-.ws.ws-staff #staff-sketch{scroll-margin-top:100px}
+/* Making a sketch: full width above the versions, the fields and the buttons in one row. */
+.ws.ws-staff #staff-sketch-tools .sd-sub{margin:0}@container(min-width:640px){.ws.ws-staff #staff-sketch-tools .vh-label:not(.wk-grow){flex:0 1 200px}}
+@container(max-width:639px){.ws.ws-staff #staff-sketch-tools .wk-form>*{flex:1 1 100%}.ws.ws-staff #staff-sketch-tools .vh-btn{justify-content:center}}
+/* The way out of an order: one row, a red button. The space under it keeps the round chat button off the card. */
+.ws.ws-staff .wk-exits{margin-bottom:84px}
+.ws.ws-staff .wk-exits-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 24px}
+.ws.ws-staff .wk-exits-head>div{flex:1 1 280px;min-width:0}.ws.ws-staff .wk-exits-head h3{margin:0;font-size:16px;font-weight:650}.ws.ws-staff .wk-exits-head .sd-sub{margin:6px 0 0;max-width:62ch}
+.ws.ws-staff .wk-exits-foot{justify-content:flex-end}
+.ws.ws-staff .wk-exits.wk-block .wk-danger.vh-btn.vh-btn--ghost{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
+.ws.ws-staff .wk-exits.wk-block .wk-danger.vh-btn.vh-btn--ghost:hover{background:color-mix(in srgb,var(--danger) 8%,var(--card));border-color:var(--danger)}
+.ws.ws-staff .wk-exits.wk-block .wk-danger.vh-btn.vh-btn--white{background:var(--danger);color:var(--card);border-color:transparent;box-shadow:none}
+@container(max-width:639px){.ws.ws-staff .wk-exits-head>.vh-btn,.ws.ws-staff .wk-exits-foot .vh-btn{flex:1 1 100%;justify-content:center}}
+.ws.ws-staff #staff-sketch:focus{outline:none}
+.ws.ws-staff #staff-sketch{display:flex;flex-direction:column;gap:16px;scroll-margin-top:100px}
 @media(max-width:760px){.ws.ws-staff .staff-intake-list .ol-top{grid-template-columns:1fr}.ws.ws-staff .staff-intake-list .ol-row{grid-template-columns:1fr auto}.ws.ws-staff .staff-intake-list .ol-row-meta{grid-column:1 / -1;white-space:normal}.ws.ws-staff .staff-intake-list .ol-age{grid-column:2;grid-row:1}}
 @media(min-width:761px) and (max-width:980px){.ws.ws-staff .staff-header .nbell{position:static}.ws.ws-staff .staff-header .nbell-pop{left:auto;right:16px;top:calc(100% + 8px);width:min(420px,calc(100vw - 32px))}}
 /* Staff queue (StaffQueue.tsx, owner 2026-12-06): the Pool / Mine switch sits on the title row (where other pages

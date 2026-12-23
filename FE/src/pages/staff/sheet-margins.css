@@ -1,0 +1,26 @@
+/* The margins set on the sheet picture (SheetMargins.tsx): the picture large, the margins dimmed, the writing area a
+   frame whose sides are dragged. Theme tokens only; the picture keeps its own colours. */
+.smx{padding:0;border:0;border-radius:18px;background:transparent;max-width:min(860px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;width:100%}
+.smx::backdrop{background:rgba(0,0,0,.5)}
+.smx-panel{display:flex;flex-direction:column;gap:14px;padding:18px 20px;border-radius:18px;background:var(--card);color:var(--ink)}
+.smx-panel h3{margin:0;font-size:17px}
+.smx-panel header .sd-sub{margin:4px 0 0}
+.smx-body{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px 24px}
+.smx-sheet{--h:min(66vh,620px);display:block;flex:none;height:var(--h);width:calc(var(--h) * var(--r));max-width:100%;border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.18),0 8px 22px rgba(0,0,0,.16);touch-action:none;user-select:none}
+.smx-dim{fill:rgba(20,24,32,.45);pointer-events:none}
+.smx-line{stroke:#3b82f6;stroke-opacity:.55;stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none}
+.smx-area{fill:none;stroke:#fff;stroke-width:1.5;stroke-dasharray:6 4;vector-effect:non-scaling-stroke;pointer-events:none}
+.smx-hit{stroke:transparent;stroke-width:18;vector-effect:non-scaling-stroke;pointer-events:stroke}
+.smx-v .smx-hit{cursor:ew-resize}
+.smx-h .smx-hit{cursor:ns-resize}
+.smx-grip{stroke:#fff;stroke-width:6;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.smx-side:hover .smx-grip,.smx-side.on .smx-grip,.smx-side:focus-visible .smx-grip{stroke:var(--acc,#2563eb)}
+.smx-side:focus{outline:none}
+.smx-values{display:grid;grid-template-columns:auto auto;gap:6px 14px;margin:0;font-size:13px}
+.smx-values div{display:contents}
+.smx-values dt{color:var(--ink2)}
+.smx-values dd{margin:0;font-weight:600;text-align:right}
+.smx-panel footer{display:flex;justify-content:flex-end;gap:8px}
+.sh-adjust{align-self:center}
+.smx-face{display:block;height:200px;width:calc(200px * var(--r));border-radius:6px;box-shadow:0 0 0 1px var(--line)}
+@media (max-width:640px){.smx-sheet{width:100%;height:auto;aspect-ratio:var(--r)}}

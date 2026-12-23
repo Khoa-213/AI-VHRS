@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import AdminFrame from '../../components/admin/AdminFrame'
 import { Card, Chip } from '../../components/admin/AdminViz'
 import { useAsync } from '../../hooks/useAsync'
-import { useT } from '../../i18n'
+import { useLang, useT } from '../../i18n'
 import type { Job } from '../../services/async'
 import { ApiError } from '../../services/api'
 import {
@@ -10,6 +10,7 @@ import {
   type Integration, type MailTest, type RuntimeSwitch, type SettingValue, type SwitchValue, type SystemSetting,
 } from '../../services/admin'
 import { errText, orderErrorKey } from '../../services/orders'
+import { switchNote, switchWhy } from '../../utils/serverWords'
 
 /** Whole-number settings and the range the backend accepts (it checks again and answers `422 INVALID_SETTING`). */
 const INT_RANGE: Record<string, [number, number]> = {
@@ -58,6 +59,7 @@ const worded = (t: ReturnType<typeof useT>, key: string, fallback: string) => {
 /** One line: what it is and what it does on the left, the value on the right, and a Save button once the value changed. */
 function SettingRow({ setting, onSaved }: { setting: SystemSetting; onSaved: Job }) {
   const t = useT()
+  const lang = useLang()
   const [value, setValue] = useState<SettingValue>(setting.value)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -66,7 +68,7 @@ function SettingRow({ setting, onSaved }: { setting: SystemSetting; onSaved: Job
   // The backend says what each setting is (type, range, choices), so a setting added there gets an editor here at once.
   const range: [number, number] | undefined = setting.type === 'int' && setting.min !== null && setting.max !== null ? [setting.min, setting.max] : INT_RANGE[k]
   const edit = (v: SettingValue) => { setValue(v); setErr('') }
-  const name = worded(t, `st.${k}`, setting.label)
+  const name = worded(t, `st.${k}`, lang === 'vi' ? setting.label : k)
   const help = worded(t, `st.help.${k}`, '')
 
   const save = async () => {
@@ -169,6 +171,7 @@ function SettingRow({ setting, onSaved }: { setting: SystemSetting; onSaved: Job
  */
 function SwitchRow({ item, onChanged }: { item: RuntimeSwitch; onChanged: Job }) {
   const t = useT()
+  const lang = useLang()
   /** What the Admin picked and has not confirmed yet (sensitive switches only). */
   const [pending, setPending] = useState<{ value: Exclude<SwitchValue, null> } | { reset: true } | null>(null)
   /** A number being typed (number switches): sent with its Save button, not on every key. */
@@ -184,7 +187,7 @@ function SwitchRow({ item, onChanged }: { item: RuntimeSwitch; onChanged: Job })
   const textOk = item.kind === 'text' && typed.trim() !== ''
   const number = Number(typed)
   const numberOk = item.kind === 'int' && typed.trim() !== '' && inSwitchRange(number, item.min, item.max)
-  const name = worded(t, `rs.${item.key}`, item.label)
+  const name = worded(t, `rs.${item.key}`, lang === 'vi' ? item.label : item.key)
   const help = worded(t, `rs.help.${item.key}`, '')
   const picked = pending && 'value' in pending ? pending.value : item.value
 
@@ -195,8 +198,8 @@ function SwitchRow({ item, onChanged }: { item: RuntimeSwitch; onChanged: Job })
       setPending(null); setReason(''); setPassword('')
       await onChanged()
     } catch (e) {
-      // "Not available" carries the backend's own sentence: which key or endpoint the server lacks.
-      setErr(e instanceof ApiError && e.code === 'SWITCH_NOT_AVAILABLE' && e.message ? e.message : errText(t, orderErrorKey(e)))
+      // "Not available" carries the backend's own sentence: which key or endpoint the server lacks (worded per language).
+      setErr(e instanceof ApiError && e.code === 'SWITCH_NOT_AVAILABLE' && e.message ? switchWhy(t, lang, e.message) : errText(t, orderErrorKey(e)))
     } finally {
       setBusy(false)
     }
@@ -269,12 +272,12 @@ function SwitchRow({ item, onChanged }: { item: RuntimeSwitch; onChanged: Job })
           <button type="button" className="adm-btn adm-btn--line adm-btn--sm" disabled={busy} onClick={reset}>{t('rs.reset')}</button>
         )}
       </div>
-      {item.note && <p className="adm-fine adm-swhy" data-note>{item.note}</p>}
+      {item.note && switchNote(t, lang, item.note) && <p className="adm-fine adm-swhy" data-note>{switchNote(t, lang, item.note)}</p>}
       {item.kind === 'int' && typed !== current && !numberOk && item.min !== null && item.max !== null && (
         <p className="adm-fine adm-swhy">{t('st.range', { min: item.min, max: item.max })}</p>
       )}
       {blocked.map((o) => (
-        <p key={o.value} className="adm-fine adm-swhy" data-blocked={o.value}>{t('rs.unavailable')}: <b>{shown(o.value)}</b>. {o.why}</p>
+        <p key={o.value} className="adm-fine adm-swhy" data-blocked={o.value}>{t('rs.unavailable')}: <b>{shown(o.value)}</b>. {o.why ? switchWhy(t, lang, o.why) : ''}</p>
       ))}
       {pending && (
         <div className="adm-sconfirm" role="group" aria-label={t('rs.confirmTitle')}>

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Check } from '@phosphor-icons/react'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import { templateCardUrl, type Template } from '../../services/orders'
+import TileName from './TileName'
 import './template-tile.css'
 
 /** What the card shows: the customer's words drawn now, the template's stored sample, or nothing. */
@@ -27,6 +28,7 @@ export default function TemplateCard({
   tile?: boolean
 }) {
   const t = useT()
+  const tn = useTn()
   const live = templateCardUrl(template.id, text)
   // What failed, and for which words: new words get a new try at the live picture.
   const [fallen, setFallen] = useState<{ url: string; stage: Stage } | null>(null)
@@ -41,7 +43,7 @@ export default function TemplateCard({
 
   const picture = broken || !src
     ? <span className="co-font-none">{t('co.templateNoPreview')}</span>
-    : <img key={src} src={src} alt={t('co.templateAlt', { name: template.name })} loading="lazy" onError={failed} />
+    : <img key={src} src={src} alt={t('co.templateAlt', { name: tn(template.name) })} loading="lazy" onError={failed} />
 
   if (tile) {
     return (
@@ -50,7 +52,7 @@ export default function TemplateCard({
           {picture}
           {on && <span className="co-ftile-check" aria-hidden="true"><Check size={12} weight="bold" /></span>}
         </span>
-        <span className="co-ftile-name">{template.name}</span>
+        <TileName name={template.name} className="co-ftile-name" />
       </button>
     )
   }
@@ -58,7 +60,7 @@ export default function TemplateCard({
   return (
     <button className={`co-opt co-font${on ? ' on' : ''}${broken ? ' off' : ''}`} disabled={broken} onClick={onPick}>
       <span className="co-font-frame">{picture}</span>
-      <span className="co-font-name">{template.name}</span>
+      <span className="co-font-name">{tn(template.name)}</span>
       <span className="co-opt-sub">{t(`tpl.${template.kind}`)}</span>
     </button>
   )

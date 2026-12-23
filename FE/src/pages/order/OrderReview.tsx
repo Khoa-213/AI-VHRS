@@ -7,7 +7,7 @@ import { OrderTimeline, SpecRows } from '../../components/ui/OrderParts'
 import { ORDER_HREF } from '../../constants'
 import { STATUS_COLOR, STATUS_STEP, STEP_KEYS } from '../../constants/orderStatus'
 import { useAsync } from '../../hooks/useAsync'
-import { useLang, useLocale, useT } from '../../i18n'
+import { useLang, useLocale, useT, useTn } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
   HAS_PRODUCT_PHOTOS, WAITING, acceptProduct, approveQuotation, cancelOrder, decidePrivacy, getInks, getOrder, getPapers, getPens,
@@ -39,6 +39,7 @@ const RELOAD_ON = ['STATE_CONFLICT', 'ACCEPTANCE_CLOSED', 'ORDER_NOT_AWAITING_AC
 
 export default function OrderReview({ id }: { id: string | null }) {
   const t = useT()
+  const tn = useTn()
   const locale = useLocale()
   const language = useLang()
   const orderId = Number(id)
@@ -135,10 +136,11 @@ export default function OrderReview({ id }: { id: string | null }) {
   const rows = [
     { k: t('ov.type'), v: t(`ot.${order.type}`) },
     { k: t('or.contentRow'), v: content },
-    { k: t('or.paper'), v: order.workshopSuggest && !paper ? t('co.sum.suggest') : paper?.name ?? '–', swatch: paper?.toneHex ?? (paper ? '#fbfaf5' : undefined) },
+    ...(order.type === 'OT1_COPY_RESTORE' ? [{ k: t('co.mode.title'), v: t(order.restorationMode === 'ASSISTED' ? 'co.mode.assisted' : 'co.mode.faithful') }] : []),
+    { k: t('or.paper'), v: order.workshopSuggest && !paper ? t('co.sum.suggest') : paper ? tn(paper.name) : '–', swatch: paper?.toneHex ?? (paper ? '#fbfaf5' : undefined) },
     // Pointing at the pen or the ink shows it as the shelf of Create Order does: the pen writes its line, the ink drops.
-    { k: t('or.pen'), v: pen?.name ?? '–', peek: pen ? <PenCard widthMm={pen.strokeWidthMm} badge={`${pen.strokeWidthMm} mm`} /> : undefined },
-    { k: t('or.ink'), v: ink?.name ?? '–', swatch: ink?.hex ?? undefined, peek: ink ? <InkCard hex={ink.hex} /> : undefined },
+    { k: t('or.pen'), v: pen ? tn(pen.name) : '–', peek: pen ? <PenCard widthMm={pen.strokeWidthMm} badge={`${pen.strokeWidthMm} mm`} /> : undefined },
+    { k: t('or.ink'), v: ink ? tn(ink.name) : '–', swatch: ink?.hex ?? undefined, peek: ink ? <InkCard hex={ink.hex} /> : undefined },
     { k: t('or.qty'), v: String(order.quantity) },
     ...(order.note ? [{ k: t('co.sum.note'), v: order.note }] : []),
     { k: t(order.total !== null ? 'or.total' : 'ov.estimate'), v: money(order) },

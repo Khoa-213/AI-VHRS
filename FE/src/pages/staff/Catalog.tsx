@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { navigate, useSearch } from '../../router/router'
 import Shell from '../../components/ws/Shell'
 import { useAsync } from '../../hooks/useAsync'
-import { useT } from '../../i18n'
+import { useT, useTn } from '../../i18n'
 import { adminRobots, adminTemplates, createRobot, createTemplate, deleteTemplate, patchRobot, patchTemplate, PEN_CATEGORIES, TEMPLATE_KINDS, templateFonts, type AdminRobot, type FontOption, type PenCategory } from '../../services/manage'
 import { ErrorLine, useRun } from './catalogKit'
 import Materials from './Materials'
@@ -43,6 +43,7 @@ export default function Catalog() {
 
 function Templates() {
   const t = useT()
+  const tn = useTn()
   const list = useAsync(adminTemplates, [], undefined, { cache: 'mgr-templates' })
   const { busy, err, run } = useRun(() => void list.reload())
   const fonts = useAsync(templateFonts, [], undefined, { cache: 'mgr-template-fonts' })
@@ -87,7 +88,7 @@ function Templates() {
         {(list.data ?? []).map((x) => (
           <li key={x.id} className={x.active ? '' : 'off'}>
             <div className="mg-row">
-              <span className="mg-name"><b>{x.name}</b><small>{x.code} · {t(`tpl.${x.kind}`)} · {x.fontUri}</small></span>
+              <span className="mg-name"><b>{tn(x.name)}</b><small>{x.code} · {t(`tpl.${x.kind}`)} · {x.fontUri}</small></span>
               <label className="wk-check"><input type="checkbox" checked={x.active} disabled={busy} onChange={(e) => void run(() => patchTemplate(x.id, { is_active: e.target.checked }))} /> {t('mg.active')}</label>
               <button className="vh-link mt-del" disabled={busy} onClick={() => { if (window.confirm(t('mg.delAsk', { name: x.name }))) void run(() => deleteTemplate(x.id)) }}>{t('mg.del')}</button>
             </div>

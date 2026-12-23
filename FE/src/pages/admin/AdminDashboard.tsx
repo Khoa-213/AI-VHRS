@@ -15,6 +15,7 @@ import {
 } from '../../services/admin'
 import { errText, orderErrorKey } from '../../services/orders'
 import { auditKind, auditLabel } from '../../utils/audit'
+import { useReasonText } from '../../hooks/useReasonText'
 
 const STATUSES = ['ACTIVE', 'LOCKED', 'DISABLED'] as const
 // The first five slots of the validated eight-hue palette, in their fixed order (blue, orange, aqua, yellow, magenta), stepped for
@@ -30,6 +31,7 @@ const RANGES = [7, 14, 30] as const
  * activity and accounts by role; then what needs action, background jobs, robots, integrations and the latest log.
  */
 export default function AdminDashboard() {
+  const reasonText = useReasonText()
   const t = useT()
   const locale = useLocale()
   const sys = useAsync(systemDashboard, [], 30000)
@@ -241,7 +243,7 @@ export default function AdminDashboard() {
             <div key={e.id} className="adm-item">
               <div className="adm-item-text">
                 <b>{auditLabel(t, e.action)}</b>
-                <span>{auditKind(t, e.entityType)}{e.entityId !== null ? ` #${e.entityId}` : ''} · {e.actorId !== null ? t('adm.au.byUser', { id: e.actorId }) : t('ad.au.system')}{e.reason ? ` · ${e.reason}` : ''}</span>
+                <span>{auditKind(t, e.entityType)}{e.entityId !== null ? ` #${e.entityId}` : ''} · {e.actorId !== null ? t('adm.au.byUser', { id: e.actorId }) : t('ad.au.system')}{e.reason ? ` · ${reasonText(e.reason)}` : ''}</span>
               </div>
               <span className="adm-fine">{when(e.createdAt)}</span>
             </div>

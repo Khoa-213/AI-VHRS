@@ -5,7 +5,7 @@ import { useAsync } from '../../hooks/useAsync'
 import { useDebounced } from '../../hooks/useDebounced'
 import { useStyledPreview } from '../../hooks/useStyledPreview'
 import { useSaveQueue } from '../../hooks/useSaveQueue'
-import { useT } from '../../i18n'
+import { useLang, useT, useTn } from '../../i18n'
 import { Link, navigate, orderPath } from '../../router/router'
 import {
   ACCEPTED_UPLOADS, MAX_UPLOAD_MB, UPLOAD_PICKER_ACCEPT, prepareUpload, createOrder, deleteInput, editPhoto, estimate, getAiPhotoCheckInfo, getInks, getOrder, getPapers, getPens, getTemplates,
@@ -47,6 +47,7 @@ import '../landing/landing-redesign.css'
 import './create-order.css'
 import './order-entry.css'
 import { customerNotes, sketchNote } from '../../utils/sketchNotes'
+import { photoConsentText } from '../../utils/serverWords'
 import { RestoreHow } from './RestoreHow'
 import './co-home.css'
 import './ai/order-ai.css'
@@ -96,13 +97,15 @@ function savedKey(tx: { text: string | null; templateId: number | null; styleId:
 /** The order is a draft on the server from the first thing the customer enters; every change is saved there. */
 export default function CreateOrder({ orderId: given = null }: { orderId?: number | null }) {
   const t = useT()
+  const tn = useTn()
+  const lang = useLang()
   const user = useUser()
 
   const [order, setOrder] = useState<Order | null>(null)
   const orderRef = useRef<Order | null>(null)
   // AI check of photos (owner 2026-12-03, BE 7z-22): the box above the upload area. Ticked, the AI looks at each photo as
   // it is uploaded; the box is remembered for this order on this device only.
-  const [aiPhotoInfo, setAiPhotoInfo] = useState<{ available: boolean; consentText: string } | null>(null)
+  const [aiPhotoInfo, setAiPhotoInfo] = useState<{ available: boolean; consentText: string; providers: string[] } | null>(null)
   const [aiPhotoOk, setAiPhotoOk] = useState(false)
   const aiPhotoOn = aiPhotoOk && !!aiPhotoInfo?.available
   const aiPhotoOkRef = useRef(false)
@@ -425,6 +428,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     if (onlyInk !== null && declined.current.ink !== onlyInk) pickInk(onlyInk, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onlyInk])
+  // Only a press is sent, never the default: the mode is part of what the restoration is drawn from, so a value the customer
+  // did not choose would mark a restoration already there as out of date.
+  const [assistedPick, setAssistedPick] = useState<boolean | null>(null)
+  const assisted = assistedPick ?? order?.restorationMode === 'ASSISTED'
+  const pickRestoration = (on: boolean) => {
+    if (on === assisted) return
+    setAssistedPick(on)
+    void patch({ restoration_mode: on ? 'ASSISTED' : 'FAITHFUL' }).then(() => setAssistedPick(null))   // then what the server kept
+  }
   const toggleSuggest = (on: boolean) => {
     setSuggest(on)
     void patch({ workshop_suggest_materials: on })
@@ -880,13 +892,13 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   }, [aiOn, mode, sketch, canRestore, photoSig])
 
   // The sketch follows the form. Paper, pen and ink only change how it looks: the picture is asked for again (`sketchLook`).
-  // The words, their layout, the drawing, the photos (rotation, crop) and the paper size change the strokes: once that change
+  // The words, their layout, the drawing, the photos (rotation, crop), how they are restored and the paper size change the strokes: once that change
   // is saved and the server says the sketch is out of date, it is drawn again. Strokes the customer or the assistant edited
   // are never thrown away (SKETCH_HAS_EDITS): the box then keeps the out-of-date notice and its own buttons. Upload mode draws
   // over edits, as "Preview restoration" does, because they belong to the photos it replaces.
   const sketchLook = order ? `${order.paperId ?? ''}.${order.penId ?? ''}.${order.inkId ?? ''}` : ''
   const drawnFrom = order
-    ? JSON.stringify([order.type, order.paperId, order.inputs.map((i) => [
+    ? JSON.stringify([order.type, order.type === 'OT1_COPY_RESTORE' ? order.restorationMode : null, order.paperId, order.inputs.map((i) => [
         i.id, i.kind, i.text, i.templateId, i.styleId, i.fontSizeMm, i.alignment, i.layout, i.canvas, i.rotation, i.cropBox, i.quality !== null,
       ])])
     : ''
@@ -1064,7 +1076,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   const pen = pens.data?.find((p) => p.id === penId)
   const ink = inks.data?.find((i) => i.id === inkId)
   const template = templates.data?.find((x) => x.id === templateId)
-  const picked = [paper?.name, pen?.name, ink?.name].filter(Boolean).join(', ')
+  const picked = [paper?.name, pen?.name, ink?.name].filter((x): x is string => !!x).map(tn).join(', ')
   const leftToWorkshop = [!paperId && t('co.paper'), !penId && t('co.pen'), !inkId && t('co.ink')].filter(Boolean).join(', ')
   const materialsLabel = suggest
     ? (!leftToWorkshop ? picked : picked ? t('co.sum.suggestRest', { picked }) : t('co.sum.suggest'))
@@ -1078,10 +1090,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     {
       k: t('co.sum.content'),
       v: mode === 'text'
-        ? t('co.sum.textIn', { text: `${text.trim().slice(0, 48)}${text.trim().length > 48 ? '…' : ''}`, font: template?.name ?? '' })
+        ? t('co.sum.textIn', { text: `${text.trim().slice(0, 48)}${text.trim().length > 48 ? '…' : ''}`, font: template ? tn(template.name) : '' })
         : mode === 'upload' ? t(photos.length === 1 ? 'co.sum.photo' : 'co.sum.photos', { n: photos.length }) : t('co.sum.drawn', { n: strokes }),
       to: 0,
     },
+    ...(mode === 'upload' ? [{ k: t('co.mode.title'), v: t(assisted ? 'co.mode.assisted' : 'co.mode.faithful'), to: 0 }] : []),
     { k: t('co.sum.materials'), v: materialsLabel, to: 1 },
     { k: t('co.sum.qty'), v: t(qty > 1 ? 'co.pieces' : 'co.piece', { n: qty }), to: 1 },
     ...(note.trim() ? [{ k: t('co.sum.note'), v: note.trim(), to: 1 }] : []),
@@ -1137,8 +1150,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                   </div>
 
                   <div className="co-how">
-                    <span id="oa-who" className="co-group-label">{t('oa.who')}</span>
-                    <div className="co-seg co-seg--how" role="radiogroup" aria-labelledby="oa-who" title={stepLock ?? undefined}>
+                    <div className="co-seg co-seg--how" role="radiogroup" aria-label={t('oa.who')} title={stepLock ?? undefined}>
                       <button type="button" role="radio" aria-checked={aiPicked} className={`co-how-ai${aiPicked ? ' on' : ''}`}
                         disabled={!aiAvailable || busy || aiBusy || !!stepLock} onClick={() => void chooseHow(true)}>
                         <Sparkle aria-hidden="true" weight="fill" className="co-how-icon" />
@@ -1149,10 +1161,8 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                         {t('oa.manual')}
                       </button>
                     </div>
-                    {!(aiPicked && aiAvailable && !aiState.loading) && (
-                      <p className="co-how-hint" role="status">
-                        {aiState.loading ? t('oa.checking') : !aiAvailable ? t('oa.unavailable') : t('oa.manual.sub')}
-                      </p>
+                    {(aiState.loading || !aiAvailable) && (
+                      <p className="co-how-hint" role="status">{aiState.loading ? t('oa.checking') : t('oa.unavailable')}</p>
                     )}
                   </div>
 
@@ -1164,7 +1174,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
                           <span className="co-pick-text">
                             <span className="co-opt-name">{t(`oa.from.${m}`)}</span>
-                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`oa.from.${m}.sub`)}</span>
+                            {closed.includes(m) && <span className="co-opt-sub">{t('co.modeClosed')}</span>}
                           </span>
                           <span className="co-pick-radio" aria-hidden="true" />
                         </button>
@@ -1180,7 +1190,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                           <span className="co-pick-icon" aria-hidden="true"><ModeIcon mode={m} /></span>
                           <span className="co-pick-text">
                             <span className="co-opt-name">{t(`co.mode.${m}`)}</span>
-                            <span className="co-opt-sub">{closed.includes(m) ? t('co.modeClosed') : t(`co.mode.${m}.sub`)}</span>
+                            {closed.includes(m) && <span className="co-opt-sub">{t('co.modeClosed')}</span>}
                           </span>
                           <span className="co-pick-radio" aria-hidden="true" />
                         </button>
@@ -1349,6 +1359,20 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
                   {mode === 'upload' && (
                     <>
+                      <div className="co-mode">
+                        <h3 className="co-restore-title" id="co-mode-h">{t('co.mode.title')}</h3>
+                        <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-labelledby="co-mode-h" title={photoLock ?? undefined}>
+                          {[false, true].map((on) => (
+                            <button key={String(on)} type="button" role="radio" aria-checked={assisted === on} disabled={!!photoLock} className={`co-opt${assisted === on ? ' on' : ''}`} onClick={() => pickRestoration(on)}>
+                              <span className="co-pick-text">
+                                <span className="co-opt-name">{t(on ? 'co.mode.assisted' : 'co.mode.faithful')}</span>
+                                <span className="co-opt-sub">{t(on ? 'co.mode.assistedSub' : 'co.mode.faithfulSub')}</span>
+                              </span>
+                              <span className="co-pick-radio" aria-hidden="true" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       {aiPhotoInfo?.available && (
                         // One row to press (owner 2026-12-20): the box, its name and a "Recommended" tag, and under them, always
                         // in full, the backend's sentence that says who gets the photo (it is what the customer agrees to).
@@ -1359,7 +1383,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                               <span className="co-ai-consent-title">{t('co.ai.consent')}</span>
                               <span className="co-ai-consent-tag">{t('co.ai.recommended')}</span>
                             </span>
-                            <span className="co-ai-consent-text" id="co-ai-consent-text">{aiPhotoInfo.consentText}</span>
+                            <span className="co-ai-consent-text" id="co-ai-consent-text">{photoConsentText(t, lang, aiPhotoInfo)}</span>
                           </span>
                         </label>
                       )}
@@ -1486,11 +1510,11 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
                   <div className="co-chain-row">
                   <ol className="co-chain" aria-label={t('co.chain')}>
-                    <li className={paper ? 'done' : 'now'}><b>1</b> {t('co.paper')}: <span>{paper ? <><PaperThumb photo={paper.imageUrl} small /> {paper.name}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
-                    <li className={pen ? 'done' : paper ? 'now' : ''}><b>2</b> {t('co.pen')}: <span>{pen?.name ?? t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
+                    <li className={paper ? 'done' : 'now'}><b>1</b> {t('co.paper')}: <span>{paper ? <><PaperThumb photo={paper.imageUrl} small /> {tn(paper.name)}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
+                    <li className={pen ? 'done' : paper ? 'now' : ''}><b>2</b> {t('co.pen')}: <span>{pen ? tn(pen.name) : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span></li>
                     <li className={ink ? 'done' : pen ? 'now' : ''}>
                       <b>3</b> {t('co.ink')}:{' '}
-                      <span>{ink ? <><i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} /> {ink.name}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span>
+                      <span>{ink ? <><i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} /> {tn(ink.name)}</> : t(suggest ? 'co.chain.workshop' : 'co.sum.notChosen')}</span>
                     </li>
                   </ol>
                   {(!!paperId || !!penId || !!inkId) && (
@@ -1593,10 +1617,10 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                     {/* What the picture is drawn in, so a paper or ink the assistant picked is seen to be on the order. */}
                     {(paper || ink) && (
                       <p className="co-sketch-mat" aria-live="polite">
-                        {paper && <span>{t('co.paper')}: <b>{paper.name}</b></span>}
+                        {paper && <span>{t('co.paper')}: <b>{tn(paper.name)}</b></span>}
                         {ink && (
                           <span>
-                            {t('co.ink')}: <i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} aria-hidden="true" /> <b>{ink.name}</b>
+                            {t('co.ink')}: <i className="co-ink-dot co-ink-dot--sm" style={{ background: ink.hex ?? 'var(--t5)' }} aria-hidden="true" /> <b>{tn(ink.name)}</b>
                           </span>
                         )}
                       </p>
@@ -1747,9 +1771,9 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
                 )}
                 <PaperPhoto paper={paper} />
                 <EstimateTicket
-                  paper={paper ? { name: paper.name, swatch: paper.toneHex } : null}
-                  pen={pen ? { name: pen.name } : null}
-                  ink={ink ? { name: ink.name, swatch: ink.hex } : null}
+                  paper={paper ? { name: tn(paper.name), swatch: paper.toneHex } : null}
+                  pen={pen ? { name: tn(pen.name) } : null}
+                  ink={ink ? { name: tn(ink.name), swatch: ink.hex } : null}
                   fallback={materialsLabel}
                   qty={qty}
                   chars={charsLabel}

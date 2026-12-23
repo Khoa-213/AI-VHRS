@@ -149,9 +149,30 @@
 .ws .wk-sketch-body>.sd-sub{margin:0}
 .ws .wk-sketch-body .vh-label{max-width:280px}
 .ws .wk-sketch-body .wk-form .vh-label{max-width:none}
-.ws .wk-sketch-foot{margin-top:auto;padding-top:12px;border-top:1px solid var(--line);justify-content:flex-end}
+/* Each version's own two buttons, under its picture. */
+.ws .wk-sketch-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.ws .wk-sketch-actions .vh-btn{flex:1 1 auto;justify-content:center}
 @media (max-width:720px){.ws .wk-sketch{grid-template-columns:1fr}.ws .wk-sketch-paper{max-width:320px}}
 .ws .wk-sketch.final{background:var(--acc-soft)}
+/* The newest version of a restoration: the system's sketch and InkSight's side by side, the form below them. */
+.ws .wk-sketch.compare{grid-template-columns:minmax(0,1fr)}
+.ws .wk-ink-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start;max-width:760px}
+.ws .wk-ink-pair .wk-sketch-paper{justify-content:flex-start;max-width:none;min-width:0}
+.ws .wk-ink-pair h4{margin:0;font-size:14px;font-weight:650}
+.ws .wk-ink-pair .sd-sub{margin:0}
+.ws .wk-ink-blank{position:relative;overflow:hidden;min-height:160px;border-radius:6px;background:#fbfaf5;box-shadow:0 0 0 1px var(--line)}
+.ws .wk-ink-blank img{display:block;width:100%;height:auto;opacity:.14;filter:grayscale(1)}
+.ws .wk-ink-blank>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;text-align:center}
+.ws .wk-ink-blank p{margin:0;color:#2a2a2e;font-size:14px;font-weight:600;line-height:1.5}
+.ws .wk-ink-blank i{position:relative;flex:none;width:min(140px,70%);height:3px;border-radius:3px;overflow:hidden;background:rgba(42,42,46,.16)}
+.ws .wk-ink-blank i::after{content:'';position:absolute;inset:0 auto 0 0;width:40%;border-radius:3px;background:#2a2a2e;animation:wk-ink-run 1.4s ease-in-out infinite}
+@keyframes wk-ink-run{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@media (prefers-reduced-motion:reduce){.ws .wk-ink-blank i::after{animation:none;width:100%;opacity:.5}}
+@media (max-width:480px){.ws .wk-ink-pair{gap:12px}.ws .wk-ink-blank>div{padding:8px}.ws .wk-ink-blank p{font-size:12px}}
+.ws .wk-ink-wait{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--line)}
+.ws .wk-ink-wait p{flex:1 1 220px;margin:0;font-weight:600}
+.ws .wk-ink-notice{margin:0;font-weight:600}
+.ws .wk-ink-notice:empty{display:none}
 .ws .wk-sketch header{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:16px}
 .ws .wk-final{font-size:12px;font-weight:700;color:var(--green3)}
 .ws .wk-status{font-weight:700}

@@ -92,15 +92,30 @@ export function useLocale(): string {
 
 const SEP = /( · | × )/
 
-function translateName(s: string, l: Lang): string {
-  if (l === 'en') return s
-  const d = DICT[l] ?? DICT.en
+/** A test tag in front (`[TEST 14/12] `) and the measures at the end (`80 gsm`, `A4`, `0.7 mm`) are kept as they are. */
+const NAME_PARTS = /^(\[[^\]]*\]\s*)?(.+?)((?:\s+(?:\d+(?:[.,]\d+)?\s*(?:gsm|mm)|[ABC]\d{1,2}))*)$/
+
+function translateOne(s: string, d: Record<string, string>): string {
   const whole = d['n.' + s]
   if (whole) return whole
-  if (!SEP.test(s)) return s
+  const m = NAME_PARTS.exec(s)
+  if (m && (m[1] || m[3])) {
+    const stem = d['n.' + m[2]]
+    if (stem) return `${m[1] ?? ''}${stem}${m[3]}`
+  }
+  return s
+}
+
+/**
+ * Catalog names are what the Manager typed, in Vietnamese or English (paper, pen, ink, template). Every language,
+ * English included, looks the name up in its dictionary (`n.<name as stored>`), whole or without its measures.
+ */
+function translateName(s: string, l: Lang): string {
+  const d = DICT[l] ?? DICT.en
+  if (!SEP.test(s)) return translateOne(s, d)
   return s
     .split(SEP)
-    .map((part) => (part === ' · ' || part === ' × ' ? part : (d['n.' + part] ?? part)))
+    .map((part) => (part === ' · ' || part === ' × ' ? part : translateOne(part, d)))
     .join('')
 }
 

@@ -49,7 +49,7 @@ const TEMPLATES = [
 const PAPERS = [
   { id: 1, code: 'P_A5', name: 'Plain A5', gsm: 100, surface: 'PLAIN', size: 'A5', unit_price: '1000', image_url: 'https://media.test/paper-a5.svg' },
   { id: 2, code: 'P_A4', name: 'Plain A4', gsm: 100, surface: 'PLAIN', size: 'A4', unit_price: '2000' },
-  { id: 3, code: 'P_BROKEN', name: 'Unavailable photo A5', gsm: 100, surface: 'PLAIN', size: 'A5', unit_price: '1000', image_url: 'https://media.test/missing-paper.png' },
+  { id: 3, code: 'P_BROKEN', name: 'Unavailable photo A5 kraft vintage with a heart stamp in the corner', gsm: 100, surface: 'PLAIN', size: 'A5', unit_price: '1000', image_url: 'https://media.test/missing-paper.png' },
 ]
 const newOrder = (type) => ({
   id: 88, code: 'VH-TL-1', order_type: type, order_status: 'DRAFT', production_status: 'NOT_STARTED',
@@ -375,6 +375,19 @@ try {
   await wait(`document.querySelector('.co-rail .co-paper-photo summary')?.textContent.includes('Plain A5')`, 'switching back to a working photo')
   await until(() => state.order.paper_type_id === 1, 'the chosen paper is saved before reloading')
 
+  // ---- a long name is cut on the shelf; the mouse resting on the tile shows it whole in a bubble (owner 2026-12-21)
+  const LONG = 'Unavailable photo A5 kraft vintage with a heart stamp in the corner'
+  assert.equal(await evaluate(`(() => { const n = ${paperChoice('Unavailable photo A5')}.querySelector('.co-ptile-name'); return n.scrollHeight > n.clientHeight + 1 })()`), true, 'the long name is cut on the tile')
+  await evaluate(`${paperChoice('Unavailable photo A5')}.scrollIntoView({ block: 'center' })`)
+  await sleep(150)
+  const [hx, hy] = await evaluate(`(() => { const r = ${paperChoice('Unavailable photo A5')}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 30] })()`)
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hx, y: hy })
+  await wait(`document.querySelector('.co-tilename.on')?.querySelector('b')?.textContent === ${JSON.stringify(LONG)}`, 'the whole name in the bubble')
+  assert.equal(await evaluate(`(() => { const b = document.querySelector('.co-tilename').getBoundingClientRect(); const t = ${paperChoice('Unavailable photo A5')}.getBoundingClientRect(); return b.bottom <= t.top + 1 && b.left >= 0 && b.right <= innerWidth })()`), true, 'the bubble sits above the tile, inside the window')
+  await shot('paper-name-bubble-1440.png')
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 })
+  await wait(`!document.querySelector('.co-tilename')`, 'the bubble goes when the mouse leaves')
+
   // ---- languages and widths
   for (const lang of ['vi', 'ja']) {
     await setLang(lang)
@@ -395,7 +408,7 @@ try {
     }
   }
   assert.deepEqual(errors, [], 'no page errors')
-  console.log('PASS: writing-style cards (first line, cut to the words, stored sample when the live picture fails, nothing to show = off), placement (top / middle / bottom, margins, line spacing, limits) saved in the layout and drawn by the preview on the chosen sheet, reload, styles of parts of the text (follow the typing, toolbar, list, clear), paragraph settings kept (keep_layout first), vi/ja at 1440 and 390. All API calls intercepted.')
+  console.log('PASS: writing-style cards (first line, cut to the words, stored sample when the live picture fails, nothing to show = off), placement (top / middle / bottom, margins, line spacing, limits) saved in the layout and drawn by the preview on the chosen sheet, reload, styles of parts of the text (follow the typing, toolbar, list, clear), paragraph settings kept (keep_layout first), a long paper name shown whole on hover, vi/ja at 1440 and 390. All API calls intercepted.')
 } finally {
   try { ws?.close() } catch { /* closing */ }
   browser?.kill()

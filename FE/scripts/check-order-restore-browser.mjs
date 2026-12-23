@@ -38,7 +38,7 @@ const SAMPLE = {
   'application/pdf': Buffer.from("%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj\n3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 10 10]>> endobj\ntrailer <</Root 1 0 R>>\n%%EOF\n").toString('base64'),
 }
 const fileFor = (name, mime) => { assert.ok(SAMPLE[mime], 'no sample file for ' + mime); return `new File([Uint8Array.from(atob(${JSON.stringify(SAMPLE[mime])}), (c) => c.charCodeAt(0))], ${JSON.stringify(name)}, { type: ${JSON.stringify(mime)} })` }
-const NOTE = 'Ảnh hơi nghiêng; đã nắn lại trước khi dò nét.'
+const NOTE = 'PAPER_EDGE_UNSURE'    // the engine sends codes; the page words them in the language in use
 
 const state = { order: null, sketch: null, inputs: [], nextInput: 1, generate: [], failGenerate: false, notes: [NOTE, 'AI_WORDS_MISSING', 'UNCERTAIN_REGIONS'], previews: 0, blockNext: false, consents: [], aiNext: null,
   restored: [{ by: 'SYSTEM', ai: 'FAILED' }] }
@@ -215,7 +215,8 @@ try {
   assert.equal(await evaluate(`[...document.querySelectorAll('.co-pick--stack button')].some((b) => !b.disabled)`), true, 'input modes are on again')
   assert.equal(await evaluate(`[...document.querySelectorAll('.co-photo-head button, .co-photo-rot:first-child button')].every((b) => !b.disabled)`), true, 'remove and rotate are on again')
   assert.deepEqual(state.generate.at(-1), { discard_edits: true })
-  assert.ok((await text('.co-restore-notes')).includes(NOTE), 'engine note shown as received')
+  assert.ok((await text('.co-restore-notes')).includes('The edge of the paper was hard to find'), 'engine note worded')
+  assert.ok(!(await text('.co-restore-notes')).includes(NOTE), 'never the raw code')
   // 2026-12-19: the AI's reading has words the restoration lost: a sentence, never the code
   assert.ok((await text('.co-restore-notes')).includes('The AI read words on your photo'), 'AI_WORDS_MISSING is worded')
   assert.ok(!(await text('.co-restore-notes')).includes('AI_WORDS_MISSING'), 'the code is not shown')
@@ -242,6 +243,21 @@ try {
   assert.equal(state.generate.length, 2)
   await sleep(1200)
   assert.equal(state.generate.length, 2, 'a restoration is not drawn again by itself once there is one')
+
+  // 4b. How to restore (2026-12-23): faithful until the customer says otherwise; another choice is saved and drawn again by itself.
+  const picked = () => evaluate(`[...document.querySelectorAll('.co-mode [role=radio]')].map((b) => b.getAttribute('aria-checked')).join()`)
+  assert.equal(await picked(), 'true,false', 'faithful by default')
+  assert.equal(state.order.restoration_mode, undefined, 'the default is not sent')
+  state.sketch.changed = true
+  await evaluate(`document.querySelectorAll('.co-mode [role=radio]')[1].click()`)
+  for (let i = 0; i < 80 && state.generate.length < 3; i++) await sleep(100)
+  assert.equal(state.order.restoration_mode, 'ASSISTED', 'choice saved')
+  assert.equal(state.generate.length, 3, 'drawn again for the new choice')
+  await wait(`!document.querySelector('.co-drop.is-locked')`, 'redrawn')
+  assert.equal(await picked(), 'false,true')
+  assert.equal(await evaluate(`[...document.querySelectorAll('.co-mode .co-opt-sub')].every((e) => e.scrollHeight <= e.clientHeight + 1)`), true, 'what the customer agrees to is not cut')
+  await shot('restore-2c-mode.png', '.co-mode')
+  state.generate.pop()                       // the counts below are about the photos
 
   // 5. A reload reads the saved restoration back (GET /sketch), without the notes of the drawing.
   assert.equal(await evaluate('location.pathname'), '/create-order/draft/88')
@@ -296,11 +312,13 @@ try {
   assert.ok(state.consents.length > 0 && state.consents.every((c) => c === false), 'nothing sent to the AI before the box is ticked')
   await wait(`!!document.querySelector('.co-ai-consent input[type=checkbox]')`, 'AI consent box')
   assert.ok((await text('.co-ai-consent')).includes('Google (Gemini)'), 'the box says who gets the photo')
+  assert.ok(!/[ăâđêôơư]/i.test(await text('.co-ai-consent')), 'the English page has no Vietnamese in the consent sentence')
   assert.ok((await text('.co-ai-consent-tag')).includes('Recommended'), 'tagged as recommended')
   await shot('restore-5d-consent.png', '.co-ai-consent')
   await evaluate(`document.querySelector('.co-ai-consent input[type=checkbox]').click()`)
-  const aiNote = 'Ảnh bị lóa hoặc phản chiếu ánh sáng, che mất một phần nét chữ.'
-  state.aiNext = { ai_consent: true, ai: { status: 'CHECKED', issues: ['GLARE'], issue_texts: [aiNote] }, ai_blocking: [] }
+  // the backend's issue_texts are Vietnamese; the page words the codes in the language in use (English here)
+  const aiNote = 'Glare or a reflection hides part of the writing.'
+  state.aiNext = { ai_consent: true, ai: { status: 'CHECKED', issues: ['GLARE'], issue_texts: ['Ảnh bị lóa hoặc phản chiếu ánh sáng, che mất một phần nét chữ.'] }, ai_blocking: [] }
   await upload('glare.jpg', 'image/jpeg')
   await wait(`document.body.innerText.includes(${JSON.stringify(aiNote)})`, 'AI note shown')
   assert.equal(state.consents.at(-1), true, 'the confirm carries ai_consent once the box is ticked')
