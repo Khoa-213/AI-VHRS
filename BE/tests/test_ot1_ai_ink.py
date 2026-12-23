@@ -12,6 +12,7 @@ import numpy as np
 from app.services.ai import ink_image
 from app.services.stroke_ai import ai_guide as G
 from app.services.stroke_ai import ink_hint as H
+from app.services.stroke_ai import recovery as v1
 from app.services.stroke_ai import recovery_v2 as R2
 
 PEN = 3.0
@@ -639,3 +640,82 @@ def test_small_print_beside_a_large_title_is_not_made_of_dots():
     ink = np.zeros((200, 200), np.uint8)
     cv2.ellipse(ink, (100, 100), (8, 8), 0, 50, 310, 255, 4)
     assert _dots_of(ink, [[105, 94], [92, 100], [105, 106]])[0] > 20
+
+
+KW = {"tips": 1.5, "spur": 0.5, "corners": 2.5, "covered": 0.6, "no_back": 120.0, "unhook": True, "look": 1.3}
+
+
+def _traced(ink, far=True):
+    return [np.asarray(p, float) for p in v1.trace(ink, 7, 0.4, **KW, far=far)[0]]
+
+
+def _off_straight(p):
+    """How far a path strays from the straight way between its ends (pixels)."""
+    d = (p[-1] - p[0]) / np.linalg.norm(p[-1] - p[0])
+    return float(np.abs((p[:, 0] - p[0, 0]) * d[1] - (p[:, 1] - p[0, 1]) * d[0]).max())
+
+
+def _letter_a(turn=0.0):
+    """A bowl leaning on a stem 10 px wide, as in the "a" of order 20833; `turn` degrees aslant."""
+    ink = np.zeros((420, 420), np.uint8)
+    cv2.ellipse(ink, (178, 210), (52, 50), 0, 0, 360, 255, 10)
+    cv2.line(ink, (236, 140), (236, 280), 255, 10)
+    m = cv2.getRotationMatrix2D((210, 210), turn, 1.0)
+    return ((cv2.warpAffine(ink, m, (420, 420)) > 127) * 255).astype(np.uint8)
+
+
+def test_the_stem_of_an_a_is_one_straight_stroke():
+    """Order 20833 (owner 2026-12-23): the bowl took the middle of the stem, which came out in three crooked pieces."""
+    for turn in (0.0, 43.0):
+        paths = _traced(_letter_a(turn))
+        stems = [p for p in paths if np.linalg.norm(p[-1] - p[0]) > 125]
+        assert len(stems) == 1, turn
+        assert _off_straight(stems[0]) < 3.5, turn
+
+
+def _feet(foot):
+    """Five stems 45 degrees aslant, 12 px wide, the first one ending in `foot` (offsets from its end)."""
+    ink = np.zeros((700, 700), np.uint8)
+    stems = [np.array([[60.0 + 100 * k, 60.0], [260.0 + 100 * k, 260.0]]) for k in range(5)]
+    stems[0] = np.vstack([stems[0], stems[0][-1] + np.array(foot, float)])
+    for p in stems:
+        cv2.polylines(ink, [p.astype(np.int32)], False, 255, 12)
+    paths = [np.concatenate([v1._line(a, b)[:-1] for a, b in zip(p[:-1], p[1:])] + [p[-1:]]) for p in stems]
+    sk = np.zeros_like(ink)
+    for p in paths:
+        cv2.polylines(sk, [np.round(p).astype(np.int32)], False, 1, 1)
+    return paths, ink, sk
+
+
+def test_a_foot_turned_back_goes_on_aslant_writing_and_a_tail_stays():
+    """The "a" of order 20833: a short corner under the letter, at the foot of a stem 45 degrees off upright."""
+    out, n = v1._unhook(*_feet([[-3, 12]]), 12.0)
+    assert n == 1 and _off_straight(out[0]) < 1.0
+    assert v1._unhook(*_feet([[12, -3]]), 12.0)[1] == 0                  # on to the next letter: the hand's own tail
+    assert v1._unhook(*_feet([[0, 40]]), 12.0)[1] == 0                  # it goes somewhere
+
+
+def test_a_tick_on_the_side_of_a_line_in_short_pieces_is_seen():
+    """The "g" of "Ngủ", order 20833: the blot where the thick part of the bowl begins. The piece of line beside it was
+    four pixels long and pointed anywhere, so the tick was taken for the beginning of a stroke."""
+    def bumps(tick, far):
+        pts = [np.array([[0.0, 60], [0, 30], [0, 0]]), np.array([[0.0, 0], [-3, -2]]),
+               np.array([[-3.0, -2], [-3, -30], [-3, -60]]), np.array([[0.0, 0], [tick, 0]])]
+        edges = [v1._Edge(v1._line(p[0], p[-1]), a, b) for p, (a, b) in zip(pts, ((0, 1), (1, 2), (2, 3), (1, 4)))]
+        ends = {0: [(0, 0)], 1: [(0, 1), (1, 0), (3, 0)], 2: [(1, 1), (2, 0)], 3: [(2, 1)], 4: [(3, 1)]}
+        return v1._prune_bumps(edges, ends, set(), 12.0, 15, far)
+    assert bumps(7.0, 0.0) == 0 and bumps(7.0, 10.0) == 1
+    assert bumps(10.0, 10.0) == 0                                       # as long as the top of an "n": written
+
+
+def test_the_two_halves_of_a_nicked_bowl_are_joined_and_two_letters_are_not():
+    sk = np.zeros((200, 200), np.uint8)
+    sk[100, 20:180] = 1
+    meets = [np.array([20.0, 100.0]), np.array([180.0, 100.0])]
+    left, right = np.array([[20.0, 100.0], [92.0, 100.0]]), np.array([[180.0, 100.0], [104.0, 100.0]])
+    out, n = v1._close_gaps([left, right], sk, meets, 10.0)
+    assert n == 1 and len(out) == 1
+    assert v1._close_gaps([left, right], sk, meets[:1], 10.0)[1] == 0   # one of them comes from no junction
+    apart = sk.copy()
+    apart[100, 95:101] = 0                                              # two pieces of ink
+    assert v1._close_gaps([left, right], apart, meets, 10.0)[1] == 0
