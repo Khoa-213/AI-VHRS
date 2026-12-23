@@ -34,10 +34,10 @@ def trajectory(doc):
                        + [{"kind": "watermark", "points": [[1, 1], [2, 2]]}]} for p in doc["pages"]]}
 
 
-def hand_guide(picture):
+def hand_guide(pictures):
     """Stands in for the model: the hand's own order, in whole pixels like InkSight's."""
     _, at = draw_word([moved(s, 0, 0) for s in HAND])
-    return [[tuple(np.round(p)) for p in at.to_px(s)] for s in HAND]
+    return [[[tuple(np.round(p)) for p in at.to_px(s)] for s in HAND] for _ in pictures]
 
 
 def shapes(doc):
@@ -78,8 +78,8 @@ def test_words_keep_their_places_and_their_strokes():
 
 def test_the_answer_holds_no_coordinates():
     w = order_sketch(document(), hand_guide)["words"][0]
-    assert set(w) == {"page", "word", "status", "reason", "distance", "covered", "unclear", "unmatched", "ms", "order",
-                      "reversed", "changed"}
+    assert set(w) == {"page", "word", "status", "reason", "distance", "covered", "unclear", "unmatched", "pieces", "pieces_kept",
+                      "order", "reversed", "changed"}
 
 
 def test_a_word_that_differs_from_the_trajectory_is_kept():
@@ -120,7 +120,7 @@ def test_a_word_of_other_kinds_or_no_size_is_kept():
 
 def test_no_drawing_keeps_everything():
     doc = document()
-    result = order_sketch(doc, lambda _: [])
+    result = order_sketch(doc, lambda pictures: [[] for _ in pictures])
     assert result["stats"]["kept_reasons"] == {"NO_INK": 2}
     assert apply_order(doc, result) == doc
 
@@ -130,3 +130,44 @@ def test_an_error_of_the_model_fails_the_job():
         raise RuntimeError("out of memory")
     with pytest.raises(RuntimeError):
         order_sketch(document(), broken)
+
+
+def long_line(copies=5):
+    """The hand's word written `copies` times close together, taken for one word by the sketch: strokes turned round, accents last."""
+    strokes = [{"id": f"s{n}_{i}", "kind": "mark" if MARKS[i] else "base", "points": moved(s, 20 + 19 * n, 30)[::-1], "word": "w1"}
+               for n in range(copies) for i, s in enumerate(HAND)]
+    strokes.sort(key=lambda s: s["kind"] == "mark")
+    return {"pages": [{"no": 1, "strokes": strokes, "words": [{"id": "w1", "stroke_ids": [s["id"] for s in strokes]}]}]}
+
+
+def test_a_long_line_goes_to_the_model_in_pieces_and_comes_back_whole():
+    doc, asked = long_line(), []
+
+    def guide(pictures):
+        asked.append(len(pictures))
+        return hand_guide(pictures)
+    result = order_sketch(doc, guide)
+    w = result["words"][0]
+    assert asked == [5] and (w["pieces"], w["pieces_kept"], result["stats"]["pieces"]) == (5, 0, 5)      # one call for all
+    assert w["order"] == [f"s{n}_{i}" for n in range(5) for i in range(len(HAND))]
+    new = apply_order(doc, result)
+    assert [s["points"] for s in new["pages"][0]["strokes"]] == [moved(s, 20 + 19 * n, 30) for n in range(5) for s in HAND]
+
+
+def test_a_piece_the_model_got_wrong_keeps_its_order_and_the_others_do_not():
+    doc = long_line()
+
+    def guide(pictures):
+        drawn = hand_guide(pictures)
+        drawn[2] = drawn[2][:1]
+        return drawn
+    w = order_sketch(doc, guide)["words"][0]
+    assert w["status"] == "APPLIED" and w["pieces_kept"] == 1 and len(w["order"]) == len(set(w["order"])) == 5 * len(HAND)
+    assert not any(i.startswith("s2_") for i in w["reversed"])
+    assert [i for i in w["order"] if i.startswith("s2_")] == [f"s2_{i}" for i in range(len(HAND))]       # as the sketch had them
+    assert order_sketch(doc, lambda p: [[] for _ in p])["words"][0]["reason"] == "NO_INK"
+
+
+def test_an_answer_short_of_pictures_is_an_error():
+    with pytest.raises(ValueError):
+        order_sketch(document(), lambda pictures: hand_guide(pictures)[1:])

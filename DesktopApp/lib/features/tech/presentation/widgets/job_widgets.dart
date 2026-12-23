@@ -132,6 +132,7 @@ class JobRow extends ConsumerWidget {
       jobRobotLabel(t, j),
       jobStamp(t, j.slotStart),
       t('td.min', {'n': j.durationMin}),
+      if (const ['LATE', 'MISSED', 'OVERRUN'].contains(j.slotState)) t('dk.slot.${j.slotState}'),
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),

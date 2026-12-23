@@ -292,11 +292,7 @@ class _ChooseRobotCardState extends ConsumerState<ChooseRobotCard> {
                   ? null
                   : () async {
                       final ok = await widget.run(() async {
-                        final api = ref.read(techApiProvider);
-                        await api.chooseRobot(widget.job.id, pick);
-                        // No Prepare step (owner 2026-12-21): with the package already verified the job moves on at once.
-                        final v = ref.read(verifiedPackageProvider(widget.job.id));
-                        if (v != null && v.hash == widget.job.packageHash) await api.prepare(widget.job.id);
+                        await ref.read(techApiProvider).chooseRobot(widget.job.id, pick);
                       });
                       if (ok && mounted) setState(() => _pick = null);
                     },

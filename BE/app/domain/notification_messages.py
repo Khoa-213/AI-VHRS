@@ -51,6 +51,10 @@ def moment(v: Any) -> str:
     return d.strftime("%H:%M %d/%m/%Y")
 
 
+def _why(p: dict) -> str:
+    return f" Lý do: {p['reason']}." if p.get("reason") else ""
+
+
 _EVENT = {"FORCE_LIMIT": "quá lực", "EMERGENCY_STOP": "dừng khẩn cấp", "SAFETY_STOP": "dừng an toàn"}
 _SHIP = {"FAILED": "giao không thành công", "RETURNED": "bị hoàn về", "RETURNING": "đang hoàn về", "LOST": "thất lạc",
          "CANCELLED": "bị huỷ"}
@@ -187,6 +191,32 @@ CATALOG: dict[str, _T] = {
                      lambda p: f"Bạn được giao viết đơn {p['code']} lúc {moment(p.get('slot_start'))}."),
     "JOB_CANCELLED": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Huỷ việc: đơn {p['code']}",
                       lambda p: f"Đơn {p['code']} đã huỷ, job sản xuất của bạn cho đơn này cũng được huỷ."),
+    # 2026-12-23: the slot is enforced (services/slot_guard.py)
+    "JOB_UNSCHEDULED": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Gỡ việc: đơn {p['code']}",
+                        lambda p: f"Đơn {p['code']} lúc {moment(p.get('slot_start'))} không còn trong lịch của bạn." + _why(p)),
+    "JOB_RESCHEDULED": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Đổi lịch: đơn {p['code']}",
+                        lambda p: (f"Đơn {p['code']} chuyển từ {moment(p.get('old_start'))} sang {moment(p.get('slot_start'))}."
+                                   if p.get("old_start") != p.get("slot_start") else
+                                   f"Lịch viết đơn {p['code']} lúc {moment(p.get('slot_start'))} đã được cập nhật.") + _why(p)),
+    "JOB_START_LATE": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Trễ giờ bắt đầu: đơn {p['code']}",
+                       lambda p: f"Đơn {p['code']} hẹn bắt đầu lúc {moment(p.get('slot_start'))} mà chưa chuẩn bị. Hãy bắt đầu hoặc "
+                                 "báo Quản lý."),
+    "JOB_START_LATE_MANAGER": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Chưa bắt đầu: đơn {p['code']}",
+                               lambda p: f"{p.get('tech')} chưa bắt đầu đơn {p['code']}, hẹn lúc {moment(p.get('slot_start'))}."),
+    "JOB_SLOT_MISSED": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Lỡ lịch: đơn {p['code']}",
+                        lambda p: f"Đơn {p['code']} của {p.get('tech')}, hẹn lúc {moment(p.get('slot_start'))}, đã lỡ khung giờ. "
+                                  "Cần xếp lại lịch."),
+    "JOB_SLOT_MISSED_TECH": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Lỡ lịch: đơn {p['code']}",
+                             lambda p: f"Khung giờ của đơn {p['code']} ({moment(p.get('slot_start'))}) đã qua. Chờ Quản lý xếp lại lịch."),
+    "JOB_OVERRUN": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Quá giờ: đơn {p['code']}",
+                    lambda p: f"Robot {p.get('robot')} dự kiến xong đơn {p['code']} khoảng {moment(p.get('expected_end'))}, lịch là "
+                              f"{moment(p.get('slot_end'))}."
+                              + "".join(f" Đơn {a['code']} ({moment(a['slot_start'])}) bị ảnh hưởng"
+                                        + (f", có thể dời sang {moment(a['suggest'])}." if a.get("suggest") else ".")
+                                        for a in p.get("affected") or [])),
+    "JOB_OFF_SCHEDULE": ("PRODUCTION_STATUS_CHANGED", None, False, False, lambda p: f"Làm ngoài lịch: đơn {p['code']}",
+                         lambda p: f"{p.get('tech')} bắt đầu đơn {p['code']} (hẹn {moment(p.get('slot_start'))}) "
+                                   + ("sớm hơn lịch." if p.get("early") else "trước một job đến lượt trước.") + _why(p)),
     "JOB_SAFETY_STOP": ("SYSTEM", None, False, False, lambda p: f"Robot dừng an toàn: đơn {p['code']}",
                         lambda p: f"Job của đơn {p['code']} dừng vì {_EVENT.get(str(p.get('event')), str(p.get('event')))}."),
     "RED_ALERT_CLEARED_BY_TECH": ("SYSTEM", None, True, False,

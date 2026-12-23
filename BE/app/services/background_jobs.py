@@ -8,6 +8,8 @@ Jobs:
                      customer approved the quotation -> cancelled, pending deposit links closed. Skipped while a deposit
                      attempt is younger than DEPOSIT_GRACE (the customer may be paying right now).
 * acceptance         FR-28: one reminder after `accept_reminder_days` (3), auto-accept after `auto_accept_days` (7, was lazy).
+* schedule_watch     2026-12-23: a job not started on time: the technician, then the Manager; a missed slot; a job that runs over
+                     its slot, with the jobs it pushes back (services/slot_guard.py). One notice of each kind per job.
 * email_retry        notification e-mails that failed (sent_at NULL), from EMAIL_RETRY_MIN_AGE to EMAIL_RETRY_MAX_AGE old.
 * photo_purge        BR-23 / NFR-12: customer uploads (original images, handwriting samples) of orders COMPLETED or CANCELLED
                      more than `image_retention_days` (90) ago are deleted from storage, unless the sample belongs to a handwriting style
@@ -327,9 +329,16 @@ def robot_watch(session: Session, *, order_ids: list[int] | None = None, **_: An
     return {"alerts_raised": raised}
 
 
+def schedule_watch(session: Session, *, order_ids: list[int] | None = None, **_: Any) -> dict[str, Any]:
+    from app.services import slot_guard
+    out = slot_guard.watch(session, order_ids=order_ids)
+    session.commit()
+    return out
+
+
 JOBS: dict[str, Callable[..., dict[str, Any]]] = {
     "quotation_expiry": quotation_expiry, "deposit_deadline": deposit_deadline, "acceptance": acceptance,
-    "stuck_orders": stuck_orders, "robot_watch": robot_watch,
+    "stuck_orders": stuck_orders, "robot_watch": robot_watch, "schedule_watch": schedule_watch,
     "email_retry": email_retry, "photo_purge": photo_purge, "ai_chat_purge": ai_chat_purge,
 }
 

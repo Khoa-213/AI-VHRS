@@ -525,7 +525,10 @@ class WorkingHoursOut(BaseModel):
 class ScheduleConfigOut(BaseModel):
     working_hours: WorkingHoursOut
     eta_buffer_days: int = Field(description="Margin added to a job's finish date before comparing it with the ETA.")
-    lead_min: int = Field(description="Suggestions start at least this long from now.")
+    lead_min: int = Field(description="A job is booked at least this long ahead (422 SLOT_TOO_SOON, with 15 minutes of grace).")
+    early_start_min: int = Field(description="Preparing opens this long before the slot; earlier needs a reason.")
+    late_remind_min: int = Field(description="Not started this long after the slot began: the technician is reminded.")
+    late_alert_min: int = Field(description="... and this long: the Manager is told.")
     slot_step_min: int = Field(description="Step between the start times the suggestion tries.")
     eta_delivery_days: int = Field(description="BR-15: delivery days counted in the ETA until a carrier service is chosen.")
 
@@ -657,6 +660,19 @@ class JobOut(_ORM):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     simulation_passed: bool | None = None
+    # 2026-12-23: the slot is enforced
+    slot_state: Literal["WAITING", "OPEN", "LATE", "MISSED", "RUNNING", "OVERRUN", "CLOSED"] = Field(default="CLOSED", description=(
+        "WAITING: before `opens_at`, starting needs a reason. OPEN: may start. LATE: should have started. MISSED: only the "
+        "Manager's reschedule helps. RUNNING / OVERRUN: in progress, inside / past its slot. CLOSED: over."))
+    opens_at: datetime | None = Field(default=None, description="When preparing opens without a reason.")
+    expected_end: datetime | None = Field(default=None, description="When the robot is expected free: `slot_end`, later for a job that runs over.")
+    start_exception: dict[str, Any] | None = Field(default=None, description=(
+        "Started off schedule: `kinds` (EARLY, OUT_OF_ORDER), `reason`, `planned_start`, `planned_end`, `skipped_job_ids`."))
+
+
+class PrepareIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=500)] | None = Field(
+        default=None, description="Needed to start before the window or before an earlier job of the robot.")
 
 
 class TechnicianRobotRef(BaseModel):

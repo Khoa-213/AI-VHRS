@@ -129,7 +129,7 @@ def audit_logs(_: AdminDep, session: SessionDep, actor_id: int | None = None, ac
     return Page(items=[AuditLogOut.model_validate(r) for r in rows], total=total, page=page, page_size=page_size)
 
 
-JobName = Literal["quotation_expiry", "deposit_deadline", "acceptance", "stuck_orders", "robot_watch", "email_retry",
+JobName = Literal["quotation_expiry", "deposit_deadline", "acceptance", "stuck_orders", "robot_watch", "schedule_watch", "email_retry",
                   "photo_purge", "ai_chat_purge"]         # every job of services/background_jobs.JOBS (three were missing)
 
 

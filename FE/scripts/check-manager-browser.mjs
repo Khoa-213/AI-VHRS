@@ -131,7 +131,11 @@ function answer(method, path, search) {
   if (/\/notifications\/\d+\/read$/.test(path)) return { ...bell.find((n) => path.includes(`/${n.id}/`)), is_read: true, read_at: now }
   if (path.endsWith('/unread-count')) return { unread: 0, unread_count: 0 }
   if (path.includes('conversations')) return { items: [] }
-  if (path === '/manager/jobs') return page([])
+  // The schedule is enforced (2026-12-23): a slot that passed, and a job that runs over after an early start.
+  if (path === '/manager/jobs') return page([
+    { id: 311, order_code: 'VHRS-MISS', status: 'SCHEDULED', slot_state: 'MISSED', expected_end: now },
+    { id: 312, order_code: 'VHRS-OVER', status: 'WRITING', slot_state: 'OVERRUN', expected_end: new Date(Date.now() + 3600e3).toISOString(), start_exception: { reason: 'Khách cần gấp' } },
+  ].map((j) => ({ order_id: j.id, robot_id: 1, robot_code: 'FR3-01', technician_id: 5, technician_name: 'Kỹ thuật viên A', is_rewrite: false, slot_start: now, slot_end: now, estimated_duration_min: 40, ...j })))
   return { items: [], total: 0, page: 1, page_size: 50 }
 }
 
@@ -221,6 +225,11 @@ try {
   await go('/staff/schedule', '.wk-list')
   // Only the copies that failed QC are written again (2026-12-22): the row says how many; a whole order says nothing more.
   await wait(`!!document.querySelector('.wk-list a[href="/staff/schedule/201"]')`, 'Orders in the queue')
+  await wait(`document.querySelectorAll('.wk-jobs .wk-job').length===2`, 'Booked jobs')
+  const [missed, over] = await evaluate(`[...document.querySelectorAll('.wk-jobs .wk-job')].map((x)=>x.textContent)`)
+  assert.match(missed, /Slot missed/, 'A missed slot asks for a new booking')
+  assert.match(over, /Over its time[\s\S]*Khách cần gấp/, 'A job running over says so, with why it started off schedule')
+  await shot('schedule-slots')
   assert.match(await evaluate(`document.querySelector('.wk-list a[href="/staff/schedule/201"]').textContent`), /× 2 · \D*1\D+2/)
   assert.doesNotMatch(await evaluate(`document.querySelector('.wk-list a[href="/staff/schedule/202"]').textContent`), /× 2 ·/)
   assert.equal(await evaluate(`!!document.querySelector('.sd-brief-open')`), false, 'No "View details" before an order is picked')

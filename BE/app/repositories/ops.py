@@ -3,7 +3,7 @@ from __future__ import annotations  # methods named `list` would otherwise shado
 
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.ops import (ACTIVE_JOB_STATUSES, LIVE_SHIPMENT_STATUSES, Calibration, Carrier, Incident, JobEvent, JobEventType, JobStatus,
@@ -196,18 +196,22 @@ class JobRepository:
     def previous_outcomes(self, order_id: int) -> set[JobStatus]:
         return set(self.s.scalars(select(ProductionJob.status).where(ProductionJob.order_id == order_id)))
 
+    @staticmethod
+    def _occupies(since: datetime):
+        """Planned after `since`, or in progress whatever its slot says: a job that runs over still holds its robot (2026-12-23)."""
+        return or_(ProductionJob.status.in_((JobStatus.PREPARING, JobStatus.WRITING, JobStatus.PAUSED)),
+                   and_(ProductionJob.status == JobStatus.SCHEDULED, ProductionJob.slot_end > since))
+
     def busy(self, *, since: datetime, exclude_job_id: int | None = None) -> list[ProductionJob]:
-        """Active jobs that end after `since`: they occupy their robot and technician."""
-        stmt = select(ProductionJob).where(ProductionJob.status.in_(ACTIVE_JOB_STATUSES),
-                                           ProductionJob.slot_end > since)
+        """Active jobs that occupy their robot and technician after `since` (see `_occupies`)."""
+        stmt = select(ProductionJob).where(self._occupies(since))
         if exclude_job_id is not None:
             stmt = stmt.where(ProductionJob.id != exclude_job_id)
         return list(self.s.scalars(stmt))
 
     def future_for_robot(self, robot_id: int, since: datetime) -> list[ProductionJob]:
         return list(self.s.scalars(select(ProductionJob).where(
-            ProductionJob.robot_id == robot_id, ProductionJob.status.in_(ACTIVE_JOB_STATUSES),
-            ProductionJob.slot_end > since).order_by(ProductionJob.slot_start)))
+            ProductionJob.robot_id == robot_id, self._occupies(since)).order_by(ProductionJob.slot_start)))
 
     def search(self, *, statuses: list[JobStatus] | None, robot_id: int | None, technician_id: int | None,
                start: datetime | None, end: datetime | None, offset: int, limit: int
@@ -230,8 +234,7 @@ class JobRepository:
 
     def load_by_technician(self, since: datetime) -> dict[int, int]:
         rows = self.s.execute(select(ProductionJob.technician_id, func.count()).where(
-            ProductionJob.status.in_(ACTIVE_JOB_STATUSES), ProductionJob.slot_end > since)
-            .group_by(ProductionJob.technician_id)).all()
+            self._occupies(since)).group_by(ProductionJob.technician_id)).all()
         return {t: n for t, n in rows}
 
 

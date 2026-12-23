@@ -9,17 +9,18 @@ from __future__ import annotations
 import copy
 import time
 from collections import Counter
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
-from vhrs_strokes import match
+from vhrs_strokes import match, pieces
 from vhrs_strokes.picture import draw_word, long_side
 from vhrs_strokes.thresholds import DEFAULT, Thresholds
 
-FORMAT = "vhrs-stroke-order/1"
+FORMAT = "vhrs-stroke-order/2"          # 2: long lines in pieces, distances by the height of the writing; the backend takes no other
 MOVABLE = ("base", "mark")
-Derender = Callable[[np.ndarray], list[list[tuple[float, float]]]]    # 224 x 224 grey picture -> strokes in its pixels
+Strokes = list[list[tuple[float, float]]]
+Derender = Callable[[Sequence[np.ndarray]], list[Strokes]]    # 224 x 224 grey pictures -> for each, strokes in its pixels
 
 
 def _same_stroke(a: dict[str, Any], b: dict[str, Any]) -> bool:
@@ -48,14 +49,34 @@ def _why_not(word: dict[str, Any], by_id: dict[str, dict[str, Any]], owners: Cou
     return None if all(i in agreed for i in ids) else "TRAJECTORY_MISMATCH"
 
 
+def _ordered(strokes: list, marks: list[bool], parts: list[list[int]], inks: list[list], t: Thresholds) -> match.Match:
+    """One word from its pieces. They follow each other from left to right; a piece that cannot be told keeps the order it has.
+    A word in one piece, or with no piece told, is `match_word`'s answer as it is."""
+    found = [match.match_word([strokes[i] for i in p], ink, [marks[i] for i in p], t) for p, ink in zip(parts, inks)]
+    good = [m for m in found if m.status == match.APPLIED]
+    if len(found) == 1:
+        return found[0]
+    if not good:
+        return match.Match(match.KEPT, Counter(m.reason for m in found).most_common(1)[0][0])
+    order, back = [], []
+    for p, m in zip(parts, found):
+        order += [p[k] for k in m.order] if m.status == match.APPLIED else p
+        back += [p[k] for k in m.reversed]
+    return match.Match(match.APPLIED, None, order, back, max(m.distance for m in good), min(m.covered for m in good),
+                       sum(m.unclear for m in found), sum(m.unmatched for m in found), len(found) - len(good))
+
+
 def order_sketch(document: dict[str, Any], derender: Derender, trajectory: dict[str, Any] | None = None,
                  t: Thresholds = DEFAULT, clock: Callable[[], float] = time.perf_counter,
                  seen: Callable[[int, str, list], None] | None = None) -> dict[str, Any]:
     """`seen(page, word, ink)` is told what the model drew, in millimetres (for the offline pictures).
     `trajectory`: the `vhrs-trajectory/1` file of the same version, checked against the document when given. An error of
     the model is not caught here: the whole job fails and the sketch keeps its order."""
+    began = clock()
     pages_written = (trajectory or {}).get("pages") or []
     words_out: list[dict[str, Any]] = []
+    todo: list[tuple[dict[str, Any], list[str], list, list[bool], list[list[int]]]] = []
+    pictures, places = [], []
     for n, page in enumerate(document["pages"]):
         written = None if trajectory is None else (pages_written[n] if n < len(pages_written) else {})
         by_id = {s["id"]: s for s in page["strokes"]}
@@ -63,8 +84,8 @@ def order_sketch(document: dict[str, Any], derender: Derender, trajectory: dict[
         owners = Counter(i for w in page.get("words") or [] for i in w.get("stroke_ids") or [])
         agreed = _agreeing(page, written) if len(by_id) == len(page["strokes"]) else set()
         for word in page.get("words") or []:
-            began = clock()
-            out: dict[str, Any] = {"page": page.get("no", n + 1), "word": word["id"]}
+            out: dict[str, Any] = {"page": page.get("no", n + 1), "word": word["id"], "status": match.KEPT}
+            words_out.append(out)
             why = _why_not(word, by_id, owners, agreed)
             ids = [] if why else sorted((i for i in word["stroke_ids"] if by_id[i]["kind"] in MOVABLE), key=place.get)
             strokes = [by_id[i]["points"] for i in ids]
@@ -72,27 +93,40 @@ def order_sketch(document: dict[str, Any], derender: Derender, trajectory: dict[
                 why = "NOTHING_TO_ORDER"
             if not why and (any(len(s) < 2 for s in strokes) or long_side(strokes) < t.min_word_mm):
                 why = "TOO_SMALL"
+            out["reason"] = why
             if why:
-                result = match.Match(match.KEPT, why)
-            else:
-                picture, at = draw_word(strokes)
-                ink = [at.to_mm(s) for s in derender(picture) if len(s)]
-                if seen is not None:
-                    seen(out["page"], word["id"], ink)
-                result = match.match_word(strokes, ink, [by_id[i]["kind"] == "mark" for i in ids], t)
-            out.update(status=result.status, reason=result.reason, distance=result.distance, covered=result.covered,
-                       unclear=result.unclear, unmatched=result.unmatched, ms=round((clock() - began) * 1000))
-            if result.status == match.APPLIED:
-                out["order"] = [ids[i] for i in result.order]
-                out["reversed"] = [ids[i] for i in result.reversed]
-                out["changed"] = out["order"] != ids or bool(out["reversed"])
-            words_out.append(out)
+                continue
+            marks = [by_id[i]["kind"] == "mark" for i in ids]
+            parts = pieces.cut(strokes, marks, t)
+            for p in parts:
+                picture, at = draw_word([strokes[i] for i in p])
+                pictures.append(picture)
+                places.append(at)
+            todo.append((out, ids, strokes, marks, parts))
+    asked = clock()
+    drawn = derender(pictures) if pictures else []
+    model_ms = round((clock() - asked) * 1000)
+    if len(drawn) != len(pictures):
+        raise ValueError(f"{len(pictures)} pictures, {len(drawn)} answers")
+    answers = iter([[at.to_mm(s) for s in ink if len(s)] for at, ink in zip(places, drawn)])
+    for out, ids, strokes, marks, parts in todo:
+        inks = [next(answers) for _ in parts]
+        if seen is not None:
+            seen(out["page"], out["word"], [s for ink in inks for s in ink])
+        result = _ordered(strokes, marks, parts, inks, t)
+        out.update(status=result.status, reason=result.reason, distance=result.distance, covered=result.covered,
+                   unclear=result.unclear, unmatched=result.unmatched, pieces=len(parts), pieces_kept=result.pieces_kept)
+        if result.status == match.APPLIED:
+            out["order"] = [ids[i] for i in result.order]
+            out["reversed"] = [ids[i] for i in result.reversed]
+            out["changed"] = out["order"] != ids or bool(out["reversed"])
     applied = [w for w in words_out if w["status"] == match.APPLIED]
     return {"format": FORMAT, "words": words_out, "stats": {
         "words": len(words_out), "applied": len(applied), "changed": sum(w["changed"] for w in applied),
         "kept": len(words_out) - len(applied),
         "kept_reasons": dict(Counter(w["reason"] for w in words_out if w["status"] == match.KEPT)),
-        "ms": sum(w["ms"] for w in words_out)}}
+        "pieces": len(pictures), "pieces_kept": sum(w.get("pieces_kept", 0) for w in applied),
+        "model_ms": model_ms, "ms": round((clock() - began) * 1000)}}
 
 
 def apply_order(document: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:

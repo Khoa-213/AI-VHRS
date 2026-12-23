@@ -703,7 +703,15 @@ const ACTIONS = {
     if (!ok) throw new ApiErr(409, 'JOB_HASH_MISMATCH', '');
   }, { ok: 'Gói đã tải và hash khớp.' }),
   chooseRobot: () => act(() => tech(`jobs/${S.sel}/robot`, { method: 'PUT', body: { robot_id: Number(S.f.robotpick || S.detail.robot_id || localRobotId()) } }), { ok: 'Đã chọn robot.' }),
-  prepare: () => act(() => tech(`jobs/${S.sel}/prepare`, { method: 'POST' }), { ok: 'Đã ghi nhận chuẩn bị.' }),
+  prepare: () => act(async () => {
+    const go = (body) => tech(`jobs/${S.sel}/prepare`, { method: 'POST', body });
+    try { return await go(); } catch (e) {
+      if (e.code !== 'START_REASON_REQUIRED') throw e;                     // off its schedule: the Manager sees the reason
+      const reason = (window.prompt(errText(e)) || '').trim();
+      if (!reason) throw e;
+      return go({ reason });
+    }
+  }, { ok: 'Đã ghi nhận chuẩn bị.' }),
   probe: (el) => act(async () => {
     const i = el.dataset.i, r = await api('/api/robot/identify', { method: 'POST', body: { mode: S.f.mode } });
     ['x', 'y', 'z'].forEach((a, k) => { S.f[`p${i}${a}`] = String(r.tcp_mm[k]); });

@@ -79,6 +79,33 @@ TechJobDetail _detail(int id, {Calibration? calibration, SavedPosition? saved, J
       ink: 'Black',
     );
 
+/// A SCHEDULED job whose package was downloaded, with the hash 'abc'.
+TechJobDetail _ready(int id, {int? robot}) => TechJobDetail(
+      job: TechJob(
+        id: id,
+        orderId: id + 1000,
+        orderCode: 'VHRS-$id',
+        robotId: robot,
+        robotCode: robot == null ? '' : 'FR3-01',
+        technicianId: 4,
+        technicianName: 'Technical Staff',
+        status: JobStatus.scheduled,
+        isRewrite: false,
+        slotStart: DateTime.utc(2026, 10, 23, 7, 50),
+        slotEnd: DateTime.utc(2026, 10, 23, 8, 15),
+        durationMin: 25,
+        packageHash: 'abc',
+        downloadedAt: DateTime.utc(2026, 10, 23, 7),
+      ),
+      orderType: 'OT3_TEMPLATE',
+      quantity: 1,
+      canStart: false,
+      incidents: const [],
+      paper: 'A5',
+      pen: 'Ballpoint',
+      ink: 'Black',
+    );
+
 const _danger = RobotStatus(
   robotId: 46,
   robotCode: 'FR3-01',
@@ -117,9 +144,40 @@ class _Api implements TechApi {
   final chosen = <(int, int)>[];
   final calibrations = <Map<String, dynamic>>[];
   final prepared = <int>[];
+  final downloaded = <int>[];
+
+  /// The hash of the package a download gives; null: the download fails.
+  String? packageHash;
 
   @override
-  Future<TechJob> prepare(int id) async {
+  Future<VerifiedPackage> downloadPackage(int id) async {
+    downloaded.add(id);
+    final hash = packageHash;
+    if (hash == null) throw const NotFoundException('x', 'NOT_FOUND');
+    return VerifiedPackage(
+      info: JobPackage(
+        jobId: id,
+        orderCode: 'VHRS-$id',
+        packageHash: hash,
+        trajectoryUrl: '',
+        trajectoryFormat: 'json',
+        trajectoryUrlExpiresIn: 60,
+        pages: 1,
+      ),
+      bytes: Uint8List(0),
+      pages: const [TrajectoryPage(widthMm: 148, heightMm: 210, strokes: [])],
+      hash: hash,
+    );
+  }
+
+  /// The reasons `prepare` was called with; [needsReason]: the backend refuses a start without one.
+  final reasons = <String?>[];
+  bool needsReason = false;
+
+  @override
+  Future<TechJob> prepare(int id, {String? reason}) async {
+    if (needsReason && reason == null) throw const ConflictException('x', 'START_REASON_REQUIRED');
+    reasons.add(reason);
     prepared.add(id);
     return _jobs.firstWhere((j) => j.id == id);
   }
@@ -470,7 +528,7 @@ void main() {
       expect(find.text('The customer sent no sketch or photo with this order.'), findsOneWidget);
     });
 
-    testWidgets('no Prepare step: a scheduled job goes from the robot to calibration, nothing to take from stock', (tester) async {
+    testWidgets('a scheduled job without its package cannot start, and has nothing to take from stock', (tester) async {
       final api = _Api();
       await _pump(tester, const Size(1440, 2400), '/tech/jobs/282', api: api, mine: const [_danger, _writer]);
       expect(find.text('Take materials from stock'), findsNothing);
@@ -479,11 +537,78 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('step-calibrate')));
       await tester.pumpAndSettle();
       expect(_open('calibrate'), findsOneWidget);
-      // the package is not verified on this screen yet: the job cannot move on, and says how it will
+      // the package is not verified on this screen yet: the job cannot start, and says why
       expect(find.text(const T(Lang.en)('dk.ws.downloadFirst')), findsOneWidget);
-      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Go to calibration')).onPressed, isNull);
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Begin preparation')).onPressed, isNull);
       expect(api.prepared, isEmpty);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('opening a scheduled job only fetches its package; it starts on the button (owner 2026-12-23)', (tester) async {
+      final api = _Api()..packageHash = 'abc';
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/275', api: api, detail: (id) => Stream.value(_ready(id, robot: 46)));
+      expect(api.downloaded, [275]);
+      expect(api.prepared, isEmpty, reason: 'a job only looked at stays SCHEDULED and does not take the robot');
+      expect(_open('calibrate'), findsOneWidget);
+      final start = find.widgetWithText(TechButton, 'Begin preparation');
+      expect(find.text(const T(Lang.en)('dk.ws.prepareHelp')), findsOneWidget);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(api.prepared, [275]);
+      expect(api.chosen, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a job off its schedule starts only with a reason; no answer leaves it alone (owner 2026-12-23)', (tester) async {
+      final api = _Api()
+        ..packageHash = 'abc'
+        ..needsReason = true;
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/275', api: api, detail: (id) => Stream.value(_ready(id, robot: 46)));
+      final start = find.widgetWithText(TechButton, 'Begin preparation');
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('Cancel')));
+      await tester.pumpAndSettle();
+      expect(api.prepared, isEmpty);
+
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      final go = find.descendant(of: find.byType(Dialog), matching: find.widgetWithText(TechButton, 'Begin preparation'));
+      expect(tester.widget<TechButton>(go).onPressed, isNull, reason: 'a reason is needed first');
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(EditableText)), 'Customer is waiting');
+      await tester.pumpAndSettle();
+      await tester.tap(go);
+      await tester.pumpAndSettle();
+      expect(api.prepared, [275]);
+      expect(api.reasons, ['Customer is waiting']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the only robot in service is attached on the button, not on opening', (tester) async {
+      final api = _Api()..packageHash = 'abc';
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/282',
+          api: api, mine: const [_writer, _broken], detail: (id) => Stream.value(_ready(id)));
+      expect(api.chosen, isEmpty);
+      expect(api.prepared, isEmpty);
+      await tester.tap(find.widgetWithText(TechButton, 'Begin preparation'));
+      await tester.pumpAndSettle();
+      expect(api.chosen, [(282, 47)]);
+      expect(api.prepared, [282]);
+    });
+
+    testWidgets('picking a robot with the package verified does not start the job', (tester) async {
+      final api = _Api()..packageHash = 'abc';
+      await _pump(tester, const Size(1440, 2400), '/tech/jobs/282',
+          api: api, mine: const [_danger, _writer], detail: (id) => Stream.value(_ready(id)));
+      await tester.tap(find.text('FR3-02').last);
+      await tester.pumpAndSettle();
+      final choose = find.widgetWithText(TechButton, 'Choose this robot');
+      await tester.ensureVisible(choose);
+      await tester.tap(choose);
+      await tester.pumpAndSettle();
+      expect(api.chosen, [(282, 47)]);
+      expect(api.prepared, isEmpty);
     });
 
     for (final w in [1000.0, 390.0]) {

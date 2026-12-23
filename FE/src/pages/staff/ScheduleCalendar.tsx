@@ -111,6 +111,7 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
       case 'robot': return t('wk.cal.robotOff', { status: t(`rs.${v.status}`) })
       case 'closed': return t('wk.cal.closed', { start: c.workingHours.start, end: c.workingHours.end })
       case 'past': return t('wk.cal.past')
+      case 'soon': return t('wk.cal.soon', { n: v.minutes })
       case 'robotBusy': return t('wk.cal.robotBusy', { code: v.code })
       case 'allRobotsBusy': return t('wk.cal.allRobotsBusy', { name: tech?.fullName ?? '' })
       case 'techBusy': return t('wk.cal.techBusy', { code: v.code })

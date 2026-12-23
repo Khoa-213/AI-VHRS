@@ -95,13 +95,13 @@ def test_a_refused_key_stops_the_worker(status):
 def test_the_heartbeat_names_the_job_in_hand():
     seen = []
 
-    def guide(picture):
+    def guide(pictures):
         made.beat()
-        return hand_guide(picture)
+        return hand_guide(pictures)
     be = Backend(claim=[(200, {"job": {**JOB, "document": document()}})])
     made = link(be, guide)
     made.beat()
     made.step()
     made.beat()
     seen = [b.get("job_id") for b in be.bodies("heartbeat")]
-    assert seen == [None, 7, 7, None]
+    assert seen == [None, 7, None]                               # one call of the model for the two words
