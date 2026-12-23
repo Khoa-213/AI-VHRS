@@ -29,10 +29,11 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.integrations.storage import ObjectStorage
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, OrderType
 from app.models.sketch import Sketch
 from app.models.writing_order import StrokeWorker, WritingOrder, WritingOrderStatus as St
 from app.repositories.catalog import CatalogRepository
+from app.services import sketch_geometry as geo
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +65,11 @@ def _now() -> datetime:
 # ---------------------------------------------------------------------------------------------------------- settings
 def configured() -> bool:
     return bool((get_settings().stroke_worker_key or "").strip())
+
+
+def wants_ink(order: Order) -> bool:
+    """Level 2 (services/ink_version.py) is for restorations where the customer allowed help, never for a faithful one."""
+    return order.order_type == OrderType.OT1_COPY_RESTORE and order.restoration_mode == "ASSISTED"
 
 
 def _setting(session: Session, key: str) -> Any:
@@ -230,7 +236,7 @@ def queue(session: Session, sketch: Sketch) -> WritingOrder:
         session.add(job)
     elif job.status in (St.FAILED.value, St.CANCELLED.value):
         job.status, job.attempts, job.queued_at = St.PENDING.value, 0, _now()
-        job.error = job.result = job.stats = job.lease_token = job.lease_until = None
+        job.error = job.result = job.stats = job.ink_uri = job.lease_token = job.lease_until = None
         job.worker_name = job.started_at = job.finished_at = None
     session.flush()
     return job
@@ -317,7 +323,9 @@ def check_regions(before: dict[str, Any], after: dict[str, Any], regions: list[A
 def status(session: Session, order: Order, sketch: Sketch) -> dict[str, Any]:
     out: dict[str, Any] = {"state": "NOT_APPLICABLE", "mode": engine_mode(session) if configured() else OFF, "reason": None,
                            "worker_alive": worker_alive(session), "seconds_left": None, "words": None, "words_applied": None,
-                           "words_changed": None, "words_kept": None, "kept_reasons": {}, "applied_version": None}
+                           "words_changed": None, "words_kept": None, "kept_reasons": {}, "applied_version": None,
+                           "ink": {"allowed": wants_ink(order), "available": False, "words": None, "words_used": None, "kept_reasons": {},
+                                   "previews": [], "adopted_version": None}}
     if out["mode"] == OFF:
         return {**out, "state": "OFF"}
     if order.order_type.value not in _setting(session, "stroke_order_types"):
@@ -335,6 +343,12 @@ def status(session: Session, order: Order, sketch: Sketch) -> dict[str, Any]:
                    words_kept=job.stats["kept"], kept_reasons=job.stats["kept_reasons"])
     if job.applied_sketch_id:
         out["applied_version"] = session.get(Sketch, job.applied_sketch_id).version
+    ink = (job.stats or {}).get("ink")
+    if ink and wants_ink(order):
+        out["ink"].update(available=job.ink_uri is not None and out["mode"] == INKSIGHT, words=ink["words"], words_used=ink["used"],
+                          kept_reasons=ink["kept_reasons"], previews=ink.get("previews") or [])
+        if job.adopted_sketch_id:
+            out["ink"]["adopted_version"] = session.get(Sketch, job.adopted_sketch_id).version
     return out
 
 
@@ -449,7 +463,7 @@ class WritingOrderQueue:
             job.lease_token, job.lease_until, job.started_at = secrets.token_urlsafe(32), now + LEASE, now
             self.session.flush()
             return {"id": job.id, "lease_token": job.lease_token, "source_sha256": job.source_sha256,
-                    "document": for_worker(document)}
+                    "document": for_worker(document), "want_ink": wants_ink(self.session.get(Order, sketch.order_id))}
 
     # ---- answers
     def _held(self, job_id: int, lease_token: str, source_sha256: str) -> WritingOrder:
@@ -467,7 +481,36 @@ class WritingOrderQueue:
         job.lease_token = job.lease_until = None
         self.session.flush()
 
-    def take_result(self, who: Worker, job_id: int, lease_token: str, source_sha256: str, result: dict[str, Any]) -> WritingOrder:
+    def _keep_ink(self, job: WritingOrder, document: dict[str, Any], ink: dict[str, Any]) -> None:
+        """InkSight's own strokes are stored apart from the sketch, with a picture for the Staff. The order found (level 1) is
+        worth keeping without them, so an error here is only logged."""
+        from app.services import ink_version
+        from app.services.sketches import SketchService
+        from app.services.stroke_ai import trajectory as tj, watermark
+        try:
+            with self.session.begin_nested():
+                sketch = self.session.get(Sketch, job.sketch_id)
+                order = self.session.get(Order, sketch.order_id)
+                if not wants_ink(order) or self.storage is None:
+                    return
+                regions = SketchService(self.session, None, self.storage).regions_of(sketch)
+                new, stats, _ = ink_version.build(document, job.result, ink, regions)
+                base = f"orders/{order.id}/stroke-order/{job.id}"
+                if stats["used"]:
+                    stats["previews"] = []
+                    for n, page in enumerate(geo.to_pages(new), start=1):
+                        path = f"{base}/ink_p{n}.png"
+                        self.storage.write(path, watermark.apply_bytes(tj.render_preview(page), order.code, fmt="png"), "image/png")
+                        stats["previews"].append(path)
+                    self.storage.write(f"{base}/ink.json", geo.dumps(ink), "application/json")
+                    job.ink_uri = f"{base}/ink.json"
+                job.stats = {**job.stats, "ink": stats}
+                self.session.flush()
+        except Exception:                                        # noqa: BLE001
+            log.exception("stroke order: the strokes of job %s could not be kept", job.id)
+
+    def take_result(self, who: Worker, job_id: int, lease_token: str, source_sha256: str, result: dict[str, Any],
+                    ink: dict[str, Any] | None = None) -> WritingOrder:
         """A wrong answer closes the job as FAILED (with the reason) instead of raising: the record must be saved."""
         self._seen(who)
         job = self._held(job_id, lease_token, source_sha256)
@@ -481,6 +524,8 @@ class WritingOrderQueue:
         ms = round((_now() - job.started_at).total_seconds() * 1000)
         job.result, job.stats = _kept(document, result, ms)
         self._close(job, St.READY)
+        if ink is not None:
+            self._keep_ink(job, document, ink)
         return job
 
     def take_failure(self, who: Worker, job_id: int, lease_token: str, source_sha256: str, error: str) -> WritingOrder:

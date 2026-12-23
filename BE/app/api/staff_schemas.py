@@ -103,6 +103,17 @@ class SketchOut(_ORM):
     watermark: dict[str, Any] | None = None   # U8: {code, text, method, pages: [{page_no, placement, cap_mm, strokes}]}
 
 
+class InkVersionOut(BaseModel):
+    """Level 2: the version drawn with InkSight's own strokes, which the Staff may choose (services/ink_version.py)."""
+    allowed: bool = Field(description="false: đơn không phải OT-1 chế độ hỗ trợ (ASSISTED), không bao giờ có bản này")
+    available: bool = Field(description="true: gọi được `POST .../stroke-order/adopt`")
+    words: int | None
+    words_used: int | None = Field(description="Số từ dùng nét InkSight; các từ còn lại giữ nét của phác thảo")
+    kept_reasons: dict[str, int]
+    preview_urls: list[str] = Field(default_factory=list, description="Ảnh xem trước từng trang, liên kết 10 phút")
+    adopted_version: int | None = Field(description="Phiên bản đã tạo khi Staff chọn bản này")
+
+
 class StrokeOrderOut(BaseModel):
     """The step that puts the strokes in the order a person writes them (services/writing_order.py), for one version."""
     state: Literal["OFF", "NOT_APPLICABLE", "PENDING", "RUNNING", "READY", "FAILED"]
@@ -117,6 +128,7 @@ class StrokeOrderOut(BaseModel):
     words_kept: int | None
     kept_reasons: dict[str, int]
     applied_version: int | None = Field(description="Phiên bản đã tạo từ kết quả này")
+    ink: InkVersionOut
 
 
 class SketchRegionOut(_ORM):

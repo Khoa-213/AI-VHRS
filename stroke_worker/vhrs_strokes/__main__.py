@@ -25,7 +25,7 @@ def _model(folder: Path | None):
 def offline(args) -> int:
     import cv2
 
-    from vhrs_strokes import numbered
+    from vhrs_strokes import numbered, redraw
     from vhrs_strokes.sketch import apply_order, order_sketch
     document = json.loads(args.document.read_text("utf-8"))
     trajectory = json.loads(args.trajectory.read_text("utf-8")) if args.trajectory else None
@@ -36,6 +36,7 @@ def offline(args) -> int:
     result["model"], result["model_revision"] = weights.MODEL, weights.REVISION
     after = apply_order(document, result)
     args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "ink.json").write_text(json.dumps(redraw.of_sketch(document, ink)), "utf-8")
     (args.out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), "utf-8")
     for n, (old, new) in enumerate(zip(document["pages"], after["pages"]), start=1):
         no = old.get("no", n)
