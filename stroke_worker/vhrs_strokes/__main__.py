@@ -8,18 +8,22 @@ import sys
 import time
 from pathlib import Path
 
-from vhrs_strokes import config, weights
+from vhrs_strokes import cards, config, weights
 from vhrs_strokes.thresholds import BATCH
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _model(folder: Path | None, batch: int):
-    from vhrs_strokes.model import InkSight
     began = time.perf_counter()
-    model = InkSight(folder, batch)
-    model.warm_up()
-    print(f"InkSight {weights.REVISION[:12]} ready in {time.perf_counter() - began:.0f} s on {', '.join(model.gpus) or 'CPU'}, "
+    several = cards.found()
+    if len(several) > 1:
+        model = cards.Cards(several, folder, batch)
+    else:
+        from vhrs_strokes.model import InkSight
+        model = InkSight(folder, batch)
+        model.warm_up()
+    print(f"InkSight {weights.REVISION[:12]} ready in {time.perf_counter() - began:.0f} s on {cards.names(model.gpus) or 'CPU'}, "
           f"{model.batch} pictures per call")
     return model
 
@@ -60,7 +64,7 @@ def run(args) -> int:
               file=sys.stderr)
         return 2
     print(f"taking jobs from {cfg.backend_url} as {cfg.name}")
-    link = Link(cfg, model.derender, device=", ".join(model.gpus) or "CPU")
+    link = Link(cfg, model.derender, device=cards.names(model.gpus) or "CPU")
     try:
         link.run_forever()
     except KeyRefused as exc:
@@ -99,6 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     except (config.ConfigError, weights.WeightsError) as exc:
         print(exc, file=sys.stderr)
         return 1
+    except cards.NoCards as exc:
+        print(exc, file=sys.stderr)
+        return 4
 
 
 if __name__ == "__main__":
