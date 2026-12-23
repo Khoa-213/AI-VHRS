@@ -301,6 +301,11 @@ void main() {
       expect(far['box_max_mm'], [150.0, 600.0, 135.0]);
       expect(far['box_min_mm'], [-134.19, 245.42, -7.0]);
 
+      // the start point is the box's edge: rounded outwards, it stays inside (2026-12-21: 379.863 was cut to 379.86)
+      final edge = motionForSheet(motion, corners, startPoint: [-27.4, 579.863, 130.16])!['workspace'] as Map;
+      expect((edge['box_max_mm'] as List)[1], 579.87);
+      expect((edge['box_max_mm'] as List)[1], greaterThanOrEqualTo(579.863));
+
       // nothing to build on: left as it is
       expect(motionForSheet(null, corners), isNull);
       expect(motionForSheet({'schema': 'vhrs-motion/1'}, corners), {'schema': 'vhrs-motion/1'});
@@ -654,6 +659,23 @@ void main() {
       expect(orientationDiffDeg([0.37, -2.108, -36.69], [0.37, -2.108, -36.69]), closeTo(0, 1e-6));
       expect(orientationDiffDeg([0.37, -2.108, -36.69], [0.37, -2.108, -26.69]), closeTo(10, 1e-6));
       expect(orientationDiffDeg([180, 0, 0], [-180, 0, 0]), closeTo(0, 1e-6));     // the same pose written two ways
+    });
+
+    test('the waiting point read from the robot is written with a backup, every other setting kept (2026-12-21)', () {
+      final d = dirWithRobot();
+      expect(readStartPoint(d.path), isNull);
+      expect(() => writeStartPoint(d.path, [1, 2]), throwsArgumentError);
+      expect(File('${d.path}/agent.json.bak').existsSync(), isFalse, reason: 'nothing written on a refusal');
+      writeStartPoint(d.path, [35.12345, -390.5, 130.16], now: DateTime.utc(2026, 12, 21, 10));
+      expect(readStartPoint(d.path), [35.123, -390.5, 130.16]);
+      final j = jsonDecode(File('${d.path}/agent.json').readAsStringSync()) as Map<String, dynamic>;
+      expect([j['robot_id'], j['agent_key']], [46, 'k']);
+      expect(j['fairino'], fairino());
+      expect(j['_start_point_setup']['set_at'], '2026-12-21T10:00:00.000Z');
+      expect(File('${d.path}/agent.json.bak').existsSync(), isTrue);
+      writeStartPoint(d.path, [0, 0, 100]);
+      expect((jsonDecode(File('${d.path}/agent.json').readAsStringSync()) as Map)['_start_point_setup']['previous'],
+          [35.123, -390.5, 130.16]);
     });
 
     test('saving keeps every other setting, leaves a backup and refuses a length the controller does not report', () {

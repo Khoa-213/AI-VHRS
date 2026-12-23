@@ -165,11 +165,12 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
         _msg = t('dk.real.ok', {'v': version.isEmpty ? '—' : version});
       });
     } on AgentApiError catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _msg = _error(t, e);
           _msgBad = true;
         });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -180,18 +181,20 @@ class _RealSwitchState extends ConsumerState<RealSwitch> {
     setState(() => _busy = true);
     try {
       await api.realDisable();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _set(null);
           _msg = t('dk.real.offDone');
           _msgBad = false;
         });
+      }
     } on AgentApiError catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _msg = _error(t, e);
           _msgBad = true;
         });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

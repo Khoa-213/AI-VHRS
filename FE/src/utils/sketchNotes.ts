@@ -1,9 +1,10 @@
 import type { TFn } from '../i18n'
 
 /** A note of the sketch engine as the screens show it, in the language in use. `AI_WORDS_MISSING` (2026-12-19): the AI's reading of the customer's photo has
- *  words the restoration lost. */
+ *  words the restoration lost. `TOO_MANY_STROKES` (2026-12-22): far more strokes than letters, the paper was traced too. */
 const WORDED: Record<string, string> = {
   AI_WORDS_MISSING: 'co.restore.aiMissing',
+  TOO_MANY_STROKES: 'co.restore.tooMany',
   PAPER_EDGE_UNSURE: 'co.restore.note.PAPER_EDGE_UNSURE',
   LOW_RESOLUTION: 'co.restore.note.LOW_RESOLUTION',
   CUSTOMER_REGION_EDITS_APPLIED: 'co.restore.note.CUSTOMER_REGION_EDITS_APPLIED',

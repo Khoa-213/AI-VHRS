@@ -1099,6 +1099,8 @@ Luồng (CUSTOMER, chủ đơn, đơn `DRAFT` hoặc `NEED_INFO`):
 
 `restored` (2026-12-20, chỉ đơn phục dựng từ ảnh; null với đơn khác và bản vẽ cũ): mỗi trang một phần tử `{by: SYSTEM | SYSTEM_AI, ai}`. `by = SYSTEM_AI` khi kết quả của AI đã được dùng cho trang đó. `ai` nói AI đã làm gì: `NONE` (khách không tích ô AI), `UNAVAILABLE` (AI chưa bật), `FAILED` / `ERROR` (AI không trả lời hoặc lỗi), `PICTURE_FAILED` / `PICTURE_UNFIT` (có bản vẽ nhưng không dùng được), `CHECKED` (AI chỉ kiểm tra ảnh), `READING` (dùng phần AI đọc chữ), `PICTURE` (đồ theo bản vẽ của AI). FE hiện nhãn "hệ thống" hoặc "hệ thống và AI", không hiện tên nhà cung cấp hay model. Từ 2026-12-21, khi chỉ khổ giấy của đơn OT-1 đổi (cùng ảnh, xoay, cắt), `POST /orders/{id}/sketch/generate` không phục hồi lại mà đặt chính bản phục hồi hiện có lên khổ mới (nhanh, cùng số nét, `restored` giữ nguyên); FE gọi như cũ.
 
+`warnings` của `POST /orders/{id}/sketch/generate` (OT-1) có thêm mã `TOO_MANY_STROKES` (2026-12-22): số nét quá nhiều so với số chữ AI đọc được trên ảnh, tức bản phục hồi đồ cả vân giấy hay nền. Chỉ cảnh báo, không chặn; FE hiện câu `co.restore.tooMany` (chụp lại hoặc cắt sát phần chữ). Không có mã này khi khách không tích ô AI.
+
 `document` (`vhrs-sketch/2`, toạ độ mm, gốc góc trên trái, y hướng xuống): `{format, engine, next_id, pages:[{no, paper_size, width_mm, height_mm, strokes:[{id: "s12", kind: base|mark|canvas, points:[[x,y],...], word: "w3"|null, provenance: ENGINE|RECOVERED|INFERRED|RESTORED|CANVAS|EDITED, edits?}], words:[{id, stroke_ids, bbox:[x0,y0,x1,y1], label?, confidence?, text?, region_no?}]}]}`. **Id ổn định**: sửa giữ id; tách nét cho id mới; sinh lại (đổi nội dung) cho bộ id mới. OT-1: mỗi từ là một vùng U4 (`label` ORIGINAL / RESTORED / INFERRED).
 
 `POST /orders/{id}/sketch/edit {base_revision_id, op, stroke_ids?, word_ids?, params?, note?}` (120 lần/phút). `base_revision_id` = bản khách đang nhìn; bản hiện tại đã khác (tab khác, sau này là trợ lý) → `409 STALE_REVISION` (`details.current_revision_id`), tải lại rồi sửa. Các nét chọn phải cùng một trang. Nét ngoài vùng chọn **không bao giờ đổi** (BE tự kiểm, `report.untouched_verified`). `report = {op, params, page, changed, added, removed, max_point_shift_mm, limits}`.
@@ -1362,7 +1364,7 @@ Khách (`CUSTOMER`), tiền tố `/api/v1/styles`:
 | `POST /styles/{id}/pages/{page_no}/confirm` `{upload_id, mime_type}` | Server đọc trang (1–2 giây), trả `{page_no, cells: [{cell, char, status}]}`. Tải lại cùng trang thì thay trang cũ |
 | `GET /styles`, `GET /styles/{id}` | `{id, name, status, coverage_pct, missing, issues, review_note, pages_total, pages: [{page_no, uploaded_at, cells: {OK, EMPTY, OVERFLOW, NOISY, MARKS_UNCLEAR}}], ...}` |
 | `GET /styles/{id}/cells` (2026-12-05) | Nét server đã đọc ở mọi ô của các trang đã làm (chụp hay vẽ đều có): `[{cell, page_no, char, status, strokes, rejected, like}]` (`like`: xem dòng "Ô viết nhầm chữ"). `strokes` theo đơn vị x-height tính từ vạch chân chữ (y hướng xuống), đổi ra mm của ô: `x * x_height_mm`, `y * x_height_mm + baseline_mm`. Trang chụp ảnh không có nét nào khác để FE vẽ, nên khách xem bộ chữ của mình (cả sau khi duyệt) bằng route này; `rejected` là mẫu Manager đã loại |
-| Ô viết nhầm chữ (2026-12-05) | `GET /styles/{id}` (và `GET /manager/styles/{id}`) thêm `suspects: [{cell, page_no, char, like, confirmed}]`; `/cells` và chi tiết Manager thêm `like` mỗi ô (null nếu không nghi). Ô `char` có nét giống chữ in **ngay trước/sau** nó trên phiếu (`like`) — người viết lỡ viết lệch một ô, ví dụ "A" ba lần nên cả hai ô "C" chứa "B" và đơn viết "C" thành "B". Chỉ là **cảnh báo**: ô vẫn `OK`, vẫn tính độ phủ, **không chặn** gửi duyệt. FE nên báo ngay sau khi chụp/vẽ trang ("Ô C có vẻ viết thành B — viết lại ô này?") để khách sửa trước khi gửi, Manager thấy cùng danh sách. Viết lại ô đúng chữ thì cảnh báo mất. So hình (không nhận dạng chữ): cặp chữ vốn giống nhau, hoặc chữ viết quá ẩu, có thể không được báo |
+| Ô viết nhầm chữ (2026-12-05) | `GET /styles/{id}` (và `GET /manager/styles/{id}`) thêm `suspects: [{cell, page_no, char, like, confirmed}]`; `/cells` và chi tiết Manager thêm `like` mỗi ô (null nếu không nghi). Ô `char` có nét giống chữ in **ngay trước/sau** nó trên phiếu (`like`) — người viết lỡ viết lệch một ô, ví dụ "A" ba lần nên cả hai ô "C" chứa "B" và đơn viết "C" thành "B". Chỉ là **cảnh báo**: ô vẫn `OK`, vẫn tính độ phủ, **không chặn** gửi duyệt. FE nên báo ngay sau khi chụp/vẽ trang ("Ô C có vẻ viết thành B — viết lại ô này?") để khách sửa trước khi gửi, Manager thấy cùng danh sách. Viết lại ô đúng chữ thì cảnh báo mất. So hình (không nhận dạng chữ): cặp chữ vốn giống nhau, hoặc chữ viết quá ẩu, có thể không được báo. **2026-12-07**: cảnh báo có từ khi một chữ đã viết đủ các ô của nó (trước đây cần 10 ô có ô cùng chữ, nên trước ô thứ 11 không báo gì); trên web ô lệch được báo ngay khi rời ô; viết lệch sang chữ **sau** được báo khi ô đầu của chữ đó được viết (cần một ô thật của người viết để so) |
 | `POST /styles/{id}/cells/{cell}/confirm` (2026-12-05) | Khách xác nhận một ô bị cảnh báo viết nhầm chữ là viết đúng (chủ dự án: web bắt viết lại, sau 2 lần viết lại vẫn bị báo thì cho xác nhận). Trả `StyleDetailOut`; ô vẫn nằm trong `suspects` với `confirmed: true`, chi tiết Manager có `writer_confirmed: true` trên ô đó để Manager xem. Gửi lại trang mà ô không đổi nét thì giữ xác nhận; viết lại ô thì mất. `422 CELL_NOT_FLAGGED` (ô không bị cảnh báo), `409 STYLE_NOT_DRAFT`. Server không chặn gửi duyệt khi còn ô bị cảnh báo; web chặn khi còn ô chưa xác nhận |
 | `POST /styles/{id}/preview` `{text?}` (2026-12-05) | Viết thử một câu (≤ 200 ký tự; bỏ trống = câu mẫu của server) bằng bộ nét như hiện có (các ô đã đọc, trừ mẫu bị loại), cùng bộ dựng chữ với đơn OT-2: `{text, missing, width_mm, height_mm, strokes: [[[x, y], ...], ...]}` (mm của khối chữ, góc trên trái 0,0). Ký tự chưa có mẫu bị bỏ khỏi câu và liệt kê ở `missing`. Chưa có trang nào → `422 STYLE_EMPTY` |
 | `POST /styles/{id}/revise` (2026-12-05) | Sửa lại bộ nét không phải làm lại: `REJECTED` → về `DRAFT` ngay bộ đó (giữ `review_note` và `rejected_samples` để khách biết ô nào cần viết lại); `APPROVED` → giữ nguyên bộ đã duyệt (đơn vẫn viết được) và tạo một `DRAFT` mới tên "… (bản sửa)" chép các trang (file chép riêng) và `rejected_samples`. Trả `201 StyleDetailOut` của bộ để viết tiếp. Trạng thái khác → `409 STYLE_NOT_REVISABLE`; đủ 5 bộ đang làm dở → `422 TOO_MANY_DRAFT_STYLES` |
@@ -2037,6 +2039,28 @@ Mọi chức năng gọi nhà cung cấp AI ngoài (trợ lý chat, đọc chữ
 - `totals`: cộng trong khoảng `from`–`to`. `budget`: cộng dồn từ `ai_budget_since`, **không** phụ thuộc khoảng xem; `budget_usd = 0` (không đặt) thì `remaining_usd`, `percent` là `null`; `daily_cap_usd` là `null` khi không đặt trần ngày.
 - **Mọi con số USD là ƯỚC TÍNH** (token nhà cung cấp báo nhân bảng giá; không tính giảm giá cache nên có thể cao hơn hoá đơn). FE hiện rõ chữ "ước tính" và dẫn Admin đối chiếu trang Billing của Google AI Studio. Số liệu của các lần gọi trước 2026-12-09 không có chi phí (mô hình cũ không có giá).
 
+### 7z-28. Thứ tự nét giống người viết (InkSight): tham số Admin (2026-12-23, migration 0047)
+
+Sau khi lưu phác thảo, một máy GPU riêng tìm thứ tự và chiều viết của các nét trong từng từ. Hình chữ không đổi. Kết quả được dùng khi Staff chốt. Việc cho FE, ví dụ JSON và bảng trạng thái: `FE/docs/INKSIGHT_FE_TASKS.md`.
+
+- `POST /workshop/orders/{id}/sketches/{v}/finalize` **có thể trả về phiên bản `v + 1` hoặc mới hơn**: cùng hình, khác thứ tự nét, và đó là bản đã chốt. `409 STROKE_ORDER_PENDING` (`details.retry_after_seconds`, `details.seconds_left`, header `Retry-After`): máy đang xếp. `?skip_stroke_order=true`: chốt ngay với thứ tự hiện có. Máy GPU tắt, quá thời gian chờ hoặc lỗi thì chốt như trước nay.
+- `GET /workshop/orders/{id}/sketches/{v}/stroke-order` (Staff, Manager): trạng thái.
+- `POST /workshop/orders/{id}/sketches/{v}/stroke-order/retry` (Staff): xếp lại, trước khi chốt.
+- `POST /workshop/orders/{id}/sketches/{v}/stroke-order/adopt` (Staff): dùng bản do InkSight vẽ, lưu thành phiên bản mới chưa chốt. Chỉ đơn OT-1 chế độ `ASSISTED`; trường `ink` của route trạng thái cho biết có bản này không, ảnh xem trước và số từ. Vùng được vẽ lại: `label = "RESTORED"`, `source = "AI"`.
+- `GET .../sketches/compare`: nét chỉ đổi chiều viết không còn bị tính là xoá rồi thêm.
+
+`GET /admin/settings` có thêm 3 tham số, sửa bằng `PUT /admin/settings/{key}` như các tham số khác:
+
+| `key` | Kiểu | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `stroke_order_engine` | `choice`: `inksight`, `shadow`, `off` | `inksight` | `inksight`: dùng; `shadow`: chỉ chạy thử và ghi lại; `off`: tắt |
+| `stroke_order_types` | `order_types` | `["OT1_COPY_RESTORE"]` | Loại đơn được xếp lại thứ tự nét |
+| `stroke_order_wait_seconds` | `int`, 0 đến 600 | `60` | Chờ máy GPU tối đa khi chốt, tính từ lúc tạo việc |
+
+Việc cho FE: thêm nhãn `st.<key>` và `st.help.<key>` (en, ja, vi) và xếp 3 tham số vào một nhóm trong trang Cài đặt.
+
+Các route `/stroke-worker/*` dành cho máy GPU, có khoá riêng; FE không gọi.
+
 ## 8. Mã lỗi hay gặp và cách xử lý trên UI
 
 | `code` | HTTP | Ý nghĩa | UI nên |
@@ -2052,6 +2076,11 @@ Mọi chức năng gọi nhà cung cấp AI ngoài (trợ lý chat, đọc chữ
 | `SKETCH_VERSION_STALE` | 409 | Phác thảo đã đổi trong lúc khách xem (U2) | tải lại báo giá, cho khách xem ảnh mới rồi duyệt |
 | `PHOTO_UNUSABLE` | 422 | Ảnh gốc OT-1 không dùng được để phục dựng (7z-18); cũng là `details[].code` của `ORDER_INCOMPLETE` | chỉ ra ảnh `photo` và `reasons`, mời khách xoá ảnh đó và tải ảnh khác |
 | `INFERRED_NOT_ALLOWED` | 409 | Đơn OT-1 chế độ trung thành không được có vùng suy đoán (U4) | Staff vẽ lại theo ảnh (RESTORED) hoặc hỏi khách đổi sang ASSISTED |
+| `STROKE_ORDER_PENDING` | 409 | Máy đang xếp thứ tự nét, còn trong thời gian chờ (7z-28) | tự chốt lại sau `details.retry_after_seconds` giây, hoặc cho Staff chốt ngay với `skip_stroke_order=true` |
+| `STROKE_ORDER_NOT_APPLICABLE` | 409 | Phiên bản này không dùng bước xếp thứ tự nét (7z-28) | ẩn nút thử lại |
+| `INKSIGHT_NOT_ALLOWED` | 409 | Đơn không phải OT-1 chế độ hỗ trợ (7z-28) | ẩn phần bản InkSight |
+| `INKSIGHT_NOT_AVAILABLE` | 409 | Phiên bản chưa có bản InkSight dùng được (7z-28) | tải lại trạng thái |
+| `SKETCH_ALREADY_FINAL` | 409 | Phác thảo đã chốt nên không xếp lại thứ tự nét (7z-28) | tải lại danh sách phiên bản |
 | `SKETCH_VERSION_CONFLICT` | 409 | Phác thảo đã có phiên bản mới hơn (U4) | mở phiên bản `details.latest_version` rồi sửa |
 | `WATERMARK_MANDATORY_OT1` | 422 | Khách tắt dòng xác thực của đơn OT-1 (U8) | ẩn / khoá công tắc với OT-1 |
 | `WATERMARK_NO_SPACE` | 409 | Nội dung chiếm cả lề trên và lề dưới, không còn chỗ viết dòng xác thực (U8) | Staff tăng lề, thu nhỏ nội dung hoặc đổi khổ giấy |

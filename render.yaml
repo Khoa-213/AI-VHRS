@@ -7,11 +7,11 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     region: singapore          # same region as the Supabase database (Singapore, ap-southeast-1, since 2026-11-19)
-    plan: starter              # free plan sleeps and has no pre-deploy command: do not use for webhooks
+    plan: starter              # free plan sleeps: do not use for webhooks
     branch: main                 # change to main once the backend is merged
     autoDeploy: true
     healthCheckPath: /api/v1/health
-    preDeployCommand: alembic upgrade head   # runs migrations before each new version goes live
+    # migrations: the container runs them itself before the server starts (BE/Dockerfile CMD, app/db/migrate.py)
     envVars:
       - key: DATABASE_URL      # Supabase *session pooler* string (port 5432). Set in the dashboard.
         sync: false
@@ -43,6 +43,8 @@ services:
       - key: MOTION_VALIDATION_REQUIRED  # true where a real robot is driven: a simulation result counts only after the
         sync: false                      # server has re-validated it. Code default: false (the client's "passed" is trusted)
       - key: PRODUCTION_SIGNING_KEY    # Ed25519 private key (scripts/production_key.py new). Without it nothing can be scheduled
+        sync: false
+      - key: STROKE_WORKER_KEY         # GPU machine that finds the stroke order (stroke_worker/); empty = off
         sync: false
       - key: SENTRY_DSN                # error reports to Sentry (BE/app/core/monitoring.py); empty = off
         sync: false

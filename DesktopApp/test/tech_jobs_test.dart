@@ -8,7 +8,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:ai_vhrs_mobile/core/constants/app_colors.dart';
 import 'package:ai_vhrs_mobile/core/network/network_exceptions.dart';
+import 'package:ai_vhrs_mobile/core/theme/app_theme.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/prefs.dart';
 import 'package:ai_vhrs_mobile/features/tech/data/providers.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/activity.dart';
@@ -23,7 +25,9 @@ import 'package:ai_vhrs_mobile/features/tech/presentation/screens/job_detail_scr
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/jobs_screen.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/tech_dashboard_screen.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_setup.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_workspace.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_widgets.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/my_robots.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_shell.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_ui.dart';
 
@@ -60,12 +64,12 @@ final _jobs = [
   _job(282, JobStatus.scheduled, robot: null),
 ];
 
-TechJobDetail _detail(int id, {Calibration? calibration, SavedPosition? saved}) => TechJobDetail(
+TechJobDetail _detail(int id, {Calibration? calibration, SavedPosition? saved, JobStatus? status}) => TechJobDetail(
       calibration: calibration,
       paperTypeId: 3,
       paperSize: 'A5',
       savedPosition: saved,
-      job: _jobs.firstWhere((j) => j.id == id),
+      job: status == null ? _jobs.firstWhere((j) => j.id == id) : _job(id, status),
       orderType: 'OT3_TEMPLATE',
       quantity: 2,
       canStart: false,
@@ -131,12 +135,27 @@ class _Api implements TechApi {
 
   final savedCalibrations = <(int, Map<String, bool>, double?)>[];
   @override
-  Future<void> calibrateSaved(int id, {required Map<String, bool> checklist, double? forceZeroOffset}) async =>
-      savedCalibrations.add((id, checklist, forceZeroOffset));
+  Future<void> calibrateSaved(int id, {required Map<String, bool> checklist, double? forceZeroOffset}) async {
+    if (refuse != null) throw refuse!;
+    savedCalibrations.add((id, checklist, forceZeroOffset));
+  }
+
+  /// What the backend answers a saved calibration with, instead of taking it.
+  NetworkException? refuse;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// How far the page is scrolled (the page is the outermost vertical scroll view of [TechPage]).
+double _scrolled(WidgetTester tester) => tester
+    .state<ScrollableState>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first)
+    .position
+    .pixels;
+
+/// The step of the journey that is open.
+Finder _open(String step) => find.byWidgetPredicate(
+    (w) => w is JobJourney && w.steps[w.selected].key == step, description: 'the journey open on $step');
 
 Future<GoRouter> _pump(
   WidgetTester tester,
@@ -150,6 +169,8 @@ Future<GoRouter> _pump(
   TechApi? api,
   JobReference? reference,
   CustomerOriginal original = const CustomerOriginal(),
+  List<Map<String, dynamic>> runs = const [],
+  LiveView? live,
 }) async {
   final my = mine ?? status;
   tester.view.physicalSize = size;
@@ -200,11 +221,12 @@ Future<GoRouter> _pump(
             active: my.where((r) => r.active).length,
             robots: my,
           ))),
+      robotGlanceProvider.overrideWith((ref, id) => live == null ? const Stream<LiveView>.empty() : Stream.value(live)),
       jobCommandsProvider.overrideWith((ref, id) async => const []),
       if (api != null) techApiProvider.overrideWithValue(api),
       techJobProvider.overrideWith((ref, id) => detail?.call(id) ?? Stream.value(_detail(id))),
       jobEventsProvider.overrideWith((ref, id) async => const []),
-      jobWritingTimeProvider.overrideWith((ref, id) => Stream.value(WritingTime.fromJson(const {'runs': [], 'total': {}}))),
+      jobWritingTimeProvider.overrideWith((ref, id) => Stream.value(WritingTime.fromJson({'runs': runs, 'total': const <String, dynamic>{}}))),
       // An older server has no /reference: the column falls back to the names of the job detail.
       jobReferenceProvider.overrideWith(
           (ref, id) => reference == null ? Stream<JobReference>.error(const NotFoundException('x', 'NOT_FOUND')) : Stream.value(reference)),
@@ -330,6 +352,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(router.routerDelegate.currentConfiguration.uri.toString(), '/tech/jobs/279?filter=history');
         expect(find.text('Job for VHRS-279'), findsOneWidget);
+        expect(find.text('Job event history'), findsNothing, reason: 'removed by the owner 2026-12-22');
         expect(find.text('Final sketch'), findsOneWidget, reason: 'the reference column stays beside the steps');
         expect(find.text('Find a job'), findsNothing);
         expect(tester.takeException(), isNull);
@@ -373,13 +396,14 @@ void main() {
       await _pump(tester, const Size(1440, 2000), '/tech/jobs/276');
       expect(control().onPressed, isNull);
       expect(find.byTooltip(t('dk.ctl.locked')), findsOneWidget);
-      // Calibrated: the job is on LOAD, robot control opens; the step has its own button there too.
+      // Calibrated: the job is on Start writing, robot control opens; the step has its own button there too.
       await tester.pumpWidget(const SizedBox());
       await _pump(tester, const Size(1440, 2000), '/tech/jobs/276',
           detail: (id) => Stream.value(_detail(id, calibration: Calibration(id: 9, isValid: true, createdAt: DateTime.utc(2026)))));
-      expect(find.text('Step 3 of 8'), findsOneWidget);
+      expect(_open('write'), findsOneWidget);
       expect(control().onPressed, isNotNull);
-      expect(find.text(t('dk.ctl.here')), findsOneWidget);
+      // the write step is its two buttons; "Writing done" waits for the writing
+      expect(tester.widget<TechButton>(find.widgetWithText(TechButton, t('td.flow.finish'))).onPressed, isNull);
       final open = tester.widget<TechButton>(find.widgetWithText(TechButton, t('dk.ws.openControl')));
       expect(open.onPressed, isNotNull);
       // A job without a robot shows the button too, locked.
@@ -391,7 +415,7 @@ void main() {
 
     testWidgets('the current step opens and its materials light up; nothing is taken from stock here', (tester) async {
       await _pump(tester, const Size(1440, 2000), '/tech/jobs/276', reference: ref);
-      expect(find.text('Step 2 of 8'), findsOneWidget, reason: 'a preparing job without calibration is on Calibrate');
+      expect(_open('calibrate'), findsOneWidget, reason: 'a preparing job without calibration is on Calibrate');
       expect(find.text('Final sketch'), findsOneWidget);
       expect(find.text('Approved · v3'), findsOneWidget);
       expect(find.text('2 page(s) per copy'), findsOneWidget);
@@ -399,17 +423,19 @@ void main() {
       expect(find.text('Paper · Used in this step'), findsOneWidget);
       expect(find.text('Pen · Used in this step'), findsOneWidget);
       expect(find.text('Ink'), findsWidgets);
-      expect(find.text('Write the signature lower right.'), findsOneWidget);
+      // owner 2026-12-22: no instructions card and no writing progress on this page
+      expect(find.text('Write the signature lower right.'), findsNothing);
+      expect(find.text(const T(Lang.en)('dk.wt.title')), findsNothing);
       expect(find.text('Paper taken'), findsNothing, reason: 'materials are managed by people (owner 2026-12-21)');
 
       await tester.tap(find.text('Choose the robot').first);
       await tester.pumpAndSettle();
-      expect(find.text('Step 1 of 8'), findsOneWidget);
+      expect(_open('robot'), findsOneWidget);
       expect(find.text('This step is done.'), findsOneWidget);
       expect(find.text('Paper · Used in this step'), findsNothing);
-      await tester.tap(find.byTooltip('Next step'));
+      await tester.tap(find.byKey(const ValueKey('step-calibrate')));
       await tester.pumpAndSettle();
-      expect(find.text('Step 2 of 8'), findsOneWidget);
+      expect(_open('calibrate'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -450,9 +476,9 @@ void main() {
       expect(find.text('Take materials from stock'), findsNothing);
       await tester.tap(find.text('Choose the robot').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Next step'));
+      await tester.tap(find.byKey(const ValueKey('step-calibrate')));
       await tester.pumpAndSettle();
-      expect(find.text('Step 2 of 8'), findsOneWidget);
+      expect(_open('calibrate'), findsOneWidget);
       // the package is not verified on this screen yet: the job cannot move on, and says how it will
       expect(find.text(const T(Lang.en)('dk.ws.downloadFirst')), findsOneWidget);
       expect(tester.widget<TechButton>(find.widgetWithText(TechButton, 'Go to calibration')).onPressed, isNull);
@@ -469,6 +495,79 @@ void main() {
     }
   });
 
+  group('the job a robot is writing', () {
+    RobotStatus robot({OpenRun? run, List<RobotAlert> alerts = const []}) => RobotStatus(
+          robotId: 46, robotCode: 'ROB-01', station: 'Desk 1', state: RobotHealth.pausedSafe, headline: 'Đã dừng an toàn: kiểm tra rồi mới tiếp tục',
+          level: 3, connection: 'ONLINE', active: true, enabledModes: const ['MOCK', 'SIM', 'REAL'], jobId: 276, jobStatus: 'WRITING', openRun: run, alerts: alerts);
+    final jobs = [_job(275, JobStatus.scheduled), _job(276, JobStatus.writing), _job(277, JobStatus.scheduled)];
+    final alert = RobotAlert(id: 1, robotId: 46, code: 'X', level: 3, title: 'Lực quá lớn', action: '', estopAdvised: false, occurrences: 1, raisedAt: DateTime.utc(2026, 12, 22));
+    final runs = [
+      {'run_id': 'a', 'mode': 'REAL', 'counts': true, 'result': 'UNKNOWN', 'started_at': '2026-12-22T07:00:00Z', 'completed_strokes': 59, 'total_strokes': 601},
+    ];
+    LiveView live({int job = 276, String state = 'WRITING'}) {
+      final f = LiveFrame.fromJson({'seq': 1, 'state': state, 'job_id': job, 'stroke': 301, 'total_strokes': 601});
+      return LiveView(Live(robotId: 46, robotCode: 'ROB-01', online: true, status: const AgentStatus(), lastSeq: 1, frames: [f]), f);
+    }
+
+    const open = OpenRun(runId: 'b', mode: 'REAL', dryRun: false, completedStrokes: 0, totalStrokes: 601);
+
+    testWidgets('stopped: the card shows the order, where it stopped, the alerts and the way to Robot control', (tester) async {
+      final router = await _pump(tester, const Size(1440, 1400), '/tech', jobs: Stream.value(jobs), status: [robot(alerts: [alert])], runs: runs);
+      Finder on(String s) => find.descendant(of: find.byType(RobotCard), matching: find.text(s));
+      expect(on('VHRS-276'), findsOneWidget);
+      expect(on('Stopped at stroke 59 / 601'), findsOneWidget);
+      expect(on('9%'), findsOneWidget);
+      expect(find.textContaining('Đã dừng an toàn'), findsNothing);
+      expect(find.text('Mock'), findsNothing);
+      await tester.tap(on('1 alerts, level 3'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lực quá lớn'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.tap(on('VHRS-276'));
+      await tester.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/tech/jobs/276');
+    });
+
+    testWidgets('writing: the strokes are the live ones, and only of this job', (tester) async {
+      await _pump(tester, const Size(1440, 1400), '/tech', jobs: Stream.value(jobs), status: [robot(run: open)], runs: runs, live: live());
+      expect(find.text('Stroke 301 / 601'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, const Size(1440, 1400), '/tech', jobs: Stream.value(jobs), status: [robot(run: open)], runs: runs, live: live(job: 1));
+      expect(find.textContaining('/ 601'), findsNothing);
+    });
+
+    testWidgets('the job list has the writing job on ink, the others not', (tester) async {
+      await _pump(tester, const Size(390, 1000), '/tech/jobs', jobs: Stream.value(jobs));
+      Color? fill(String code) => (tester
+              .widget<Container>(find.descendant(of: find.widgetWithText(JobRow, code), matching: find.byType(Container)).first)
+              .decoration as BoxDecoration?)
+          ?.color;
+      expect(fill('VHRS-276'), AppColors.ink);
+      expect(tester.widget<Text>(find.text('VHRS-276')).style!.color, AppColors.onInk);
+      expect(fill('VHRS-275'), AppColors.background);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('a chosen filter chip can be read: its text is light on ink', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: Scaffold(
+        body: Row(children: [
+          ChoiceChip(label: const Text('chosen'), selected: true, onSelected: (_) {}),
+          FilterChip(label: const Text('filter'), selected: true, onSelected: (_) {}),
+          ChoiceChip(label: const Text('other'), selected: false, onSelected: (_) {}),
+        ]),
+      ),
+    ));
+    Color? ink(String s) => tester.widget<RichText>(find.descendant(of: find.text(s), matching: find.byType(RichText))).text.style!.color;
+    expect(ink('chosen'), AppColors.onInk);
+    expect(ink('filter'), AppColors.onInk);
+    expect(ink('other'), AppColors.textPrimary);
+  });
+
   group('my robots and the robot choice (migration 0032)', () {
     testWidgets('the dashboard lists the robots given to me with the connected and working counts', (tester) async {
       final router = await _pump(tester, const Size(1440, 1400), '/tech', mine: const [_danger, _writer, _broken]);
@@ -477,9 +576,8 @@ void main() {
       expect(find.text('Connected'), findsOneWidget);
       expect(find.text('Disconnected'), findsOneWidget);
       expect(find.text('Never connected'), findsOneWidget);
-      expect(find.text('Working'), findsOneWidget);
       expect(find.text('Under maintenance'), findsOneWidget);
-      expect(find.text('Real robot'), findsOneWidget);
+      expect(find.text('Real robot'), findsNothing, reason: 'no agent modes on the card (owner 2026-12-22)');
 
       await tester.tap(find.text('FR3-01'));
       await tester.pumpAndSettle();
@@ -587,6 +685,77 @@ void main() {
       expect(api.calibrations, isEmpty);
     });
 
+    // Owner 2026-12-22: an accepted calibration opens the next step at the top of the page.
+    Future<_Api> sendSaved(WidgetTester tester, {JobStatus? status, NetworkException? refuse, bool passes = true}) async {
+      final api = _Api()..refuse = refuse;
+      final saved = SavedPosition(id: 11, probes: 4, hasMotion: true, measuredAt: DateTime.utc(2026, 11, 29, 2));
+      await _pump(tester, const Size(1440, 700), '/tech/jobs/276', api: api,
+          detail: (id) => Stream.value(_detail(id, saved: saved, status: status,
+              calibration: api.savedCalibrations.isEmpty ? null : Calibration(id: 9, isValid: passes, createdAt: DateTime.utc(2026)))));
+      if (status == JobStatus.paused) {
+        await tester.tap(find.byKey(const ValueKey('step-calibrate')));
+        await tester.pumpAndSettle();
+      }
+      final tick = find.text('Frame mounted, paper clamped, force zeroed');
+      await tester.ensureVisible(tick);
+      await tester.pumpAndSettle();
+      await tester.tap(tick);
+      await tester.pumpAndSettle();
+      final use = find.widgetWithText(TechButton, 'Use the saved position');
+      await tester.ensureVisible(use);
+      await tester.pumpAndSettle();
+      expect(_scrolled(tester), greaterThan(0));
+      await tester.tap(use);
+      await tester.pumpAndSettle();
+      return api;
+    }
+
+    testWidgets('an accepted calibration opens the next step at the top of the page', (tester) async {
+      final api = await sendSaved(tester);
+      expect(api.savedCalibrations, hasLength(1));
+      expect(_open('write'), findsOneWidget);
+      expect(_scrolled(tester), 0);
+      expect(find.textContaining('Job data has been refreshed'), findsNothing);
+    });
+
+    testWidgets('a PAUSED job calibrated again goes on to Start writing', (tester) async {
+      await sendSaved(tester, status: JobStatus.paused);
+      expect(_open('write'), findsOneWidget);
+      expect(_scrolled(tester), 0);
+    });
+
+    testWidgets('a refused calibration stays on the step, with the reason beside the button', (tester) async {
+      await sendSaved(tester, refuse: const NotFoundException('x', 'NOT_FOUND'));
+      expect(_open('calibrate'), findsOneWidget);
+      expect(_scrolled(tester), greaterThan(0));
+      final error = find.descendant(of: find.byType(CalibrationCard),
+          matching: find.text(techErrorText(const T(Lang.en), const NotFoundException('x', 'NOT_FOUND'))));
+      expect(error, findsOneWidget);
+    });
+
+    testWidgets('a calibration that did not pass stays on the step', (tester) async {
+      await sendSaved(tester, passes: false);
+      expect(_open('calibrate'), findsOneWidget);
+      expect(_scrolled(tester), greaterThan(0));
+    });
+
+    testWidgets('four steps, and the QC one leads to the QC tab once written (owner 2026-12-22)', (tester) async {
+      const t = T(Lang.en);
+      TechButton qc() => tester.widget<TechButton>(find.widgetWithText(TechButton, t('dk.ws.openPhotos')));
+      await _pump(tester, const Size(1440, 2000), '/tech/jobs/276');
+      expect([for (final s in tester.widget<JobJourney>(find.byType(JobJourney)).steps) s.key], ['robot', 'calibrate', 'write', 'photos']);
+      await tester.tap(find.byKey(const ValueKey('step-photos')));
+      await tester.pumpAndSettle();
+      expect(qc().onPressed, isNull);
+      await tester.pumpWidget(const SizedBox());
+      final router = await _pump(tester, const Size(1440, 2000), '/tech/jobs/276',
+          detail: (id) => Stream.value(_detail(id, status: JobStatus.written)));
+      expect(_open('photos'), findsOneWidget);
+      qc().onPressed!();
+      await tester.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/tech/qc/276');
+    });
+
     testWidgets('no saved position: measuring the 4 corners is the default, and the saved tab leads to the Robot page', (tester) async {
       final router = await _pump(tester, const Size(1440, 3000), '/tech/jobs/276');
       // 0041: the corners of the order's real sheet are measured in the job and saved for the robot (save_position)
@@ -641,23 +810,59 @@ void main() {
 
   test('the step list ticks what is done and says why the next steps wait', () {
     final cal = Calibration(id: 1, isValid: true, createdAt: DateTime.utc(2026, 11, 26, 1));
-    RobotCommand cmd(CommandKind k, DateTime at) =>
-        RobotCommand(id: '$k', robotId: 46, jobId: 276, kind: k, params: const {}, status: CommandStatus.done, createdAt: at, expiresAt: at);
     final none = jobSteps(_detail(282), verified: false);
-    expect(none.map((s) => s.key), ['robot', 'calibrate', 'load', 'real', 'dryRun', 'write', 'finish', 'photos']);
+    expect(none.map((s) => s.key), ['robot', 'calibrate', 'write', 'photos']);
     expect(none.firstWhere((s) => s.key == 'robot').done, isFalse);
     expect(none.firstWhere((s) => s.key == 'calibrate').why, 'tw.why.download');
 
-    final preparing = jobSteps(_detail(276, calibration: cal), verified: true, commands: [
-      cmd(CommandKind.load, DateTime.utc(2026, 11, 26, 0)), // before the calibration: asked again
-      cmd(CommandKind.preflight, DateTime.utc(2026, 11, 26, 2)),
-    ]);
-    bool done(String k) => preparing.firstWhere((s) => s.key == k).done;
-    expect([done('robot'), done('calibrate'), done('load')], [true, true, false], reason: 'LOAD before the calibration is asked again');
-    expect(preparing.firstWhere((s) => s.key == 'real').manual, isTrue);
-    expect(preparing.firstWhere((s) => s.key == 'dryRun').why, 'tw.why.load');
-    expect(preparing.firstWhere((s) => s.key == 'finish').why, 'tw.why.finish');
+    final preparing = jobSteps(_detail(276), verified: true);
+    expect(preparing.firstWhere((s) => s.key == 'write').why, 'tw.why.calibrate');
+    final calibrated = jobSteps(_detail(276, calibration: cal), verified: true);
+    expect([for (final s in calibrated) s.done], [true, true, false, false]);
+    expect([for (final s in calibrated) s.why], [null, null, null, 'tw.why.photos']);
     expect(realEnableCommand(276), 'real-enable --config agent.json --job 276 --minutes 120');
+  });
+
+  // Owner 2026-12-22: "Start and write" was ticked at stroke 0, as soon as the start was recorded.
+  Map<String, dynamic> run(String result, {bool counts = true, bool backfilled = false}) => {
+        'run_id': result, 'mode': 'REAL', 'counts': counts, 'result': result, 'started_at': '2026-12-22T07:03:47Z', 'backfilled': backfilled,
+      };
+
+  test('a job is written once every copy has its finished run and none is open, as the backend counts', () {
+    bool wrote(List<Map<String, dynamic>> runs) => WritingTime.fromJson({'runs': runs}).wrote(2);
+    final done = run('DONE');
+    expect(wrote([]), isFalse);
+    expect(wrote([done]), isFalse, reason: 'one of two copies');
+    expect(wrote([done, run('STOPPED')]), isFalse);
+    expect(wrote([done, run('DONE', counts: false)]), isFalse, reason: 'a simulated run writes nothing');
+    expect(wrote([done, run('DONE', backfilled: true)]), isFalse);
+    expect(wrote([done, run('STOPPED'), done]), isTrue);
+    expect(wrote([done, done, run('OPEN')]), isFalse, reason: 'written again: the arm is moving');
+  });
+
+  test('the write step is ticked by Writing done, not by the recorded start', () {
+    JobStep step(JobStatus s, String k) => jobSteps(_detail(276, status: s), verified: true).firstWhere((x) => x.key == k);
+    for (final s in [JobStatus.writing, JobStatus.paused]) {
+      expect((step(s, 'write').done, step(s, 'write').why), (false, null));
+      expect(step(s, 'photos').why, 'tw.why.photos');
+    }
+    expect((step(JobStatus.written, 'write').done, step(JobStatus.written, 'photos').why), (true, null));
+    expect(step(JobStatus.photoUploaded, 'photos').done, isTrue);
+  });
+
+  testWidgets('while the robot writes the job stays on Start writing; Writing done works after the last copy', (tester) async {
+    const t = T(Lang.en);
+    TechButton button(String key) => tester.widget<TechButton>(find.widgetWithText(TechButton, t(key)));
+    Stream<TechJobDetail> writing(int id) => Stream.value(_detail(id, status: JobStatus.writing));
+    await _pump(tester, const Size(1440, 2000), '/tech/jobs/276', detail: writing, runs: [run('DONE'), run('OPEN')]);
+    expect(_open('write'), findsOneWidget);
+    expect(find.byTooltip(t('dk.ws.why.finish')), findsOneWidget);
+    expect((button('td.flow.finish').onPressed, button('dk.ws.openControl').onPressed == null), (null, false));
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, const Size(1440, 2000), '/tech/jobs/276', detail: writing, runs: [run('DONE'), run('DONE')]);
+    expect(_open('write'), findsOneWidget);
+    expect(button('td.flow.finish').onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
   });
 
   test('calibration.json is read like robot_console.py: notes dropped, unmeasured values refused with their paths', () {

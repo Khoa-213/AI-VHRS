@@ -45,7 +45,9 @@ def _load(store: ObjectStorage, row: Sketch, regions: list[SketchRegion]) -> _Si
 
 
 def _key(s: tj.Stroke) -> tuple:
-    return tuple(s.points)
+    """The same line on the paper whichever end it is written from (2026-12-23: the stroke order step turns strokes round)."""
+    points = tuple(s.points)
+    return min(points, points[::-1])
 
 
 def _page_diff(a: tj.Page | None, b: tj.Page | None) -> tuple[list[tj.Stroke], list[tj.Stroke], list[tj.Stroke]]:

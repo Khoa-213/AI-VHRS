@@ -1,0 +1,102 @@
+"""python -m vhrs_strokes download | check | offline | run"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+
+from vhrs_strokes import config, weights
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _model(folder: Path | None):
+    from vhrs_strokes.model import InkSight
+    began = time.perf_counter()
+    model = InkSight(folder)
+    model.warm_up()
+    print(f"InkSight {weights.REVISION[:12]} ready in {time.perf_counter() - began:.0f} s on {', '.join(model.gpus) or 'CPU'}")
+    return model
+
+
+def offline(args) -> int:
+    import cv2
+
+    from vhrs_strokes import numbered, redraw
+    from vhrs_strokes.sketch import apply_order, order_sketch
+    document = json.loads(args.document.read_text("utf-8"))
+    trajectory = json.loads(args.trajectory.read_text("utf-8")) if args.trajectory else None
+    model = _model(args.model_dir)
+    ink: dict[tuple[int, str], list] = {}
+    result = order_sketch(document, model.derender, trajectory,
+                          seen=lambda page, word, strokes: ink.__setitem__((page, word), strokes))
+    result["model"], result["model_revision"] = weights.MODEL, weights.REVISION
+    after = apply_order(document, result)
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "ink.json").write_text(json.dumps(redraw.of_sketch(document, ink)), "utf-8")
+    (args.out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), "utf-8")
+    for n, (old, new) in enumerate(zip(document["pages"], after["pages"]), start=1):
+        no = old.get("no", n)
+        guide = {"strokes": [{"word": w, "points": [list(p) for p in s]} for (page, w), strokes in ink.items() if page == no
+                             for s in strokes]}
+        for name, page in (("before", old), ("after", new), ("inksight", guide)):
+            cv2.imwrite(str(args.out / f"page{no}_{name}.png"), numbered.draw(page))
+    print(json.dumps(result["stats"], ensure_ascii=False))
+    print(f"written to {args.out}")
+    return 0
+
+
+def run(args) -> int:
+    from vhrs_strokes.link import KeyRefused, Link
+    cfg = config.load(args.config)                    # before the model: a missing setting shows at once
+    model = _model(args.model_dir)
+    if not model.gpus and not args.allow_cpu:
+        print("No GPU found, so this computer does not take jobs. Use `offline` here, or --allow-cpu if this is meant.",
+              file=sys.stderr)
+        return 2
+    print(f"taking jobs from {cfg.backend_url} as {cfg.name}")
+    link = Link(cfg, model.derender, device=", ".join(model.gpus) or "CPU")
+    try:
+        link.run_forever()
+    except KeyRefused as exc:
+        print(f"{exc}: check {config.KEY_VARIABLE} on both sides.", file=sys.stderr)
+        return 3
+    except KeyboardInterrupt:
+        print("stopped")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    top = argparse.ArgumentParser(prog="vhrs_strokes")
+    top.add_argument("--model-dir", type=Path, default=None, help="default: ~/.cache/vhrs-stroke-worker/<revision>")
+    sub = top.add_subparsers(dest="command", required=True)
+    sub.add_parser("download", help="fetch the pinned InkSight files")
+    sub.add_parser("check", help="load the model and try the sample picture")
+    o = sub.add_parser("offline", help="one sketch from files; talks to no server")
+    o.add_argument("--document", type=Path, required=True, help="document.json (vhrs-sketch/2)")
+    o.add_argument("--trajectory", type=Path, help="trajectory.json of the same version")
+    o.add_argument("--out", type=Path, required=True)
+    r = sub.add_parser("run", help="take jobs from the backend (the GPU machine only)")
+    r.add_argument("--config", type=Path, default=ROOT / "worker.json")
+    r.add_argument("--allow-cpu", action="store_true")
+    args = top.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    try:
+        if args.command == "download":
+            print(weights.download(args.model_dir or weights.default_dir()))
+            return 0
+        if args.command == "check":
+            _model(args.model_dir)
+            return 0
+        return offline(args) if args.command == "offline" else run(args)
+    except (config.ConfigError, weights.WeightsError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

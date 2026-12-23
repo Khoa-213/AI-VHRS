@@ -103,6 +103,34 @@ class SketchOut(_ORM):
     watermark: dict[str, Any] | None = None   # U8: {code, text, method, pages: [{page_no, placement, cap_mm, strokes}]}
 
 
+class InkVersionOut(BaseModel):
+    """Level 2: the version drawn with InkSight's own strokes, which the Staff may choose (services/ink_version.py)."""
+    allowed: bool = Field(description="false: đơn không phải OT-1 chế độ hỗ trợ (ASSISTED), không bao giờ có bản này")
+    available: bool = Field(description="true: gọi được `POST .../stroke-order/adopt`")
+    words: int | None
+    words_used: int | None = Field(description="Số từ dùng nét InkSight; các từ còn lại giữ nét của phác thảo")
+    kept_reasons: dict[str, int]
+    preview_urls: list[str] = Field(default_factory=list, description="Ảnh xem trước từng trang, liên kết 10 phút")
+    adopted_version: int | None = Field(description="Phiên bản đã tạo khi Staff chọn bản này")
+
+
+class StrokeOrderOut(BaseModel):
+    """The step that puts the strokes in the order a person writes them (services/writing_order.py), for one version."""
+    state: Literal["OFF", "NOT_APPLICABLE", "PENDING", "RUNNING", "READY", "FAILED"]
+    mode: Literal["inksight", "shadow", "off"]
+    reason: str | None = Field(description="Vì sao không dùng được: ORDER_TYPE, ALREADY_ORDERED, NO_JOB, NEWER_VERSION, SKIPPED, "
+                                           "NO_WORKER, WAIT_EXCEEDED, TURNED_OFF, NOT_NEEDED, REJECTED, WORKER, WORKER_LOST...")
+    worker_alive: bool
+    seconds_left: int | None = Field(description="PENDING / RUNNING: còn chờ tối đa bao lâu khi chốt")
+    words: int | None
+    words_applied: int | None
+    words_changed: int | None = Field(description="Số từ có thứ tự hoặc chiều nét khác bản hiện tại")
+    words_kept: int | None
+    kept_reasons: dict[str, int]
+    applied_version: int | None = Field(description="Phiên bản đã tạo từ kết quả này")
+    ink: InkVersionOut
+
+
 class SketchRegionOut(_ORM):
     """U4: a word region of an OT-1 sketch. Box in mm from the top-left of page `page_no`; strokes
     [stroke_start, stroke_end) of that page in the trajectory file."""

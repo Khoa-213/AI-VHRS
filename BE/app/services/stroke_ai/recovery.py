@@ -614,6 +614,105 @@ def _detours(out: list[np.ndarray], single: set[int], reach: float, joins: int) 
     return [p for k, p in enumerate(out) if k not in gone], joins
 
 
+KNOT_LONG = 5.0           # `_unknot`: a path that comes back on itself within this many pen widths,
+KNOT_WIDE = 1.3           # ... having gone no farther than this many across: a pinhole or a rough edge in the ink, not a loop
+
+
+def _unknot(raw: list[np.ndarray], width: float) -> tuple[list[np.ndarray], int]:
+    """A tiny ring in a path (a pinhole in the blot at the end of a line gives the middle line one) is taken out: the
+    path goes on from where it first passed. A loop the hand wrote, an "e" however narrow, is wider than its line."""
+    near, least, most = max(1.5, 0.12 * width), max(6, int(1.0 * width)), max(12, int(KNOT_LONG * width))
+    out, n = [], 0
+    for p in raw:
+        p = np.asarray(p, np.float64)
+        if len(p) < least + 2:
+            out.append(p)
+            continue
+        closed = float(np.linalg.norm(p[0] - p[-1])) < 2.0
+        a = 0
+        while a < len(p) - least:
+            seg = p[a + least:a + most]
+            d = np.linalg.norm(seg - p[a], axis=1)
+            hit = np.nonzero(d < near)[0]
+            if len(hit):
+                b = a + least + int(hit[-1])
+                ring = p[a:b + 1]
+                whole = closed and b - a > 0.8 * len(p)         # the path IS the ring (a dot, a small o)
+                if not whole and float(np.ptp(ring, axis=0).max()) <= KNOT_WIDE * width:
+                    p = np.concatenate([p[:a + 1], p[b:]])
+                    n += 1
+                    continue
+            a += 1
+        out.append(p)
+    return out, n
+
+
+HOOK_TURN = 20.0          # `_unhook`: the end turns off at least this sharply (degrees, read over 0.7 pen widths each way)
+HOOK_BACK = 1.8           # ... within this many pen widths of the end,
+HOOK_STEM = 35.0          # ... of an upright stroke (degrees off upright): the tail of an "s" or a tilde turns there in earnest
+HOOK_OFF = 0.75           # and the ink it went to lies at most this many pen widths beside the straight end
+
+
+def _unhook(raw: list[np.ndarray], ink: np.ndarray, sk: np.ndarray, width: float) -> tuple[list[np.ndarray], int]:
+    """A pen that rests at the end of a stroke leaves a blot a little wider than the line, and the middle line of the ink
+    turns off into it: the foot of an "n" got a small hook, inwards as often as outwards. Such an end is cut back to
+    before the turn and goes on straight. A tail the hand really wrote goes farther from the line and is kept."""
+    h, w = ink.shape
+    arm, back = max(3, int(round(0.7 * width))), max(6, int(round(HOOK_BACK * width)))
+    out, n = [], 0
+    for p in raw:
+        p = np.asarray(p, np.float64)
+        for at_start in (True, False):
+            if len(p) < 3:
+                break
+            q = p[::-1] if at_start else p
+            y, x = int(round(q[-1][1])), int(round(q[-1][0]))
+            if int(sk[max(y - 2, 0):y + 3, max(x - 2, 0):x + 3].sum()) > 3:
+                continue                                        # a junction, not the end of a line
+            step = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
+            total = float(step[-1])
+            if total < back + 3 * arm:
+                continue
+            at = np.arange(total - back - 3 * arm, total + 1e-6, 1.0)
+            t = np.c_[np.interp(at, step, q[:, 0]), np.interp(at, step, q[:, 1])]
+            t = _smooth(t, 5)
+            a, b = t[arm:-arm] - t[:-2 * arm], t[2 * arm:] - t[arm:-arm]
+            cos = (a * b).sum(1) / np.maximum(np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1), 1e-9)
+            turn = np.degrees(np.arccos(np.clip(cos, -1, 1)))
+            first = len(t) - back - arm                         # turns farther from the end than this are the letter's
+            late = turn[max(first, 0):]
+            if not len(late) or float(late.max()) < HOOK_TURN:
+                continue
+            k = int(np.argmax(late)) + max(first, 0) + arm - max(arm // 2, 1)     # cut a little before the turn
+            d = t[k] - t[max(k - 2 * arm, 0)]
+            norm = float(np.linalg.norm(d))
+            if norm < 1e-6:
+                continue
+            d /= norm
+            if abs(float(d[1])) < math.cos(math.radians(HOOK_STEM)):
+                continue                                        # not a stem
+            if float(d[1]) <= 0:
+                continue                                        # its top: the curl there is the letter's (the horn of "ơ", "ư")
+            rest = t[k:] - t[k]
+            if float(np.abs(rest[:, 0] * d[1] - rest[:, 1] * d[0]).max()) > HOOK_OFF * width:
+                continue                                        # it really goes somewhere
+            far = 0.0
+            for r in np.arange(0.5, back + width, 0.5):
+                cy, cx = int(round(t[k][1] + r * d[1])), int(round(t[k][0] + r * d[0]))
+                if not (0 <= cy < h and 0 <= cx < w) or ink[cy, cx] == 0:
+                    break
+                far = float(r)
+            if float((rest @ d).max()) > far:
+                continue                                        # straight on there is less ink than the hook covers
+            far = max(far - 0.5 * width, 1.0)                   # `_to_tips` draws the rest of the way
+            keep = q[:max(int(np.searchsorted(step, total - (len(t) - 1 - k))), 2)]
+            q = np.concatenate([keep, _line(keep[-1], t[k] + far * d)[1:]])
+            p = q[::-1] if at_start else q
+            n += 1
+        out.append(p)
+    return out, n
+
+
 def _to_tips(raw: list[np.ndarray], ink: np.ndarray, sk: np.ndarray, width: float, reach: float) -> tuple[list[np.ndarray], int]:
     """Each path that ends at the free tip of a line is drawn on to where the two outlines of the line meet (owner
     2026-12-20): the skeleton stops about half a line width short of it, and a twig shorter than a line width is pruned,
@@ -852,7 +951,7 @@ def _reading_order(strokes: list[np.ndarray], comp_of: list[int]) -> list[tuple[
 def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7, rejoin: float = 0.0, rejoin_tip: float = 0.0,
           tips: float = 0.0, note: dict[str, Any] | None = None,
           spur: float = 1.2, corners: float = 0.0, covered: float = 0.0,
-          no_back: float = 0.0) -> tuple[list[np.ndarray], list[int], float]:
+          no_back: float = 0.0, unhook: bool = False, look: float = 0.0) -> tuple[list[np.ndarray], list[int], float]:
     """Binary ink (uint8, ink > 0) -> (pen paths in pixels, skeleton component of each path, pen width in pixels).
 
     Steps 2-5 of the module docstring. Shared by the page recovery (OT-1) and the OT-2 sample sheet reader (one box).
@@ -873,9 +972,10 @@ def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7, re
         twigs = _prune_covered(edges, ends, removed, covered * width_px, 2.0 * width_px)
         if note is not None:
             note["twigs_dropped"] = twigs
-    # when the pen may go back over a line (a followed map, traced enlarged) the direction at a junction is read over
-    # more than a line width: ten pixels of a line fifteen wide say nothing about where it goes
-    pair = _pair_edges(edges, ends, removed, max(10, int(round(1.3 * width_px))) if rejoin > 0 else 10)
+    # `look`: the direction at a junction is read over this many pen widths (a followed map is traced enlarged: ten pixels
+    # of a line fifteen wide say nothing about where it goes); 0 = ten pixels, or 1.3 widths when paths are joined
+    reach = look or (1.3 if rejoin > 0 else 0.0)
+    pair = _pair_edges(edges, ends, removed, max(10, int(round(reach * width_px))))
     raw = _assemble(edges, pair, removed) + closed
     raw = [p for p in raw if len(p) >= 2]
     if rejoin > 0 and raw:                                  # `rejoin`: how far the pen may go back over a line, in pen widths
@@ -884,6 +984,11 @@ def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7, re
                              max(6, int(round(1.3 * width_px))))
         if note is not None:
             note.update({"paths_before_joining": lifts, "joins": joins})
+    if unhook and raw:
+        raw, rings = _unknot(raw, width_px)
+        raw, straightened = _unhook(raw, ink, sk, width_px)
+        if note is not None:
+            note.update({"rings_dropped": rings, "ends_unhooked": straightened})
     if tips > 0 and raw:                                    # `tips`: how far an end may be drawn on to the tip, in pen widths
         raw, grown = _to_tips(raw, ink, sk, width_px, tips * width_px)
         if note is not None:

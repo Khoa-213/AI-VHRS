@@ -463,3 +463,131 @@ def test_the_pen_does_not_go_back_over_the_line_it_has_just_drawn():
     lost = ((drawn(old) > 0) & (drawn(new) == 0)).sum() / (drawn(old) > 0).sum()
     assert lost < 0.01                                          # the same ink is drawn
     assert len(new) < 2.5 * len(old)                            # at the price of pen lifts, not of an explosion of pieces
+
+
+def _rough_sheet(light_ink: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """(photo, the ink the recovery takes from it, masks): the writing of `_sheet` on a rough sheet whose grain, thin and
+    long like pen lines but much fainter, was taken for ink. `light_ink`: light writing on a dark ground, none of it found."""
+    _, masks = _sheet()
+    rng = np.random.default_rng(8)
+    grain = np.zeros((420, 620), np.uint8)
+    for _ in range(420):
+        x, y = int(rng.integers(5, 590)), int(rng.integers(5, 400))
+        cv2.line(grain, (x, y), (x + int(rng.integers(16, 26)), y + int(rng.integers(8, 16))), 255, 2)
+    pen = masks["clear_a"] | masks["clear_b"]
+    photo = np.full(pen.shape, 200.0, np.float32)
+    photo[grain > 0] -= 14
+    photo[pen > 0] = 60
+    ink = grain | pen
+    if light_ink:
+        photo, ink = 255 - photo, grain & ~cv2.dilate(pen, np.ones((9, 9), np.uint8))
+    return cv2.GaussianBlur(photo, (3, 3), 0).astype(np.uint8), ink, pen, masks
+
+
+def test_a_picture_over_the_writing_is_followed_when_the_ink_found_is_the_paper():
+    """Order 20816 (2026-12-22): a rough sheet lit from the side. The picture lay exactly on the writing and was refused
+    because it left out the grain; the grain was traced instead, 1,160 strokes."""
+    photo, ink, pen, masks = _rough_sheet()
+    pic = _picture(masks, ("clear_a", "clear_b"), shift=(0, 0))
+    assert H.apply(ink, photo, pic, PEN)[3]["status"] == "MISALIGNED"             # without the photo to ask: as before
+    out, _, _, info = H.apply(ink, photo, pic, PEN, photo)
+    assert info["status"] == "USED" and info["mode"] == "follow" and info["shown"] >= H.SHOWN_MIN, info
+    assert _share(out, pen) > 0.95 and (out > 0).sum() < 2.5 * (pen > 0).sum()
+
+
+def test_light_writing_on_a_dark_ground_is_followed():
+    photo, ink, pen, masks = _rough_sheet(light_ink=True)                          # order 20801: white words on a blue sky
+    out, _, _, info = H.apply(ink, photo, _picture(masks, ("clear_a", "clear_b"), shift=(0, 0)), PEN, photo)
+    assert info["status"] == "USED" and _share(out, pen) > 0.95, info
+
+
+def test_a_picture_that_is_not_over_the_writing_is_still_refused_on_a_rough_sheet():
+    photo, ink, _, masks = _rough_sheet()
+    for shift in ((14, 0), (0, 14), (60, 40)):
+        info = H.apply(ink, photo, _picture(masks, ("clear_a", "clear_b"), shift=shift), PEN, photo)[3]
+        assert info["status"] == "MISALIGNED", (shift, info)
+
+
+def test_a_picture_that_forgot_half_the_writing_is_still_refused_on_a_rough_sheet():
+    photo, ink, _, masks = _rough_sheet()
+    info = H.apply(ink, photo, _picture(masks, ("clear_a",), shift=(0, 0)), PEN, photo)[3]
+    assert info["status"] == "MISALIGNED" and info["writing_left_out"] > H.LEFT_OUT_MAX, info
+
+
+def _n_with_a_blot(side: int) -> np.ndarray:
+    """An "n" 12 px thick whose right foot ends in the blot of a resting pen, `side` pixels to the left."""
+    img = np.zeros((300, 300), np.uint8)
+    cv2.line(img, (80, 60), (80, 240), 255, 12, cv2.LINE_AA)
+    cv2.ellipse(img, (140, 120), (60, 50), 0, 180, 360, 255, 12, cv2.LINE_AA)
+    cv2.line(img, (200, 120), (200, 238), 255, 12, cv2.LINE_AA)
+    cv2.line(img, (200, 238), (200 - side, 240), 255, 12, cv2.LINE_AA)
+    return ((img > 127) * 255).astype(np.uint8)
+
+
+def test_the_foot_of_an_n_has_no_hook_and_a_written_hook_stays():
+    """Owner 2026-12-22 (order 20817): "m and n end in a hook turned inwards"."""
+    from app.services.stroke_ai import recovery as v1
+
+    def foot(ink, **kw):
+        ends = [e for p in v1.trace(ink, 5, 0.3, tips=1.5, look=1.3, **kw)[0] for e in (p[0], p[-1])]
+        return max(ends, key=lambda e: (e[1] > 200) * (e[0] > 120) * (300 + e[1]))
+
+    blot = _n_with_a_blot(9)
+    assert foot(blot)[0] < 193                                                     # the fault is there without the rule
+    note: dict = {}
+    assert abs(foot(blot, unhook=True, note=note)[0] - 200) < 5 and note["ends_unhooked"] == 1
+    written = _n_with_a_blot(40)
+    assert foot(written, unhook=True)[0] < 170                                     # a hook the hand wrote is kept
+
+
+def test_a_pinhole_ring_goes_and_a_written_loop_stays():
+    from app.services.stroke_ai import recovery as v1
+    line = np.c_[np.arange(0, 100.0), np.full(100, 50.0)]
+
+    def with_loop(r):
+        t = np.linspace(0, 2 * np.pi, int(2 * np.pi * r))                          # a step of one pixel, as a traced path has
+        ring = np.c_[100 + r * np.sin(t), 50 - r + r * np.cos(t)]
+        return np.concatenate([line, ring, line + (100, 0)])
+
+    small, n = v1._unknot([with_loop(4)], 10.0)
+    assert n == 1 and np.ptp(small[0][:, 1]) < 3
+    big, n = v1._unknot([with_loop(9)], 10.0)
+    assert n == 0 and np.ptp(big[0][:, 1]) > 16
+    t = np.linspace(0, 2 * np.pi, 25)
+    dot = np.c_[4 * np.sin(t), 4 * np.cos(t)]
+    assert v1._unknot([dot], 10.0)[1] == 0                                         # a dot is its own ring
+
+
+def test_a_thick_line_is_cut_at_its_half_dark_edge():
+    """Order 20817, 2026-12-22: crumbs in the soft edge of a line grew twigs in its centre line."""
+    line = np.full((200, 160), 255, np.uint8)
+    cv2.line(line, (60, 30), (60, 150), 0, 16, cv2.LINE_AA)
+    big = cv2.GaussianBlur(line, (0, 0), 3)
+    mask = ((big < 245) * 255).astype(np.uint8)
+    ragged = mask.copy()
+    ragged[150:156, 57:63] = 0                                                      # a nick in the foot
+    ragged[90:94, 70:73] = 255                                                      # a lump on the side
+    out = R2._half(big, ragged, mask | ragged, 18.0)
+    rows = [np.nonzero(out[y])[0] for y in range(40, 145)]
+    assert max(np.ptp(r) for r in rows) - min(np.ptp(r) for r in rows) <= 1         # the same width all the way down
+    assert cv2.connectedComponents(255 - out, connectivity=4)[0] == 2               # no pinhole: the ink and one ground
+    assert out[155, 60]                                                             # the nick is filled
+
+    faint = line.copy()
+    cv2.line(faint, (60, 60), (130, 60), 215, 3)                                    # a faint hairline off the dark stem
+    hair = ((faint < 245) * 255).astype(np.uint8)
+    assert R2._half(faint, hair, hair, 18.0)[60, 120]                               # it is no soft edge: it stays
+
+
+def test_the_curl_at_the_top_of_a_stem_is_the_letters():
+    """The horn of "ơ" and "ư" turns at the top of its stroke; only the foot of a stem is straightened."""
+    from app.services.stroke_ai import recovery as v1
+    ink = np.zeros((200, 200), np.uint8)
+    cv2.line(ink, (100, 60), (100, 160), 255, 12)
+    cv2.circle(ink, (95, 60), 10, 255, -1)
+    down = np.r_[np.c_[np.full(95, 100.0), np.arange(155.0, 60, -1)], np.c_[100 - np.arange(1.0, 9), np.full(8, 60.0)]]
+    sk = np.zeros_like(ink)
+    q = down.astype(int)
+    sk[q[:, 1], q[:, 0]] = 1
+    assert v1._unhook([down], ink, sk, 12.0)[1] == 0
+    assert v1._unhook([down * (1, -1) + (0, 199)], ink[::-1], sk[::-1], 12.0)[1] == 1

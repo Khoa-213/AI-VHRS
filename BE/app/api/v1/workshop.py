@@ -23,7 +23,7 @@ from app.api.staff_schemas import (QuotationCustomerOut, QuoteRevisionOut, Sketc
                                    RequestInfoIn, SketchDetailOut, SketchGenerateIn, SketchManualIn, SketchOut,
                                    SketchPatchIn, StaffStrokeEditIn, StaffStrokeEditOut, WorkshopInputOut,
                                    WorkshopOrderDetail, WorkshopOrderRow,
-                                   RegionEditIn, SketchBackdropOut, SketchCompareOut, SketchRegionOut)
+                                   RegionEditIn, SketchBackdropOut, SketchCompareOut, SketchRegionOut, StrokeOrderOut)
 from app.api.v1.orders import optional_storage
 from app.integrations.storage import ObjectStorage
 from app.models.account import Account, RoleCode
@@ -311,9 +311,37 @@ def patch_sketch(order_id: int, version: int, body: SketchPatchIn, svc: Sketches
 
 
 @router.post("/orders/{order_id}/sketches/{version}/finalize", dependencies=STAFF_ONLY, response_model=SketchOut,
-             summary="Chốt phiên bản này là bản gửi khách / dùng sản xuất")
-def finalize_sketch(order_id: int, version: int, svc: Sketches) -> SketchOut:
-    return sketch_out(svc.finalize(order_id, version), svc=svc)
+             summary="Chốt phiên bản này là bản gửi khách / dùng sản xuất",
+             description="Trả về phiên bản thật sự được chốt. Khi máy GPU đã xếp xong thứ tự nét, đó là một phiên bản mới (cùng "
+                         "hình, khác thứ tự và chiều nét). `409 STROKE_ORDER_PENDING`: máy đang xếp, gọi lại sau "
+                         "`details.retry_after_seconds` giây hoặc gửi `skip_stroke_order=true` để chốt ngay với thứ tự hiện có.",
+             responses={409: {"model": ErrorOut, "description": "STROKE_ORDER_PENDING / ORDER_NOT_ACCEPTED / INFERRED_NOT_ALLOWED / "
+                                                                "FAITHFUL_NEEDS_REGIONS"}})
+def finalize_sketch(order_id: int, version: int, svc: Sketches,
+                    skip_stroke_order: Annotated[bool, Query(description="Chốt ngay, không chờ xếp thứ tự nét")] = False) -> SketchOut:
+    return sketch_out(svc.finalize(order_id, version, skip_stroke_order=skip_stroke_order), svc=svc)
+
+
+@router.get("/orders/{order_id}/sketches/{version}/stroke-order", response_model=StrokeOrderOut,
+            summary="Trạng thái xếp thứ tự nét giống người viết của một phiên bản")
+def stroke_order(order_id: int, version: int, svc: Sketches) -> StrokeOrderOut:
+    return StrokeOrderOut(**svc.stroke_order(order_id, version))
+
+
+@router.post("/orders/{order_id}/sketches/{version}/stroke-order/retry", dependencies=STAFF_ONLY, response_model=StrokeOrderOut,
+             summary="Yêu cầu xếp lại thứ tự nét (trước khi chốt); thời gian chờ tính lại từ đầu",
+             responses={409: {"model": ErrorOut, "description": "SKETCH_ALREADY_FINAL / STROKE_ORDER_NOT_APPLICABLE / ORDER_NOT_ACCEPTED"}})
+def retry_stroke_order(order_id: int, version: int, svc: Sketches) -> StrokeOrderOut:
+    return StrokeOrderOut(**svc.retry_stroke_order(order_id, version))
+
+
+@router.post("/orders/{order_id}/sketches/{version}/stroke-order/adopt", dependencies=STAFF_ONLY, response_model=SketchOut,
+             status_code=status.HTTP_201_CREATED,
+             summary="Dùng bản do InkSight vẽ: lưu thành phiên bản mới (chưa chốt); chỉ đơn OT-1 chế độ hỗ trợ",
+             responses={409: {"model": ErrorOut, "description": "INKSIGHT_NOT_ALLOWED / INKSIGHT_NOT_AVAILABLE / SKETCH_VERSION_CONFLICT / "
+                                                                "ORDER_NOT_ACCEPTED"}})
+def adopt_ink(order_id: int, version: int, svc: Sketches) -> SketchOut:
+    return sketch_out(svc.adopt_ink(order_id, version), svc=svc)
 
 
 # ---- quotations -----------------------------------------------------------------------------------

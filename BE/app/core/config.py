@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # 2026-12-06: error reports to Sentry (core/monitoring.py). The DSN of the project's FastAPI project; empty = off.
     sentry_dsn: str | None = None
     sentry_environment: str = "production"
+    # 2026-12-23: the key of the GPU machine that finds the stroke order (stroke_worker/, services/writing_order.py). The same
+    # value as VHRS_STROKE_WORKER_KEY on that machine; empty = no jobs are made and /stroke-worker/* answers 503.
+    stroke_worker_key: str | None = None
     # Swagger UI / ReDoc / openapi.json. Turn off in production.
     enable_docs: bool = True
     rate_limit_enabled: bool = True

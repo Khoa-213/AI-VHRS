@@ -48,6 +48,8 @@ PIECES_SAME = 1.25      # times the first's, and its drawing in at most this man
 MIN_WORDS = 3           # a reading shorter than this judges nothing
 MAX_TRIES = 2           # other settings tried after the first (each is a whole recovery: seconds, and memory, on Render)
 MAX_MISSING = 20        # words listed as missing, at most
+NOISE_PER_LETTER = 5.0  # strokes per letter read from which a page is mostly noise (owner 2026-12-22). Real pages take 2 to 3
+NOISE_MIN = 100         # ... (order 20816, the grain of the paper traced: over 30); a page with fewer strokes is not judged
 
 
 @dataclass(frozen=True)
@@ -222,6 +224,13 @@ def score(regions, transcript: str, pieces: int = 0) -> Coverage | None:
         return Coverage(len(words), (), 0.0, 0.0, short=max(len(words) - units, 1), excess=excess)
     return Coverage(len(words), tuple(res["words"][j] for j in res["skipped"]), round(res["stray"] / max(units, 1), 3),
                     float(res["cost"] if res["cost"] is not None else 0.0), excess=excess)
+
+
+def mostly_noise(strokes: int, transcript: str) -> bool:
+    """The drawing has far more strokes than the letters read on the photo can take: it holds the paper, not only the
+    writing. False when nothing was read."""
+    letters = sum(c.isalnum() for c in transcript.replace("[?]", ""))
+    return letters > 0 and strokes >= NOISE_MIN and strokes > NOISE_PER_LETTER * letters
 
 
 def plan(guide: Guide, tone_used: bool = False) -> list[Options]:

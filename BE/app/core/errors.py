@@ -37,7 +37,7 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError) -> JSONResponse:
         headers = None
-        if exc.status == 429 and isinstance(exc.details, dict):
+        if isinstance(exc.details, dict) and (exc.status == 429 or "retry_after_seconds" in exc.details):
             headers = {"Retry-After": str(exc.details.get("retry_after_seconds", 60))}
         return JSONResponse(_body(exc.code, exc.message, exc.details), status_code=exc.status, headers=headers)
 

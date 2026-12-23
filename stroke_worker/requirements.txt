@@ -1,0 +1,7 @@
+# The worker with the model. Windows: inside WSL2 (TensorFlow has no GPU build and no tensorflow-text for native Windows).
+numpy>=2.0
+opencv-python-headless>=4.10
+httpx>=0.27
+tensorflow[and-cuda]==2.20.0 ; sys_platform == "linux"
+tensorflow==2.20.0 ; sys_platform == "darwin"
+tensorflow-text==2.20.1

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/widgets/widgets.dart';
 import '../../data/providers.dart';
 import '../../domain/job.dart';
 import '../../i18n/tech_strings.dart';
@@ -11,62 +12,116 @@ import 'job_setup.dart';
 import 'tech_ui.dart';
 import 'zoomable.dart';
 
-// The job page as three parts (design "v2: bước + công việc + sketch, vật tư, hướng dẫn", 2026-11-27): the step rail on the
-// left, the work of the selected step in the middle, and the reference column (final sketch, materials, instructions)
-// that stays in view on the right whatever the step.
+// The job page as two parts (owner 2026-12-22): one large journey of four steps with the work of the selected step under it,
+// and the reference column (final sketch, the customer's original, materials) that stays in view on the right whatever the step.
 
 /// Materials each step handles, highlighted in the reference column while that step is open.
 const stepUses = <String, List<String>>{
   'robot': ['pen'],
   'calibrate': ['paper', 'pen'],
-  'load': ['paper', 'pen'],
-  'dryRun': ['pen'],
   'write': ['paper', 'pen', 'ink'],
 };
 
 /// Steps with a practical tip (`dk.ws.tip.<key>`).
-const stepTips = {'calibrate', 'load', 'write', 'photos'};
+const stepTips = {'calibrate'};
 
 /// Index of the step to work on now: the first one not done and not held; -1 when none.
-int currentStepIndex(List<JobStep> steps) => steps.indexWhere((s) => !s.done && !s.manual && s.why == null);
+int currentStepIndex(List<JobStep> steps) => steps.indexWhere((s) => !s.done && s.why == null);
 
-// ─── Step rail ───────────────────────────────────────────────────────
+// ─── Journey ─────────────────────────────────────────────────────────
 
-/// The steps as a selectable list: ✓ done, the current one in ink, a lock and its reason for one that waits.
-class StepRail extends ConsumerWidget {
+/// The four steps side by side (one under the other on a narrow page), any of them opened with a tap, and what the selected
+/// step says and does under them.
+class JobJourney extends ConsumerWidget {
   final List<JobStep> steps;
   final int current;
   final int selected;
   final ValueChanged<int> onSelect;
-  const StepRail({super.key, required this.steps, required this.current, required this.selected, required this.onSelect});
+
+  /// The buttons of a step that is only buttons (write, QC); null shows the step's description instead.
+  final List<Widget>? actions;
+  const JobJourney({super.key, required this.steps, required this.current, required this.selected, required this.onSelect, this.actions});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(tProvider);
-    final done = steps.where((s) => s.done).length;
+    Widget item(int i, {required bool wide}) => _JourneyStep(
+          n: i + 1,
+          total: steps.length,
+          step: steps[i],
+          current: i == current,
+          selected: i == selected,
+          wide: wide,
+          before: i == 0 ? null : steps[i - 1].done,
+          last: i == steps.length - 1,
+          onTap: () => onSelect(i),
+        );
     return TechCard(
-      padding: const EdgeInsets.fromLTRB(12, 20, 12, 12),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: CardHead(t('tw.steps'), tag: '$done/${steps.length}'),
-          ),
-          for (var i = 0; i < steps.length; i++)
-            _RailItem(n: i + 1, total: steps.length, step: steps[i], current: i == current, selected: i == selected, onTap: () => onSelect(i)),
+          LayoutBuilder(builder: (context, c) {
+            if (c.maxWidth < 560) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (var i = 0; i < steps.length; i++) item(i, wide: false)],
+              );
+            }
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (var i = 0; i < steps.length; i++) Expanded(child: item(i, wide: true))],
+              ),
+            );
+          }),
+          const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1, color: AppColors.divider)),
+          if (actions != null) Wrap(spacing: 12, runSpacing: 12, children: actions!) else _about(t, steps[selected]),
         ],
       ),
     );
   }
+
+  Widget _about(T t, JobStep s) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(t(s.done ? 'dk.ws.doneHere' : 'dk.ws.desc.${s.key}'),
+              style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.secondaryLight)),
+          if (stepTips.contains(s.key) && !s.done) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.lightbulb_outline_rounded, size: 18, color: AppColors.secondaryLight),
+                const SizedBox(width: 8),
+                Expanded(child: Text(t('dk.ws.tip.${s.key}'), style: const TextStyle(fontSize: 13, height: 1.45))),
+              ],
+            ),
+          ],
+        ],
+      );
 }
 
-class _RailItem extends ConsumerWidget {
+/// ✓ done, the current one in ink, a lock and its reason for one that waits.
+class _JourneyStep extends ConsumerWidget {
   final int n, total;
   final JobStep step;
-  final bool current, selected;
+  final bool current, selected, wide, last;
+
+  /// The step before is done (its line is green); null for the first step.
+  final bool? before;
   final VoidCallback onTap;
-  const _RailItem({required this.n, required this.total, required this.step, required this.current, required this.selected, required this.onTap});
+  const _JourneyStep({
+    required this.n,
+    required this.total,
+    required this.step,
+    required this.current,
+    required this.selected,
+    required this.wide,
+    required this.before,
+    required this.last,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -79,72 +134,74 @@ class _RailItem extends ConsumerWidget {
             ? t('dk.ws.now')
             : locked
                 ? t(s.why!)
-                : s.manual
-                    ? t('dk.ws.manual')
-                    : null;
+                : null;
     final mark = Container(
-      width: 24,
-      height: 24,
+      width: 48,
+      height: 48,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: s.done ? AppColors.success : (current ? AppColors.ink : AppColors.surfaceVariant),
         shape: BoxShape.circle,
       ),
       child: s.done
-          ? const Icon(Icons.check_rounded, size: 15, color: AppColors.onInk)
+          ? const Icon(Icons.check_rounded, size: 26, color: AppColors.onInk)
           : locked
-              ? const Icon(Icons.lock_outline_rounded, size: 12, color: AppColors.textSecondary)
-              : MonoText('$n', size: 11, color: current ? AppColors.onInk : AppColors.textSecondary),
+              ? const Icon(Icons.lock_outline_rounded, size: 20, color: AppColors.textSecondary)
+              : MonoText('$n', size: 20, color: current ? AppColors.onInk : AppColors.textSecondary),
     );
+    final words = [
+      Text(
+        t('tw.step.${s.key}'),
+        textAlign: wide ? TextAlign.center : TextAlign.start,
+        style: TextStyle(
+          fontSize: 17,
+          height: 1.3,
+          fontWeight: selected || current ? FontWeight.w700 : FontWeight.w600,
+          color: s.done || current || selected ? AppColors.textPrimary : AppColors.secondaryLight,
+        ),
+      ),
+      if (sub != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            sub,
+            textAlign: wide ? TextAlign.center : TextAlign.start,
+            style: TextStyle(fontSize: 13, height: 1.35, color: s.done ? AppColors.success : AppColors.textSecondary),
+          ),
+        ),
+    ];
+    Widget line(bool? done) =>
+        Expanded(child: Container(height: 3, color: done == null ? Colors.transparent : (done ? AppColors.success : AppColors.border)));
+
     return Semantics(
       button: true,
       selected: selected,
-      label: [t('dk.ws.stepOf', {'n': n, 'total': total}), t('tw.step.${s.key}'), if (sub != null) sub].join(', '),
+      label: [t('dk.ws.stepOf', {'n': n, 'total': total}), t('tw.step.${s.key}'), ?sub].join(', '),
       excludeSemantics: true,
       child: Material(
         color: selected ? AppColors.surfaceVariant : Colors.transparent,
         borderRadius: BorderRadius.circular(TechRadius.inner),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
+          key: ValueKey('step-${s.key}'),
           onTap: onTap,
-          borderRadius: BorderRadius.circular(TechRadius.inner),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            decoration: selected
-                ? const BoxDecoration(border: Border(left: BorderSide(color: AppColors.ink, width: 3)))
-                : null,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                mark,
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: wide ? 16 : 10, horizontal: wide ? 0 : 10),
+            child: wide
+                ? Column(
                     children: [
-                      Text(
-                        t('tw.step.${s.key}'),
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 1.3,
-                          fontWeight: selected || current ? FontWeight.w700 : FontWeight.w500,
-                          color: s.done || current || selected ? AppColors.textPrimary : AppColors.secondaryLight,
-                        ),
-                      ),
-                      if (sub != null)
-                        Text(
-                          sub,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.35,
-                            color: s.done ? AppColors.success : AppColors.textSecondary,
-                          ),
-                        ),
+                      Row(children: [line(before), const SizedBox(width: 10), mark, const SizedBox(width: 10), line(last ? null : s.done)]),
+                      const SizedBox(height: 12),
+                      for (final w in words) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: w),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      mark,
+                      const SizedBox(width: 14),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: words)),
                     ],
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -152,130 +209,9 @@ class _RailItem extends ConsumerWidget {
   }
 }
 
-// ─── Step panel ──────────────────────────────────────────────────────
-
-/// The selected step: what it is, its state, a tip, the materials it uses, then [work] (the existing action cards).
-class StepPanel extends ConsumerWidget {
-  final int index;
-  final int total;
-  final JobStep step;
-  final bool current;
-  final Widget? work;
-  final VoidCallback? onPrev, onNext;
-  const StepPanel({
-    super.key,
-    required this.index,
-    required this.total,
-    required this.step,
-    required this.current,
-    this.work,
-    this.onPrev,
-    this.onNext,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = ref.watch(tProvider);
-    final s = step;
-    final locked = !s.done && s.why != null;
-    final uses = stepUses[s.key] ?? const [];
-    final kind = {'paper': t('po.paper'), 'pen': t('po.pen'), 'ink': t('po.ink')};
-
-    final head = TechCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(child: TagText(t('dk.ws.stepOf', {'n': index + 1, 'total': total}))),
-              IconButton(
-                tooltip: t('dk.ws.prev'),
-                onPressed: onPrev,
-                icon: const Icon(Icons.chevron_left_rounded),
-              ),
-              IconButton(
-                tooltip: t('dk.ws.next'),
-                onPressed: onNext,
-                icon: const Icon(Icons.chevron_right_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(t('tw.step.${s.key}'), style: Theme.of(context).textTheme.headlineSmall),
-              if (s.done)
-                StatusPill(t('dk.ws.done'), AppColors.success)
-              else if (current)
-                StatusPill(t('dk.ws.now'), AppColors.ink)
-              else if (locked)
-                StatusPill(t(s.why!), AppColors.warning),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(t('dk.ws.desc.${s.key}'), style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.secondaryLight)),
-          if (stepTips.contains(s.key)) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceVariant,
-                borderRadius: BorderRadius.circular(TechRadius.inner),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.lightbulb_outline_rounded, size: 18, color: AppColors.secondaryLight),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(t('dk.ws.tip.${s.key}'), style: const TextStyle(fontSize: 13, height: 1.45))),
-                ],
-              ),
-            ),
-          ],
-          if (uses.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(t('dk.ws.uses'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-                for (final k in uses)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.ink),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(kind[k]!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  ),
-              ],
-            ),
-          ],
-          if (work == null) ...[
-            const SizedBox(height: 16),
-            Text(
-              t(s.done ? 'dk.ws.doneHere' : 'dk.ws.nothing'),
-              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-            ),
-          ],
-        ],
-      ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [head, if (work != null) ...[const SizedBox(height: 16), work!]],
-    );
-  }
-}
-
 // ─── Reference column ────────────────────────────────────────────────
 
-/// The job's approved sketch (or the verified path preview on an older server), zoomable: in the job's reference column and
-/// beside robot control.
+/// The job's approved sketch (or the verified path preview on an older server), zoomable, in the job's reference column.
 class JobSketchCard extends ConsumerWidget {
   final int jobId;
   final List<TrajectoryPage>? verifiedPages;
@@ -291,12 +227,7 @@ class JobSketchCard extends ConsumerWidget {
       picture = Zoomable(
         label: t('dk.ref.zoom'),
         close: t('dk.ref.close'),
-        child: (fit) => Image.network(
-          url,
-          fit: fit,
-          errorBuilder: (_, _, _) => _refPlaceholder(t('dk.ref.noPreview')),
-          loadingBuilder: (_, child, p) => p == null ? child : const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        ),
+        child: (fit) => sketchImage(t, url, fit),
       );
     } else if (verifiedPages != null && verifiedPages!.isNotEmpty) {
       picture = Column(
@@ -327,6 +258,52 @@ class JobSketchCard extends ConsumerWidget {
     );
   }
 }
+
+/// The same sketch behind a button, opened large (Robot control, owner 2026-12-22: the picture took the place beside the 3D view).
+class JobSketchButton extends ConsumerWidget {
+  final int jobId;
+  final List<TrajectoryPage>? verifiedPages;
+  const JobSketchButton({super.key, required this.jobId, this.verifiedPages});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    // read here too, so the picture is ready when the dialog opens
+    final url = ref.watch(jobReferenceProvider(jobId)).valueOrNull?.previewUrl;
+    return TechButton(
+      t('dk.ref.sketch'),
+      small: true,
+      style: CustomButtonStyle.outline,
+      icon: Icons.image_outlined,
+      onPressed: () => url != null
+          ? showZoom(context, close: t('dk.ref.close'), child: sketchImage(t, url, BoxFit.contain))
+          : showDialog<void>(
+              context: context,
+              builder: (ctx) => Dialog(
+                insetPadding: const EdgeInsets.all(32),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      IconButton(tooltip: t('dk.ref.close'), onPressed: () => Navigator.of(ctx).pop(), icon: const Icon(Icons.close_rounded)),
+                      Flexible(child: SingleChildScrollView(child: JobSketchCard(jobId: jobId, verifiedPages: verifiedPages))),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+Widget sketchImage(T t, String url, BoxFit fit) => Image.network(
+      url,
+      fit: fit,
+      errorBuilder: (_, _, _) => _refPlaceholder(t('dk.ref.noPreview')),
+      loadingBuilder: (_, child, p) => p == null ? child : const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+    );
 
 Widget _refPlaceholder(String text) => Container(
         height: 160,
@@ -514,22 +491,6 @@ class JobReferenceColumn extends ConsumerWidget {
       ),
     );
 
-    // ── instructions
-    final note = r?.approachNote ?? detail.note;
-    final guide = TechCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CardHead(t('dk.ref.guide')),
-          Text(
-            note == null || note.trim().isEmpty ? t('dk.ref.noGuide') : note,
-            style: TextStyle(fontSize: 14, height: 1.5, color: note == null ? AppColors.textSecondary : AppColors.textPrimary),
-          ),
-        ],
-      ),
-    );
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -538,8 +499,6 @@ class JobReferenceColumn extends ConsumerWidget {
         CustomerOriginalCard(jobId: jobId),
         const SizedBox(height: 16),
         materials,
-        const SizedBox(height: 16),
-        guide,
       ],
     );
   }

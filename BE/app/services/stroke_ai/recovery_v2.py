@@ -398,6 +398,67 @@ def _spine(big: np.ndarray, width: float) -> np.ndarray:
     return cv2.medianBlur(((best >= SPINE_SHARE * peak) & (best > SPINE_MIN)).astype(np.uint8) * 255, 3)
 
 
+HALF_FROM = 13.0          # `_half`: lines at least this many pixels wide; a thinner one is mostly soft edge
+HALF_REACH = 1.0          # `_half`: "the line there" is the darkest of the picture within this many line widths
+HALF_FRINGE = 0.45        # ink this close to it (line widths) is the line's own soft edge; farther out, it is a line of its own
+HALF_LONG = 0.8           # ... when it is at least this many line widths long
+HALF_SOFT = 0.08          # the picture is softened by this many line widths first
+
+
+def _rejoined(solid: np.ndarray, ink: np.ndarray, width: float) -> np.ndarray:
+    """`solid` with a bridge wherever two of its parts are one line in `ink`: where a dark line turns faint, half as dark
+    as the dark end is darker than the whole faint end, and the line came apart there. One bridge for each two parts, at
+    the narrowest place, and only over ink."""
+    n, part = cv2.connectedComponents(solid, connectivity=8)
+    if n <= 2:
+        return solid
+    dist, near = cv2.distanceTransformWithLabels(1 - solid, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    ys, xs = np.nonzero(solid)
+    at = np.zeros((int(near.max()) + 1, 2), np.int64)
+    at[near[ys, xs]] = np.c_[xs, ys]
+    side = part[at[near][..., 1], at[near][..., 0]]
+    best: dict[tuple[int, int], tuple[float, int, int]] = {}
+    for dy, dx in ((0, 1), (1, 0)):
+        p = (slice(0, solid.shape[0] - dy), slice(0, solid.shape[1] - dx))
+        q = (slice(dy, None), slice(dx, None))
+        cost = dist[p] + dist[q]
+        for y, x in zip(*np.nonzero((ink[p] > 0) & (ink[q] > 0) & (side[p] != side[q]) & (cost <= 2.5 * width))):
+            a, b, c = int(near[y, x]), int(near[y + dy, x + dx]), float(cost[y, x])
+            key = tuple(sorted((int(side[y, x]), int(side[y + dy, x + dx]))))
+            if key not in best or c < best[key][0]:
+                best[key] = (c, a, b)
+    out = solid.copy()
+    for _, a, b in best.values():
+        line = np.zeros_like(solid)
+        cv2.line(line, tuple(int(v) for v in at[a]), tuple(int(v) for v in at[b]), 1, 1)
+        if bool((ink[line > 0] > 0).all()):
+            cv2.line(line, tuple(int(v) for v in at[a]), tuple(int(v) for v in at[b]), 1, max(1, int(round(0.6 * width))))
+            out |= line & (ink > 0)
+    return out
+
+
+def _half(big: np.ndarray, ink: np.ndarray, mask: np.ndarray, width: float) -> np.ndarray:
+    """The lines with their edge where the picture is half as dark as the line there. `ink` takes everything off the white
+    ground, the soft edge of the lines included, and that edge is ragged where the light spots were opened and the ridges
+    put back: a few pixels nobody sees, but the centre line grew a twig into each lump (owner 2026-12-22, order 20817:
+    marks at the feet of "n" and "m", the bottom of a "g" cut in two, the foot of an "h" pulled aside). The half-way edge
+    is smooth by itself. What `ink` has beyond the soft edge of these lines, a faint hairline beside a dark stem, stays."""
+    g = cv2.GaussianBlur(big, (0, 0), max(1.0, HALF_SOFT * width)).astype(np.float32)
+    k = max(3, int(round(2 * HALF_REACH * width))) | 1
+    darkest = cv2.erode(g, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    solid = ((g <= 255.0 - 0.5 * (255.0 - darkest)) & (mask > 0)).astype(np.uint8)
+    r = max(2, int(round(HALF_FRINGE * width)))
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    beyond = ((ink > 0) & (cv2.dilate(solid, disc) == 0)).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(beyond, connectivity=8)
+    far = np.hypot(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]) >= HALF_LONG * width
+    far[0] = False
+    beyond = far[lab].astype(np.uint8)
+    if beyond.any():
+        solid |= cv2.dilate(beyond, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 3, 2 * r + 3))) & (ink > 0)
+    return _rejoined(solid, ink, width) * 255
+
+
 def _crisp(big: np.ndarray, zone: np.ndarray, note: dict[str, Any] | None = None,
            ghost: np.ndarray | None = None) -> np.ndarray:
     """Lines of a clean picture (dark on white, enlarged): everything off the white ground, faint grey lines included, minus
@@ -475,7 +536,8 @@ def _crisp(big: np.ndarray, zone: np.ndarray, note: dict[str, Any] | None = None
     # opening the light spots also cuts a thin line that runs beside a thick one: the hairline that climbs to the second
     # stem of a "u" (owner 2026-12-19: every "u" was in two pieces, its first stem drawn with the letter before). A
     # line, however thin, is a ridge of the picture; a gap between two lines is not. The ridges are put back
-    return _even(out, width) | (_spine(big, width) & mask)
+    ink = _even(out, width) | (_spine(big, width) & mask)
+    return _half(big, ink, mask, width) if width >= HALF_FROM else ink
 
 
 FOLLOW_FINE = 2.0         # a followed map is traced on a copy this much enlarged (as far as FINE_MAX_PIXELS allows): at 1.5 the
@@ -488,6 +550,10 @@ FOLLOW_REJOIN_TIP = 0.0   # ... and up to this many along a line that ends in a 
                           # letters (the count on UJI is the same from 3.5 to 9; cursive stems need the longer one)
 NO_BACK = 120.0           # a join that turns the pen more than this many degrees (back over the line just drawn) is not made
                           # (`v1._rejoin(max_turn=...)`, owner 2026-12-21: the robot writes such turns badly; 0 = as before)
+FOLLOW_UNHOOK = True      # a followed map: the foot of a stem goes straight down instead of into the blot the resting pen left
+                          # (owner 2026-12-22: "m and n end in a hook turned inwards"; `v1._unhook`), and pinhole rings go
+FOLLOW_LOOK = 1.3         # ... and where lines meet, which one goes on is read over this many line widths. It was, while paths
+                          # were joined; without joining it had fallen back to ten pixels of a line sixteen wide
 TIPS = 1.5                # an end is drawn on to the tip of its line, at most this many line widths (`v1._to_tips`)
 # owner 2026-12-21: off as for a followed map (was 3.5)
 OWN_REJOIN = 0.0          # the recovery's own ink (no AI picture): the pen goes back over a line this many widths rather than lift
@@ -913,7 +979,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
             ruling.removed = ruling.removed | stubs
         removed["RULING"] = ruling.removed
     if hint is not None:                                    # the AI points, the photo is the witness (`ink_hint.py`)
-        ink, dropped, map_added, hint_info = hint_mod.apply(ink, flat, hint, ruling_mod._pen_px(ink))
+        ink, dropped, map_added, hint_info = hint_mod.apply(ink, flat, hint, ruling_mod._pen_px(ink), gray)
         map_grey = hint_info.pop("grey", None)
         if dropped is not None:
             removed["AI_MAP"] = dropped
@@ -960,7 +1026,7 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
             traced,
             *((max(5, int(round(FOLLOW_SMOOTH * float(hint_info.get("line_px") or 6))) | 1), FOLLOW_EPS)
               if map_grey is not None and "line_px" in hint_info else (SMOOTH_WINDOW, SIMPLIFY_EPS)),
-            **({"rejoin": FOLLOW_REJOIN, "rejoin_tip": FOLLOW_REJOIN_TIP, "tips": TIPS, "note": hint_info, "spur": FOLLOW_SPUR, "corners": FOLLOW_CORNERS, "covered": FOLLOW_COVERED, "no_back": NO_BACK}
+            **({"rejoin": FOLLOW_REJOIN, "rejoin_tip": FOLLOW_REJOIN_TIP, "tips": TIPS, "note": hint_info, "spur": FOLLOW_SPUR, "corners": FOLLOW_CORNERS, "covered": FOLLOW_COVERED, "no_back": NO_BACK, "unhook": FOLLOW_UNHOOK, "look": FOLLOW_LOOK}
                if map_grey is not None else {"rejoin": OWN_REJOIN, "rejoin_tip": OWN_REJOIN, "tips": TIPS, "spur": OWN_SPUR, "no_back": NO_BACK,
                      "corners": OWN_CORNERS if opts.feet else 0.0}))
         if map_grey is not None:
