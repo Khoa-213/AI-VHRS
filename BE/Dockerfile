@@ -25,5 +25,6 @@ RUN useradd --system --create-home appuser && chown -R appuser /app
 USER appuser
 
 # Render injects $PORT. One worker on purpose: the rate limiter keeps its counters in memory.
+# The database is migrated first (app/db/migrate.py); when that fails the server does not start and Render keeps the old version.
 EXPOSE 10000
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers 1"]
+CMD ["sh", "-c", "python -m app.db.migrate && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers 1"]
