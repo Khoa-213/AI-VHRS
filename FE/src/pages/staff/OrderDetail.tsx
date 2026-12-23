@@ -128,7 +128,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       </section>}
 
       <PickupFollowup order={order} onChanged={async () => { await q.reload(); onChanged() }} />
-      {order.status !== 'ACCEPTED' && <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
 
       {PAID_STATES.includes(order.status) && <PaidOrderDesk order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
 
@@ -213,8 +212,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
           {t('cd.ws.ask')}
         </button>
       )}
-      {/* Last in the column: above the order it pushed the box the Staff had just pressed out of its place (2026-12-23). */}
-      {order.status === 'ACCEPTED' && <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
+      {/* Last in the column: above the order it pushed the box the Staff had just pressed out of its place
+          (2026-12-23). One place for every status, so what it says after a cancel stays. */}
+      <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
         </div>
       </div>
 
