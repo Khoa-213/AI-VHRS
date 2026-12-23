@@ -23,7 +23,7 @@ from app.models.writing_order import WritingOrder
 from app.repositories.catalog import CatalogRepository
 from app.repositories.orders import OrderRepository
 from app.repositories.workshop import SketchRepository
-from app.services import audit, material_profiles, paper_look, sketch_compare, writing_order
+from app.services import audit, ink_version, material_profiles, paper_look, sketch_compare, writing_order
 from app.services import sketch_geometry as geo
 from app.services.certificates import CertificateService
 from app.services.stroke_ai import ai_guide, backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
@@ -502,13 +502,89 @@ class SketchService:
 
     def stroke_order(self, order_id: int, version: int) -> dict[str, Any]:
         order = self.access.order(order_id)
-        return writing_order.status(self.session, order, self._get(order, version))
+        return self._stroke_order_out(order, self._get(order, version))
+
+    def _stroke_order_out(self, order: Order, row: Sketch) -> dict[str, Any]:
+        out = writing_order.status(self.session, order, row)
+        paths = out["ink"].pop("previews")
+        out["ink"]["preview_urls"] = [self.storage.create_download_url(p, 600) for p in paths] if self.storage else []
+        return out
 
     def retry_stroke_order(self, order_id: int, version: int) -> dict[str, Any]:
         order = self._editable_order(order_id)
         row = self._get(order, version)
         writing_order.retry(self.session, order, row)
-        return writing_order.status(self.session, order, row)
+        return self._stroke_order_out(order, row)
+
+    def adopt_ink(self, order_id: int, version: int) -> Sketch:
+        """Level 2: the Staff choose the version InkSight drew. Every word is compared with the sketch again here; one that is
+        not the same writing keeps the sketch's strokes. The new version is not final: the Staff finalize it as any other."""
+        order = self._editable_order(order_id)
+        row = self._get(order, version)
+        if not writing_order.wants_ink(order):
+            raise AppError(409, "INKSIGHT_NOT_ALLOWED",
+                           "Chỉ đơn phục dựng ở chế độ hỗ trợ mới dùng được bản do InkSight vẽ. Phục dựng trung thành phải giữ nét "
+                           "lấy từ ảnh của khách.")
+        job = writing_order.job_of(self.session, row, lock=True)
+        if job is not None and job.adopted_sketch_id is not None:                  # pressed twice
+            return self.sketches.get_by_id(job.adopted_sketch_id)
+        latest = self.sketches.next_version(order.id) - 1
+        if row.version != latest:
+            raise AppError(409, "SKETCH_VERSION_CONFLICT",
+                           f"Phác thảo đã có phiên bản mới hơn (v{latest}); hãy mở phiên bản mới nhất.", {"latest_version": latest})
+        missing = AppError(409, "INKSIGHT_NOT_AVAILABLE", "Phiên bản này chưa có bản do InkSight vẽ để dùng.")
+        if (not writing_order.enabled_for(self.session, order) or writing_order.engine_mode(self.session) != writing_order.INKSIGHT
+                or job is None or job.status != "READY" or not job.ink_uri):
+            raise missing
+        raw = self._storage().read(job.ink_uri)
+        if raw is None:
+            raise missing
+        doc = self.document_of(row)
+        doc.pop("derived", None)
+        regions = self.regions_of(row)
+        try:
+            new, stats, gained = ink_version.build(doc, job.result, json.loads(raw), regions)
+        except writing_order.Rejected as exc:
+            log.warning("stroke order: the strokes of job %s refused on adopt: %s", job.id, exc)
+            raise missing from exc
+        if not gained:
+            raise missing
+        new["engine"] = eng = {
+            "name": "inksight-strokes", "version": engine.ENGINE_VERSION, "from_version": row.version,
+            "source_sha256": job.source_sha256, "model": job.model_name, "model_revision": job.model_revision,
+            "words_redrawn": stats["used"], "words_kept": stats["words"] - stats["used"], "base_engine": doc.get("engine")}
+        pages = geo.to_pages(new)
+        drafts = self._ink_regions(doc, new, regions, gained)
+        made = self._persist(order, pages, eng, tj.compute_metrics(pages, self._pen(order)[0]), None,
+                             row.suggested_complexity.value if row.suggested_complexity else None, row.approach_note,
+                             drafts, new, queue_order=False)
+        job.adopted_sketch_id = made.id
+        self.session.flush()
+        audit.record(self.session, actor_id=self.actor.id, action="SKETCH_INK_ADOPT", entity_type="sketch", entity_id=made.id,
+                     old={"version": row.version}, new={"version": made.version, "words_redrawn": stats["used"],
+                                                        "words_kept": stats["words"] - stats["used"]}, ip=self.ip)
+        return made
+
+    def _ink_regions(self, doc: dict[str, Any], new: dict[str, Any], regions: list[SketchRegion],
+                     gained: dict[tuple[int, str], int]) -> list[rg.RegionDraft]:
+        """The region rows of the new version: those of redrawn words say so (source AI), the others are copied; every range
+        moves by the strokes gained before it on its page."""
+        words = {(p["no"], w["id"]): w for p in new["pages"] for w in p["words"]}
+        drafts, shift = [], {}
+        for r in sorted(regions, key=lambda x: (x.page_no, x.stroke_start)):
+            page = doc["pages"][r.page_no - 1]
+            key = (page["no"], page["strokes"][r.stroke_start].get("word"))
+            before, more = shift.get(r.page_no, 0), gained.get(key, 0)
+            shift[r.page_no] = before + more
+            box, redrawn = (float(r.x0), float(r.y0), float(r.x1), float(r.y1)), key in gained
+            hint = (r.metrics or {}).get("htr")
+            drafts.append(rg.RegionDraft(
+                r.page_no, r.region_no, r.stroke_start + before, r.stroke_end + before + more,
+                tuple(words[key]["bbox"]) if redrawn else box, words[key]["label"] if redrawn else r.label,
+                None if redrawn or r.confidence is None else float(r.confidence), text=r.text,
+                source=ink_version.SOURCE if redrawn else r.source, note=r.note, edited_by=self.actor.id if redrawn else r.edited_by,
+                metrics=({"htr": hint} if hint else None) if redrawn else r.metrics))
+        return drafts
 
     def finalize(self, order_id: int, version: int, *, skip_stroke_order: bool = False) -> Sketch:
         """The version that ends up final may be a new one: the same strokes in the order a person writes them (2026-12-23).

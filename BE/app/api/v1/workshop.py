@@ -335,6 +335,15 @@ def retry_stroke_order(order_id: int, version: int, svc: Sketches) -> StrokeOrde
     return StrokeOrderOut(**svc.retry_stroke_order(order_id, version))
 
 
+@router.post("/orders/{order_id}/sketches/{version}/stroke-order/adopt", dependencies=STAFF_ONLY, response_model=SketchOut,
+             status_code=status.HTTP_201_CREATED,
+             summary="Dùng bản do InkSight vẽ: lưu thành phiên bản mới (chưa chốt); chỉ đơn OT-1 chế độ hỗ trợ",
+             responses={409: {"model": ErrorOut, "description": "INKSIGHT_NOT_ALLOWED / INKSIGHT_NOT_AVAILABLE / SKETCH_VERSION_CONFLICT / "
+                                                                "ORDER_NOT_ACCEPTED"}})
+def adopt_ink(order_id: int, version: int, svc: Sketches) -> SketchOut:
+    return sketch_out(svc.adopt_ink(order_id, version), svc=svc)
+
+
 # ---- quotations -----------------------------------------------------------------------------------
 @router.post("/orders/{order_id}/quotations", dependencies=STAFF_ONLY, response_model=QuotationOut, status_code=status.HTTP_201_CREATED,
              summary="UC-26 Lập báo giá từ Pricing Engine (cần phác thảo đã chốt, BR-22)")

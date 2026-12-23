@@ -61,6 +61,7 @@ class StrokeJob(BaseModel):
     lease_token: str
     source_sha256: str
     document: dict[str, Any] = Field(description="Chỉ nét, từ và id; không có tên, địa chỉ, chữ hay ảnh của khách")
+    want_ink: bool = Field(description="true: gửi kèm nét của chính InkSight (`ink`), cho đơn OT-1 chế độ ASSISTED")
 
 
 class ClaimOut(BaseModel):
@@ -85,6 +86,20 @@ class StrokeOrderIn(BaseModel):
     words: list[WordOrderIn] = Field(max_length=20_000)
 
 
+Millimetres = Annotated[float, Field(ge=-1000, le=2000, allow_inf_nan=False)]
+
+
+class WordInkIn(BaseModel):
+    page: int = Field(ge=1, le=1000)
+    word: str = Field(min_length=1, max_length=24)
+    strokes: list[Annotated[list[tuple[Millimetres, Millimetres]], Field(min_length=2, max_length=2000)]] = Field(max_length=200)
+
+
+class InkIn(BaseModel):
+    format: str = Field(max_length=40)
+    words: list[WordInkIn] = Field(max_length=20_000)
+
+
 class JobAnswerIn(WorkerIn):
     lease_token: str = Field(max_length=64)
     source_sha256: str = Field(max_length=64)
@@ -92,6 +107,7 @@ class JobAnswerIn(WorkerIn):
 
 class ResultIn(JobAnswerIn):
     result: StrokeOrderIn
+    ink: InkIn | None = None
 
 
 class FailIn(JobAnswerIn):
@@ -123,7 +139,8 @@ def claim(body: WorkerIn, queue: Queue) -> ClaimOut:
 @router.post("/jobs/{job_id}/result", response_model=JobStateOut, responses=LOST,
              summary="Máy GPU gửi thứ tự và chiều nét tìm được; máy chủ kiểm tra lại từng nét rồi mới nhận")
 def result(job_id: JobId, body: ResultIn, queue: Queue) -> JobStateOut:
-    job = queue.take_result(body.who(), job_id, body.lease_token, body.source_sha256, body.result.model_dump())
+    job = queue.take_result(body.who(), job_id, body.lease_token, body.source_sha256, body.result.model_dump(),
+                            body.ink.model_dump() if body.ink else None)
     return JobStateOut(status=job.status, error=job.error)
 
 

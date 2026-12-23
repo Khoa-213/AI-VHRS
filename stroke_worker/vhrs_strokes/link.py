@@ -3,7 +3,7 @@ fixed address is needed; the machine only has to reach the backend.
 
     POST /api/v1/stroke-worker/heartbeat           I am alive (and still on this job: its lease is extended)
     POST /api/v1/stroke-worker/claim               a job, or null
-    POST /api/v1/stroke-worker/jobs/{id}/result    the order found
+    POST /api/v1/stroke-worker/jobs/{id}/result    the order found; with InkSight's own strokes when the job asks for them
     POST /api/v1/stroke-worker/jobs/{id}/fail      why there is none
 
 A job holds the strokes, words and ids of one sketch: no name, address, text or photo of the customer. A network error is
@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 import httpx
 
+from vhrs_strokes import redraw
 from vhrs_strokes.config import Config
 from vhrs_strokes.sketch import Derender, order_sketch
 from vhrs_strokes.weights import MODEL, REVISION
@@ -85,13 +86,16 @@ class Link:
     def _do(self, job: dict[str, Any]) -> None:
         lease = {"lease_token": job["lease_token"], "source_sha256": job["source_sha256"]}
         began = time.monotonic()
+        ink: dict[tuple[int, str], list] = {}
         try:
-            result = order_sketch(job["document"], self.derender)
+            result = order_sketch(job["document"], self.derender,
+                                  seen=lambda page, word, strokes: ink.__setitem__((page, word), strokes))
+            drawn = redraw.of_sketch(job["document"], ink) if job.get("want_ink") else None
         except Exception as exc:                                 # noqa: BLE001  one bad sketch must not stop the worker
             log.exception("job %s failed", job["id"])
             path, body = "fail", {**self.me, **lease, "error": f"{type(exc).__name__}: {exc}"[:500]}
         else:
-            path, body = "result", {**self.me, **lease, "result": result}
+            path, body = "result", {**self.me, **lease, "result": result, **({"ink": drawn} if drawn else {})}
             log.info("job %s: %s in %.1f s", job["id"], result["stats"], time.monotonic() - began)
         for n in range(SEND_TRIES):                              # minutes of GPU work are not thrown away for a short outage
             try:

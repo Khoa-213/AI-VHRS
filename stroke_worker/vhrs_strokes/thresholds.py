@@ -25,6 +25,11 @@ class Thresholds:
     # --- the model stuck on one spot: such an ink stroke is left out
     loop_length: float = 8.0         # its length against the width + height of its box
     loop_points: int = 30
+    # --- InkSight's strokes made into pen lines (redraw.py)
+    smooth_step: float = 0.01        # distance between two points while smoothing (about two steps of the model's grid)
+    smooth_rounds: int = 3
+    thin: float = 0.002              # points closer than this to the line between their neighbours are dropped
+    dot_mm: float = 0.3
     # --- too small to be drawn for the model
     min_word_mm: float = 0.5
 
