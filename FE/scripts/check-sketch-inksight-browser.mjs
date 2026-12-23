@@ -228,6 +228,14 @@ try {
     assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth+1`), `No overflow ${lang} ${theme} ${width}`)
     assert.ok(await evaluate(`(()=>{const p=document.querySelector('.wk-ink-blank>div');return p.scrollHeight<=p.clientHeight+1&&p.scrollWidth<=p.clientWidth+1})()`), `Text fits ${lang} ${width}`)
     assert.ok(await evaluate(`[...document.querySelectorAll('.wk-order .vh-btn')].every(b=>b.scrollWidth<=b.clientWidth+1)`), `Buttons fit ${lang} ${width}`)
+    // The way out: its red button is clear of the round chat button at the end of the page, closed and open.
+    const end = async (name) => { await evaluate(`(()=>{let e=document.querySelector('.wk-exits');while((e=e.parentElement))e.scrollTop=e.scrollHeight})()`); await sleep(300); const shot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, `${name}.png`), Buffer.from(shot.data, 'base64')) }
+    if (lang !== 'en') await end(`exit-${lang}-${theme}-${width}`)
+    else await evaluate(`(()=>{let e=document.querySelector('.wk-exits');while((e=e.parentElement))e.scrollTop=e.scrollHeight})()`)
+    assert.ok(await evaluate(`document.querySelector('.wk-exits').getBoundingClientRect().bottom<=document.querySelector('.cd-fab').getBoundingClientRect().top+1`), `Chat button off the card ${lang} ${width}`)
+    const red = () => evaluate(`(()=>{const c=getComputedStyle(document.querySelector('.wk-exits .wk-danger'));const [r,g]=(c.backgroundColor+c.color).match(/\\d+/g).map(Number);const t=c.color.match(/\\d+/g).map(Number);return r-g>60||t[0]-t[1]>60})()`)
+    assert.ok(await red(), `The button is red ${lang} ${theme}`)
+    if (lang === 'vi') { await click('.wk-exits .wk-danger'); await wait(`!!document.querySelector('.wk-exits textarea')`, 'reason form'); assert.ok(await red(), `Confirming is red ${theme}`); await end(`exit-open-${lang}-${theme}-${width}`) }
     if (lang !== 'en') { await shoot(`${lang}-${theme}-${width}`); await shootTools(`tools-${lang}-${theme}-${width}`) }
   }
   assert.deepEqual(errors, [])

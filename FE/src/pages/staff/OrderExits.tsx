@@ -69,25 +69,30 @@ export default function OrderExits({ order, onChanged }: { order: WorkOrder; onC
 
   return (
     <section className="wk-block wk-exits" aria-label={t(canCancel ? 'ox.cancel.title' : 'ox.close.title')}>
-      <h3>{t(canCancel ? 'ox.cancel.title' : 'ox.close.title')}</h3>
+      {/* What it does is read before the button is pressed; the button is red, apart from the everyday ones above. */}
+      <div className="wk-exits-head">
+        <div>
+          <h3>{t(canCancel ? 'ox.cancel.title' : 'ox.close.title')}</h3>
+          {canCancel && <p className="sd-sub">{t('ox.cancel.note')}</p>}
+        </div>
+        {!open && (
+          <button type="button" className="vh-btn vh-btn--ghost vh-btn--md wk-danger" onClick={() => { setOpen(true); setErr(''); setNotice('') }}>
+            {t(canCancel ? 'ox.cancel.open' : 'ox.close.open')}
+          </button>
+        )}
+      </div>
       {notice && <p className="sp-notice" role="status">{notice}</p>}
       {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}
-      {!open && (
-        <button type="button" className="btn ghost" onClick={() => { setOpen(true); setErr(''); setNotice('') }}>
-          {t(canCancel ? 'ox.cancel.open' : 'ox.close.open')}
-        </button>
-      )}
 
       {open && canCancel && (
         <div className="vh-stack" style={{ gap: 10 }}>
-          <p className="wk-warn">{t('ox.cancel.note')}</p>
           <label className="vh-label">{t('ox.cancel.reason')}
             <textarea className="vh-textarea" rows={3} maxLength={500} value={reason} onChange={(ev) => setReason(ev.target.value)} />
           </label>
           <ReasonPicks keys={['mgr.reason.cancel1', 'mgr.reason.cancel2']} onPick={setReason} />
-          <div className="or-actions">
+          <div className="wk-actions wk-exits-foot">
             <button type="button" className="vh-btn vh-btn--ghost vh-btn--md" disabled={busy} onClick={() => setOpen(false)}>{t('ov.back')}</button>
-            <button type="button" className="vh-btn vh-btn--white vh-btn--md" disabled={busy || text.length < CANCEL_REASON_MIN}
+            <button type="button" className="vh-btn vh-btn--white vh-btn--md wk-danger" disabled={busy || text.length < CANCEL_REASON_MIN}
               onClick={() => void run(() => workshopCancel(order.id, text), t('ox.cancel.done'))}>
               {t('ox.cancel.confirm')}
             </button>
@@ -119,10 +124,10 @@ export default function OrderExits({ order, onChanged }: { order: WorkOrder; onC
               <ReasonPicks keys={['mgr.reason.close1', 'mgr.reason.close2', 'mgr.reason.cancel1']} onPick={setReason} />
             </>
           )}
-          <div className="or-actions">
+          <div className="wk-actions wk-exits-foot">
             <button type="button" className="vh-btn vh-btn--ghost vh-btn--md" disabled={busy} onClick={() => setOpen(false)}>{t('ov.back')}</button>
             {p?.allowed && (
-              <button type="button" className="vh-btn vh-btn--white vh-btn--md" disabled={busy || !amountOk || text.length < CLOSE_REASON_MIN} onClick={close}>
+              <button type="button" className="vh-btn vh-btn--white vh-btn--md wk-danger" disabled={busy || !amountOk || text.length < CLOSE_REASON_MIN} onClick={close}>
                 {t('ox.close.confirm')}
               </button>
             )}
