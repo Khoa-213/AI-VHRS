@@ -15,11 +15,10 @@
 .ws.ws-staff .staff-queue-pages>div{display:flex;gap:8px}
 .ws.ws-staff .staff-queue-pages .ol-more{display:inline-flex;width:auto;margin:0;padding:8px}
 .ws.ws-staff .staff-queue-pages button:disabled{opacity:.4;cursor:default}
-/* The end of an accepted order: making another sketch on the left, the chat and the way out on the right, in the columns of .wk-top. */
-.ws.ws-staff .wk-foot{display:flex;flex-direction:column;gap:16px;min-width:0}.ws.ws-staff .wk-foot:empty{display:none}
-.ws.ws-staff .wk-foot>.wk-link{align-self:stretch;justify-content:center}
-.ws.ws-staff #staff-sketch-tools .sd-sub{margin:0}.ws.ws-staff #staff-sketch-tools .wk-actions .vh-btn{flex:1 1 auto;justify-content:center}.ws.ws-staff #staff-sketch-tools .vh-label:not(.wk-grow){flex:1 1 160px}
-@container(min-width:640px){.ws.ws-staff .wk-foot:has(#staff-sketch-tools){display:grid;grid-template-columns:minmax(0,1.45fr) minmax(280px,1fr);grid-template-rows:auto 1fr;align-items:start}.ws.ws-staff #staff-sketch-tools{grid-row:1/3}}
+/* Making a sketch: full width above the versions, the fields and the buttons in one row. */
+.ws.ws-staff #staff-sketch-tools .sd-sub{margin:0}@container(min-width:640px){.ws.ws-staff #staff-sketch-tools .vh-label:not(.wk-grow){flex:0 1 200px}}
+@container(max-width:639px){.ws.ws-staff #staff-sketch-tools .wk-form>*{flex:1 1 100%}.ws.ws-staff #staff-sketch-tools .vh-btn{justify-content:center}}
+.ws.ws-staff .wk-exits>.btn{align-self:flex-start}
 .ws.ws-staff #staff-sketch:focus{outline:none}
 .ws.ws-staff #staff-sketch{display:flex;flex-direction:column;gap:16px;scroll-margin-top:100px}
 @media(max-width:760px){.ws.ws-staff .staff-intake-list .ol-top{grid-template-columns:1fr}.ws.ws-staff .staff-intake-list .ol-row{grid-template-columns:1fr auto}.ws.ws-staff .staff-intake-list .ol-row-meta{grid-column:1 / -1;white-space:normal}.ws.ws-staff .staff-intake-list .ol-age{grid-column:2;grid-row:1}}

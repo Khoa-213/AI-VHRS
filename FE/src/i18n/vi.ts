@@ -1770,7 +1770,6 @@ export const vi: Record<Key, string> = {
   "cd.ws.subManager": "Trò chuyện về mọi đơn đã gửi",
   "cd.ws.none": "Chưa có cuộc trò chuyện nào. Cuộc trò chuyện sẽ hiện ở đây khi khách nhắn hoặc bạn nhắn cho khách.",
   "cd.ws.howTo": "Mỗi đơn bạn giữ có một cuộc trò chuyện riêng với khách.",
-  "cd.ws.ask": "Nhắn tin cho khách",
   "wk.openPdf": "Mở tệp PDF",
   "rail.approvals": "Duyệt giá",
   "rail.schedule": "Lịch sản xuất",

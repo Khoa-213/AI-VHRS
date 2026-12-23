@@ -68,7 +68,7 @@ export default function OrderExits({ order, onChanged }: { order: WorkOrder; onC
   }
 
   return (
-    <section className="wk-block" aria-label={t(canCancel ? 'ox.cancel.title' : 'ox.close.title')}>
+    <section className="wk-block wk-exits" aria-label={t(canCancel ? 'ox.cancel.title' : 'ox.close.title')}>
       <h3>{t(canCancel ? 'ox.cancel.title' : 'ox.close.title')}</h3>
       {notice && <p className="sp-notice" role="status">{notice}</p>}
       {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}

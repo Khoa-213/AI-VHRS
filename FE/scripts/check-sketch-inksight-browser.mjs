@@ -107,6 +107,7 @@ try {
       else if (path === '/me/notifications') data = { items: [], unread_count: 0, next_before_id: null }
       else if (path.endsWith('/stream')) return void fulfill(requestId, 'event: ready\ndata: {"unread_count":0}\n\n', 200, 'text/event-stream')
       else if (path.includes('conversations')) data = path.endsWith('unread-count') ? { unread_count: 0 } : { items: [], total: 0 }
+      else if (path.endsWith('/messages')) data = { items: [], total: 0, page: 1, page_size: 20, unread: 0, next_before_id: null }
       else if (path === '/workshop/refunds') data = { refunds: [], orphans: [] }
       else if (path === '/workshop/orders/1/customer-sketch') data = null
       else if (path.startsWith('/catalog/') || path.endsWith('/change-requests') || path.endsWith('/quotations')) data = []
@@ -198,20 +199,25 @@ try {
   await wait(`!!document.querySelector('.wk-sketch.final')`, 'faithful: system order finalized')
   assert.deepEqual(posts, ['finalize?skip_stroke_order=true'], 'the system version keeps its own order')
 
-  // Accepting: the page goes on at the two versions; making another one, the chat and the way out are last.
+  // Accepting: the page goes on at the sketch box, full width above the two versions; the way out is last.
   reset(); order.order_status = 'SUBMITTED'; order.assigned_staff_id = null
   await goto('/staff/review/1')
   await click('.wk-intake .vh-btn--primary')
   await wait(`document.querySelectorAll('#staff-sketch-tools button').length===2 && !!document.querySelector('.wk-ink-pair')`, 'sketch buttons')
   assert.equal(await evaluate(`!!document.querySelector('.wk-intake')`), false, 'intake buttons are gone')
-  assert.equal(await evaluate(`document.querySelector('.wk-order').lastElementChild.className`), 'wk-foot')
-  assert.equal(await evaluate(`document.querySelectorAll('.wk-foot>*').length`), 3, 'sketch, chat, cancel')
+  assert.ok(await evaluate(`document.querySelector('.wk-order').lastElementChild.matches('.wk-exits')`), 'cancelling is last')
+  const tools = await boxOf('#staff-sketch-tools'), versions = await boxOf('.wk-versions'), facts = await boxOf('.wk-top')
+  assert.deepEqual([tools[0], tools[1]], [versions[0], versions[1]], 'as wide as the versions')
+  assert.ok(facts[3] + facts[2] <= tools[3] && tools[3] + tools[2] <= versions[3], 'between the order and the versions')
+  await click('.cd-fab')
+  await wait(`document.querySelector('.cd-panel--thread')?.textContent.includes('VHRS-001')`, 'the round button opens the chat of this order')
+  await click('.cd-fab')
   assert.equal(await evaluate(`!!document.querySelector('input[type=file]')`), false, 'no trajectory upload')
   await sleep(900)
   const top = await boxOf('#staff-sketch')
   assert.ok(top[3] >= 0 && top[3] < 500, `the versions are in view (${top[3]})`)
-  const foot = async (name) => { await evaluate(`document.querySelector('.wk-foot').scrollIntoView({block:'end'})`); await sleep(400); const shot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, `${name}.png`), Buffer.from(shot.data, 'base64')) }
-  await foot('foot')
+  const shootTools = async (name) => { await evaluate(`document.querySelector('#staff-sketch-tools').scrollIntoView({block:'center'})`); await sleep(400); const shot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, `${name}.png`), Buffer.from(shot.data, 'base64')) }
+  await shootTools('tools')
 
   reset()
   for (const lang of ['vi', 'en', 'ja']) for (const theme of ['light', 'dark']) for (const width of [1440, 390]) {
@@ -222,7 +228,7 @@ try {
     assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth+1`), `No overflow ${lang} ${theme} ${width}`)
     assert.ok(await evaluate(`(()=>{const p=document.querySelector('.wk-ink-blank>div');return p.scrollHeight<=p.clientHeight+1&&p.scrollWidth<=p.clientWidth+1})()`), `Text fits ${lang} ${width}`)
     assert.ok(await evaluate(`[...document.querySelectorAll('.wk-order .vh-btn')].every(b=>b.scrollWidth<=b.clientWidth+1)`), `Buttons fit ${lang} ${width}`)
-    if (lang !== 'en') { await shoot(`${lang}-${theme}-${width}`); await foot(`foot-${lang}-${theme}-${width}`) }
+    if (lang !== 'en') { await shoot(`${lang}-${theme}-${width}`); await shootTools(`tools-${lang}-${theme}-${width}`) }
   }
   assert.deepEqual(errors, [])
   console.log('PASS: InkSight beside the system sketch: loading, arrival, choosing, machine off, retry, finalize wait/skip, faithful, en/vi/ja light/dark desktop/mobile. Screenshots: ' + scratch)

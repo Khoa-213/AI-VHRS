@@ -127,8 +127,8 @@ try {
   await click('.ol-row')
   await wait(`document.querySelector('.wk-order-head')?.textContent.includes('VHRS-075')`, 'correct detail')
   await click('.wk-actions .vh-btn--primary')
-  // 2026-12-23: the intake buttons go, and the page goes on at the sketch versions; the buttons that make one are last.
-  await wait(`!!document.querySelector('.wk-foot #staff-sketch-tools button') && !document.querySelector('.wk-intake')`, 'sketch buttons at the end of the page')
+  // 2026-12-23: the intake buttons go, and the page goes on at the sketch: the buttons that make one, then the versions.
+  await wait(`!!document.querySelector('#staff-sketch #staff-sketch-tools button') && !document.querySelector('.wk-intake')`, 'sketch buttons above the versions')
   assert.equal(await evaluate(`document.activeElement.id`), 'staff-sketch', 'keyboard goes on at the versions')
   await evaluate('history.back()')
   await wait(`location.pathname==='/staff/review' && document.querySelectorAll('.ol-row').length===0`, 'return retains search and removes received order')

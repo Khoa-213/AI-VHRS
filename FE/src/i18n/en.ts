@@ -1785,7 +1785,6 @@ export const en = {
   "cd.ws.subManager": "Chats on every sent order",
   "cd.ws.none": "No chats yet. A thread shows up here once a customer writes or you message them.",
   "cd.ws.howTo": "Each order you hold has its own chat with the customer.",
-  "cd.ws.ask": "Message the customer",
   "wk.openPdf": "Open the PDF",
   "rail.approvals": "Approvals",
   "rail.schedule": "Schedule",

@@ -1,4 +1,3 @@
-import { ChatCircleDots } from '@phosphor-icons/react'
 import { useState } from 'react'
 import type { Job } from '../../services/async'
 import { STATUS_COLOR } from '../../constants/orderStatus'
@@ -11,7 +10,6 @@ import {
   REJECT_REASONS, acceptOrder, assignStaff, getStaffDirectory, getWork, orderJobs, orderPayments, rejectOrder, requestInfo,
   type RejectReason,
 } from '../../services/workshop'
-import { openChat } from '../../store/chatDock'
 import { useUser } from '../../store/store'
 import { fmt } from '../../utils/format'
 import ChangeRequests from './ChangeRequests'
@@ -29,7 +27,7 @@ import SketchPanel from './SketchPanel'
 const PHOTO_STATES = ['CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING', 'COMPLETED']
 const AFTER_QUOTE = ['AWAITING_PRIVACY', 'QUOTED', 'AWAITING_DEPOSIT', 'CONFIRMED', 'AWAITING_ACCEPTANCE', 'AWAITING_FINAL_PAYMENT', 'READY_TO_DELIVER', 'DELIVERING', 'COMPLETED']
 
-/** One order for the workshop: what the customer sent, intake decisions, sketch, quotation, payments, jobs and chat. */
+/** One order for the workshop: what the customer sent, intake decisions, sketch, quotation, payments and jobs. */
 export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' }: { id: number; onChanged: () => void; returnTo?: string }) {
   const t = useT()
   const tn = useTn()
@@ -52,8 +50,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   const [reason, setReason] = useState<RejectReason>('OTHER')
   const [staffId, setStaffId] = useState<number | null>(null)
   const [claimedElsewhere, setClaimedElsewhere] = useState(false)
-  // The box at the end of the page for the buttons that make a sketch; SketchPanel fills it.
-  const [tools, setTools] = useState<HTMLElement | null>(null)
 
   const run = async (job: Job, intake = false) => {
     if (busy) return
@@ -65,7 +61,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       setNote('')
       await q.reload()
       onChanged()
-      // The pressed button is gone: go on at the sketch versions, the next thing to decide.
+      // The pressed button is gone: go on at the sketch, the next thing to do.
       if (intake) requestAnimationFrame(() => {
         const next = document.getElementById('staff-sketch')
         next?.focus({ preventScroll: true })
@@ -114,13 +110,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
     [t('wk.assignee'), unassigned ? t('wk.unclaimed') : mine ? t('wk.mine') : assignee?.fullName ?? `#${order.assignedStaffId}`],
   ]
 
-  const chat = (
-    <button type="button" className="vh-btn vh-btn--ghost vh-btn--md wk-link" onClick={() => openChat(order.id, false)}>
-      <ChatCircleDots size={18} aria-hidden />
-      {t('cd.ws.ask')}
-    </button>
-  )
-
   return (
     <div className="wk-order">
       <header className="wk-order-head">
@@ -144,7 +133,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
 
       {FULFILLMENT_STATES.includes(order.status) && <FulfillmentPanel order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
 
-      {/* What the customer sent on the left; the facts, the decision and the chat in a column on the right
+      {/* What the customer sent on the left; the facts and the decision in a column on the right
           (owner 2026-12-06: read the order, decide beside it). Everything about later stages stays full width below. */}
       <div className="wk-top">
       <OrderContent order={order} inkColor={mats.ink?.hex} paper={mats.paper} penMm={mats.pen?.strokeWidthMm} />
@@ -215,7 +204,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         </section>
       )}
 
-      {order.status !== 'DRAFT' && order.status !== 'ACCEPTED' && chat}
         </div>
       </div>
 
@@ -228,7 +216,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
 
       {order.status === 'ACCEPTED' && (
         <div id="staff-sketch" tabIndex={-1}>
-          <SketchPanel order={order} tools={tools} onChanged={() => { void q.reload(); onChanged() }} />
+          <SketchPanel order={order} onChanged={() => { void q.reload(); onChanged() }} />
           <QuotationPanel order={order} onChanged={() => { void q.reload(); onChanged() }} />
         </div>
       )}
@@ -272,13 +260,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         <Link to={`/staff/schedule/${order.id}`} className="vh-btn vh-btn--primary vh-btn--md wk-link">{t('wk.goSchedule')}</Link>
       )}
 
-      {/* Last on the page (owner 2026-12-23): making another sketch, the chat and the way out come after the versions and the
-          quotation. OrderExits keeps this place in every status, so what it says after a cancel stays. */}
-      <div className="wk-foot">
-        {order.status === 'ACCEPTED' && <section ref={setTools} id="staff-sketch-tools" className="wk-block" aria-label={t('wk.sketch')} />}
-        {order.status === 'ACCEPTED' && chat}
-        <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
-      </div>
+      {/* Last on the page (owner 2026-12-23), in every status, so what it says after a cancel stays. The chat is the round
+          button of the page (ChatDock), which opens this order's thread. */}
+      <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
     </div>
   )
 }

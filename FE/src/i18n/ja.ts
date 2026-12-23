@@ -1769,7 +1769,6 @@ export const ja: Record<Key, string> = {
   "cd.ws.subManager": "送信済みのすべての注文のチャット",
   "cd.ws.none": "まだチャットはありません。お客様がメッセージを送るか、あなたが送るとここに表示されます。",
   "cd.ws.howTo": "担当する注文ごとに、お客様との専用チャットがあります。",
-  "cd.ws.ask": "お客様にメッセージ",
   "wk.openPdf": "PDFを開く",
   "rail.approvals": "価格承認",
   "rail.schedule": "スケジュール",

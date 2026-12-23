@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { PencilSimple } from '@phosphor-icons/react'
 import type { Job, Run } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
@@ -41,8 +40,7 @@ const inkPoll = (ink: InkSight | null) => {
 interface Waiting { version: number; retrySec: number; leftSec: number }
 
 /** The AI sketch of an accepted order: generate versions, adjust complexity and notes, and finalize one (BR-22 needs this before a quotation). */
-/** `tools`: the box at the end of the order where the buttons that make a sketch go; the versions stay here, at full width. */
-export default function SketchPanel({ order, tools, onChanged }: { order: WorkOrder; tools: HTMLElement | null; onChanged: () => void }) {
+export default function SketchPanel({ order, onChanged }: { order: WorkOrder; onChanged: () => void }) {
   const t = useT()
   const list = useAsync(() => listSketches(order.id), [order.id], REFRESH_MS)
   const [size, setSize] = useState<(typeof SIZES)[number]>('')
@@ -136,7 +134,7 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
   })
   const locked = busy || !!waiting
 
-  // The buttons that open it may be at the end of the page: bring the editor they open into view.
+  // The editor opens in the versions box, under the buttons or above a long list: bring it into view.
   const panel = useRef<HTMLElement>(null)
   const editorOpen = !!editing
   useEffect(() => {
@@ -174,12 +172,13 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
     setEditing(tracked ? { pages: tracked, base: { version, pages: tracked } } : { pages: pagesFromTrajectory(trajectory), base: null })
   }
 
+  // Full width, between the order and its versions (owner 2026-12-23); the fields and the buttons share one row.
   const toolbar = (
-    <>
+    <section id="staff-sketch-tools" className="wk-block" aria-label={t('wk.sketch')}>
       <h3>{t('wk.sketch')}</h3>
       <p className="sd-sub">{t(unsupported ? 'wk.sketchOt2' : 'wk.sketchLede')}</p>
-      {!unsupported && (
-        <div className="wk-form">
+      <div className="wk-form">
+        {!unsupported && <>
           <label className="vh-label">
             {t('wk.paperSize')}
             <select className="vh-select" value={size} onChange={(e) => setSize(e.target.value as (typeof SIZES)[number])}>
@@ -190,10 +189,6 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
             {t('wk.approach')}
             <input className="vh-input" value={note} maxLength={2000} placeholder={t('wk.approachPh')} onChange={(e) => setNote(e.target.value)} />
           </label>
-        </div>
-      )}
-      <div className="wk-actions">
-        {!unsupported && (
           <button className={`vh-btn vh-btn--${sketches.length ? 'ghost' : 'primary'} vh-btn--md`} disabled={locked} onClick={() => void run(() => generateSketch(order.id, {
             ...(size ? { paper_size: size } : {}),
             ...(note.trim() ? { approach_note: note.trim() } : {}),
@@ -202,17 +197,18 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
           }))}>
             {t(busy ? 'wk.generating' : sketches.length ? 'wk.regenerate' : 'wk.generate')}
           </button>
-        )}
+        </>}
         <button className="vh-btn vh-btn--ghost vh-btn--md" disabled={locked || !!editing} onClick={() => setEditing({ pages: [blankPage()], base: null })}>
           <PencilSimple size={16} /> {t('wk.draw')}
         </button>
       </div>
-    </>
+    </section>
   )
 
   return (
+    <>
+    {toolbar}
     <section ref={panel} className="wk-block wk-versions" aria-label={t('wk.versions')}>
-      {tools && createPortal(toolbar, tools)}
       <h3>{t('wk.versions')}</h3>
       {editing && (
         <SketchEditor
@@ -258,6 +254,7 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
       </div>
       {list.data && !sketches.length && !unsupported && <p className="sd-sub">{t('wk.noSketch')}</p>}
     </section>
+    </>
   )
 }
 
