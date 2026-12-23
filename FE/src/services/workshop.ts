@@ -263,8 +263,58 @@ export const uploadTrajectory = async (orderId: number, trajectory: unknown, not
     body: { trajectory, ...(note?.trim() ? { approach_note: note.trim() } : {}), ...(baseVersion ? { base_version: baseVersion } : {}) },
   }))
 
-export const finalizeSketch = async (orderId: number, version: number) =>
-  toSketch(await api<RawSketch>(`/workshop/orders/${orderId}/sketches/${version}/finalize`, { method: 'POST' }))
+/**
+ * The version that ends up final may be a newer one: the same picture with the strokes put in another order by InkSight.
+ * `409 STROKE_ORDER_PENDING` while the GPU machine is still at it (`strokeOrderWait`); `skip` finalizes without waiting.
+ */
+export const finalizeSketch = async (orderId: number, version: number, skip = false) =>
+  toSketch(await api<RawSketch>(`/workshop/orders/${orderId}/sketches/${version}/finalize${skip ? '?skip_stroke_order=true' : ''}`, { method: 'POST' }))
+
+/** How long to wait when finalizing was answered with `STROKE_ORDER_PENDING`; null for any other error. */
+export function strokeOrderWait(e: unknown): { retrySec: number; leftSec: number } | null {
+  if (!(e instanceof ApiError) || e.code !== 'STROKE_ORDER_PENDING') return null
+  const d = (e.details ?? {}) as { retry_after_seconds?: number; seconds_left?: number }
+  return { retrySec: Math.max(1, d.retry_after_seconds ?? 5), leftSec: d.seconds_left ?? 0 }
+}
+
+/** What InkSight (on the GPU machine) made of one version: `BE/app/api/staff_schemas.py` StrokeOrderOut. */
+export interface InkSight {
+  version: number
+  state: 'OFF' | 'NOT_APPLICABLE' | 'PENDING' | 'RUNNING' | 'READY' | 'FAILED'
+  reason: string | null
+  workerAlive: boolean
+  /** This order may use InkSight's own strokes (OT-1, assisted) and the version can still get them. */
+  offered: boolean
+  /** They can be taken with `adoptInk`. */
+  available: boolean
+  words: number | null
+  wordsUsed: number | null
+  /** Temporary links (10 minutes), one per page. */
+  imageUrls: string[]
+}
+
+interface RawStrokeOrder {
+  state: InkSight['state']; mode: 'inksight' | 'shadow' | 'off'; reason: string | null; worker_alive: boolean
+  ink: { allowed: boolean; available: boolean; words: number | null; words_used: number | null; preview_urls: string[] }
+}
+
+const toInkSight = (version: number, r: RawStrokeOrder): InkSight => ({
+  version, state: r.state, reason: r.reason, workerAlive: r.worker_alive,
+  offered: r.ink.allowed && r.mode === 'inksight' && r.state !== 'OFF' && !['ORDER_TYPE', 'ALREADY_ORDERED'].includes(r.reason ?? ''),
+  available: r.ink.available, words: r.ink.words, wordsUsed: r.ink.words_used, imageUrls: r.ink.preview_urls,
+})
+
+const strokeOrderPath = (orderId: number, version: number) => `/workshop/orders/${orderId}/sketches/${version}/stroke-order`
+
+export const getInkSight = async (orderId: number, version: number) =>
+  toInkSight(version, await api<RawStrokeOrder>(strokeOrderPath(orderId, version)))
+
+export const retryInkSight = async (orderId: number, version: number) =>
+  toInkSight(version, await api<RawStrokeOrder>(`${strokeOrderPath(orderId, version)}/retry`, { method: 'POST' }))
+
+/** Saves InkSight's drawing as a new version, not final yet. Pressed twice, it answers with the same version. */
+export const adoptInk = async (orderId: number, version: number) =>
+  toSketch(await api<RawSketch>(`${strokeOrderPath(orderId, version)}/adopt`, { method: 'POST' }))
 
 // ---------- quotations ----------
 

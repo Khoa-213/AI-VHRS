@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PencilSimple } from '@phosphor-icons/react'
 import type { Job, Run } from '../../services/async'
 import { useAsync } from '../../hooks/useAsync'
@@ -6,8 +6,9 @@ import { useT } from '../../i18n'
 import { getPapers, orderErrorKey, errText } from '../../services/orders'
 import { ApiError } from '../../services/api'
 import {
-  COMPLEXITIES, editSketchStrokes, finalizeSketch, generateSketch, listSketches, patchSketch, sketchBackdrops, sketchForEdit, uploadTrajectory,
-  type Complexity, type Sketch, type WorkOrder,
+  COMPLEXITIES, adoptInk, editSketchStrokes, finalizeSketch, generateSketch, getInkSight, listSketches, patchSketch, retryInkSight,
+  sketchBackdrops, sketchForEdit, strokeOrderWait, uploadTrajectory,
+  type Complexity, type InkSight, type Sketch, type WorkOrder,
 } from '../../services/workshop'
 import { sketchNote } from '../../utils/sketchNotes'
 import SketchEditor from './SketchEditor'
@@ -26,6 +27,18 @@ interface OpenEditor { (version: number): Promise<void> }
 /** Preview links last 10 minutes; ask again before they run out. */
 const REFRESH_MS = 8 * 60_000
 
+const inkWorking = (ink: InkSight) => ink.state === 'PENDING' || ink.state === 'RUNNING'
+
+/** How often to ask about InkSight's version: often while it is drawn, now and then while its machine is off. */
+const inkPoll = (ink: InkSight | null) => {
+  if (!ink?.offered) return undefined
+  if (inkWorking(ink)) return ink.workerAlive ? 5_000 : 30_000
+  return ink.imageUrls.length ? REFRESH_MS : undefined
+}
+
+/** Finalizing that waits for the GPU machine; asked again after `retrySec`. */
+interface Waiting { version: number; retrySec: number; leftSec: number }
+
 /** The AI sketch of an accepted order: generate versions, adjust complexity and notes, and finalize one (BR-22 needs this before a quotation). */
 export default function SketchPanel({ order, onChanged }: { order: WorkOrder; onChanged: () => void }) {
   const t = useT()
@@ -40,12 +53,21 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
   const sketches = [...(list.data ?? [])].sort((a, b) => b.version - a.version)
   const unsupported = order.type === 'OT2_LEARNED_STYLE'
 
+  // InkSight's version arrives minutes after the system's own, so it is asked for on its own, and only for the newest version.
+  const latest = sketches[0]
+  const inkFor = order.type === 'OT1_COPY_RESTORE' && latest && !latest.isFinal ? latest.version : null
+  const inkStatus = useAsync<InkSight | null>(() => (inkFor === null ? Promise.resolve(null) : getInkSight(order.id, inkFor)), [order.id, inkFor], inkPoll)
+  const ink = inkStatus.data?.offered && inkStatus.data.version === inkFor ? inkStatus.data : null
+  const [waiting, setWaiting] = useState<Waiting | null>(null)
+  const [notice, setNotice] = useState('')
+
   // A broken preview usually means its link expired. Ask once in a while, so a link that never works cannot loop.
   const lastRefresh = useRef(0)
   const refreshLinks = () => {
     if (Date.now() - lastRefresh.current < 30_000) return
     lastRefresh.current = Date.now()
     void list.reload()
+    void inkStatus.reload()
   }
 
   const run = async (job: Job) => {
@@ -53,8 +75,9 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
     setBusy(true)
     setErr('')
     setDetail('')
+    setNotice('')
     try {
-      await job()
+      if ((await job()) === false) return          // nothing was saved, so nothing to load again
       await list.reload()
       onChanged()
     } catch (e) {
@@ -65,6 +88,43 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
       setBusy(false)
     }
   }
+
+  const finalize = async (version: number, skip = false) => {
+    if (busy) return
+    let wait: Waiting | null = null
+    await run(async () => {
+      try {
+        const made = await finalizeSketch(order.id, version, skip)
+        if (made.version > version) setNotice(t('wk.ink.finalNew', { v: made.version, from: version }))
+      } catch (e) {
+        const w = strokeOrderWait(e)
+        if (!w) throw e
+        wait = { version, ...w }
+        return false
+      }
+      return true
+    })
+    setWaiting(wait)
+  }
+
+  // The latest `finalize`, so the timer does not call one that still sees the page as busy.
+  const finalizeRef = useRef(finalize)
+  finalizeRef.current = finalize
+  useEffect(() => {
+    if (!waiting) return
+    const h = window.setTimeout(() => void finalizeRef.current(waiting.version), waiting.retrySec * 1000)
+    return () => window.clearTimeout(h)
+  }, [waiting])
+
+  const takeInk = (version: number) => run(async () => {
+    const made = await adoptInk(order.id, version)
+    setNotice(t('wk.ink.adopted', { v: made.version }))
+  })
+  const askInkAgain = (version: number) => run(async () => {
+    await retryInkSight(order.id, version)
+    await inkStatus.reload()
+  })
+  const locked = busy || !!waiting
 
   // Removing strokes of a version is saved as edits of that version (`POST .../edit`, op delete), so its OT-1 regions
   // stay: a faithful restoration cannot be finalized without them (FAITHFUL_NEEDS_REGIONS). Any other change is saved
@@ -103,7 +163,7 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
       <p className="sd-sub">{t(unsupported ? 'wk.sketchOt2' : 'wk.sketchLede')}</p>
 
       <div className="wk-actions">
-        <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy || !!editing} onClick={() => setEditing({ pages: [blankPage()], base: null })}>
+        <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={locked || !!editing} onClick={() => setEditing({ pages: [blankPage()], base: null })}>
           <PencilSimple size={16} /> {t('wk.draw')}
         </button>
         <input
@@ -118,7 +178,7 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
             void run(async () => uploadTrajectory(order.id, JSON.parse(await f.text()) as unknown, note))
           }}
         />
-        <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={() => file.current?.click()}>{t('wk.uploadTrajectory')}</button>
+        <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={locked} onClick={() => file.current?.click()}>{t('wk.uploadTrajectory')}</button>
       </div>
       {editing && (
         <SketchEditor
@@ -146,7 +206,7 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
             {t('wk.approach')}
             <input className="vh-input" value={note} maxLength={2000} placeholder={t('wk.approachPh')} onChange={(e) => setNote(e.target.value)} />
           </label>
-          <button className="vh-btn vh-btn--primary vh-btn--md" disabled={busy} onClick={() => void run(() => generateSketch(order.id, {
+          <button className="vh-btn vh-btn--primary vh-btn--md" disabled={locked} onClick={() => void run(() => generateSketch(order.id, {
             ...(size ? { paper_size: size } : {}),
             ...(note.trim() ? { approach_note: note.trim() } : {}),
             // A new seed gives another variation of the same input.
@@ -157,45 +217,125 @@ export default function SketchPanel({ order, onChanged }: { order: WorkOrder; on
         </div>
       )}
       {err && <p className="lg-error" role="alert">{errText(t, err)}{detail ? ` ${detail}` : ''}</p>}
+      <p className="wk-ink-notice" role="status">{notice}</p>
       {list.loading && !list.data && <p className="sd-sub" role="status">{t('co.loading')}</p>}
 
       <div className="wk-sketches">
-        {sketches.map((s) => <SketchCard key={s.id} s={s} orderId={order.id} busy={busy || !!editing} run={run} onEdit={openEditor} onExpired={refreshLinks} />)}
+        {sketches.map((s) => (
+          <SketchCard
+            key={s.id}
+            s={s}
+            orderId={order.id}
+            busy={locked || !!editing}
+            run={run}
+            onEdit={openEditor}
+            onExpired={refreshLinks}
+            ink={s.version === inkFor ? ink : null}
+            onUseInk={() => void takeInk(s.version)}
+            onRetryInk={() => void askInkAgain(s.version)}
+            onFinalize={() => void finalize(s.version)}
+            waiting={waiting?.version === s.version ? (
+              <div className="wk-ink-wait">
+                <p role="status">{t(waiting.leftSec > 0 ? 'wk.ink.waiting' : 'wk.ink.waitingSoon', { n: waiting.leftSec })}</p>
+                <button type="button" className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={() => setWaiting(null)}>{t('wk.ink.stopWaiting')}</button>
+                <button type="button" className="vh-btn vh-btn--primary vh-btn--sm" disabled={busy} onClick={() => void finalize(s.version, true)}>{t('wk.ink.skip')}</button>
+              </div>
+            ) : null}
+          />
+        ))}
       </div>
       {list.data && !sketches.length && !unsupported && <p className="sd-sub">{t('wk.noSketch')}</p>}
     </section>
   )
 }
 
-function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
+/** The pages of one version; each opens large. */
+function SketchPages({ urls, label, onExpired }: { urls: string[]; label: string; onExpired: () => void }) {
+  const t = useT()
+  const [large, setLarge] = useState<LightboxSheet[] | null>(null)
+  return (
+    <>
+      {urls.map((u, i) => (
+        <button
+          key={u}
+          type="button"
+          className="wk-sketch-open"
+          title={t('oa.openSketch')}
+          aria-label={`${label}, ${t('opv.sketch', { n: i + 1 })}`}
+          onClick={(e) => {
+            const img = e.currentTarget.querySelector('img')
+            const aspect = img?.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0.707
+            setLarge([{ key: u, src: u, href: u, alt: t('opv.sketch', { n: i + 1 }), label, from: img, aspect }])
+          }}
+        >
+          <img src={u} alt={t('opv.sketch', { n: i + 1 })} onError={onExpired} />
+          {urls.length > 1 && <span className="wk-sketch-pageno vh-mono" aria-hidden="true">{t('oa.page', { n: i + 1, total: urls.length })}</span>}
+        </button>
+      ))}
+      {large && <PaperLightbox sheets={large} onClose={() => setLarge(null)} />}
+    </>
+  )
+}
+
+/**
+ * InkSight's version beside the system's own. Until it arrives the box holds the same sheet, faded, so nothing moves when the
+ * picture lands; the light going over it runs only while the GPU machine is really at work.
+ */
+function InkBox({ ink, sheet, busy, onUse, onRetry, onExpired }: {
+  ink: InkSight; sheet: string | undefined; busy: boolean; onUse: () => void; onRetry: () => void; onExpired: () => void
+}) {
+  const t = useT()
+  if (ink.available && ink.imageUrls.length) {
+    return (
+      <div className="wk-sketch-paper">
+        <h4>{t('wk.ink.theirs')}</h4>
+        <SketchPages urls={ink.imageUrls} label={t('wk.ink.theirs')} onExpired={onExpired} />
+        <p className="sd-sub">{t('wk.ink.words', { n: ink.wordsUsed ?? 0, total: ink.words ?? 0 })}</p>
+        <button type="button" className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={onUse}>{t('wk.ink.use')}</button>
+      </div>
+    )
+  }
+  const working = inkWorking(ink)
+  const live = working && ink.workerAlive
+  const text = live ? (ink.state === 'RUNNING' ? 'wk.ink.running' : 'wk.ink.queued')
+    : working ? 'wk.ink.offline'
+      : ink.state === 'READY' ? 'wk.ink.none' : 'wk.ink.failed'
+  return (
+    <div className="wk-sketch-paper">
+      <h4>{t('wk.ink.theirs')}</h4>
+      <div className={`wk-ink-blank${live ? ' live' : ''}`} aria-busy={live}>
+        {sheet && <img src={sheet} alt="" />}
+        <div><p role="status">{t(text)}</p>{live && <i aria-hidden="true" />}</div>
+      </div>
+      {live && <p className="sd-sub">{t('wk.ink.runningNote')}</p>}
+      {!working && ink.state !== 'READY' && (
+        <button type="button" className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={onRetry}>{t('wk.ink.retry')}</button>
+      )}
+    </div>
+  )
+}
+
+function SketchCard({ s, orderId, busy, run, onEdit, onExpired, ink, onUseInk, onRetryInk, onFinalize, waiting }: {
   s: Sketch; orderId: number; busy: boolean; run: Run; onEdit: OpenEditor; onExpired: () => void
+  ink: InkSight | null; onUseInk: () => void; onRetryInk: () => void; onFinalize: () => void; waiting: ReactNode
 }) {
   const t = useT()
   const [note, setNote] = useState(s.note ?? '')
-  const [large, setLarge] = useState<LightboxSheet[] | null>(null)
+  const own = (
+    <div className="wk-sketch-paper">
+      {ink && <h4>{t('wk.ink.ours')}</h4>}
+      <SketchPages urls={s.imageUrls} label={t('ov.sketch', { v: s.version })} onExpired={onExpired} />
+      {!s.imageUrls.length && <span className="sd-sub">{t('wk.out.noImage')}</span>}
+    </div>
+  )
   return (
-    <article className={`wk-sketch${s.isFinal ? ' final' : ''}`}>
-      <div className="wk-sketch-paper">
-        {s.imageUrls.map((u, i) => (
-          <button
-            key={u}
-            type="button"
-            className="wk-sketch-open"
-            title={t('oa.openSketch')}
-            aria-label={t('opv.sketch', { n: i + 1 })}
-            onClick={(e) => {
-              const img = e.currentTarget.querySelector('img')
-              const aspect = img?.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0.707
-              setLarge([{ key: u, src: u, href: u, alt: t('opv.sketch', { n: i + 1 }), label: t('ov.sketch', { v: s.version }), from: img, aspect }])
-            }}
-          >
-            <img src={u} alt={t('opv.sketch', { n: i + 1 })} onError={onExpired} />
-            {s.imageUrls.length > 1 && <span className="wk-sketch-pageno vh-mono" aria-hidden="true">{t('oa.page', { n: i + 1, total: s.imageUrls.length })}</span>}
-          </button>
-        ))}
-        {large && <PaperLightbox sheets={large} onClose={() => setLarge(null)} />}
-        {!s.imageUrls.length && <span className="sd-sub">{t('wk.out.noImage')}</span>}
-      </div>
+    <article className={`wk-sketch${s.isFinal ? ' final' : ''}${ink ? ' compare' : ''}`}>
+      {ink ? (
+        <div className="wk-ink-pair">
+          {own}
+          <InkBox ink={ink} sheet={s.imageUrls[0]} busy={busy} onUse={onUseInk} onRetry={onRetryInk} onExpired={onExpired} />
+        </div>
+      ) : own}
       <div className="wk-sketch-body">
         <header>
           <b>{t('ov.sketch', { v: s.version })}</b>
@@ -228,9 +368,11 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired }: {
           </label>
           <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy || note === (s.note ?? '')} onClick={() => void run(() => patchSketch(orderId, s.version, { approach_note: note.trim() || null }))}>{t('wk.saveNote')}</button>
         </div>
+        {ink && inkWorking(ink) && !waiting && <p className="sd-sub">{t('wk.ink.finalizeHint', { v: s.version })}</p>}
+        {waiting}
         <div className="wk-actions wk-sketch-foot">
           <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={() => void run(() => onEdit(s.version))}>{t('wk.editVersion')}</button>
-          {!s.isFinal && <button className="vh-btn vh-btn--primary vh-btn--sm" disabled={busy} onClick={() => void run(() => finalizeSketch(orderId, s.version))}>{t('wk.finalize')}</button>}
+          {!s.isFinal && <button className="vh-btn vh-btn--primary vh-btn--sm" disabled={busy} onClick={onFinalize}>{t(ink ? 'wk.ink.finalizeOurs' : 'wk.finalize')}</button>}
         </div>
       </div>
     </article>
