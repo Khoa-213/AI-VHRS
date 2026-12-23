@@ -1,0 +1,7 @@
+{
+  "_comment": "Copy to worker.json (git-ignored) ONLY on the GPU machine that is to take jobs. The key goes in the environment variable VHRS_STROKE_WORKER_KEY, never here.",
+  "backend_url": "https://ai-vhrs.onrender.com",
+  "name": "gpu-1",
+  "poll_s": 3,
+  "heartbeat_s": 10
+}
