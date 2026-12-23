@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import secrets
 from collections import Counter
 from dataclasses import dataclass
@@ -235,6 +236,120 @@ def queue(session: Session, sketch: Sketch) -> WritingOrder:
     return job
 
 
+# ---------------------------------------------------------------------------------------------------------- finalize
+def made_by_this_step(session: Session, sketch: Sketch) -> bool:
+    """The version came out of an answer already. Read from the queue, not from `engine.name`: a region edit copies the
+    engine record of the version it starts from."""
+    return session.scalar(select(func.count()).select_from(WritingOrder).where(
+        or_(WritingOrder.applied_sketch_id == sketch.id, WritingOrder.adopted_sketch_id == sketch.id))) > 0
+
+
+def seconds_left(session: Session, job: WritingOrder) -> int:
+    """How much longer finalizing may be held up by this job, counted from when it was queued."""
+    until = job.queued_at + timedelta(seconds=_setting(session, "stroke_order_wait_seconds"))
+    return max(0, math.ceil((until - _now()).total_seconds()))
+
+
+def reason_of(job: WritingOrder) -> str | None:
+    """The code at the start of `error` ("REJECTED POINTS_CHANGED: ..." -> "REJECTED"); the rest is for the record only."""
+    return job.error.split()[0].rstrip(":") if job.error else None
+
+
+@dataclass(frozen=True)
+class Choice:
+    """What finalize does: apply `job` (or use the version already made from it), or go on with the order it has."""
+    job: WritingOrder | None
+    reason: str | None                   # why the order stays; None with a job, and when the step is off for this order
+
+
+def choose(session: Session, order: Order, sketch: Sketch, *, skip: bool = False) -> Choice:
+    """Raises 409 STROKE_ORDER_PENDING only while a live machine still has time to answer. The caller holds the order's lock
+    and has changed nothing yet: a job queued here is committed before that error, or it would be rolled back with it and
+    every new try would wait for a job that does not exist."""
+    if not enabled_for(session, order):
+        return Choice(None, None)
+    if made_by_this_step(session, sketch):
+        return Choice(None, "ALREADY_ORDERED")
+    if engine_mode(session) == SHADOW:
+        return Choice(None, "SHADOW")
+    job = job_of(session, sketch, lock=True)
+    if skip:
+        return _go_on(session, job, "SKIPPED")
+    if job is not None and job.status == St.READY.value:
+        return Choice(job, None) if (job.stats or {}).get("changed") else Choice(None, "NOTHING_TO_CHANGE")
+    if job is not None and job.status == St.FAILED.value:
+        return Choice(None, reason_of(job) or "FAILED")
+    if not worker_alive(session):
+        return _go_on(session, job, "NO_WORKER")
+    if job is None or job.status == St.CANCELLED.value:
+        job = queue(session, sketch)
+    left = seconds_left(session, job)
+    if left <= 0:
+        return _go_on(session, job, "WAIT_EXCEEDED")
+    session.commit()
+    raise AppError(409, "STROKE_ORDER_PENDING",
+                   "Máy đang xếp thứ tự nét cho giống người viết. Vui lòng bấm chốt lại sau ít giây.",
+                   {"retry_after_seconds": min(5, left), "seconds_left": left})
+
+
+def _go_on(session: Session, job: WritingOrder | None, reason: str) -> Choice:
+    if job is not None and job.status in WAITING:                # nobody will use the answer any more
+        job.status, job.error, job.finished_at = St.CANCELLED.value, reason, _now()
+        job.lease_token = job.lease_until = None
+        session.flush()
+    return Choice(None, reason)
+
+
+def refuse(job: WritingOrder, exc: Rejected) -> None:
+    job.status, job.error, job.finished_at, job.result = St.FAILED.value, f"REJECTED {exc}"[:500], _now(), None
+
+
+def check_regions(before: dict[str, Any], after: dict[str, Any], regions: list[Any]) -> None:
+    """Every region row (a range of strokes on its page) still covers the same strokes, so the rows can be copied as they are."""
+    def ids(doc: dict[str, Any], r: Any) -> list[str]:
+        return sorted(s["id"] for s in doc["pages"][r.page_no - 1]["strokes"][r.stroke_start:r.stroke_end])
+    for r in regions:
+        if ids(before, r) != ids(after, r):
+            raise Rejected("REGION_CHANGED", f"page {r.page_no} region {r.region_no}")
+
+
+# ---------------------------------------------------------------------------------------------------------- for the Staff
+def status(session: Session, order: Order, sketch: Sketch) -> dict[str, Any]:
+    out: dict[str, Any] = {"state": "NOT_APPLICABLE", "mode": engine_mode(session) if configured() else OFF, "reason": None,
+                           "worker_alive": worker_alive(session), "seconds_left": None, "words": None, "words_applied": None,
+                           "words_changed": None, "words_kept": None, "kept_reasons": {}, "applied_version": None}
+    if out["mode"] == OFF:
+        return {**out, "state": "OFF"}
+    if order.order_type.value not in _setting(session, "stroke_order_types"):
+        return {**out, "reason": "ORDER_TYPE"}
+    if made_by_this_step(session, sketch):
+        return {**out, "reason": "ALREADY_ORDERED"}
+    job = job_of(session, sketch)
+    if job is None or job.status == St.CANCELLED.value:
+        return {**out, "reason": (reason_of(job) if job else None) or "NO_JOB"}
+    out.update(state=job.status, reason=reason_of(job))
+    if job.status in WAITING:
+        out["seconds_left"] = seconds_left(session, job)
+    if job.stats:
+        out.update(words=job.stats["words"], words_applied=job.stats["applied"], words_changed=job.stats["changed"],
+                   words_kept=job.stats["kept"], kept_reasons=job.stats["kept_reasons"])
+    if job.applied_sketch_id:
+        out["applied_version"] = session.get(Sketch, job.applied_sketch_id).version
+    return out
+
+
+def retry(session: Session, order: Order, sketch: Sketch) -> None:
+    """The Staff ask again before finalizing: a new job, and the wait counted from now. An answer that is there is kept."""
+    if sketch.is_final:
+        raise AppError(409, "SKETCH_ALREADY_FINAL", "Phác thảo này đã chốt nên không xếp lại thứ tự nét nữa.")
+    if not enabled_for(session, order) or made_by_this_step(session, sketch):
+        raise AppError(409, "STROKE_ORDER_NOT_APPLICABLE", "Phác thảo này không dùng bước xếp thứ tự nét.")
+    job = queue(session, sketch)
+    if job.status == St.PENDING.value:
+        job.queued_at = _now()
+        session.flush()
+
+
 def worker_alive(session: Session) -> bool:
     return session.scalar(select(func.count()).select_from(StrokeWorker).where(
         StrokeWorker.model_revision == MODEL_REVISION, StrokeWorker.last_seen_at > _now() - ALIVE)) > 0
@@ -293,12 +408,10 @@ class WritingOrderQueue:
         self.session.flush()
 
     def _wanted(self, job: WritingOrder) -> tuple[Sketch, None] | tuple[None, str]:
-        """The sketch, when its order can still use the answer."""
+        """The sketch, when its order can still use the answer. An older version is not refused here: saving a newer one
+        cancelled its job, so a job it has now was asked for again (finalize / retry on that version)."""
         sketch = self.session.get(Sketch, job.sketch_id)
         order = self.session.get(Order, sketch.order_id)
-        newest = self.session.scalar(select(func.max(Sketch.version)).where(Sketch.order_id == order.id))
-        if sketch.version != newest:
-            return None, "NEWER_VERSION"
         if sketch.is_final or order.order_status != OrderStatus.ACCEPTED:
             return None, "NOT_NEEDED"
         if not enabled_for(self.session, order):

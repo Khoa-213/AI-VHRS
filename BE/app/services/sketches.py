@@ -6,6 +6,7 @@ from __future__ import annotations  # methods named `list` would otherwise shado
 import copy
 import hashlib
 import json
+import logging
 from typing import Any
 
 from sqlalchemy import select
@@ -18,6 +19,7 @@ from app.models.account import Account
 from app.models.order import ComplexityLevel, Order, OrderInputKind, OrderStatus, OrderType, StyleStatus
 from app.models.sketch import Sketch, SketchRegion, SketchRevision
 from app.models.studio import StudioDraft, StudioRevision
+from app.models.writing_order import WritingOrder
 from app.repositories.catalog import CatalogRepository
 from app.repositories.orders import OrderRepository
 from app.repositories.workshop import SketchRepository
@@ -26,6 +28,8 @@ from app.services import sketch_geometry as geo
 from app.services.certificates import CertificateService
 from app.services.stroke_ai import ai_guide, backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
 from app.services.workshop_access import WorkshopAccess
+
+log = logging.getLogger(__name__)
 
 DEFAULT_V_MAX = 30.0   # mm/s, used when the order has no pen yet ("để xưởng đề xuất")
 
@@ -469,7 +473,46 @@ class SketchService:
         self.session.flush()
         return row
 
-    def finalize(self, order_id: int, version: int) -> Sketch:
+    def _in_writing_order(self, order: Order, row: Sketch, regions: list[SketchRegion], job: WritingOrder) -> Sketch:
+        """The version with the strokes of `row` in the order the job found: made once, then the same one is used again.
+        Same strokes, ids, words, labels and notes; only the order and direction inside words change."""
+        if job.applied_sketch_id is not None:
+            return self.sketches.get_by_id(job.applied_sketch_id)
+        doc = self.document_of(row)
+        doc.pop("derived", None)
+        new = writing_order.apply_result(doc, job.result)             # raises Rejected: checked again, right before saving
+        writing_order.check_regions(doc, new, regions)
+        new["engine"] = eng = {
+            "name": "stroke-order-inksight", "version": engine.ENGINE_VERSION, "from_version": row.version,
+            "source_sha256": job.source_sha256, "model": job.model_name, "model_revision": job.model_revision,
+            "words_applied": job.stats["applied"], "words_changed": job.stats["changed"], "words_kept": job.stats["kept"],
+            "base_engine": doc.get("engine")}
+        drafts = [rg.RegionDraft(r.page_no, r.region_no, r.stroke_start, r.stroke_end,
+                                 (float(r.x0), float(r.y0), float(r.x1), float(r.y1)), r.label,
+                                 float(r.confidence) if r.confidence is not None else None, text=r.text, source=r.source,
+                                 note=r.note, edited_by=r.edited_by, metrics=r.metrics) for r in regions]
+        pages = geo.to_pages(new)
+        made = self._persist(order, pages, eng, tj.compute_metrics(pages, self._pen(order)[0]),
+                             float(row.similarity_score) if row.similarity_score is not None else None,
+                             row.suggested_complexity.value if row.suggested_complexity else None, row.approach_note,
+                             drafts or None, new, queue_order=False)
+        job.applied_sketch_id = made.id
+        self.session.flush()
+        return made
+
+    def stroke_order(self, order_id: int, version: int) -> dict[str, Any]:
+        order = self.access.order(order_id)
+        return writing_order.status(self.session, order, self._get(order, version))
+
+    def retry_stroke_order(self, order_id: int, version: int) -> dict[str, Any]:
+        order = self._editable_order(order_id)
+        row = self._get(order, version)
+        writing_order.retry(self.session, order, row)
+        return writing_order.status(self.session, order, row)
+
+    def finalize(self, order_id: int, version: int, *, skip_stroke_order: bool = False) -> Sketch:
+        """The version that ends up final may be a new one: the same strokes in the order a person writes them (2026-12-23).
+        That step never stops a finalize: without an answer in time, or with one that fails, this version is final as it is."""
         order = self._editable_order(order_id)
         row = self._get(order, version)
         regions = self.regions_of(row)
@@ -484,13 +527,34 @@ class SketchService:
             raise AppError(409, "FAITHFUL_NEEDS_REGIONS",
                            "Phác thảo này không còn nét nào lấy từ ảnh của khách (vẽ mới hoặc tải tệp lên), nên không chốt được "
                            "cho đơn phục dựng. Hãy mở một bản do hệ thống sinh rồi chỉnh trên đó.")
-        if not row.is_final:
-            self.sketches.clear_final(order.id)             # unique index allows only one final per order
-            row.is_final = True
-            self.session.flush()
-            audit.record(self.session, actor_id=self.actor.id, action="SKETCH_FINALIZE", entity_type="sketch",
-                         entity_id=row.id, new={"order_id": order.id, "version": version}, ip=self.ip)
-        return row
+        if row.is_final:
+            return row
+        choice = writing_order.choose(self.session, order, row, skip=skip_stroke_order)
+        final, reason = row, choice.reason
+        if choice.job is not None:
+            job_id = choice.job.id
+            try:
+                with self.session.begin_nested():               # all of the new version, or nothing of it
+                    final = self._in_writing_order(order, row, regions, choice.job)
+            except writing_order.Rejected as exc:
+                log.warning("stroke order: job %s refused on finalize: %s", job_id, exc)
+                writing_order.refuse(choice.job, exc)
+                reason = "REJECTED"
+            except Exception:                                   # noqa: BLE001  the order of the strokes is not worth a failed finalize
+                log.exception("stroke order: job %s could not be applied", job_id)
+                reason = "APPLY_FAILED"
+        if final.is_final:                                      # asked again for the version it was made from
+            return final
+        self.sketches.clear_final(order.id)                     # unique index allows only one final per order
+        final.is_final = True
+        self.session.flush()
+        new = {"order_id": order.id, "version": final.version}
+        if choice.job is not None or reason is not None:
+            new["stroke_order"] = {"requested_version": version, "used": final is not row, "reason": reason}
+        audit.record(self.session, actor_id=self.actor.id, action="SKETCH_FINALIZE", entity_type="sketch",
+                     entity_id=final.id, new=new, ip=self.ip)
+        return final
+
 
 def _regions_from_doc(doc: dict[str, Any], source_of, hints: dict[str, dict[str, Any]] | None = None) -> list[rg.RegionDraft]:
     """U4 region rows of a document's labelled words (OT-1), with their stroke range in `geo.to_pages(doc)`. A word whose
