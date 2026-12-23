@@ -11,7 +11,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from vhrs_strokes.match import looping, sample
-from vhrs_strokes.picture import long_side
+from vhrs_strokes.picture import scale_of
 from vhrs_strokes.thresholds import DEFAULT, Thresholds
 
 FORMAT = "vhrs-ink/1"
@@ -52,7 +52,7 @@ def smooth(stroke: Sequence[Sequence[float]], side: float, t: Thresholds = DEFAU
 
 
 def words(ink: dict[tuple[int, str], tuple[float, list]], t: Thresholds = DEFAULT) -> dict[str, Any]:
-    """`ink`: (page, word id) -> (long side of the word in mm, InkSight's strokes in mm)."""
+    """`ink`: (page, word id) -> (size of the writing in mm, InkSight's strokes in mm)."""
     out = []
     for (page, word), (side, strokes) in ink.items():
         kept = [s for s in strokes if len(s) and not looping(np.asarray(s, float)[:, :2], t)]
@@ -68,5 +68,5 @@ def of_sketch(document: dict[str, Any], ink: dict[tuple[int, str], list], t: Thr
         by_id = {s["id"]: s["points"] for s in page["strokes"]}
         for w in page.get("words") or []:
             if (page.get("no", n), w["id"]) in ink:
-                sides[page.get("no", n), w["id"]] = long_side([by_id[i] for i in w["stroke_ids"]])
+                sides[page.get("no", n), w["id"]] = scale_of([by_id[i] for i in w["stroke_ids"]])
     return words({key: (sides[key], strokes) for key, strokes in ink.items()}, t)

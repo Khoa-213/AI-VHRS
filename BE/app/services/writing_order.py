@@ -40,7 +40,9 @@ log = logging.getLogger(__name__)
 # The model every answer must come from; the same two values are pinned in stroke_worker/vhrs_strokes/weights.py.
 MODEL_NAME = "Derendering/InkSight-Small-p"
 MODEL_REVISION = "8514f237f318b83fe3d27c49989daaa4de9dabb9"
-RESULT_FORMAT = "vhrs-stroke-order/1"
+# /1 measured by the length of a line, so on a long line it took any letters for these ones (2026-12-23): not accepted any more,
+# a machine with that code gets its answer refused and the sketch keeps its order.
+RESULT_FORMAT = "vhrs-stroke-order/2"
 MOVABLE = ("base", "mark")               # canvas, manual and watermark strokes never move
 
 SETTINGS_DEFAULTS: dict[str, Any] = {    # admin_system.SPECS uses these

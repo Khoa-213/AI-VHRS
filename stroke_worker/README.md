@@ -67,13 +67,29 @@ python -m vhrs_strokes offline --document document.json --trajectory trajectory.
 Ra `result.json`, `ink.json` (nét InkSight đã làm mượt) và ba ảnh cho mỗi trang: `page1_before.png`, `page1_after.png` (nét đánh số trong từng từ, chấm xanh là chỗ hạ
 bút, mũi tên là chỗ nhấc bút) và `page1_inksight.png` (nét InkSight vẽ).
 
-## Đã đo (2026-12-23, Mac M4 Pro, chỉ CPU)
+## Dòng dài và tốc độ
 
-- Thời gian tỉ lệ với số token InkSight viết ra: khoảng 0,27 giây một token, tức 6 đến 100 giây một từ. **Chưa đo trên GPU.**
-- 5 từ chữ viết tay thật: cả 5 khớp, nét InkSight lệch 0,2 đến 0,3 % cạnh dài của từ. Chưa có dữ liệu ghi lại thứ tự viết thật
-  để đối chiếu, nên đây chưa phải bằng chứng thứ tự đúng như người.
-- InkSight có lúc bị lặp ở một chỗ tới khi hết token (1 trong 5 từ, mất 268 giây); nét lặp bị bỏ khi khớp.
-- Gộp nhiều từ vào một lượt gọi cho câu trả lời khác với chạy từng từ, nên worker chạy từng từ.
+- Chữ viết liền có khi cả dòng thành một "từ". Từ rộng hơn 2,5 lần chiều cao được cắt thành cụm (`pieces.py`) ở chỗ hở rộng nhất;
+  cụm nào không khớp thì giữ thứ tự cũ, các cụm khác vẫn dùng.
+- Sai số đo theo chiều cao chữ, không theo chiều dài dòng. Bản trước đo theo chiều dài nên nhận cả chữ InkSight viết sai; vì vậy
+  dạng kết quả là `vhrs-stroke-order/2` và BE từ chối bản `/1`: **máy chưa cập nhật thì kết quả bị bỏ, phác thảo giữ thứ tự cũ**.
+- Mỗi lượt gọi mô hình gồm nhiều cụm (`--batch`, mặc định 8). Card thiếu bộ nhớ thì tự giảm một nửa.
+
+Đo tốc độ, không cần BE (dòng cuối in `model_ms`, thời gian chạy mô hình):
+
+```bash
+python -m vhrs_strokes --batch 1 offline --document document.json --out do_1
+python -m vhrs_strokes --batch 8 offline --document document.json --out do_8
+```
+
+## Đã đo (2026-12-23)
+
+- RTX 4060 Laptop 8 GB, **bản cũ** (từng từ một, chưa cắt dòng): 244 giây cho trang 17 từ, 160 giây cho trang 20 từ. Bản này chưa đo
+  trên GPU.
+- Bản này, một trang 17 từ (`hw_18`, 36 cụm) trên CPU: cả 36 cụm khớp, trung vị sai số từng từ 0,4 đến 1,3 %, che phủ từ 98,5 % trở lên.
+- Mac M4 Pro, chỉ CPU: khoảng 0,27 giây một token. InkSight có lúc lặp ở một chỗ tới khi hết token; nét lặp bị bỏ khi khớp.
+- Gộp nhiều ảnh vào một lượt cho câu trả lời hơi khác chạy từng ảnh, nên mọi câu trả lời đều được so lại với phác thảo.
+- Chưa có dữ liệu ghi lại thứ tự viết thật để đối chiếu, nên chưa có bằng chứng thứ tự đúng như người.
 
 ## Trong code
 
@@ -81,6 +97,7 @@ bút, mũi tên là chỗ nhấc bút) và `page1_inksight.png` (nét InkSight v
 |---|---|
 | `thresholds.py` | Mọi ngưỡng; là giá trị khởi đầu |
 | `picture.py`, `tokens.py` | Vẽ một từ thành ảnh 224x224; đọc `<ink_token_N>` thành nét |
+| `pieces.py` | Cắt dòng dài thành cụm |
 | `match.py`, `sketch.py` | Khớp nét, xếp thứ tự, khi nào giữ nguyên |
 | `redraw.py` | Làm mượt nét InkSight cho bản để Staff chọn |
 | `weights.py`, `model.py` | Trọng số đã ghim; InkSight (chỗ duy nhất cần TensorFlow) |
