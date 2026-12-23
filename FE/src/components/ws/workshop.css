@@ -149,7 +149,9 @@
 .ws .wk-sketch-body>.sd-sub{margin:0}
 .ws .wk-sketch-body .vh-label{max-width:280px}
 .ws .wk-sketch-body .wk-form .vh-label{max-width:none}
-.ws .wk-sketch-foot{margin-top:auto;padding-top:12px;border-top:1px solid var(--line);justify-content:flex-end}
+/* Each version's own two buttons, under its picture. */
+.ws .wk-sketch-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.ws .wk-sketch-actions .vh-btn{flex:1 1 auto;justify-content:center}
 @media (max-width:720px){.ws .wk-sketch{grid-template-columns:1fr}.ws .wk-sketch-paper{max-width:320px}}
 .ws .wk-sketch.final{background:var(--acc-soft)}
 /* The newest version of a restoration: the system's sketch and InkSight's side by side, the form below them. */
@@ -158,7 +160,6 @@
 .ws .wk-ink-pair .wk-sketch-paper{justify-content:flex-start;max-width:none;min-width:0}
 .ws .wk-ink-pair h4{margin:0;font-size:14px;font-weight:650}
 .ws .wk-ink-pair .sd-sub{margin:0}
-.ws .wk-ink-pair .vh-btn{align-self:flex-start}
 .ws .wk-ink-blank{position:relative;overflow:hidden;min-height:160px;border-radius:6px;background:#fbfaf5;box-shadow:0 0 0 1px var(--line)}
 .ws .wk-ink-blank img{display:block;width:100%;height:auto;opacity:.14;filter:grayscale(1)}
 .ws .wk-ink-blank>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;text-align:center}

@@ -52,7 +52,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   const [reason, setReason] = useState<RejectReason>('OTHER')
   const [staffId, setStaffId] = useState<number | null>(null)
   const [claimedElsewhere, setClaimedElsewhere] = useState(false)
-  // The buttons that make the sketch take the place of the intake buttons (owner 2026-12-23); SketchPanel fills this box.
+  // The box at the end of the page for the buttons that make a sketch; SketchPanel fills it.
   const [tools, setTools] = useState<HTMLElement | null>(null)
 
   const run = async (job: Job, intake = false) => {
@@ -65,8 +65,12 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       setNote('')
       await q.reload()
       onChanged()
-      // The pressed button is gone: the keyboard goes on in the box that replaced it, and the page does not move.
-      if (intake) requestAnimationFrame(() => document.getElementById('staff-sketch-tools')?.focus({ preventScroll: true }))
+      // The pressed button is gone: go on at the sketch versions, the next thing to decide.
+      if (intake) requestAnimationFrame(() => {
+        const next = document.getElementById('staff-sketch')
+        next?.focus({ preventScroll: true })
+        next?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      })
     } catch (e) {
       const code = (e as { code?: string }).code
       if (intake && ['ALREADY_ASSIGNED', 'ORDER_NOT_FOUND', 'STATE_CONFLICT'].includes(code ?? '')) {
@@ -109,6 +113,13 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
     [t('wk.submitted'), day(order.submittedAt)],
     [t('wk.assignee'), unassigned ? t('wk.unclaimed') : mine ? t('wk.mine') : assignee?.fullName ?? `#${order.assignedStaffId}`],
   ]
+
+  const chat = (
+    <button type="button" className="vh-btn vh-btn--ghost vh-btn--md wk-link" onClick={() => openChat(order.id, false)}>
+      <ChatCircleDots size={18} aria-hidden />
+      {t('cd.ws.ask')}
+    </button>
+  )
 
   return (
     <div className="wk-order">
@@ -204,17 +215,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         </section>
       )}
 
-      {order.status === 'ACCEPTED' && <section ref={setTools} id="staff-sketch-tools" className="wk-block wk-intake" tabIndex={-1} aria-label={t('wk.sketch')} />}
-
-      {order.status !== 'DRAFT' && (
-        <button type="button" className="vh-btn vh-btn--ghost vh-btn--md wk-link" onClick={() => openChat(order.id, false)}>
-          <ChatCircleDots size={18} aria-hidden />
-          {t('cd.ws.ask')}
-        </button>
-      )}
-      {/* Last in the column: above the order it pushed the box the Staff had just pressed out of its place
-          (2026-12-23). One place for every status, so what it says after a cancel stays. */}
-      <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
+      {order.status !== 'DRAFT' && order.status !== 'ACCEPTED' && chat}
         </div>
       </div>
 
@@ -226,7 +227,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       {order.status === 'NEED_INFO' && <p className="sd-sub">{t('wk.waitingInfo')}</p>}
 
       {order.status === 'ACCEPTED' && (
-        <div id="staff-sketch">
+        <div id="staff-sketch" tabIndex={-1}>
           <SketchPanel order={order} tools={tools} onChanged={() => { void q.reload(); onChanged() }} />
           <QuotationPanel order={order} onChanged={() => { void q.reload(); onChanged() }} />
         </div>
@@ -271,6 +272,13 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         <Link to={`/staff/schedule/${order.id}`} className="vh-btn vh-btn--primary vh-btn--md wk-link">{t('wk.goSchedule')}</Link>
       )}
 
+      {/* Last on the page (owner 2026-12-23): making another sketch, the chat and the way out come after the versions and the
+          quotation. OrderExits keeps this place in every status, so what it says after a cancel stays. */}
+      <div className="wk-foot">
+        {order.status === 'ACCEPTED' && <section ref={setTools} id="staff-sketch-tools" className="wk-block" aria-label={t('wk.sketch')} />}
+        {order.status === 'ACCEPTED' && chat}
+        <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
+      </div>
     </div>
   )
 }

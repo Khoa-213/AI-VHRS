@@ -41,12 +41,11 @@ const inkPoll = (ink: InkSight | null) => {
 interface Waiting { version: number; retrySec: number; leftSec: number }
 
 /** The AI sketch of an accepted order: generate versions, adjust complexity and notes, and finalize one (BR-22 needs this before a quotation). */
-/** `tools`: the box beside the order where the buttons that make a sketch go; the versions stay here, at full width. */
+/** `tools`: the box at the end of the order where the buttons that make a sketch go; the versions stay here, at full width. */
 export default function SketchPanel({ order, tools, onChanged }: { order: WorkOrder; tools: HTMLElement | null; onChanged: () => void }) {
   const t = useT()
   const list = useAsync(() => listSketches(order.id), [order.id], REFRESH_MS)
   const [size, setSize] = useState<(typeof SIZES)[number]>('')
-  const file = useRef<HTMLInputElement>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -118,9 +117,18 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
     return () => window.clearTimeout(h)
   }, [waiting])
 
-  const takeInk = (version: number) => run(async () => {
+  // InkSight's own strokes become a version of the order first; that version is then finalized, or opened in the editor.
+  const takeInk = (version: number, next: 'finalize' | 'edit') => run(async () => {
     const made = await adoptInk(order.id, version)
-    setNotice(t('wk.ink.adopted', { v: made.version }))
+    try {
+      if (next === 'edit') await openEditor(made.version)
+      else await finalizeSketch(order.id, made.version)
+    } catch (e) {
+      setNotice(t('wk.ink.adopted', { v: made.version }))          // it exists already, so the list must show it
+      await list.reload()
+      throw e
+    }
+    setNotice(t(next === 'edit' ? 'wk.ink.adopted' : 'wk.ink.finalInk', { v: made.version }))
   })
   const askInkAgain = (version: number) => run(async () => {
     await retryInkSight(order.id, version)
@@ -128,7 +136,7 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
   })
   const locked = busy || !!waiting
 
-  // The buttons are above, beside the order: bring the editor they open into view.
+  // The buttons that open it may be at the end of the page: bring the editor they open into view.
   const panel = useRef<HTMLElement>(null)
   const editorOpen = !!editing
   useEffect(() => {
@@ -182,6 +190,10 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
             {t('wk.approach')}
             <input className="vh-input" value={note} maxLength={2000} placeholder={t('wk.approachPh')} onChange={(e) => setNote(e.target.value)} />
           </label>
+        </div>
+      )}
+      <div className="wk-actions">
+        {!unsupported && (
           <button className={`vh-btn vh-btn--${sketches.length ? 'ghost' : 'primary'} vh-btn--md`} disabled={locked} onClick={() => void run(() => generateSketch(order.id, {
             ...(size ? { paper_size: size } : {}),
             ...(note.trim() ? { approach_note: note.trim() } : {}),
@@ -190,25 +202,10 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
           }))}>
             {t(busy ? 'wk.generating' : sketches.length ? 'wk.regenerate' : 'wk.generate')}
           </button>
-        </div>
-      )}
-      <div className="wk-actions">
-        <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={locked || !!editing} onClick={() => setEditing({ pages: [blankPage()], base: null })}>
+        )}
+        <button className="vh-btn vh-btn--ghost vh-btn--md" disabled={locked || !!editing} onClick={() => setEditing({ pages: [blankPage()], base: null })}>
           <PencilSimple size={16} /> {t('wk.draw')}
         </button>
-        <input
-          ref={file}
-          type="file"
-          accept="application/json,.json"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            e.target.value = ''
-            if (!f) return
-            void run(async () => uploadTrajectory(order.id, JSON.parse(await f.text()) as unknown, note))
-          }}
-        />
-        <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={locked} onClick={() => file.current?.click()}>{t('wk.uploadTrajectory')}</button>
       </div>
     </>
   )
@@ -246,9 +243,9 @@ export default function SketchPanel({ order, tools, onChanged }: { order: WorkOr
             onEdit={openEditor}
             onExpired={refreshLinks}
             ink={s.version === inkFor ? ink : null}
-            onUseInk={() => void takeInk(s.version)}
+            onUseInk={(next) => void takeInk(s.version, next)}
             onRetryInk={() => void askInkAgain(s.version)}
-            onFinalize={() => void finalize(s.version)}
+            onFinalize={(skip) => void finalize(s.version, skip)}
             waiting={waiting?.version === s.version ? (
               <div className="wk-ink-wait">
                 <p role="status">{t(waiting.leftSec > 0 ? 'wk.ink.waiting' : 'wk.ink.waitingSoon', { n: waiting.leftSec })}</p>
@@ -292,12 +289,23 @@ function SketchPages({ urls, label, onExpired }: { urls: string[]; label: string
   )
 }
 
+/** Every version has its own two buttons, right under its picture (owner 2026-12-23). `finalize` is left out for the final one. */
+function VersionActions({ label, disabled, onEdit, onFinalize }: { label: string; disabled: boolean; onEdit?: () => void; onFinalize?: () => void }) {
+  const t = useT()
+  return (
+    <div className="wk-sketch-actions" role="group" aria-label={label}>
+      {onEdit && <button type="button" className="vh-btn vh-btn--ghost vh-btn--sm" disabled={disabled} onClick={onEdit}>{t('wk.editVersion')}</button>}
+      {onFinalize && <button type="button" className="vh-btn vh-btn--primary vh-btn--sm" disabled={disabled} onClick={onFinalize}>{t('wk.finalize')}</button>}
+    </div>
+  )
+}
+
 /**
  * InkSight's version beside the system's own. Until it arrives the box holds the same sheet, faded, so nothing moves when the
  * picture lands; the light going over it runs only while the GPU machine is really at work.
  */
-function InkBox({ ink, sheets, busy, onUse, onRetry, onExpired }: {
-  ink: InkSight; sheets: string[]; busy: boolean; onUse: () => void; onRetry: () => void; onExpired: () => void
+function InkBox({ ink, sheets, busy, onEdit, onFinalize, onRetry, onExpired }: {
+  ink: InkSight; sheets: string[]; busy: boolean; onEdit: () => void; onFinalize: () => void; onRetry: () => void; onExpired: () => void
 }) {
   const t = useT()
   if (ink.available && ink.imageUrls.length) {
@@ -305,17 +313,18 @@ function InkBox({ ink, sheets, busy, onUse, onRetry, onExpired }: {
       <div className="wk-sketch-paper">
         <h4>{t('wk.ink.theirs')}</h4>
         <SketchPages urls={ink.imageUrls} label={t('wk.ink.theirs')} onExpired={onExpired} />
+        <VersionActions label={t('wk.ink.theirs')} disabled={busy} onEdit={onEdit} onFinalize={onFinalize} />
         <p className="sd-sub">{t('wk.ink.words', { n: ink.wordsUsed ?? 0, total: ink.words ?? 0 })}</p>
-        <button type="button" className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={onUse}>{t('wk.ink.use')}</button>
       </div>
     )
   }
-  // A faithful restoration: the same picture, written in another order. Nothing to choose, finalizing uses it.
+  // A faithful restoration: the same picture, written in another order. Finalizing it here applies that order.
   if (!ink.redraws && ink.state === 'READY') {
     return (
       <div className="wk-sketch-paper">
         <h4>{t('wk.ink.theirs')}</h4>
         <SketchPages urls={sheets} label={t('wk.ink.theirs')} onExpired={onExpired} />
+        <VersionActions label={t('wk.ink.theirs')} disabled={busy} onEdit={onEdit} onFinalize={onFinalize} />
         <p className="sd-sub">{ink.orderChanged ? t('wk.ink.ordered', { n: ink.orderChanged, total: ink.orderWords ?? 0 }) : t('wk.ink.orderSame')}</p>
       </div>
     )
@@ -332,9 +341,10 @@ function InkBox({ ink, sheets, busy, onUse, onRetry, onExpired }: {
         {sheets[0] && <img src={sheets[0]} alt="" />}
         <div><p role="status">{t(text)}</p>{live && <i aria-hidden="true" />}</div>
       </div>
+      {working && <VersionActions label={t('wk.ink.theirs')} disabled onEdit={onEdit} onFinalize={onFinalize} />}
       {live && <p className="sd-sub">{t('wk.ink.runningNote')}</p>}
       {!working && ink.state !== 'READY' && (
-        <button type="button" className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={onRetry}>{t('wk.ink.retry')}</button>
+        <div className="wk-sketch-actions"><button type="button" className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={onRetry}>{t('wk.ink.retry')}</button></div>
       )}
     </div>
   )
@@ -342,15 +352,21 @@ function InkBox({ ink, sheets, busy, onUse, onRetry, onExpired }: {
 
 function SketchCard({ s, orderId, busy, run, onEdit, onExpired, ink, onUseInk, onRetryInk, onFinalize, waiting }: {
   s: Sketch; orderId: number; busy: boolean; run: Run; onEdit: OpenEditor; onExpired: () => void
-  ink: InkSight | null; onUseInk: () => void; onRetryInk: () => void; onFinalize: () => void; waiting: ReactNode
+  ink: InkSight | null; onUseInk: (next: 'finalize' | 'edit') => void; onRetryInk: () => void; onFinalize: (skip: boolean) => void; waiting: ReactNode
 }) {
   const t = useT()
   const [note, setNote] = useState(s.note ?? '')
+  const edit = () => void run(() => onEdit(s.version))
+  // A faithful restoration has the same picture in both boxes: this one keeps the system's stroke order, InkSight's applies its own.
+  const faithful = !!ink && !ink.redraws
   const own = (
     <div className="wk-sketch-paper">
       {ink && <h4>{t('wk.ink.ours')}</h4>}
       <SketchPages urls={s.imageUrls} label={t('ov.sketch', { v: s.version })} onExpired={onExpired} />
       {!s.imageUrls.length && <span className="sd-sub">{t('wk.out.noImage')}</span>}
+      <VersionActions label={ink ? t('wk.ink.ours') : t('ov.sketch', { v: s.version })} disabled={busy} onEdit={edit} onFinalize={s.isFinal ? undefined : () => onFinalize(faithful)} />
+      {faithful && <p className="sd-sub">{t('wk.ink.orderHint')}</p>}
+      {ink?.redraws && inkWorking(ink) && !waiting && <p className="sd-sub">{t('wk.ink.finalizeHint')}</p>}
     </div>
   )
   return (
@@ -358,7 +374,8 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired, ink, onUseInk, o
       {ink ? (
         <div className="wk-ink-pair">
           {own}
-          <InkBox ink={ink} sheets={s.imageUrls} busy={busy} onUse={onUseInk} onRetry={onRetryInk} onExpired={onExpired} />
+          <InkBox ink={ink} sheets={s.imageUrls} busy={busy} onRetry={onRetryInk} onExpired={onExpired}
+            onEdit={ink.redraws ? () => onUseInk('edit') : edit} onFinalize={ink.redraws ? () => onUseInk('finalize') : () => onFinalize(false)} />
         </div>
       ) : own}
       <div className="wk-sketch-body">
@@ -393,12 +410,7 @@ function SketchCard({ s, orderId, busy, run, onEdit, onExpired, ink, onUseInk, o
           </label>
           <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy || note === (s.note ?? '')} onClick={() => void run(() => patchSketch(orderId, s.version, { approach_note: note.trim() || null }))}>{t('wk.saveNote')}</button>
         </div>
-        {ink && inkWorking(ink) && !waiting && <p className="sd-sub">{t(ink.redraws ? 'wk.ink.finalizeHint' : 'wk.ink.orderHint', { v: s.version })}</p>}
         {waiting}
-        <div className="wk-actions wk-sketch-foot">
-          <button className="vh-btn vh-btn--ghost vh-btn--sm" disabled={busy} onClick={() => void run(() => onEdit(s.version))}>{t('wk.editVersion')}</button>
-          {!s.isFinal && <button className="vh-btn vh-btn--primary vh-btn--sm" disabled={busy} onClick={onFinalize}>{t(ink?.redraws ? 'wk.ink.finalizeOurs' : 'wk.finalize')}</button>}
-        </div>
       </div>
     </article>
   )

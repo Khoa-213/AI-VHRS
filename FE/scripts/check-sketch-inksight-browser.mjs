@@ -126,7 +126,7 @@ try {
     await evaluate(`document.querySelector('.wk-sketch').scrollIntoView({block:'start'})`); await sleep(400)
     const shot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, `${name}.png`), Buffer.from(shot.data, 'base64'))
   }
-  const RIGHT = '.wk-ink-pair>.wk-sketch-paper:last-child'
+  const LEFT = '.wk-ink-pair>.wk-sketch-paper:first-child', RIGHT = '.wk-ink-pair>.wk-sketch-paper:last-child'
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
 
   // Loading beside the system's sketch, then the picture by itself, at the same place and size.
@@ -137,7 +137,8 @@ try {
   const ours = await boxOf('.wk-ink-pair .wk-sketch-open'), blank = await boxOf('.wk-ink-blank')
   assert.ok(blank[0] >= ours[0] + ours[1], 'side by side')
   assert.ok(Math.abs(blank[2] - ours[2]) <= 2, 'same height while loading')
-  assert.match(await text('.wk-sketch-body'), /không chọn được bản InkSight nữa/, 'says what finalizing now means')
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${RIGHT} .wk-sketch-actions button')].map(b=>b.disabled)`), [true, true], 'nothing to edit or finalize yet')
+  assert.match(await text(LEFT), /không chọn được bản InkSight nữa/, 'says what finalizing now means')
   await shoot('loading')
   Object.assign(job, { state: 'READY', available: true, words: 20, used: 16 })
   await wait(`!!document.querySelector('${RIGHT} .wk-sketch-open')`, 'picture arrives without a reload')
@@ -145,10 +146,13 @@ try {
   assert.deepEqual((await boxOf(`${RIGHT} .wk-sketch-open`)).slice(0, 3), blank.slice(0, 3), 'nothing moves when the picture lands')
   assert.match(await text(RIGHT), /16\/20/)
   await shoot('ready')
-  await click(`${RIGHT} .vh-btn`)
-  await wait(`document.querySelectorAll('.wk-sketch').length===2`, 'chosen version is listed')
-  assert.ok(posts.includes('stroke-order/adopt'))
-  assert.match(await text('.wk-ink-notice'), /phiên bản 2/)
+  const rows = [await boxOf(`${LEFT} .wk-sketch-actions`), await boxOf(`${RIGHT} .wk-sketch-actions`)]
+  assert.equal(rows[0][3], rows[1][3], 'the buttons of both versions are on one line')
+  await click(`${RIGHT} .vh-btn--primary`)
+  await wait(`document.querySelectorAll('.wk-sketch').length===2 && !!document.querySelector('.wk-sketch.final')`, 'chosen version is listed and final')
+  assert.deepEqual(posts, ['stroke-order/adopt', 'finalize'])
+  assert.match(await text('.wk-ink-notice'), /chốt phiên bản 2/)
+  assert.match(await text('.wk-sketch.final'), /phiên bản 2/)
   assert.equal(await evaluate(`document.querySelectorAll('.wk-ink-pair').length`), 0)
 
   // The GPU machine is off; then no version, and asked for again.
@@ -165,14 +169,14 @@ try {
   reset(); pendings = 2
   await open()
   await wait(`!!document.querySelector('.wk-ink-pair')`, 'pair')
-  await click('.wk-sketch-foot .vh-btn--primary')
+  await click(`${LEFT} .vh-btn--primary`)
   await wait(`document.querySelector('.wk-ink-wait')?.textContent.includes('42')`, 'waiting with the time left')
   await shoot('waiting')
   await wait(`document.querySelector('.wk-ink-notice').textContent.includes('Đã chốt phiên bản 2')`, 'finalized by itself')
   assert.equal(posts.filter((p) => p === 'finalize').length, 3)
   reset(); pendings = 99
   await open()
-  await click('.wk-sketch-foot .vh-btn--primary')
+  await click(`${LEFT} .vh-btn--primary`)
   await click('.wk-ink-wait .vh-btn--primary')
   await wait(`!!document.querySelector('.wk-sketch.final')`, 'finalized without waiting')
   assert.ok(posts.includes('finalize?skip_stroke_order=true'))
@@ -184,22 +188,30 @@ try {
   Object.assign(job, { state: 'READY', orderWords: 13, changed: 8 })
   await wait(`document.querySelector('${RIGHT}').textContent.includes('8/13')`, 'faithful: what changed')
   assert.equal(await evaluate(`document.querySelector('${RIGHT} img').src===document.querySelector('.wk-ink-pair img').src`), true, 'the same picture')
-  assert.equal(await evaluate(`document.querySelectorAll('${RIGHT} .vh-btn').length`), 0, 'nothing to choose')
   await shoot('faithful')
+  await click(`${RIGHT} .vh-btn--primary`)
+  await wait(`document.querySelector('.wk-ink-notice').textContent.includes('Đã chốt phiên bản 2')`, 'faithful: InkSight order finalized')
+  assert.deepEqual(posts, ['finalize'])
+  reset({ allowed: false, state: 'READY', orderWords: 13, changed: 8 })
+  await open()
+  await click(`${LEFT} .vh-btn--primary`)
+  await wait(`!!document.querySelector('.wk-sketch.final')`, 'faithful: system order finalized')
+  assert.deepEqual(posts, ['finalize?skip_stroke_order=true'], 'the system version keeps its own order')
 
-  // Accepting: the sketch buttons take the place of the intake buttons, and the two boxes are under them.
+  // Accepting: the page goes on at the two versions; making another one, the chat and the way out are last.
   reset(); order.order_status = 'SUBMITTED'; order.assigned_staff_id = null
   await goto('/staff/review/1')
-  await wait(`!!document.querySelector('.wk-intake .vh-btn--primary')`, 'intake buttons')
-  await evaluate(`document.querySelector('.wk-intake').scrollIntoView({block:'center'})`)
-  const intakeAt = await boxOf('.wk-intake')
-  const intakeShot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, 'intake.png'), Buffer.from(intakeShot.data, 'base64'))
   await click('.wk-intake .vh-btn--primary')
-  await wait(`document.querySelectorAll('#staff-sketch-tools button').length>=3 && !!document.querySelector('.wk-ink-pair')`, 'sketch buttons')
-  assert.equal(await evaluate(`document.querySelectorAll('.wk-side .wk-intake').length`), 1, 'one box, not two')
-  const toolsAt = await boxOf('#staff-sketch-tools')
-  assert.deepEqual([toolsAt[0], toolsAt[1], toolsAt[3]], [intakeAt[0], intakeAt[1], intakeAt[3]], 'same place')
-  const toolsShot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, 'tools.png'), Buffer.from(toolsShot.data, 'base64'))
+  await wait(`document.querySelectorAll('#staff-sketch-tools button').length===2 && !!document.querySelector('.wk-ink-pair')`, 'sketch buttons')
+  assert.equal(await evaluate(`!!document.querySelector('.wk-intake')`), false, 'intake buttons are gone')
+  assert.equal(await evaluate(`document.querySelector('.wk-order').lastElementChild.className`), 'wk-foot')
+  assert.equal(await evaluate(`document.querySelectorAll('.wk-foot>*').length`), 3, 'sketch, chat, cancel')
+  assert.equal(await evaluate(`!!document.querySelector('input[type=file]')`), false, 'no trajectory upload')
+  await sleep(900)
+  const top = await boxOf('#staff-sketch')
+  assert.ok(top[3] >= 0 && top[3] < 500, `the versions are in view (${top[3]})`)
+  const foot = async (name) => { await evaluate(`document.querySelector('.wk-foot').scrollIntoView({block:'end'})`); await sleep(400); const shot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, `${name}.png`), Buffer.from(shot.data, 'base64')) }
+  await foot('foot')
 
   reset()
   for (const lang of ['vi', 'en', 'ja']) for (const theme of ['light', 'dark']) for (const width of [1440, 390]) {
@@ -209,7 +221,8 @@ try {
     await wait(`!!document.querySelector('.wk-ink-blank.live')`, 'loading')
     assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth+1`), `No overflow ${lang} ${theme} ${width}`)
     assert.ok(await evaluate(`(()=>{const p=document.querySelector('.wk-ink-blank>div');return p.scrollHeight<=p.clientHeight+1&&p.scrollWidth<=p.clientWidth+1})()`), `Text fits ${lang} ${width}`)
-    if (lang !== 'en') await shoot(`${lang}-${theme}-${width}`)
+    assert.ok(await evaluate(`[...document.querySelectorAll('.wk-order .vh-btn')].every(b=>b.scrollWidth<=b.clientWidth+1)`), `Buttons fit ${lang} ${width}`)
+    if (lang !== 'en') { await shoot(`${lang}-${theme}-${width}`); await foot(`foot-${lang}-${theme}-${width}`) }
   }
   assert.deepEqual(errors, [])
   console.log('PASS: InkSight beside the system sketch: loading, arrival, choosing, machine off, retry, finalize wait/skip, faithful, en/vi/ja light/dark desktop/mobile. Screenshots: ' + scratch)
