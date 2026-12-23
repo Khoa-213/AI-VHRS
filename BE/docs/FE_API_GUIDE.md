@@ -2041,7 +2041,12 @@ Mọi chức năng gọi nhà cung cấp AI ngoài (trợ lý chat, đọc chữ
 
 ### 7z-28. Thứ tự nét giống người viết (InkSight): tham số Admin (2026-12-23, migration 0047)
 
-Sau khi lưu phác thảo, một máy GPU riêng tìm thứ tự và chiều viết của các nét trong từng từ. Hình chữ không đổi. **Hiện kết quả mới được lưu ở máy chủ; bước chốt và route cho Staff xem trạng thái chưa có**, sẽ ghi thêm ở đây khi xong.
+Sau khi lưu phác thảo, một máy GPU riêng tìm thứ tự và chiều viết của các nét trong từng từ. Hình chữ không đổi. Kết quả được dùng khi Staff chốt. Việc cho FE, ví dụ JSON và bảng trạng thái: `FE/docs/INKSIGHT_FE_TASKS.md`.
+
+- `POST /workshop/orders/{id}/sketches/{v}/finalize` **có thể trả về phiên bản `v + 1` hoặc mới hơn**: cùng hình, khác thứ tự nét, và đó là bản đã chốt. `409 STROKE_ORDER_PENDING` (`details.retry_after_seconds`, `details.seconds_left`, header `Retry-After`): máy đang xếp. `?skip_stroke_order=true`: chốt ngay với thứ tự hiện có. Máy GPU tắt, quá thời gian chờ hoặc lỗi thì chốt như trước nay.
+- `GET /workshop/orders/{id}/sketches/{v}/stroke-order` (Staff, Manager): trạng thái.
+- `POST /workshop/orders/{id}/sketches/{v}/stroke-order/retry` (Staff): xếp lại, trước khi chốt.
+- `GET .../sketches/compare`: nét chỉ đổi chiều viết không còn bị tính là xoá rồi thêm.
 
 `GET /admin/settings` có thêm 3 tham số, sửa bằng `PUT /admin/settings/{key}` như các tham số khác:
 
@@ -2070,6 +2075,9 @@ Các route `/stroke-worker/*` dành cho máy GPU, có khoá riêng; FE không g�
 | `SKETCH_VERSION_STALE` | 409 | Phác thảo đã đổi trong lúc khách xem (U2) | tải lại báo giá, cho khách xem ảnh mới rồi duyệt |
 | `PHOTO_UNUSABLE` | 422 | Ảnh gốc OT-1 không dùng được để phục dựng (7z-18); cũng là `details[].code` của `ORDER_INCOMPLETE` | chỉ ra ảnh `photo` và `reasons`, mời khách xoá ảnh đó và tải ảnh khác |
 | `INFERRED_NOT_ALLOWED` | 409 | Đơn OT-1 chế độ trung thành không được có vùng suy đoán (U4) | Staff vẽ lại theo ảnh (RESTORED) hoặc hỏi khách đổi sang ASSISTED |
+| `STROKE_ORDER_PENDING` | 409 | Máy đang xếp thứ tự nét, còn trong thời gian chờ (7z-28) | tự chốt lại sau `details.retry_after_seconds` giây, hoặc cho Staff chốt ngay với `skip_stroke_order=true` |
+| `STROKE_ORDER_NOT_APPLICABLE` | 409 | Phiên bản này không dùng bước xếp thứ tự nét (7z-28) | ẩn nút thử lại |
+| `SKETCH_ALREADY_FINAL` | 409 | Phác thảo đã chốt nên không xếp lại thứ tự nét (7z-28) | tải lại danh sách phiên bản |
 | `SKETCH_VERSION_CONFLICT` | 409 | Phác thảo đã có phiên bản mới hơn (U4) | mở phiên bản `details.latest_version` rồi sửa |
 | `WATERMARK_MANDATORY_OT1` | 422 | Khách tắt dòng xác thực của đơn OT-1 (U8) | ẩn / khoá công tắc với OT-1 |
 | `WATERMARK_NO_SPACE` | 409 | Nội dung chiếm cả lề trên và lề dưới, không còn chỗ viết dòng xác thực (U8) | Staff tăng lề, thu nhỏ nội dung hoặc đổi khổ giấy |
