@@ -8,6 +8,12 @@ config = context.config
 
 
 def run_migrations_online() -> None:
+    shared = config.attributes.get("connection")        # app/db/migrate.py: its own connection, holding the advisory lock
+    if shared is not None:
+        context.configure(connection=shared, target_metadata=None)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
     engine = create_engine(get_settings().sqlalchemy_url)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=None)

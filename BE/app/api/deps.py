@@ -20,7 +20,10 @@ from app.repositories.sessions import SessionRepository
 
 # tokenUrl powers the "Authorize" form in Swagger UI (username = email).
 _oauth2 = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
-SessionDep = Annotated[Session, Depends(get_session)]
+# scope="function": the transaction is committed BEFORE the answer leaves. FastAPI's default ("request", since 0.118) runs
+# the code after `yield` once the answer is already sent, so a client could act on data nobody can read yet: the call right
+# after a sign-in was refused with 401 (CI 2026-12-22), and a commit that failed had already been answered with 200.
+SessionDep = Annotated[Session, Depends(get_session, scope="function")]
 
 
 @dataclass(frozen=True)
