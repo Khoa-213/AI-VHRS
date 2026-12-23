@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0046 (alembic head), generated 2026-12-22 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0047 (alembic head), generated 2026-12-23 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0046);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0046;
+--      baseline schema and every migration up to 0047);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0047;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -23,8 +23,8 @@
 -- PostgreSQL database dump
 --
 
--- Dumped from database version 15.19 (Homebrew)
--- Dumped by pg_dump version 15.19 (Homebrew)
+-- Dumped from database version 15.20 (Homebrew)
+-- Dumped by pg_dump version 15.20 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -2652,7 +2652,7 @@ CREATE TABLE public.sketch_regions (
     CONSTRAINT sketch_regions_label_check CHECK (((label)::text = ANY ((ARRAY['ORIGINAL'::character varying, 'RESTORED'::character varying, 'INFERRED'::character varying])::text[]))),
     CONSTRAINT sketch_regions_page_no_check CHECK ((page_no >= 1)),
     CONSTRAINT sketch_regions_region_no_check CHECK ((region_no >= 1)),
-    CONSTRAINT sketch_regions_source_check CHECK (((source)::text = ANY ((ARRAY['AUTO'::character varying, 'STAFF'::character varying, 'CUSTOMER'::character varying])::text[]))),
+    CONSTRAINT sketch_regions_source_check CHECK (((source)::text = ANY ((ARRAY['AUTO'::character varying, 'STAFF'::character varying, 'CUSTOMER'::character varying, 'AI'::character varying])::text[]))),
     CONSTRAINT sketch_regions_stroke_start_check CHECK ((stroke_start >= 0))
 );
 
@@ -2908,6 +2908,24 @@ CREATE SEQUENCE public.stock_receipts_id_seq
 ALTER SEQUENCE public.stock_receipts_id_seq OWNED BY public.stock_receipts.id;
 
 --
+-- Name: stroke_workers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stroke_workers (
+    name character varying(80) NOT NULL,
+    model_revision character varying(64) NOT NULL,
+    device character varying(80),
+    first_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: TABLE stroke_workers; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.stroke_workers IS 'GPU machines that take writing_orders jobs and when each was last heard from';
+
+--
 -- Name: studio_drafts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3070,6 +3088,57 @@ CREATE VIEW public.v_order_eta_postponement AS
   GROUP BY status_histories.order_id;
 
 --
+-- Name: writing_orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.writing_orders (
+    id bigint NOT NULL,
+    sketch_id bigint NOT NULL,
+    source_sha256 character varying(64) NOT NULL,
+    model_name character varying(80) NOT NULL,
+    model_revision character varying(64) NOT NULL,
+    status character varying(10) DEFAULT 'PENDING'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    worker_name character varying(80),
+    lease_token character varying(64),
+    lease_until timestamp with time zone,
+    result jsonb,
+    ink_uri text,
+    stats jsonb,
+    error text,
+    applied_sketch_id bigint,
+    adopted_sketch_id bigint,
+    queued_at timestamp with time zone DEFAULT now() NOT NULL,
+    started_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT writing_orders_status_check CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'RUNNING'::character varying, 'READY'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
+);
+
+--
+-- Name: TABLE writing_orders; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.writing_orders IS 'Jobs for the GPU machine: the order and direction a person writes the strokes of a sketch version in (InkSight); the answer names strokes by id and holds no coordinates';
+
+--
+-- Name: writing_orders_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.writing_orders_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+--
+-- Name: writing_orders_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.writing_orders_id_seq OWNED BY public.writing_orders.id;
+
+--
 -- Name: ai_chat_consents id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3194,6 +3263,12 @@ ALTER TABLE ONLY public.studio_drafts ALTER COLUMN id SET DEFAULT nextval('publi
 --
 
 ALTER TABLE ONLY public.studio_revisions ALTER COLUMN id SET DEFAULT nextval('public.studio_revisions_id_seq'::regclass);
+
+--
+-- Name: writing_orders id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_orders ALTER COLUMN id SET DEFAULT nextval('public.writing_orders_id_seq'::regclass);
 
 --
 -- Name: accounts accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3728,6 +3803,13 @@ ALTER TABLE ONLY public.stock_receipts
     ADD CONSTRAINT stock_receipts_pkey PRIMARY KEY (id);
 
 --
+-- Name: stroke_workers stroke_workers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stroke_workers
+    ADD CONSTRAINT stroke_workers_pkey PRIMARY KEY (name);
+
+--
 -- Name: studio_drafts studio_drafts_order_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3798,6 +3880,13 @@ ALTER TABLE ONLY public.handwriting_style_pages
     ADD CONSTRAINT uq_style_page UNIQUE (style_id, page_no);
 
 --
+-- Name: writing_orders uq_writing_order_source; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_orders
+    ADD CONSTRAINT uq_writing_order_source UNIQUE (sketch_id, source_sha256, model_revision);
+
+--
 -- Name: ai_chat_consents ux_ai_chat_consents_version; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3810,6 +3899,13 @@ ALTER TABLE ONLY public.ai_chat_consents
 
 ALTER TABLE ONLY public.sketch_regions
     ADD CONSTRAINT ux_sketch_region UNIQUE (sketch_id, page_no, region_no);
+
+--
+-- Name: writing_orders writing_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_orders
+    ADD CONSTRAINT writing_orders_pkey PRIMARY KEY (id);
 
 --
 -- Name: ix_accounts_role; Type: INDEX; Schema: public; Owner: -
@@ -4194,6 +4290,24 @@ CREATE INDEX ix_styles_owner ON public.handwriting_styles USING btree (owner_id)
 --
 
 CREATE INDEX ix_technician_robots_technician ON public.technician_robots USING btree (technician_id);
+
+--
+-- Name: ix_writing_orders_adopted; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_writing_orders_adopted ON public.writing_orders USING btree (adopted_sketch_id) WHERE (adopted_sketch_id IS NOT NULL);
+
+--
+-- Name: ix_writing_orders_applied; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_writing_orders_applied ON public.writing_orders USING btree (applied_sketch_id) WHERE (applied_sketch_id IS NOT NULL);
+
+--
+-- Name: ix_writing_orders_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_writing_orders_queue ON public.writing_orders USING btree (status, queued_at);
 
 --
 -- Name: uq_gripper_calibration_active; Type: INDEX; Schema: public; Owner: -
@@ -5519,6 +5633,27 @@ ALTER TABLE ONLY public.templates
     ADD CONSTRAINT templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id);
 
 --
+-- Name: writing_orders writing_orders_adopted_sketch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_orders
+    ADD CONSTRAINT writing_orders_adopted_sketch_id_fkey FOREIGN KEY (adopted_sketch_id) REFERENCES public.sketches(id) ON DELETE SET NULL;
+
+--
+-- Name: writing_orders writing_orders_applied_sketch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_orders
+    ADD CONSTRAINT writing_orders_applied_sketch_id_fkey FOREIGN KEY (applied_sketch_id) REFERENCES public.sketches(id) ON DELETE SET NULL;
+
+--
+-- Name: writing_orders writing_orders_sketch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_orders
+    ADD CONSTRAINT writing_orders_sketch_id_fkey FOREIGN KEY (sketch_id) REFERENCES public.sketches(id) ON DELETE CASCADE;
+
+--
 -- Name: accounts; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5777,6 +5912,12 @@ ALTER TABLE public.stock_movements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stock_receipts ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: stroke_workers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.stroke_workers ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: system_settings; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5795,6 +5936,12 @@ ALTER TABLE public.technician_robots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.templates ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: writing_orders; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.writing_orders ENABLE ROW LEVEL SECURITY;
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -5805,7 +5952,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0046');
+INSERT INTO alembic_version (version_num) VALUES ('0047');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

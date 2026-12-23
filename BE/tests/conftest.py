@@ -122,6 +122,7 @@ def _cleanup() -> None:
         # 0045: Hall force calibrations of test robots, or recorded by a test account
         c.execute(text(f"delete from gripper_calibrations where calibrated_by in {_TEST_IDS} "
                        f"or robot_id in (select id from robots where code like '{_LIKE}')"))
+        c.execute(text(f"delete from stroke_workers where name like '{_LIKE}'"))     # 0047; writing_orders go with their sketches
         c.execute(text(f"delete from robots where code like '{_LIKE}'"))
         c.execute(text(f"delete from handwriting_styles where owner_id in {_TEST_IDS}"))
         # a test may have saved a new PricingConfig version: drop those and re-activate the last real one
@@ -308,6 +309,9 @@ def _no_real_provider_credentials(monkeypatch):
     monkeypatch.setattr(s, "phone_reminders_enabled", False)
     # Firebase phone proofs: never fetch Google's certificates from a test (tests/test_firebase_phone.py uses its own key)
     monkeypatch.setattr(s, "firebase_project_id", None)
+    # stroke order (2026-12-23): on by default, but no sketch of the suite may become a job a real GPU machine takes, and no
+    # finalize may wait for one. tests/test_writing_order.py sets a key and its own model revision.
+    monkeypatch.setattr(s, "stroke_worker_key", None)
     from app.integrations.mailer import ConsoleMailer
     ConsoleMailer.outbox.clear()
     # the notification stream would otherwise stay open for 30 minutes (TestClient reads the whole body)

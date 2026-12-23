@@ -21,7 +21,7 @@ from app.models.studio import StudioDraft, StudioRevision
 from app.repositories.catalog import CatalogRepository
 from app.repositories.orders import OrderRepository
 from app.repositories.workshop import SketchRepository
-from app.services import audit, material_profiles, paper_look, sketch_compare
+from app.services import audit, material_profiles, paper_look, sketch_compare, writing_order
 from app.services import sketch_geometry as geo
 from app.services.certificates import CertificateService
 from app.services.stroke_ai import ai_guide, backdrop, engine, physical_mark, regions as rg, render_image, trajectory as tj, watermark
@@ -66,7 +66,9 @@ class SketchService:
 
     def _persist(self, order: Order, pages: list[tj.Page], eng: dict[str, Any], metrics: tj.Metrics,
                  similarity: float | None, complexity: str | None, note: str | None,
-                 regions: list[rg.RegionDraft] | None = None, doc: dict[str, Any] | None = None) -> Sketch:
+                 regions: list[rg.RegionDraft] | None = None, doc: dict[str, Any] | None = None,
+                 *, queue_order: bool = True) -> Sketch:
+        """`queue_order=False`: this version was made by the stroke order step itself, nothing is left to find for it."""
         store = self._storage()
         # V2 Phase H: every version keeps its vhrs-sketch/2 document. Given (customer v1, Staff geometry edit) = the same ids;
         # otherwise derived from these pages (generation / upload / region edit: new ids). Built before the U8 line is added
@@ -119,6 +121,8 @@ class SketchService:
         audit.record(self.session, actor_id=self.actor.id, action="SKETCH_CREATE", entity_type="sketch",
                      entity_id=row.id, new={"order_id": order.id, "version": version, "engine": eng.get("name")},
                      ip=self.ip)
+        if queue_order:
+            writing_order.queue_after_save(self.session, order, row)      # never raises
         return row
 
     # ---- generate (AI) ----

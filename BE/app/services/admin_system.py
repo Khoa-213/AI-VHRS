@@ -20,7 +20,7 @@ from app.models.account import Account, AuthSession, Role
 from app.models.notification import Notification, NotificationChannel
 from app.models.ops import Robot
 from app.models.order import OrderType
-from app.services import audit
+from app.services import audit, writing_order
 
 
 def _now() -> datetime:
@@ -157,6 +157,15 @@ SPECS: dict[str, Spec] = {
     # against htr_daily_pages
     "photo_ai_check_enabled": Spec(_bool, False, "Bật AI kiểm tra ảnh khách tải lên (chất lượng ảnh; OT-2: chữ cái và dấu còn thiếu trong mẫu)"),
     "qc_ai_enabled": Spec(_bool, False, "Bật AI kiểm tra ảnh thành phẩm của kỹ thuật viên (chất lượng ảnh, nhãn ảnh, chữ so với nội dung đơn)"),
+    # owner 2026-12-23: the order a person writes the strokes in, found by InkSight on the GPU machine (writing_order.py).
+    # shadow = jobs run and are recorded, sketches keep their order
+    "stroke_order_engine": Spec(_choice("inksight", "shadow", "off"), writing_order.SETTINGS_DEFAULTS["stroke_order_engine"],
+                                "Xếp thứ tự nét giống người viết bằng InkSight (inksight: dùng; shadow: chỉ chạy thử và ghi lại; "
+                                "off: tắt)"),
+    "stroke_order_types": Spec(_order_types, writing_order.SETTINGS_DEFAULTS["stroke_order_types"],
+                               "Loại đơn được xếp lại thứ tự nét"),
+    "stroke_order_wait_seconds": Spec(_int(0, 600), writing_order.SETTINGS_DEFAULTS["stroke_order_wait_seconds"],
+                                      "Chờ máy GPU xếp thứ tự nét tối đa khi chốt phác thảo (giây, tính từ lúc tạo việc)"),
 }
 TOGGLEABLE_INTEGRATIONS = ("GHN",)        # the only flag of integrations_enabled the code reads
 

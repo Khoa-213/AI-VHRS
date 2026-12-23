@@ -220,3 +220,6 @@ robot_agent/reports/
 
 # Hall -> N profile measured on one workstation gripper (and the copies it replaced)
 robot_agent/gripper_calibration*.json
+
+# stroke_worker: settings of the GPU machine
+stroke_worker/worker.json
