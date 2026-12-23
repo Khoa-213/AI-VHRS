@@ -9,16 +9,18 @@ import time
 from pathlib import Path
 
 from vhrs_strokes import config, weights
+from vhrs_strokes.thresholds import BATCH
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _model(folder: Path | None):
+def _model(folder: Path | None, batch: int):
     from vhrs_strokes.model import InkSight
     began = time.perf_counter()
-    model = InkSight(folder)
+    model = InkSight(folder, batch)
     model.warm_up()
-    print(f"InkSight {weights.REVISION[:12]} ready in {time.perf_counter() - began:.0f} s on {', '.join(model.gpus) or 'CPU'}")
+    print(f"InkSight {weights.REVISION[:12]} ready in {time.perf_counter() - began:.0f} s on {', '.join(model.gpus) or 'CPU'}, "
+          f"{model.batch} pictures per call")
     return model
 
 
@@ -29,7 +31,7 @@ def offline(args) -> int:
     from vhrs_strokes.sketch import apply_order, order_sketch
     document = json.loads(args.document.read_text("utf-8"))
     trajectory = json.loads(args.trajectory.read_text("utf-8")) if args.trajectory else None
-    model = _model(args.model_dir)
+    model = _model(args.model_dir, args.batch)
     ink: dict[tuple[int, str], list] = {}
     result = order_sketch(document, model.derender, trajectory,
                           seen=lambda page, word, strokes: ink.__setitem__((page, word), strokes))
@@ -52,7 +54,7 @@ def offline(args) -> int:
 def run(args) -> int:
     from vhrs_strokes.link import KeyRefused, Link
     cfg = config.load(args.config)                    # before the model: a missing setting shows at once
-    model = _model(args.model_dir)
+    model = _model(args.model_dir, args.batch)
     if not model.gpus and not args.allow_cpu:
         print("No GPU found, so this computer does not take jobs. Use `offline` here, or --allow-cpu if this is meant.",
               file=sys.stderr)
@@ -72,6 +74,7 @@ def run(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     top = argparse.ArgumentParser(prog="vhrs_strokes")
     top.add_argument("--model-dir", type=Path, default=None, help="default: ~/.cache/vhrs-stroke-worker/<revision>")
+    top.add_argument("--batch", type=int, choices=(1, 2, 4, 8, 16, 32), default=BATCH, help="pictures per call of the model")
     sub = top.add_subparsers(dest="command", required=True)
     sub.add_parser("download", help="fetch the pinned InkSight files")
     sub.add_parser("check", help="load the model and try the sample picture")
@@ -90,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
             print(weights.download(args.model_dir or weights.default_dir()))
             return 0
         if args.command == "check":
-            _model(args.model_dir)
+            _model(args.model_dir, args.batch)
             return 0
         return offline(args) if args.command == "offline" else run(args)
     except (config.ConfigError, weights.WeightsError) as exc:

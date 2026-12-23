@@ -83,10 +83,11 @@ def test_crossing_strokes_keep_their_own_direction():
 
 
 def test_a_stroke_the_ink_goes_over_both_ways_keeps_its_direction():
-    ink = [line((0, 0), (0, 10)) + line((0, 10), (0, 0))[1:]]
+    bar = line((3, 9), (13, 9))
+    ink = [line((0, 0), (0, 10)) + line((0, 10), (0, 0))[1:], bar]
     for given in (line((0, 0), (0, 10)), line((0, 10), (0, 0))):
-        m = match_word([given], ink)
-        assert m.reversed == [] and m.unclear == 1
+        m = match_word([given, bar], ink)
+        assert m.status == APPLIED and m.reversed == [] and m.unclear == 1
 
 
 def test_a_stroke_joined_from_opposite_pieces_keeps_its_direction():

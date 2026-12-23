@@ -41,6 +41,15 @@ def long_side(strokes: Sequence[Sequence[Sequence[float]]]) -> float:
     return max(x1 - x0, y1 - y0)
 
 
+def scale_of(strokes: Sequence[Sequence[Sequence[float]]]) -> float:
+    """The size of the writing in mm, what every distance is measured by: the long side of a short word, but for a line 1.5 times
+    its height. (A lone long stroke has no letter height: half its own length.) The backend has the same rule in
+    services/ink_version.py."""
+    x0, y0, x1, y1 = box_of(strokes)
+    w, h = x1 - x0, y1 - y0
+    return min(max(w, h), max(1.5 * min(w, h), 0.5 * max(long_side([s]) for s in strokes)))
+
+
 def draw_word(strokes: Sequence[Sequence[Sequence[float]]]) -> tuple[np.ndarray, Placement]:
     """(grey picture 224 x 224 uint8, placement). The strokes must not all be one point."""
     x0, y0, x1, y1 = box_of(strokes)

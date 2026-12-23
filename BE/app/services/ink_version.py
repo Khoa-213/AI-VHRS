@@ -22,7 +22,7 @@ SOURCE = "AI"                          # sketch_regions.source (migration 0047)
 
 @dataclass(frozen=True)
 class Rules:
-    """STARTING VALUES, not measured on real handwriting yet. Lengths are shares of the word's long side."""
+    """STARTING VALUES, not measured on real handwriting yet. Lengths are shares of the size of the writing (`_scale`)."""
     step: float = 0.01                 # distance between two compared points
     max_median: float = 0.03           # both ways
     max_p95: float = 0.08              # both ways
@@ -53,6 +53,13 @@ def _side(points: np.ndarray) -> float:
     return float(np.ptp(points, axis=0).max())
 
 
+def _scale(strokes: list[np.ndarray]) -> float:
+    """The size of the writing: the long side of a short word, but for a line 1.5 times its height. By the length of a line the
+    limits would be as large as its letters. Same rule as `scale_of` in stroke_worker/vhrs_strokes/picture.py."""
+    w, h = np.ptp(np.concatenate(strokes), axis=0)
+    return float(min(max(w, h), max(1.5 * min(w, h), 0.5 * max(_side(s) for s in strokes))))
+
+
 def _nearest(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """For every point of `a`: the distance to `b` and which point of it. In blocks: a big word is some thousand points."""
     dist, which = np.empty(len(a)), np.empty(len(a), int)
@@ -71,7 +78,7 @@ def compare_word(sketch: list[dict[str, Any]], ink: list[list[list[float]]], wid
     edge = geo.EDGE_MM
     if any(not (edge <= x <= width - edge and edge <= y <= height - edge) for s in ink for x, y in s):
         return "OUTSIDE_PAPER", []
-    side = _side(np.concatenate([np.asarray(s["points"], float) for s in sketch]))
+    side = _scale([np.asarray(s["points"], float) for s in sketch])
     if side <= 0:
         return "TOO_SMALL", []
     ours, theirs = [_sample(s["points"], r.step * side) for s in sketch], [_sample(s, r.step * side) for s in ink]

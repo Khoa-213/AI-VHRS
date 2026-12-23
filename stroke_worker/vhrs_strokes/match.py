@@ -15,7 +15,7 @@ from typing import Sequence
 
 import numpy as np
 
-from vhrs_strokes.picture import long_side
+from vhrs_strokes.picture import scale_of
 from vhrs_strokes.thresholds import DEFAULT, Thresholds
 
 APPLIED, KEPT = "APPLIED", "KEPT"
@@ -27,10 +27,11 @@ class Match:
     reason: str | None = None                      # why the word keeps its order (KEPT)
     order: list[int] = field(default_factory=list)  # new position -> index of the stroke given
     reversed: list[int] = field(default_factory=list)   # indices (as given) written the other way
-    distance: float | None = None                  # median distance to the ink, share of the long side
+    distance: float | None = None                  # median distance to the ink, share of the size of the writing
     covered: float | None = None                   # share of the points with ink near them
     unclear: int = 0                               # strokes whose direction could not be told (kept)
     unmatched: int = 0                             # marks without a counterpart in the ink (written last)
+    pieces_kept: int = 0                           # pieces of a long line that kept their order (sketch.py)
 
 
 def sample(points: np.ndarray, step: float) -> np.ndarray:
@@ -72,6 +73,10 @@ class Guide:
         return np.hypot(points[:, None, 0] - self.at[None, :, 0], points[:, None, 1] - self.at[None, :, 1]) / (
             self.t.near * self.side)
 
+    def nearest(self, points: np.ndarray) -> np.ndarray:
+        """Every place to the closest of the points, in the same units."""
+        return np.concatenate([self.distances(points[i:i + 512]).min(axis=0)[None] for i in range(0, len(points), 512)]).min(axis=0)
+
     def lay(self, dist: np.ndarray) -> tuple[float, np.ndarray]:
         """The cheapest way to write these points along the ink, forward: (cost per point, place of each point)."""
         gap = np.minimum(dist, 1.0)
@@ -106,14 +111,16 @@ def match_word(strokes: Sequence[Sequence[Sequence[float]]], ink: Sequence[Seque
     ink = [p for p in (np.asarray(s, float)[:, :2] for s in ink if len(s)) if not looping(p, t)]
     if not ink:
         return Match(KEPT, "NO_INK")
-    side = long_side(strokes)
+    side = scale_of(strokes)
     if side <= 0:
         return Match(KEPT, "TOO_SMALL")
     marks = list(marks) if marks is not None else [False] * len(strokes)
     guide = Guide(ink, side, t)
     dists, nears, when, back = [], [], [], []
-    for s in strokes:
-        p = sample(np.asarray(s, float)[:, :2], t.sample_step * side)
+    laid = [sample(np.asarray(s, float)[:, :2], t.sample_step * side) for s in strokes]
+    if len(guide.at) > t.max_length_ratio * sum(map(len, laid)) + 10:
+        return Match(KEPT, "DRAWN_TWICE")
+    for p in laid:
         gaps = guide.distances(p)
         dist = gaps.min(axis=1)
         near = dist <= 1.0
@@ -138,7 +145,8 @@ def match_word(strokes: Sequence[Sequence[Sequence[float]]], ink: Sequence[Seque
     lost = [i for i, w in enumerate(when) if w is None]
     why = ("FAR_FROM_INK" if distance > t.max_median_distance else
            "NOT_COVERED" if covered < t.min_covered else
-           "STROKE_NOT_IN_INK" if any(not marks[i] for i in lost) else None)
+           "STROKE_NOT_IN_INK" if any(not marks[i] for i in lost) else
+           "OTHER_INK" if (guide.nearest(np.concatenate(laid)) <= 1.0).mean() < t.min_ink_covered else None)
     if why:
         return Match(KEPT, why, distance=distance, covered=covered, unmatched=len(lost))
     order = sorted((i for i in range(len(strokes)) if when[i] is not None), key=lambda i: (when[i], i)) + lost

@@ -72,12 +72,13 @@ def test_a_word_over_the_edge_of_the_paper_is_not_used():
 
 # ---------------------------------------------------------------------------------------------------------- the job
 def _ink(job, spoil=()):
-    """Every word drawn again: each stroke with half the points and the other way round; `spoil`: words that lose half of it."""
+    """Every word drawn again: the same lines through other points and the other way round; `spoil`: words that lose half of it."""
     words = []
     for p in job["document"]["pages"]:
         for w in p["words"]:
             strokes = [s["points"] for s in p["strokes"] if s["word"] == w["id"]]
-            out = [(s[::2] + ([s[-1]] if len(s) % 2 == 0 else []))[::-1] if len(s) > 12 else s[::-1] for s in strokes]
+            out = [[s[-1], *([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] for a, b in zip(s[::-1], s[-2::-1])), s[0]] if len(s) > 12 else s[::-1]
+                   for s in strokes]
             if w["id"] in spoil:
                 out = [out[0][:max(2, len(out[0]) // 4)]]
             words.append({"page": p["no"], "word": w["id"], "strokes": out})
@@ -236,3 +237,20 @@ def test_an_editor_save_on_that_version_keeps_what_the_customer_is_told(client, 
     r = client.post(f"{W}/orders/{oid}/sketches", headers=sh, json={"trajectory": trajectory, "base_version": n})
     assert r.status_code == 201, r.text
     assert r.json()["region_counts"].get("RESTORED") and wo.INKSIGHT == "inksight"
+
+
+# ---------------------------------------------------------------------------------------------------------- a long line
+def _line_of_text(letters):
+    """`letters`: "i" (a stem) or "u" (a bowl of the same size), 4 mm high and 3 mm apart, as one word."""
+    shapes = {"i": [(0, 0), (0, 4)], "u": [(-1, 0), (-1, 4), (1, 4), (1, 0)]}
+    return [_line(*[(20 + 3 * k + x, 40 + y) for x, y in shapes[c]]) for k, c in enumerate(letters)]
+
+
+def test_other_letters_on_a_long_line_are_not_the_same_writing():
+    """2026-12-23: measured by the length of the line, 1 mm off was "near", a quarter of a letter; so other letters passed."""
+    text = "iu" * 18                                                             # 105 mm wide, 4 mm high
+    sketch = [{"kind": "base", "points": p} for p in _line_of_text(text)]
+    assert iv.compare_word(sketch, _moved(_line_of_text(text), 0.03), 210, 297)[0] is None
+    assert iv.compare_word(sketch, _line_of_text("ui" * 18), 210, 297)[0] is not None
+    one = text[:16] + ("i" if text[16] == "u" else "u") + text[17:]              # a single wrong letter
+    assert iv.compare_word(sketch, _line_of_text(one), 210, 297)[0] is not None

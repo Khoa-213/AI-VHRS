@@ -591,3 +591,51 @@ def test_the_curl_at_the_top_of_a_stem_is_the_letters():
     sk[q[:, 1], q[:, 0]] = 1
     assert v1._unhook([down], ink, sk, 12.0)[1] == 0
     assert v1._unhook([down * (1, -1) + (0, 199)], ink[::-1], sk[::-1], 12.0)[1] == 1
+
+
+def test_the_haze_round_the_letters_is_not_a_line_and_a_faint_line_is():
+    """Order 20828 (owner 2026-12-23): the AI leaves an almost white haze round its letters. A bit of it joined the dot of
+    an "i" to its stem and grew marks at the feet of "m" and "n". A faint line that goes on from a stroke stays."""
+    pic = np.full((300, 400), 255, np.uint8)
+    cv2.line(pic, (60, 60), (60, 200), 0, 10)
+    cv2.line(pic, (200, 60), (200, 200), 0, 10)
+    haze = pic.copy()
+    cv2.line(haze, (60, 206), (60, 236), 249, 8)                       # three line widths of haze under the foot
+    faint = haze.copy()
+    cv2.line(faint, (200, 204), (200, 260), 238, 8)                    # a line drawn almost white, going on
+    out = H.drawn(faint)
+    assert not out[215:, 40:80].any()
+    assert out[215:250, 190:210].any()
+    assert not H.drawn(haze)[215:].any()
+
+
+def _dots_of(ink, *paths):
+    strokes, comp = R2._dots(ink, [np.array(p, float) for p in paths], list(range(len(paths))), 10.0)
+    assert len(strokes) == len(comp)
+    return [float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) for p in strokes]
+
+
+def test_a_smeared_dot_is_one_touch_and_an_accent_stays_a_line():
+    """Order 20826 (owner 2026-12-23): the dot under the "ọ" of "bọn" is a little long and was written as a dash."""
+    letter = [[75, 90], [125, 90]]                                     # its own path, 50 long
+
+    def page():
+        ink = np.zeros((200, 200), np.uint8)
+        cv2.circle(ink, (100, 90), 25, 255, 10)
+        return ink
+    under = page()
+    cv2.line(under, (96, 145), (104, 145), 255, 10)                    # 1.9 line widths long, below it
+    assert _dots_of(under, letter, [[92, 145], [108, 145]]) == [50.0, 5.0]
+    over = page()
+    cv2.line(over, (96, 40), (104, 40), 255, 10)                       # the same piece above it: a short accent
+    assert _dots_of(over, letter, [[92, 40], [108, 40]]) == [50.0, 16.0]
+    round_dot = page()
+    cv2.circle(round_dot, (100, 40), 6, 255, -1)                       # a round one is a dot wherever it is
+    assert _dots_of(round_dot, letter, [[95, 40], [105, 46]]) == [50.0, 5.0]
+
+
+def test_small_print_beside_a_large_title_is_not_made_of_dots():
+    """Order 20812: the line width is the title's, so a small "c" is no longer than a dot. Its shape tells."""
+    ink = np.zeros((200, 200), np.uint8)
+    cv2.ellipse(ink, (100, 100), (8, 8), 0, 50, 310, 255, 4)
+    assert _dots_of(ink, [[105, 94], [92, 100], [105, 106]])[0] > 20
