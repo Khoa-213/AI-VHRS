@@ -1,7 +1,6 @@
 # Thứ tự nét giống người viết (InkSight): việc cho FE
 
 BE đã có các API dưới đây (2026-12-23). Màn hình hiện tại vẫn chạy đúng khi chưa làm gì: chốt xong danh sách phiên bản tự tải lại.
-Phần "bản InkSight cho Staff chọn" (mức 2) chưa có ở BE, sẽ ghi thêm vào đây.
 
 ## Chuyện gì xảy ra khi Staff bấm chốt
 
@@ -34,7 +33,9 @@ Hình chữ không đổi, chỉ đổi nét nào viết trước và viết t�
 ```json
 {"state": "READY", "mode": "inksight", "reason": null, "worker_alive": true, "seconds_left": null,
  "words": 20, "words_applied": 17, "words_changed": 12, "words_kept": 3, "kept_reasons": {"TOO_FAR": 3},
- "applied_version": null}
+ "applied_version": null,
+ "ink": {"allowed": true, "available": true, "words": 20, "words_used": 16, "kept_reasons": {"TOO_FAR": 2, "MARK_LOST": 2},
+         "preview_urls": ["https://..."], "adopted_version": null}}
 ```
 
 | `state` | Ý nghĩa |
@@ -54,10 +55,22 @@ Hình chữ không đổi, chỉ đổi nét nào viết trước và viết t�
 `NOT_APPLICABLE` với `NO_JOB`, `NEWER_VERSION`, `TURNED_OFF`. Lỗi: `409 SKETCH_ALREADY_FINAL`, `409 STROKE_ORDER_NOT_APPLICABLE`,
 `409 ORDER_NOT_ACCEPTED`.
 
-### 4. Trang Cài đặt của Admin (`Settings.tsx`)
+### 4. Bản do InkSight vẽ, để Staff chọn (chỉ đơn OT-1 chế độ hỗ trợ)
+Ngoài thứ tự nét, máy có thể vẽ lại cả nét chữ. Bản này **không bao giờ tự thay phác thảo**: Staff xem hai bản cạnh nhau rồi chọn.
+
+- Dùng trường `ink` ở mục 2. `allowed = false` (đơn trung thành, OT-2, OT-3): ẩn hẳn. `available = true`: hiện ảnh phác thảo hiện tại
+  bên cạnh `preview_urls` (liên kết sống 10 phút), kèm "`words_used` trên `words` từ dùng nét InkSight, các từ còn lại giữ nét của
+  phác thảo".
+- Nút "Dùng bản này": `POST /workshop/orders/{order_id}/sketches/{version}/stroke-order/adopt` → `201` với phiên bản mới, **chưa chốt**.
+  Tải lại danh sách rồi để Staff chốt như thường. Bấm hai lần chỉ tạo một phiên bản; `adopted_version` cho biết đã chọn rồi.
+- Vùng chữ được vẽ lại có nhãn `RESTORED`, `source = "AI"`: hiện "InkSight vẽ lại", đừng hiện "nhân viên vẽ lại".
+- Lỗi `409`: `INKSIGHT_NOT_ALLOWED`, `INKSIGHT_NOT_AVAILABLE`, `SKETCH_VERSION_CONFLICT` (đã có bản mới hơn, tải lại).
+
+### 5. Trang Cài đặt của Admin (`Settings.tsx`)
 Xếp 3 khoá vào nhóm `ai`, thêm nhãn `st.<key>` và `st.help.<key>`: `stroke_order_engine` (`inksight` / `shadow` / `off`),
 `stroke_order_types`, `stroke_order_wait_seconds` (0 đến 600).
 
-### 5. Chữ
+### 6. Chữ
 Mọi câu mới phải có đủ en, ja, vi. Không viết "đúng như người viết": thứ tự nét chưa được đo với chữ viết tay thật.
-Hai mã lỗi mới nên có câu dịch riêng: `STROKE_ORDER_PENDING`, `STROKE_ORDER_NOT_APPLICABLE`.
+Mã lỗi mới nên có câu dịch riêng: `STROKE_ORDER_PENDING`, `STROKE_ORDER_NOT_APPLICABLE`, `INKSIGHT_NOT_ALLOWED`,
+`INKSIGHT_NOT_AVAILABLE`.

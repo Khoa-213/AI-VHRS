@@ -2056,6 +2056,7 @@ Sau khi lưu phác thảo, một máy GPU riêng tìm thứ tự và chiều vi�
 - `POST /workshop/orders/{id}/sketches/{v}/finalize` **có thể trả về phiên bản `v + 1` hoặc mới hơn**: cùng hình, khác thứ tự nét, và đó là bản đã chốt. `409 STROKE_ORDER_PENDING` (`details.retry_after_seconds`, `details.seconds_left`, header `Retry-After`): máy đang xếp. `?skip_stroke_order=true`: chốt ngay với thứ tự hiện có. Máy GPU tắt, quá thời gian chờ hoặc lỗi thì chốt như trước nay.
 - `GET /workshop/orders/{id}/sketches/{v}/stroke-order` (Staff, Manager): trạng thái.
 - `POST /workshop/orders/{id}/sketches/{v}/stroke-order/retry` (Staff): xếp lại, trước khi chốt.
+- `POST /workshop/orders/{id}/sketches/{v}/stroke-order/adopt` (Staff): dùng bản do InkSight vẽ, lưu thành phiên bản mới chưa chốt. Chỉ đơn OT-1 chế độ `ASSISTED`; trường `ink` của route trạng thái cho biết có bản này không, ảnh xem trước và số từ. Vùng được vẽ lại: `label = "RESTORED"`, `source = "AI"`.
 - `GET .../sketches/compare`: nét chỉ đổi chiều viết không còn bị tính là xoá rồi thêm.
 
 `GET /admin/settings` có thêm 3 tham số, sửa bằng `PUT /admin/settings/{key}` như các tham số khác:
@@ -2087,6 +2088,8 @@ Các route `/stroke-worker/*` dành cho máy GPU, có khoá riêng; FE không g�
 | `INFERRED_NOT_ALLOWED` | 409 | Đơn OT-1 chế độ trung thành không được có vùng suy đoán (U4) | Staff vẽ lại theo ảnh (RESTORED) hoặc hỏi khách đổi sang ASSISTED |
 | `STROKE_ORDER_PENDING` | 409 | Máy đang xếp thứ tự nét, còn trong thời gian chờ (7z-28) | tự chốt lại sau `details.retry_after_seconds` giây, hoặc cho Staff chốt ngay với `skip_stroke_order=true` |
 | `STROKE_ORDER_NOT_APPLICABLE` | 409 | Phiên bản này không dùng bước xếp thứ tự nét (7z-28) | ẩn nút thử lại |
+| `INKSIGHT_NOT_ALLOWED` | 409 | Đơn không phải OT-1 chế độ hỗ trợ (7z-28) | ẩn phần bản InkSight |
+| `INKSIGHT_NOT_AVAILABLE` | 409 | Phiên bản chưa có bản InkSight dùng được (7z-28) | tải lại trạng thái |
 | `SKETCH_ALREADY_FINAL` | 409 | Phác thảo đã chốt nên không xếp lại thứ tự nét (7z-28) | tải lại danh sách phiên bản |
 | `SKETCH_VERSION_CONFLICT` | 409 | Phác thảo đã có phiên bản mới hơn (U4) | mở phiên bản `details.latest_version` rồi sửa |
 | `WATERMARK_MANDATORY_OT1` | 422 | Khách tắt dòng xác thực của đơn OT-1 (U8) | ẩn / khoá công tắc với OT-1 |

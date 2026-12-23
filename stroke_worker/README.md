@@ -1,7 +1,8 @@
 # stroke_worker
 
 Chương trình chạy trên **máy có GPU**. Nó tìm thứ tự và chiều viết của từng nét trong một phác thảo AI-VHRS, dùng InkSight
-làm nét dẫn đường. Hình nét luôn là của phác thảo; kết quả chỉ gồm id nét theo thứ tự mới và id những nét cần đảo chiều.
+làm nét dẫn đường. Kết quả gồm id nét theo thứ tự mới và id những nét cần đảo chiều; hình nét vẫn là của phác thảo. Riêng đơn OT-1
+chế độ hỗ trợ, máy gửi thêm nét của chính InkSight (đã làm mượt) để Staff xem và chọn; BE quyết định từ nào dùng được.
 
 > Phía BE cần có `/api/v1/stroke-worker/...` (migration 0047) và `STROKE_WORKER_KEY`. Chưa có thì `run` báo chưa liên lạc được rồi
 > thử lại; `check` và `offline` dùng được ngay, không cần BE.
@@ -63,7 +64,7 @@ Máy không có GPU thì `run` từ chối (trừ khi thêm `--allow-cpu`). Kho�
 python -m vhrs_strokes offline --document document.json --trajectory trajectory.json --out ket_qua
 ```
 
-Ra `result.json` và ba ảnh cho mỗi trang: `page1_before.png`, `page1_after.png` (nét đánh số trong từng từ, chấm xanh là chỗ hạ
+Ra `result.json`, `ink.json` (nét InkSight đã làm mượt) và ba ảnh cho mỗi trang: `page1_before.png`, `page1_after.png` (nét đánh số trong từng từ, chấm xanh là chỗ hạ
 bút, mũi tên là chỗ nhấc bút) và `page1_inksight.png` (nét InkSight vẽ).
 
 ## Đã đo (2026-12-23, Mac M4 Pro, chỉ CPU)
@@ -81,6 +82,7 @@ bút, mũi tên là chỗ nhấc bút) và `page1_inksight.png` (nét InkSight v
 | `thresholds.py` | Mọi ngưỡng; là giá trị khởi đầu |
 | `picture.py`, `tokens.py` | Vẽ một từ thành ảnh 224x224; đọc `<ink_token_N>` thành nét |
 | `match.py`, `sketch.py` | Khớp nét, xếp thứ tự, khi nào giữ nguyên |
+| `redraw.py` | Làm mượt nét InkSight cho bản để Staff chọn |
 | `weights.py`, `model.py` | Trọng số đã ghim; InkSight (chỗ duy nhất cần TensorFlow) |
 | `link.py`, `config.py` | Gọi BE; cấu hình |
 | `numbered.py` | Ảnh đánh số nét |

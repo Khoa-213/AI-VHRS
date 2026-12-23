@@ -194,7 +194,9 @@ def carry_over(doc: dict, pages: list[Page], old: list, actor_id: int) -> list[R
             drawn = not found
             word = None if drawn else found.pop(0)
             if word and word[2].get("label"):
-                from_ink = from_ink or word[2].get("confidence") is not None
+                # 2026-12-23: a word drawn by InkSight (source AI) was only taken because it follows the traced ink
+                row = rows.get((word[0], word[2].get("region_no") or word[1]))
+                from_ink = from_ink or word[2].get("confidence") is not None or (row is not None and row.source == "AI")
             elif not drawn:
                 continue                                          # a kept stroke that was in no region stays in none
             last = runs[-1] if runs and runs[-1][0] == page_no and runs[-1][2] == i else None
