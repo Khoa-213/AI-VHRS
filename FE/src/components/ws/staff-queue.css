@@ -15,7 +15,8 @@
 .ws.ws-staff .staff-queue-pages>div{display:flex;gap:8px}
 .ws.ws-staff .staff-queue-pages .ol-more{display:inline-flex;width:auto;margin:0;padding:8px}
 .ws.ws-staff .staff-queue-pages button:disabled{opacity:.4;cursor:default}
-.ws.ws-staff .staff-intake-success{border-color:var(--ink3)}
+.ws.ws-staff #staff-sketch-tools{display:flex;flex-direction:column;gap:12px}.ws.ws-staff #staff-sketch-tools:focus{outline:none}.ws.ws-staff #staff-sketch-tools:focus-visible{outline:2px solid var(--staff-focus);outline-offset:3px}
+.ws.ws-staff #staff-sketch-tools .vh-label{flex:1 1 100%}
 .ws.ws-staff #staff-sketch{scroll-margin-top:100px}
 @media(max-width:760px){.ws.ws-staff .staff-intake-list .ol-top{grid-template-columns:1fr}.ws.ws-staff .staff-intake-list .ol-row{grid-template-columns:1fr auto}.ws.ws-staff .staff-intake-list .ol-row-meta{grid-column:1 / -1;white-space:normal}.ws.ws-staff .staff-intake-list .ol-age{grid-column:2;grid-row:1}}
 @media(min-width:761px) and (max-width:980px){.ws.ws-staff .staff-header .nbell{position:static}.ws.ws-staff .staff-header .nbell-pop{left:auto;right:16px;top:calc(100% + 8px);width:min(420px,calc(100vw - 32px))}}

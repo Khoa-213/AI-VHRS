@@ -428,6 +428,15 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
     if (onlyInk !== null && declined.current.ink !== onlyInk) pickInk(onlyInk, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onlyInk])
+  // Only a press is sent, never the default: the mode is part of what the restoration is drawn from, so a value the customer
+  // did not choose would mark a restoration already there as out of date.
+  const [assistedPick, setAssistedPick] = useState<boolean | null>(null)
+  const assisted = assistedPick ?? order?.restorationMode === 'ASSISTED'
+  const pickRestoration = (on: boolean) => {
+    if (on === assisted) return
+    setAssistedPick(on)
+    void patch({ restoration_mode: on ? 'ASSISTED' : 'FAITHFUL' }).then(() => setAssistedPick(null))   // then what the server kept
+  }
   const toggleSuggest = (on: boolean) => {
     setSuggest(on)
     void patch({ workshop_suggest_materials: on })
@@ -883,13 +892,13 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
   }, [aiOn, mode, sketch, canRestore, photoSig])
 
   // The sketch follows the form. Paper, pen and ink only change how it looks: the picture is asked for again (`sketchLook`).
-  // The words, their layout, the drawing, the photos (rotation, crop) and the paper size change the strokes: once that change
+  // The words, their layout, the drawing, the photos (rotation, crop), how they are restored and the paper size change the strokes: once that change
   // is saved and the server says the sketch is out of date, it is drawn again. Strokes the customer or the assistant edited
   // are never thrown away (SKETCH_HAS_EDITS): the box then keeps the out-of-date notice and its own buttons. Upload mode draws
   // over edits, as "Preview restoration" does, because they belong to the photos it replaces.
   const sketchLook = order ? `${order.paperId ?? ''}.${order.penId ?? ''}.${order.inkId ?? ''}` : ''
   const drawnFrom = order
-    ? JSON.stringify([order.type, order.paperId, order.inputs.map((i) => [
+    ? JSON.stringify([order.type, order.type === 'OT1_COPY_RESTORE' ? order.restorationMode : null, order.paperId, order.inputs.map((i) => [
         i.id, i.kind, i.text, i.templateId, i.styleId, i.fontSizeMm, i.alignment, i.layout, i.canvas, i.rotation, i.cropBox, i.quality !== null,
       ])])
     : ''
@@ -1085,6 +1094,7 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
         : mode === 'upload' ? t(photos.length === 1 ? 'co.sum.photo' : 'co.sum.photos', { n: photos.length }) : t('co.sum.drawn', { n: strokes }),
       to: 0,
     },
+    ...(mode === 'upload' ? [{ k: t('co.mode.title'), v: t(assisted ? 'co.mode.assisted' : 'co.mode.faithful'), to: 0 }] : []),
     { k: t('co.sum.materials'), v: materialsLabel, to: 1 },
     { k: t('co.sum.qty'), v: t(qty > 1 ? 'co.pieces' : 'co.piece', { n: qty }), to: 1 },
     ...(note.trim() ? [{ k: t('co.sum.note'), v: note.trim(), to: 1 }] : []),
@@ -1349,6 +1359,20 @@ export default function CreateOrder({ orderId: given = null }: { orderId?: numbe
 
                   {mode === 'upload' && (
                     <>
+                      <div className="co-mode">
+                        <h3 className="co-restore-title" id="co-mode-h">{t('co.mode.title')}</h3>
+                        <div className="co-tray co-tray--2 co-pick" role="radiogroup" aria-labelledby="co-mode-h" title={photoLock ?? undefined}>
+                          {[false, true].map((on) => (
+                            <button key={String(on)} type="button" role="radio" aria-checked={assisted === on} disabled={!!photoLock} className={`co-opt${assisted === on ? ' on' : ''}`} onClick={() => pickRestoration(on)}>
+                              <span className="co-pick-text">
+                                <span className="co-opt-name">{t(on ? 'co.mode.assisted' : 'co.mode.faithful')}</span>
+                                <span className="co-opt-sub">{t(on ? 'co.mode.assistedSub' : 'co.mode.faithfulSub')}</span>
+                              </span>
+                              <span className="co-pick-radio" aria-hidden="true" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       {aiPhotoInfo?.available && (
                         // One row to press (owner 2026-12-20): the box, its name and a "Recommended" tag, and under them, always
                         // in full, the backend's sentence that says who gets the photo (it is what the customer agrees to).

@@ -51,9 +51,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
   const [note, setNote] = useState('')
   const [reason, setReason] = useState<RejectReason>('OTHER')
   const [staffId, setStaffId] = useState<number | null>(null)
-  const [accepted, setAccepted] = useState(false)
   const [claimedElsewhere, setClaimedElsewhere] = useState(false)
-  const [showSketch, setShowSketch] = useState(false)
+  // The buttons that make the sketch take the place of the intake buttons (owner 2026-12-23); SketchPanel fills this box.
+  const [tools, setTools] = useState<HTMLElement | null>(null)
 
   const run = async (job: Job, intake = false) => {
     if (busy) return
@@ -61,12 +61,12 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
     setErr('')
     try {
       await job()
-      if (intake) setAccepted(true)
       setPanel('')
       setNote('')
       await q.reload()
       onChanged()
-      if (intake) requestAnimationFrame(() => document.querySelector('.staff-intake-success')?.scrollIntoView({ block: 'start' }))
+      // The pressed button is gone: the keyboard goes on in the box that replaced it, and the page does not move.
+      if (intake) requestAnimationFrame(() => document.getElementById('staff-sketch-tools')?.focus({ preventScroll: true }))
     } catch (e) {
       const code = (e as { code?: string }).code
       if (intake && ['ALREADY_ASSIGNED', 'ORDER_NOT_FOUND', 'STATE_CONFLICT'].includes(code ?? '')) {
@@ -99,6 +99,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
 
   const rows: [string, string][] = [
     [t('ov.type'), t(`ot.${order.type}`)],
+    ...(order.type === 'OT1_COPY_RESTORE' ? [[t('co.mode.title'), t(order.restorationMode === 'ASSISTED' ? 'co.mode.assisted' : 'co.mode.faithful')] as [string, string]] : []),
     [t('or.qty'), String(order.quantity)],
     [t('or.paper'), order.workshopSuggest && !mats.paper ? t('co.sum.suggest') : mats.paper ? tn(mats.paper.name) : '–'],
     [t('or.pen'), mats.pen ? tn(mats.pen.name) : '–'],
@@ -116,14 +117,6 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         <span className="vh-chip" style={{ color: STATUS_COLOR[order.status] }}>{t(`os.${order.status}`)}</span>
       </header>
 
-      {!manager && accepted && order.status === 'ACCEPTED' && <section className="wk-block staff-intake-success" role="status">
-        <h3>{t('staff.queue.accepted')}</h3>
-        <div className="wk-actions">
-          <button className="vh-btn vh-btn--primary vh-btn--md" onClick={() => { setShowSketch(true); requestAnimationFrame(() => document.getElementById('staff-sketch')?.scrollIntoView({ block: 'start', behavior: 'smooth' })) }}>{t('staff.queue.makeSketch')}</button>
-          <Link className="vh-btn vh-btn--ghost vh-btn--md" to={returnTo}>{t('staff.queue.back')}</Link>
-        </div>
-      </section>}
-
       {canAssign && <section className="wk-block">
         <label className="vh-label">{t('wk.reassign')}
           <select className="vh-select" value={order.assignedStaffId ?? ''} disabled={busy || staff.loading} onChange={(e) => { if (e.target.value) void run(() => assignStaff(id, Number(e.target.value))) }}>
@@ -135,7 +128,7 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
       </section>}
 
       <PickupFollowup order={order} onChanged={async () => { await q.reload(); onChanged() }} />
-      <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />
+      {order.status !== 'ACCEPTED' && <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
 
       {PAID_STATES.includes(order.status) && <PaidOrderDesk order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
 
@@ -212,12 +205,16 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
         </section>
       )}
 
+      {order.status === 'ACCEPTED' && <section ref={setTools} id="staff-sketch-tools" className="wk-block wk-intake" tabIndex={-1} aria-label={t('wk.sketch')} />}
+
       {order.status !== 'DRAFT' && (
         <button type="button" className="vh-btn vh-btn--ghost vh-btn--md wk-link" onClick={() => openChat(order.id, false)}>
           <ChatCircleDots size={18} aria-hidden />
           {t('cd.ws.ask')}
         </button>
       )}
+      {/* Last in the column: above the order it pushed the box the Staff had just pressed out of its place (2026-12-23). */}
+      {order.status === 'ACCEPTED' && <OrderExits order={order} onChanged={async () => { await q.reload(); onChanged() }} />}
         </div>
       </div>
 
@@ -228,9 +225,9 @@ export default function OrderDetail({ id, onChanged, returnTo = '/staff/review' 
 
       {order.status === 'NEED_INFO' && <p className="sd-sub">{t('wk.waitingInfo')}</p>}
 
-      {order.status === 'ACCEPTED' && (!accepted || showSketch) && (
+      {order.status === 'ACCEPTED' && (
         <div id="staff-sketch">
-          <SketchPanel order={order} onChanged={() => { void q.reload(); onChanged() }} />
+          <SketchPanel order={order} tools={tools} onChanged={() => { void q.reload(); onChanged() }} />
           <QuotationPanel order={order} onChanged={() => { void q.reload(); onChanged() }} />
         </div>
       )}

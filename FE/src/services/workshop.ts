@@ -283,24 +283,31 @@ export interface InkSight {
   state: 'OFF' | 'NOT_APPLICABLE' | 'PENDING' | 'RUNNING' | 'READY' | 'FAILED'
   reason: string | null
   workerAlive: boolean
-  /** This order may use InkSight's own strokes (OT-1, assisted) and the version can still get them. */
+  /** The step runs for this version. */
   offered: boolean
+  /** InkSight's own strokes may be used (the customer allowed help). Else it only puts the sketch's strokes in another order. */
+  redraws: boolean
   /** They can be taken with `adoptInk`. */
   available: boolean
   words: number | null
   wordsUsed: number | null
+  /** Words whose strokes got another order or direction. */
+  orderWords: number | null
+  orderChanged: number | null
   /** Temporary links (10 minutes), one per page. */
   imageUrls: string[]
 }
 
 interface RawStrokeOrder {
   state: InkSight['state']; mode: 'inksight' | 'shadow' | 'off'; reason: string | null; worker_alive: boolean
+  words: number | null; words_changed: number | null
   ink: { allowed: boolean; available: boolean; words: number | null; words_used: number | null; preview_urls: string[] }
 }
 
 const toInkSight = (version: number, r: RawStrokeOrder): InkSight => ({
   version, state: r.state, reason: r.reason, workerAlive: r.worker_alive,
-  offered: r.ink.allowed && r.mode === 'inksight' && r.state !== 'OFF' && !['ORDER_TYPE', 'ALREADY_ORDERED'].includes(r.reason ?? ''),
+  offered: r.mode === 'inksight' && r.state !== 'OFF' && !['ORDER_TYPE', 'ALREADY_ORDERED'].includes(r.reason ?? ''),
+  redraws: r.ink.allowed, orderWords: r.words, orderChanged: r.words_changed,
   available: r.ink.available, words: r.ink.words, wordsUsed: r.ink.words_used, imageUrls: r.ink.preview_urls,
 })
 

@@ -334,6 +334,8 @@ export interface OrderInput {
   fileUrl: string | null
 }
 
+export type RestorationMode = 'FAITHFUL' | 'ASSISTED'
+
 export interface Order {
   id: number
   code: string
@@ -344,6 +346,8 @@ export interface Order {
   penId: number | null
   inkId: number | null
   workshopSuggest: boolean
+  /** OT-1: ASSISTED lets the workshop redraw strokes with AI and fill what is missing. A null from the backend is FAITHFUL. */
+  restorationMode: RestorationMode
   quantity: number
   charCount: number | null
   estMin: number | null
@@ -390,6 +394,7 @@ export interface RawOrder {
   workshop_suggest_materials: boolean; quantity: number; char_count: number | null
   estimated_price_min: string | null; estimated_price_max: string | null
   total_amount?: string | null; deposit_pct?: string | null; deposit_amount?: string | null
+  restoration_mode?: RestorationMode | null
   customer_note: string | null; info_request_note: string | null; reject_reason: string | null; reject_note: string | null
   eta: unknown; last_saved_at: string; submitted_at: string | null; created_at: string
   inputs?: RawInput[]; warnings?: string[]
@@ -410,7 +415,7 @@ export const toInput = (i: RawInput): OrderInput => ({
 export const toOrder = (o: RawOrder): Order => ({
   id: o.id, code: o.code, type: o.order_type, status: o.order_status, production: o.production_status,
   paperId: o.paper_type_id, penId: o.pen_type_id, inkId: o.ink_color_id,
-  workshopSuggest: o.workshop_suggest_materials, quantity: o.quantity, charCount: o.char_count,
+  workshopSuggest: o.workshop_suggest_materials, restorationMode: o.restoration_mode ?? 'FAITHFUL', quantity: o.quantity, charCount: o.char_count,
   estMin: num(o.estimated_price_min), estMax: num(o.estimated_price_max),
   total: num(o.total_amount), depositPct: num(o.deposit_pct), depositAmount: num(o.deposit_amount),
   note: o.customer_note, infoRequestNote: o.info_request_note, rejectReason: o.reject_reason, rejectNote: o.reject_note,
@@ -458,6 +463,7 @@ export interface OrderPatch {
   workshop_suggest_materials?: boolean
   quantity?: number
   customer_note?: string | null
+  restoration_mode?: RestorationMode
 }
 
 export const patchOrder = async (id: number, patch: OrderPatch): Promise<Order> =>

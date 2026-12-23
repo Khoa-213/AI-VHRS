@@ -136,6 +136,7 @@ export default function OrderReview({ id }: { id: string | null }) {
   const rows = [
     { k: t('ov.type'), v: t(`ot.${order.type}`) },
     { k: t('or.contentRow'), v: content },
+    ...(order.type === 'OT1_COPY_RESTORE' ? [{ k: t('co.mode.title'), v: t(order.restorationMode === 'ASSISTED' ? 'co.mode.assisted' : 'co.mode.faithful') }] : []),
     { k: t('or.paper'), v: order.workshopSuggest && !paper ? t('co.sum.suggest') : paper ? tn(paper.name) : '–', swatch: paper?.toneHex ?? (paper ? '#fbfaf5' : undefined) },
     // Pointing at the pen or the ink shows it as the shelf of Create Order does: the pen writes its line, the ink drops.
     { k: t('or.pen'), v: pen ? tn(pen.name) : '–', peek: pen ? <PenCard widthMm={pen.strokeWidthMm} badge={`${pen.strokeWidthMm} mm`} /> : undefined },

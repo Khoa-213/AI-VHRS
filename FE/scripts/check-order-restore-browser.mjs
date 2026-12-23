@@ -244,6 +244,21 @@ try {
   await sleep(1200)
   assert.equal(state.generate.length, 2, 'a restoration is not drawn again by itself once there is one')
 
+  // 4b. How to restore (2026-12-23): faithful until the customer says otherwise; another choice is saved and drawn again by itself.
+  const picked = () => evaluate(`[...document.querySelectorAll('.co-mode [role=radio]')].map((b) => b.getAttribute('aria-checked')).join()`)
+  assert.equal(await picked(), 'true,false', 'faithful by default')
+  assert.equal(state.order.restoration_mode, undefined, 'the default is not sent')
+  state.sketch.changed = true
+  await evaluate(`document.querySelectorAll('.co-mode [role=radio]')[1].click()`)
+  for (let i = 0; i < 80 && state.generate.length < 3; i++) await sleep(100)
+  assert.equal(state.order.restoration_mode, 'ASSISTED', 'choice saved')
+  assert.equal(state.generate.length, 3, 'drawn again for the new choice')
+  await wait(`!document.querySelector('.co-drop.is-locked')`, 'redrawn')
+  assert.equal(await picked(), 'false,true')
+  assert.equal(await evaluate(`[...document.querySelectorAll('.co-mode .co-opt-sub')].every((e) => e.scrollHeight <= e.clientHeight + 1)`), true, 'what the customer agrees to is not cut')
+  await shot('restore-2c-mode.png', '.co-mode')
+  state.generate.pop()                       // the counts below are about the photos
+
   // 5. A reload reads the saved restoration back (GET /sketch), without the notes of the drawing.
   assert.equal(await evaluate('location.pathname'), '/create-order/draft/88')
   await command('Page.reload')

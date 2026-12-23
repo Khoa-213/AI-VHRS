@@ -36,7 +36,7 @@ const reset = (over = {}) => {
 reset()
 const strokeOrder = (version) => version > 1
   ? { state: 'NOT_APPLICABLE', mode: 'inksight', reason: 'ALREADY_ORDERED', worker_alive: true, ink: { allowed: true, available: false, words: null, words_used: null, preview_urls: [] } }
-  : { state: job.state, mode: job.mode, reason: job.reason, worker_alive: job.worker_alive,
+  : { state: job.state, mode: job.mode, reason: job.reason, worker_alive: job.worker_alive, words: job.orderWords ?? null, words_changed: job.changed ?? null,
       ink: { allowed: job.allowed, available: job.available, words: job.words, words_used: job.used, preview_urls: job.available ? ['https://storage.example.test/inksight.svg'] : [] } }
 const server = createServer(async (req, res) => {
   try {
@@ -101,6 +101,7 @@ try {
       else if (path === '/me') data = { id: 17, full_name: 'Staff 17', email: 'staff@example.test', role: 'STAFF', status: 'ACTIVE', addresses: [], created_at: now }
       else if (path === '/workshop/queue-counts') data = { pool: 0, mine: { ACCEPTED: 1 } }
       else if (path === '/workshop/orders') data = { items: u.search.includes('unassigned') ? [] : [order], total: u.search.includes('unassigned') ? 0 : 1, page: 1, page_size: 20 }
+      else if (path === '/workshop/orders/1/accept') { order.order_status = 'ACCEPTED'; order.assigned_staff_id = 17; data = order }
       else if (path === '/workshop/orders/1') data = order
       else if (path === '/workshop/orders/1/sketches') data = sketches
       else if (path === '/me/notifications') data = { items: [], unread_count: 0, next_before_id: null }
@@ -132,7 +133,7 @@ try {
   await open()
   await wait(`!!document.querySelector('.wk-ink-blank.live')`, 'InkSight box is loading')
   await wait(`document.querySelector('.wk-ink-blank img').naturalWidth>0`, 'faded sheet')
-  const boxOf = (s) => evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(s)}).getBoundingClientRect();return [r.left,r.width,r.height].map(Math.round)})()`)
+  const boxOf = (s) => evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(s)}).getBoundingClientRect();return [r.left,r.width,r.height,r.top].map(Math.round)})()`)
   const ours = await boxOf('.wk-ink-pair .wk-sketch-open'), blank = await boxOf('.wk-ink-blank')
   assert.ok(blank[0] >= ours[0] + ours[1], 'side by side')
   assert.ok(Math.abs(blank[2] - ours[2]) <= 2, 'same height while loading')
@@ -141,7 +142,7 @@ try {
   Object.assign(job, { state: 'READY', available: true, words: 20, used: 16 })
   await wait(`!!document.querySelector('${RIGHT} .wk-sketch-open')`, 'picture arrives without a reload')
   await wait(`document.querySelector('${RIGHT} img').naturalWidth>0`, 'picture loaded')
-  assert.deepEqual(await boxOf(`${RIGHT} .wk-sketch-open`), blank, 'nothing moves when the picture lands')
+  assert.deepEqual((await boxOf(`${RIGHT} .wk-sketch-open`)).slice(0, 3), blank.slice(0, 3), 'nothing moves when the picture lands')
   assert.match(await text(RIGHT), /16\/20/)
   await shoot('ready')
   await click(`${RIGHT} .vh-btn`)
@@ -176,10 +177,29 @@ try {
   await wait(`!!document.querySelector('.wk-sketch.final')`, 'finalized without waiting')
   assert.ok(posts.includes('finalize?skip_stroke_order=true'))
 
-  // A faithful restoration never offers InkSight's strokes.
+  // A faithful restoration: both boxes too, but only the order of the strokes changes, so there is nothing to choose.
   reset({ allowed: false })
-  await open(); await sleep(500)
-  assert.equal(await evaluate(`!!document.querySelector('.wk-ink-pair')`), false)
+  await open()
+  await wait(`document.querySelector('.wk-ink-blank.live')?.textContent.includes('xếp thứ tự nét')`, 'faithful: loading')
+  Object.assign(job, { state: 'READY', orderWords: 13, changed: 8 })
+  await wait(`document.querySelector('${RIGHT}').textContent.includes('8/13')`, 'faithful: what changed')
+  assert.equal(await evaluate(`document.querySelector('${RIGHT} img').src===document.querySelector('.wk-ink-pair img').src`), true, 'the same picture')
+  assert.equal(await evaluate(`document.querySelectorAll('${RIGHT} .vh-btn').length`), 0, 'nothing to choose')
+  await shoot('faithful')
+
+  // Accepting: the sketch buttons take the place of the intake buttons, and the two boxes are under them.
+  reset(); order.order_status = 'SUBMITTED'; order.assigned_staff_id = null
+  await goto('/staff/review/1')
+  await wait(`!!document.querySelector('.wk-intake .vh-btn--primary')`, 'intake buttons')
+  await evaluate(`document.querySelector('.wk-intake').scrollIntoView({block:'center'})`)
+  const intakeAt = await boxOf('.wk-intake')
+  const intakeShot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, 'intake.png'), Buffer.from(intakeShot.data, 'base64'))
+  await click('.wk-intake .vh-btn--primary')
+  await wait(`document.querySelectorAll('#staff-sketch-tools button').length>=3 && !!document.querySelector('.wk-ink-pair')`, 'sketch buttons')
+  assert.equal(await evaluate(`document.querySelectorAll('.wk-side .wk-intake').length`), 1, 'one box, not two')
+  const toolsAt = await boxOf('#staff-sketch-tools')
+  assert.deepEqual([toolsAt[0], toolsAt[1], toolsAt[3]], [intakeAt[0], intakeAt[1], intakeAt[3]], 'same place')
+  const toolsShot = await command('Page.captureScreenshot', { format: 'png' }); await writeFile(join(scratch, 'tools.png'), Buffer.from(toolsShot.data, 'base64'))
 
   reset()
   for (const lang of ['vi', 'en', 'ja']) for (const theme of ['light', 'dark']) for (const width of [1440, 390]) {
