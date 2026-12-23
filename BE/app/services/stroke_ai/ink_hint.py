@@ -45,7 +45,11 @@ LINE_WEAK = 232             # the AI's picture: lighter than this is its white g
 LINE_GHOST = 250            # an almost white line of the picture (`drawn`), kept only as the going-on of a line:
 GHOST_SIDE = 0.8            # darker than the picture this many line widths away on both sides (the light rim every
 GHOST_LIFT = 2.0            # line has is darker on one side only), by at least this much,
-GHOST_LONG = 1.0            # at least this many line widths long, and touching a line already found
+GHOST_LONG = 2.0            # at least this many line widths long, touching a line already found,
+GHOST_DARK = 247            # ... and half of it at least this dark: the haze the model leaves round its letters, which nobody
+                            # sees, is 249 to 254 (owner 2026-12-23, orders 20826 and 20828: it joined the dot of an "i" to
+                            # its stem and grew marks at the feet of "m", "n" and "u"); the faint lines of the real pictures
+                            # are 233 to 245
 LINE_CLEAR = 170            # ... and a line has something at least this dark in it
 FOLLOW_MIN = MATCH_MIN      # a map that lies over the photo IS the drawing: its lines are traced as the strokes (owner
                             # 2026-12-19: "the map is the master, the pipeline traces the map"; it was 0.9, and a
@@ -181,7 +185,10 @@ def drawn(hint: np.ndarray) -> np.ndarray:
     touch[np.unique(lb[near & (ghost > 0)])] = True
     keep = np.zeros(n, bool)
     for i in range(1, n):
-        keep[i] = touch[i] and max(stats[i, cv2.CC_STAT_WIDTH], stats[i, cv2.CC_STAT_HEIGHT]) >= GHOST_LONG * width
+        x, y, w, h = (int(v) for v in stats[i, :4])
+        if touch[i] and max(w, h) >= GHOST_LONG * width:
+            box = (slice(y, y + h), slice(x, x + w))
+            keep[i] = float(np.median(hint[box][lb[box] == i])) <= GHOST_DARK
     return lines | (keep[lb] * 255).astype(np.uint8)
 
 

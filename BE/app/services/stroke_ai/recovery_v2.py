@@ -697,17 +697,60 @@ DEFAULT = Options()
 
 
 DOT_MIN = 0.35            # `_dots`: a piece at least this many line widths across (by area) is a dot, not a speck
+DOT_LONG = 2.5            # `_is_dot`: a dot is at most this many line widths long,
+DOT_ROUND = 1.55          # ... and this many times as long as wide,
+DOT_UNDER = 2.2           # ... or this many when it lies under a letter: no accent does, only the dot of "ọ", of "?" and "!".
+                          # Above a letter a longer piece may be the short accent of a heavy pen, which looks the same
+DOT_SOLID = 0.95          # ... filling its outline this far (a hat, a hook, a small "c" or "r" do not)
+DOT_FULL = 0.88           # ... and as thick as it is wide
+DOT_WIDE = 0.75           # ... which is at least this many line widths: a thinner one is a bit of a broken line
+DOT_ABOVE = 6.0           # "under a letter": ink above it within this many line widths,
+DOT_BELOW = 4.0           # ... and none below it within this many
+
+
+def _is_dot(ink: np.ndarray, piece: np.ndarray, x: int, y: int, width: float) -> bool:
+    """`piece` (0/1, its own box, at `x`, `y` of `ink`) is a dot, however the pen or the AI's picture smeared it. Measured
+    2026-12-23 on 198 small pieces of 16 stored orders. Size alone is no answer: beside a large title the letters and the
+    accents of the small print are no longer than its dots."""
+    h, w = piece.shape
+    ys, xs = np.nonzero(piece)
+    points = np.c_[xs, ys].astype(np.float32)
+    long, wide = sorted((v + 1.0 for v in cv2.minAreaRect(points)[1]), reverse=True)
+    if long > DOT_LONG * width or long > DOT_UNDER * wide or wide < DOT_WIDE * width:
+        return False
+    outline = cv2.contourArea(cv2.convexHull(points)) + 1.0 + 0.5 * (long + wide)
+    thick = 2.0 * float(cv2.distanceTransform(np.pad(piece, 2), cv2.DIST_L2, 5).max())
+    if len(xs) < DOT_SOLID * outline or thick < DOT_FULL * wide:
+        return False
+    if long <= DOT_ROUND * wide:
+        return True
+    side = slice(max(0, x - int(round(width))), x + w + int(round(width)))              # a "?" does not end right above its dot
+    above = ink[max(0, y - int(round(DOT_ABOVE * width))):y, side]
+    below = ink[y + h:y + h + int(round(DOT_BELOW * width)), side]
+    return int((above > 0).sum()) > len(xs) and not below.any()
 
 
 def _dots(ink: np.ndarray, strokes: list, comp_of: list, width: float) -> tuple[list, list]:
     """A round piece of ink has no centre line, so the tracer gives it no path: the dot under "ạ", the dot of "i", a full
-    stop (order 20752, 2026-12-19: every dot of the page was missing). Each such piece gets a touch of the pen."""
+    stop (order 20752, 2026-12-19: every dot of the page was missing). Each such piece gets a touch of the pen. A dot that
+    is a little long does get a path, and was written as a dash: that path goes, and the touch takes its place."""
     n, lab, stats, cent = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    dot = np.zeros(n, bool)
+    for k in range(1, n):
+        x, y, w, h, area = (int(v) for v in stats[k])
+        if max(w, h) <= DOT_LONG * width + 1 and area >= (DOT_MIN * width) ** 2:
+            dot[k] = _is_dot(ink, (lab[y:y + h, x:x + w] == k).astype(np.uint8), x, y, width)
     seen = np.zeros(n, bool)
-    for p in strokes:
+    left = []
+    for i, p in enumerate(strokes):
         q = np.round(np.asarray(p)).astype(int)
-        seen[lab[np.clip(q[:, 1], 0, ink.shape[0] - 1), np.clip(q[:, 0], 0, ink.shape[1] - 1)]] = True
-    strokes, comp_of = list(strokes), list(comp_of)
+        on = lab[np.clip(q[:, 1], 0, ink.shape[0] - 1), np.clip(q[:, 0], 0, ink.shape[1] - 1)]
+        on = on[on > 0]
+        if len(on) and dot[np.bincount(on).argmax()]:
+            continue
+        seen[on] = True
+        left.append(i)
+    strokes, comp_of = [strokes[i] for i in left], [comp_of[i] for i in left]
     nxt = max(comp_of, default=-1) + 1
     for k in range(1, n):
         if not seen[k] and stats[k, cv2.CC_STAT_AREA] >= (DOT_MIN * width) ** 2:
