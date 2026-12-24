@@ -12,13 +12,15 @@ from sqlalchemy import select
 from app.core.errors import AppError
 from app.models.account import RoleCode
 from app.models.ops import ProductionJob, ProductPhoto, QualityEvaluation
+from app.models.order import OrderInputKind
 from app.repositories.ops import PhotoRepository
-from app.services import audit, quality_eval
+from app.services import audit, photo_overlay, quality_eval
 from app.services.ai.photo_check import ADVISORY as AI_ADVISORY, METHOD as AI_METHOD
 from app.services.stroke_ai import trajectory as tj
 from app.services.technician import TechnicianJobService
 
 OVERLAY_TTL = 1800
+MAX_ORIGINALS = 3                       # originals tried for one product photo, a few seconds each
 ADVISORY = ("Chỉ để tham khảo: số đo mm giả định tờ giấy phẳng và chưa hiệu chuẩn bằng thước; ngưỡng đạt/không đạt là mặc định chưa kiểm chứng. "
             "Quyết định chất lượng vẫn là của kỹ thuật viên.")
 
@@ -33,7 +35,7 @@ class QualityService(TechnicianJobService):
             raise AppError(503, "STORAGE_NOT_CONFIGURED", "Chưa cấu hình dịch vụ lưu trữ file.")
         return self.storage
 
-    def evaluate(self, job_id: int, photo_id: int, page_no: int) -> QualityEvaluation:
+    def _photo_and_pages(self, job_id: int, photo_id: int, page_no: int) -> tuple[ProductionJob, ProductPhoto, bytes, list[tj.Page]]:
         job = self._job(job_id)             # not locked: the comparison takes seconds and the technician may answer QC meanwhile
         photo: ProductPhoto | None = self.photos.get(job.id, photo_id)
         if photo is None:
@@ -48,6 +50,37 @@ class QualityService(TechnicianJobService):
         pages = tj.parse(json.loads(raw))
         if not 1 <= page_no <= len(pages):
             raise AppError(422, "PAGE_OUT_OF_RANGE", f"Phác thảo có {len(pages)} trang.", {"pages": len(pages)})
+        return job, photo, data, pages
+
+    def overlay(self, job_id: int, photo_id: int, page_no: int) -> dict[str, Any]:
+        """The customer's original with the product photo's ink drawn on it (FR-49), as a signed link, and the colours for its
+        legend. Made again at each call (a few seconds): nothing about it is kept in the database, and it says nothing about
+        the quality. Photo n of the order is page n of the sketch; when it does not match, the other photos are tried."""
+        job, photo, data, pages = self._photo_and_pages(job_id, photo_id, page_no)
+        images = [r for r in self.orders.inputs(job.order_id) if r.kind == OrderInputKind.ORIGINAL_IMAGE and r.file_url]
+        order = sorted(range(len(images)), key=lambda i: (i != page_no - 1, i))
+        usable = [images[i] for i in order if images[i].mime_type != "application/pdf"][:MAX_ORIGINALS]
+        if not usable:
+            raise AppError(409, "NO_ORIGINAL_IMAGE", "Đơn không có ảnh gốc của khách để so sánh.")
+        product = photo_overlay.Product(data, pages[page_no - 1])
+        best, chosen = None, None
+        for row in usable:
+            made = product.on(self.customer_photo(job_id, row.id))
+            if made is not None and (best is None or made.score > best.score):
+                best, chosen = made, row
+            if best is not None and best.score > 0.85:
+                break
+        if best is None or chosen is None:
+            raise AppError(422, "ORIGINAL_NOT_MATCHED", photo_overlay.NO_ORIGINAL_MSG)
+        path = f"{photo.url.rsplit('.', 1)[0]}_original_p{page_no}.jpg"
+        store = self._store()
+        store.write(path, best.jpeg, "image/jpeg")
+        return {"overlay_url": store.create_download_url(path, OVERLAY_TTL), "input_id": chosen.id,
+                "product_color": best.product_color, "original_color": best.original_color}
+
+    def evaluate(self, job_id: int, photo_id: int, page_no: int) -> QualityEvaluation:
+        job, photo, data, pages = self._photo_and_pages(job_id, photo_id, page_no)
+        store = self._store()
         order = self._order(job, lock=False)
         pen = self.catalog.pen(order.pen_type_id) if order.pen_type_id else None
         width = float(pen.stroke_width_mm) if pen and pen.stroke_width_mm else 0.5

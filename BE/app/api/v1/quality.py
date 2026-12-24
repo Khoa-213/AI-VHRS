@@ -23,6 +23,13 @@ class EvaluateIn(BaseModel):
     page: int = Field(default=1, ge=1, le=10, description="Trang của phác thảo mà ảnh này chụp (mặc định trang 1).")
 
 
+class OverlayOut(BaseModel):
+    overlay_url: str = Field(description="Liên kết có chữ ký (30 phút): ảnh gốc của khách giữ nguyên, mực tách từ ảnh sản phẩm vẽ đè lên.")
+    input_id: int = Field(description="Ảnh gốc đã dùng (`customer-original` → `photos[].input_id`).")
+    product_color: str = Field(description="Màu mực sản phẩm trong ảnh (#RRGGBB), chọn cho nổi trên giấy và mực của ảnh gốc.")
+    original_color: str = Field(description="Màu mực của ảnh gốc (#RRGGBB), cho chú thích.")
+
+
 class QualityOut(BaseModel):
     id: int
     photo_id: int
@@ -61,6 +68,15 @@ Mgr = Annotated[QualityService, Depends(_mgr)]
                         responses={422: {"description": "PAPER_NOT_FOUND / PAPER_TOO_SMALL / NO_INK / NO_MATCH / PHOTO_UNREADABLE: ảnh không đo được, không đoán"}})
 def evaluate(job_id: int, photo_id: int, body: EvaluateIn, svc: Tech) -> QualityOut:
     return QualityOut(**svc.to_out(svc.evaluate(job_id, photo_id, body.page)))
+
+
+@technician_router.post("/jobs/{job_id}/photos/{photo_id}/overlay", response_model=OverlayOut,
+                        summary="Áp mực của ảnh sản phẩm lên ảnh gốc khách gửi (FR-49): chỉ một ảnh để xem, không số đo, không lưu kết quả",
+                        responses={409: {"description": "NO_ORIGINAL_IMAGE: đơn không có ảnh gốc (gõ chữ theo mẫu) hoặc chỉ có PDF"},
+                                   422: {"description": "WRITING_NOT_MATCHED (chữ trong ảnh sản phẩm không khớp trang đã duyệt) / ORIGINAL_NOT_MATCHED "
+                                                        "(không đặt được lên ảnh gốc) / PHOTO_UNREADABLE / SKETCH_EMPTY / PAGE_OUT_OF_RANGE"}})
+def overlay(job_id: int, photo_id: int, body: EvaluateIn, svc: Tech) -> OverlayOut:
+    return OverlayOut(**svc.overlay(job_id, photo_id, body.page))
 
 
 @technician_router.get("/jobs/{job_id}/quality", response_model=list[QualityOut], summary="Các lần đánh giá chất lượng của job (mới → cũ)")
