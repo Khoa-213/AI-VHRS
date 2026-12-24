@@ -33,6 +33,7 @@ StorageDep = Annotated[ObjectStorage | None, Depends(optional_storage)]
 LOST = {404: {"model": ErrorOut, "description": "STROKE_JOB_NOT_FOUND"},
         409: {"model": ErrorOut, "description": "STROKE_JOB_LOST / MODEL_REVISION_MISMATCH"}}
 StrokeId = Annotated[str, Field(min_length=1, max_length=24)]
+Place = Annotated[float, Field(ge=0, le=100_000, allow_inf_nan=False)]
 JobId = Annotated[int, Field(ge=1, le=2**63 - 1)]
 
 
@@ -79,6 +80,8 @@ class WordOrderIn(BaseModel):
     unmatched: int = Field(default=0, ge=0, le=100_000)
     order: list[StrokeId] = Field(default_factory=list, max_length=5000)
     reversed: list[StrokeId] = Field(default_factory=list, max_length=5000)
+    lines: list[Annotated[list[tuple[StrokeId, Place, Place]], Field(min_length=1, max_length=2000)]] | None = Field(
+        default=None, max_length=2000, description="Nét bút sau khi cắt và nối: mỗi đoạn là [id nét, từ, đến], tính theo điểm của nét")
 
 
 class StrokeOrderIn(BaseModel):
