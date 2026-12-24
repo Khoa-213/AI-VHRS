@@ -475,22 +475,23 @@ class SketchService:
 
     def _in_writing_order(self, order: Order, row: Sketch, regions: list[SketchRegion], job: WritingOrder) -> Sketch:
         """The version with the strokes of `row` in the order the job found: made once, then the same one is used again.
-        Same strokes, ids, words, labels and notes; only the order and direction inside words change."""
+        Same ink, words, labels and notes; only how the pen goes over it inside a word changes."""
         if job.applied_sketch_id is not None:
             return self.sketches.get_by_id(job.applied_sketch_id)
         doc = self.document_of(row)
         doc.pop("derived", None)
         new = writing_order.apply_result(doc, job.result)             # raises Rejected: checked again, right before saving
-        writing_order.check_regions(doc, new, regions)
+        places = writing_order.check_regions(doc, new, regions)
         new["engine"] = eng = {
             "name": "stroke-order-inksight", "version": engine.ENGINE_VERSION, "from_version": row.version,
             "source_sha256": job.source_sha256, "model": job.model_name, "model_revision": job.model_revision,
             "words_applied": job.stats["applied"], "words_changed": job.stats["changed"], "words_kept": job.stats["kept"],
             "base_engine": doc.get("engine")}
-        drafts = [rg.RegionDraft(r.page_no, r.region_no, r.stroke_start, r.stroke_end,
+        drafts = [rg.RegionDraft(r.page_no, r.region_no, start, end,
                                  (float(r.x0), float(r.y0), float(r.x1), float(r.y1)), r.label,
                                  float(r.confidence) if r.confidence is not None else None, text=r.text, source=r.source,
-                                 note=r.note, edited_by=r.edited_by, metrics=r.metrics) for r in regions]
+                                 note=r.note, edited_by=r.edited_by, metrics=r.metrics)
+                  for r, (start, end) in zip(regions, places)]
         pages = geo.to_pages(new)
         made = self._persist(order, pages, eng, tj.compute_metrics(pages, self._pen(order)[0]),
                              float(row.similarity_score) if row.similarity_score is not None else None,
@@ -568,18 +569,16 @@ class SketchService:
     def _ink_regions(self, doc: dict[str, Any], new: dict[str, Any], regions: list[SketchRegion],
                      gained: dict[tuple[int, str], int]) -> list[rg.RegionDraft]:
         """The region rows of the new version: those of redrawn words say so (source AI), the others are copied; every range
-        moves by the strokes gained before it on its page."""
+        is where the same words are now."""
         words = {(p["no"], w["id"]): w for p in new["pages"] for w in p["words"]}
-        drafts, shift = [], {}
-        for r in sorted(regions, key=lambda x: (x.page_no, x.stroke_start)):
+        drafts = []
+        for r, (start, end) in zip(regions, writing_order.check_regions(doc, new, regions)):
             page = doc["pages"][r.page_no - 1]
             key = (page["no"], page["strokes"][r.stroke_start].get("word"))
-            before, more = shift.get(r.page_no, 0), gained.get(key, 0)
-            shift[r.page_no] = before + more
             box, redrawn = (float(r.x0), float(r.y0), float(r.x1), float(r.y1)), key in gained
             hint = (r.metrics or {}).get("htr")
             drafts.append(rg.RegionDraft(
-                r.page_no, r.region_no, r.stroke_start + before, r.stroke_end + before + more,
+                r.page_no, r.region_no, start, end,
                 tuple(words[key]["bbox"]) if redrawn else box, words[key]["label"] if redrawn else r.label,
                 None if redrawn or r.confidence is None else float(r.confidence), text=r.text,
                 source=ink_version.SOURCE if redrawn else r.source, note=r.note, edited_by=self.actor.id if redrawn else r.edited_by,

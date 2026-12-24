@@ -1,13 +1,14 @@
 """The order a person writes the strokes in: the queue for the GPU machine and the check of what it answers.
 
 The sketch comes first, always: a job is made after an official version is saved, and the answer only says in which order the
-strokes of a word are written and which of them run the other way. The model never runs in this process (512 MB on Render);
+strokes of a word are written, which of them run the other way, and where they are cut and joined into one line of the pen. The model never runs in this process (512 MB on Render);
 `stroke_worker/` on another machine asks for a job over HTTPS, holds it by a lease and sends the answer back.
 
 What the machine sends is untrusted. `apply_result` builds the new document from the strokes WE have (the answer holds ids, no
 coordinates) and `check_same_strokes` compares the two documents on its own, without looking at the answer: same pages, same
 strokes point by point (forward or reversed), nothing in another word, everything that may not move still in its place. It is
-run when the answer arrives and again right before a version is saved from it. `geometry_hash` cannot do this: it depends on
+run when the answer arrives and again right before a version is saved from it. Words that are cut and joined are built and
+compared in `pen_lines.py`: the same ink, not the same strokes. `geometry_hash` cannot do this: it depends on
 the order.
 
 Nothing here may break the saving of a sketch: a job that cannot be made is logged and the sketch keeps its order.
@@ -33,7 +34,7 @@ from app.models.order import Order, OrderStatus, OrderType
 from app.models.sketch import Sketch
 from app.models.writing_order import StrokeWorker, WritingOrder, WritingOrderStatus as St
 from app.repositories.catalog import CatalogRepository
-from app.services import sketch_geometry as geo
+from app.services import pen_lines, sketch_geometry as geo
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +43,10 @@ MODEL_NAME = "Derendering/InkSight-Small-p"
 MODEL_REVISION = "8514f237f318b83fe3d27c49989daaa4de9dabb9"
 # /1 measured by the length of a line, so on a long line it took any letters for these ones (2026-12-23): not accepted any more,
 # a machine with that code gets its answer refused and the sketch keeps its order.
-RESULT_FORMAT = "vhrs-stroke-order/2"
+# /3 = /2 plus `lines`: the strokes of a word cut and joined (2026-12-24). /2 is still taken: a machine that is not updated yet, and
+# answers stored before, give the order only.
+RESULT_FORMAT = "vhrs-stroke-order/3"
+FORMATS = ("vhrs-stroke-order/2", RESULT_FORMAT)
 MOVABLE = ("base", "mark")               # canvas, manual and watermark strokes never move
 
 SETTINGS_DEFAULTS: dict[str, Any] = {    # admin_system.SPECS uses these
@@ -97,9 +101,11 @@ class Rejected(ValueError):
         self.code = code
 
 
-def apply_result(document: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-    """A copy of `document` in the order `result` gives, already checked. Raises Rejected; then nothing of it is used."""
-    if result.get("format") != RESULT_FORMAT:
+def apply_result(document: dict[str, Any], result: dict[str, Any],
+                 lines_kept: dict[tuple[int, str], str | None] | None = None) -> dict[str, Any]:
+    """A copy of `document` in the order `result` gives, already checked. Raises Rejected; then nothing of it is used.
+    A word whose `lines` do not pass is written in the plain order; `lines_kept` is told why (None = they are used)."""
+    if result.get("format") not in FORMATS:
         raise Rejected("FORMAT_UNKNOWN")
     new = copy.deepcopy(document)
     pages = {p["no"]: p for p in new["pages"]}
@@ -130,6 +136,14 @@ def apply_result(document: dict[str, Any], result: dict[str, Any]) -> dict[str, 
         place = {s["id"]: i for i, s in enumerate(strokes)}
         word["stroke_ids"] = sorted(word["stroke_ids"], key=lambda i: place.get(i, -1))
     check_same_strokes(document, new)
+    asked = {(w["page"], w["word"]): w["lines"] for w in result.get("words") or [] if w.get("status") == "APPLIED" and w.get("lines")}
+    if asked and result["format"] == RESULT_FORMAT:
+        verdict = pen_lines.join(document, new, asked, MOVABLE)
+        if lines_kept is not None:
+            lines_kept.update(verdict)
+        wrong = pen_lines.differences(document, new, MOVABLE)
+        if wrong:
+            raise Rejected(*wrong)
     return new
 
 
@@ -176,22 +190,28 @@ def _check_words(a: dict[str, Any], b: dict[str, Any], where: str) -> None:
             raise Rejected("WORDS_CHANGED", f"{where} word {w['id']}")
 
 
-def _kept(document: dict[str, Any], result: dict[str, Any], ms: int) -> tuple[dict[str, Any], dict[str, Any]]:
-    """What is stored of an answer that passed: known fields only, and the counts made here, not the ones sent."""
+def _kept(document: dict[str, Any], result: dict[str, Any], ms: int, new: dict[str, Any],
+          lines_kept: dict[tuple[int, str], str | None]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """What is stored of an answer that passed: known fields only, and the counts made here, not the ones sent. `new` = the
+    document made from it; lines that were not used are not stored."""
     fields = ("page", "word", "status", "reason", "distance", "covered", "unclear", "unmatched")
     words = []
     for w in result["words"]:
         out = {k: w.get(k) for k in fields}
         if w["status"] == "APPLIED":
             out.update(order=w["order"], reversed=w["reversed"])
+            if lines_kept.get((w["page"], w["word"]), "") is None:
+                out["lines"] = w["lines"]
         words.append(out)
-    was = {(p["no"], w["id"]): [s["id"] for s in p["strokes"] if s.get("word") == w["id"] and s["kind"] in MOVABLE]
-           for p in document["pages"] for w in p.get("words") or []}
+    was, now = ({(p["no"], w["id"]): [(s["id"], s["points"]) for s in p["strokes"] if s.get("word") == w["id"] and s["kind"] in MOVABLE]
+                 for p in d["pages"] for w in p.get("words") or []} for d in (document, new))
     applied = [w for w in words if w["status"] == "APPLIED"]
     stats = {"words": len(was), "applied": len(applied), "kept": len(was) - len(applied),
-             "changed": sum(1 for w in applied if w["reversed"] or w["order"] != was[(w["page"], w["word"])]),
+             "changed": sum(1 for w in applied if now[w["page"], w["word"]] != was[w["page"], w["word"]]),
+             "strokes_before": sum(map(len, was.values())), "strokes_after": sum(map(len, now.values())),
+             "lines_refused": dict(Counter(why for why in lines_kept.values() if why)),
              "kept_reasons": dict(Counter(w["reason"] or "UNKNOWN" for w in words if w["status"] != "APPLIED")), "ms": ms}
-    return {"format": RESULT_FORMAT, "words": words}, stats
+    return {"format": result["format"], "words": words}, stats
 
 
 def for_worker(document: dict[str, Any]) -> dict[str, Any]:
@@ -312,13 +332,15 @@ def refuse(job: WritingOrder, exc: Rejected) -> None:
     job.status, job.error, job.finished_at, job.result = St.FAILED.value, f"REJECTED {exc}"[:500], _now(), None
 
 
-def check_regions(before: dict[str, Any], after: dict[str, Any], regions: list[Any]) -> None:
-    """Every region row (a range of strokes on its page) still covers the same strokes, so the rows can be copied as they are."""
-    def ids(doc: dict[str, Any], r: Any) -> list[str]:
-        return sorted(s["id"] for s in doc["pages"][r.page_no - 1]["strokes"][r.stroke_start:r.stroke_end])
+def check_regions(before: dict[str, Any], after: dict[str, Any], regions: list[Any]) -> list[tuple[int, int]]:
+    """For every region row (a range of strokes on its page) the range that holds the same writing now."""
+    out = []
     for r in regions:
-        if ids(before, r) != ids(after, r):
+        place = pen_lines.moved_range(before["pages"][r.page_no - 1], after["pages"][r.page_no - 1], r.stroke_start, r.stroke_end, MOVABLE)
+        if place is None:
             raise Rejected("REGION_CHANGED", f"page {r.page_no} region {r.region_no}")
+        out.append(place)
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------- for the Staff
@@ -518,13 +540,14 @@ class WritingOrderQueue:
         job = self._held(job_id, lease_token, source_sha256)
         document = self._document(self.session.get(Sketch, job.sketch_id))
         try:
-            apply_result(document, result)
+            lines_kept: dict[tuple[int, str], str | None] = {}
+            new = apply_result(document, result, lines_kept)
         except Rejected as exc:
             log.warning("stroke order: job %s from %s refused: %s", job.id, who.name, exc)
             self._close(job, St.FAILED, f"REJECTED {exc}"[:500])
             return job
         ms = round((_now() - job.started_at).total_seconds() * 1000)
-        job.result, job.stats = _kept(document, result, ms)
+        job.result, job.stats = _kept(document, result, ms, new, lines_kept)
         self._close(job, St.READY)
         if ink is not None:
             self._keep_ink(job, document, ink)

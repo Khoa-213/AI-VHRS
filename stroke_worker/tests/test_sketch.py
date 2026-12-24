@@ -171,3 +171,38 @@ def test_a_piece_the_model_got_wrong_keeps_its_order_and_the_others_do_not():
 def test_an_answer_short_of_pictures_is_an_error():
     with pytest.raises(ValueError):
         order_sketch(document(), lambda pictures: hand_guide(pictures)[1:])
+
+
+def broken_document():
+    """The first letter of the word comes in two strokes, as a skeleton gives it."""
+    doc = document()
+    page = doc["pages"][0]
+    s = max((s for s in page["strokes"] if s["word"] == "w1"), key=lambda s: len(s["points"]))
+    k = len(s["points"]) // 2
+    page["strokes"].insert(0, {**s, "id": "half", "points": s["points"][k:][::-1]})
+    s["points"] = s["points"][:k + 1]
+    page["words"][0]["stroke_ids"].insert(0, "half")
+    return doc
+
+
+def test_pieces_of_a_stroke_are_joined_and_the_plain_answer_is_there_too():
+    doc = broken_document()
+    result = order_sketch(doc, hand_guide)
+    w1, w2 = result["words"]
+    ids = [i for i in doc["pages"][0]["words"][0]["stroke_ids"]]
+    assert len(w1["lines"]) == len(ids) - 1 == len(HAND) and sorted(w1["order"]) == sorted(ids) and "lines" not in w2
+    new = apply_order(doc, result)["pages"][0]
+    assert len([s for s in new["strokes"] if s["word"] == "w1"]) == len(HAND) == len(new["words"][0]["stroke_ids"])
+    for s, hand in zip(new["strokes"], HAND):
+        assert np.allclose([s["points"][0], s["points"][-1]], [moved(hand, 20, 30)[0], moved(hand, 20, 30)[-1]], atol=0.02)
+
+
+def test_a_word_that_cannot_be_cut_keeps_whole_strokes(monkeypatch):
+    from vhrs_strokes import trace
+
+    def broken(*_):
+        raise IndexError
+    for wrong in (broken, lambda strokes, *_: [[(i, 0.0, len(s) - 1.0)] * 2 for i, s in enumerate(strokes)]):      # all written twice
+        monkeypatch.setattr(trace, "lines", wrong)
+        result = order_sketch(broken_document(), hand_guide)
+        assert all(w["status"] == "APPLIED" and "lines" not in w and w["order"] for w in result["words"])

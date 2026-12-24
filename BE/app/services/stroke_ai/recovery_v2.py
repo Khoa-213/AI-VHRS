@@ -880,6 +880,7 @@ def _writing_order(strokes: list[np.ndarray], comp_of: list[int]) -> list[tuple[
         if cur:
             words.append(cur)
     owner = {c: wi for wi, w in enumerate(words) for c in w}
+    foot = {c: v1._foot([strokes[i] for i in comps[c]]) for c in owner}
     word_marks: dict[int, list[int]] = {wi: [] for wi in range(len(words))}
     for c in boxes:
         if is_base[c]:
@@ -888,6 +889,7 @@ def _writing_order(strokes: list[np.ndarray], comp_of: list[int]) -> list[tuple[
 
         def dist(b: int) -> float:
             x0, y0, x1, y1 = boxes[b]
+            y1 = v1._bottom(my, foot[b], y1, ref_h)
             return math.hypot(max(x0 - mx, 0.0, mx - x1), max(y0 - my, 0.0, 2.0 * (my - y1)))   # marks sit above
 
         word_marks[owner[min(owner, key=dist)]].append(c)
