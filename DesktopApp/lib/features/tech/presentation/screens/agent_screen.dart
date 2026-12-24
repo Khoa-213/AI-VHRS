@@ -165,7 +165,7 @@ class _AgentPanelState extends ConsumerState<AgentPanel> {
             children: [
               StatusPill(label, color),
               if (info != null)
-                Text('robot ${info.robotId ?? '?'} · ${info.robotIp ?? '—'} · ${info.modes.map((m) => m.toUpperCase()).join(' / ')}',
+                Text('robot ${info.robotId ?? '?'} · ${info.robotIp ?? '—'}',
                     style: Theme.of(context).textTheme.bodySmall),
             ],
           ),
