@@ -800,3 +800,23 @@ def test_a_round_dot_of_the_ai_picture_is_kept_on_the_map():
     cv2.rectangle(lines, (100, 40), (101, 41), 255, -1)
     out = H._on_map(255 - lines, 5.0)
     assert np.asarray(out[0] if isinstance(out, tuple) else out)[38:44, 98:104].any()
+
+
+def test_an_accent_goes_to_the_word_below_it_not_to_the_tail_above_it():
+    """Order 20871 (2026-12-24): the "~" of "vẫn" was given to "lý" on the line above, whose "y" hangs down beside it. A dot right
+    under the letters of the upper word stays with that word."""
+    from app.services.stroke_ai import recovery as V
+
+    def bar(x0, x1, y):
+        return np.array([[x, y] for x in np.linspace(x0, x1, 12)], float)
+
+    def stem(x, y0, y1):
+        return np.array([[x, y] for y in np.linspace(y0, y1, 12)], float)
+
+    upper = [stem(x, 40, 100) for x in (20, 35, 50, 65)] + [stem(80, 40, 160)]                       # 0-4, the last with a tail
+    lower = [stem(x, 200, 260) for x in (60, 75, 90, 105)]                                           # 5-8
+    tilde, dot = bar(84, 100, 168), bar(30, 34, 110)                                                 # 9, 10
+    for order in (V._reading_order(upper + lower + [tilde, dot], [1] * 5 + [2] * 4 + [3, 4]),
+                  R2._writing_order(upper + lower + [tilde, dot], [1] * 5 + [2] * 4 + [3, 4])):
+        word = {i: w for i, _, w in order}
+        assert word[9] == word[5] and word[10] == word[0] and word[0] != word[5]
