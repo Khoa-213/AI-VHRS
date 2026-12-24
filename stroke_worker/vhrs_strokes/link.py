@@ -19,6 +19,7 @@ from typing import Any, Callable
 import httpx
 
 from vhrs_strokes import redraw
+from vhrs_strokes.cards import NoCards
 from vhrs_strokes.config import Config
 from vhrs_strokes.sketch import Derender, order_sketch
 from vhrs_strokes.weights import MODEL, REVISION
@@ -91,6 +92,8 @@ class Link:
             result = order_sketch(job["document"], self.derender,
                                   seen=lambda page, word, strokes: ink.__setitem__((page, word), strokes))
             drawn = redraw.of_sketch(job["document"], ink) if job.get("want_ink") else None
+        except NoCards:                                          # not the sketch's fault: its lease runs out, it is done again
+            raise
         except Exception as exc:                                 # noqa: BLE001  one bad sketch must not stop the worker
             log.exception("job %s failed", job["id"])
             path, body = "fail", {**self.me, **lease, "error": f"{type(exc).__name__}: {exc}"[:500]}

@@ -222,6 +222,11 @@ def _anchored(ink: np.ndarray, anchor: np.ndarray) -> np.ndarray:
     return (good[lab] * 255).astype(np.uint8)
 
 
+COLOUR_SMALL_PENS = 2.5   # 2026-12-24: a piece at most this many pen widths across is mostly soft edge, and a photo keeps colour
+#                           coarser than light: the dot of an "i" on green paper is green (order 20869 lost it). Such a piece is
+#                           another pen's only when its colour is far from every mixture of the pen's and the paper's
+
+
 def _off_colour(ink: np.ndarray, bgr: np.ndarray) -> np.ndarray:
     """S3 (2026-11-22): ink pieces whose colour is far from the pen's. The pen's colour is the median (Lab a, b) over all
     ink pixels; a piece (connected component) is judged by its own median. On the owner's notebook letter the red margin
@@ -243,6 +248,16 @@ def _off_colour(ink: np.ndarray, bgr: np.ndarray) -> np.ndarray:
     for ids, ga, gb in zip(np.split(idx_s, cuts), np.split(a[order], cuts), np.split(b[order], cuts)):
         size[ids[0]] = len(ids)
         far[ids[0]] = float(np.hypot(np.median(ga) - pen_a, np.median(gb) - pen_b)) > COLOUR_DE
+    if far.any() and not m.all():
+        paper = np.array([float(np.median(lab[..., 1][~m])) - pen_a, float(np.median(lab[..., 2][~m])) - pen_b])
+        reach = COLOUR_SMALL_PENS * ruling_mod._pen_px(ink)
+        for i in np.flatnonzero(far):
+            ys, xs = np.nonzero(comp == i)
+            if max(int(np.ptp(ys)), int(np.ptp(xs))) + 1 > reach:
+                continue
+            c = np.array([float(np.median(lab[ys, xs, 1])) - pen_a, float(np.median(lab[ys, xs, 2])) - pen_b])
+            t = min(1.0, max(0.0, float(c @ paper) / max(float(paper @ paper), 1e-6)))
+            far[i] = float(np.linalg.norm(c - t * paper)) > COLOUR_DE
     if not far.any() or size[far].sum() > COLOUR_MAX_SHARE * size.sum():
         return out
     gone = (far[comp] * 255).astype(np.uint8)
@@ -543,6 +558,9 @@ def _crisp(big: np.ndarray, zone: np.ndarray, note: dict[str, Any] | None = None
 FOLLOW_FINE = 2.0         # a followed map is traced on a copy this much enlarged (as far as FINE_MAX_PIXELS allows): at 1.5 the
                           # small letters of order 20752 (12 px high) lost their bowls and humps; at 3 every line broke into more paths (2026-12-19)
 # owner 2026-12-21: paths are split, the pen put down and the points spaced as before the AI picture came in (2026-12-10): the robot wrote those well. Joining (3.5 / 9 line widths) sent the pen back over its own line, 266 times on order 20778
+DESKEW_MIN = 3.0          # with an AI picture the page is turned only when it lies at least this crooked (degrees). Handwritten
+#                           lines are not parallel: turned by 2 degrees to level the second line, the first one, level in the
+#                           customer's letter, climbed (owner 2026-12-24, order 20869)
 FOLLOW_REJOIN = 0.0       # the pen goes back over a line up to this many pen widths rather than lift (`v1._rejoin`);
                           # on 1 500 real letters (UJI) the number of paths matches the writer's strokes most often here
 # owner 2026-12-21: off with FOLLOW_REJOIN
@@ -994,7 +1012,11 @@ def _recover_page(data: bytes, *, paper_size: str, rotation_deg: int, crop_box: 
         tone_cut = ink & ~allowed
         ink = ink & allowed
     ink = _remove_specks(ink)
-    ink, angle = v1._deskew(ink)
+    level, angle = v1._deskew(ink)
+    if hint is not None and abs(angle) < DESKEW_MIN:
+        angle = 0.0
+    if angle:
+        ink = level
     flat = v1._flatten(gray)
     if angle:
         rot = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)

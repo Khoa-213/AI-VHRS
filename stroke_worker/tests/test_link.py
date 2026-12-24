@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from test_sketch import document, hand_guide
+from vhrs_strokes.cards import NoCards
 from vhrs_strokes.config import Config
 from vhrs_strokes.link import KeyRefused, Link
 from vhrs_strokes.weights import REVISION
@@ -60,6 +61,15 @@ def test_a_failing_model_is_reported_and_the_worker_goes_on():
     made = link(be, broken)
     assert made.step() == 0 and made.step() == 3
     assert be.bodies("fail")[0]["error"] == "RuntimeError: out of memory" and not be.bodies("result")
+
+
+def test_without_a_card_the_program_ends_and_the_job_is_not_failed():
+    def gone(_):
+        raise NoCards("every graphics card has stopped")
+    be = Backend(claim=[(200, {"job": {**JOB, "document": document()}})])
+    with pytest.raises(NoCards):
+        link(be, gone).step()
+    assert not be.bodies("fail") and not be.bodies("result")
 
 
 def test_the_answer_is_sent_again_after_a_short_outage():
