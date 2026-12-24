@@ -39,7 +39,7 @@ final _pixel = Uint8List.fromList(const [
   0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ]);
 
-TechJob _job(int id, JobStatus status, {int minutes = 25, bool rewrite = false, int? robot = 46, String slot = 'OPEN'}) => TechJob(
+TechJob _job(int id, JobStatus status, {int minutes = 25, bool rewrite = false, int? robot = 46, String slot = 'OPEN', DateTime? start}) => TechJob(
       id: id,
       orderId: id + 1000,
       orderCode: 'VHRS-$id',
@@ -49,7 +49,7 @@ TechJob _job(int id, JobStatus status, {int minutes = 25, bool rewrite = false, 
       technicianName: 'Technical Staff',
       status: status,
       isRewrite: rewrite,
-      slotStart: DateTime.utc(2026, 10, 23, 7, 50),
+      slotStart: start ?? DateTime.utc(2026, 10, 23, 7, 50),
       slotEnd: DateTime.utc(2026, 10, 23, 8, 15),
       durationMin: minutes,
       slotState: slot,
@@ -387,6 +387,24 @@ void main() {
       expect(router.routerDelegate.currentConfiguration.uri.path, '/tech/qc');
       expect(find.text('VHRS-280'), findsOneWidget);
       expect(find.text('1'), findsOneWidget); // the rail's QC badge
+    });
+
+    testWidgets('history lists the latest day first, without the assigned count (owner 2026-12-24)', (tester) async {
+      final past = [
+        _job(301, JobStatus.done, start: DateTime.utc(2026, 11, 2)),
+        _job(302, JobStatus.done, start: DateTime.utc(2026, 10, 1)),
+        _job(303, JobStatus.failed, start: DateTime.utc(2026, 12, 5)),
+      ];
+      List<int> shown() => [for (final r in tester.widgetList<JobRow>(find.byType(JobRow))) r.job.id];
+      final router = await _pump(tester, const Size(1440, 1400), '/tech/jobs?filter=history', jobs: Stream.value(past));
+      expect(shown(), [303, 301, 302]);
+      expect(find.text('3 assigned'), findsNothing);
+
+      router.go('/tech');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(shown().where((id) => id != 303), [301, 302]);
     });
 
     // Owner 2026-12-24: a missed job looked like any scheduled one and was counted as work in progress.

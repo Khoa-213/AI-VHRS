@@ -105,7 +105,7 @@ class TechDashboardScreen extends ConsumerWidget {
             ),
           for (final g in _groups) ...[
             if (g.key == 'attention' && missed.isNotEmpty) _Group(id: 'missed', label: t('dk.jobs.missed'), rows: missed),
-            if (inStatus(g.statuses).isNotEmpty) _Group(id: g.key, label: t('td.api.group.${g.key}'), rows: inStatus(g.statuses)),
+            if (inStatus(g.statuses).isNotEmpty) _Group(id: g.key, label: t('td.api.group.${g.key}'), rows: g.key == 'history' ? newestFirst(inStatus(g.statuses)) : inStatus(g.statuses)),
           ],
           if (loaded && mine.isEmpty && !q.hasError)
             Column(

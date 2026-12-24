@@ -115,6 +115,13 @@ class TechJob {
       );
 }
 
+/// The latest slot first, the date a job row shows; the newer job first when two share a slot.
+List<TechJob> newestFirst(Iterable<TechJob> jobs) => jobs.toList()
+  ..sort((a, b) {
+    final bySlot = b.slotStart.compareTo(a.slotStart);
+    return bySlot != 0 ? bySlot : b.id.compareTo(a.id);
+  });
+
 class Calibration {
   final int id;
   final bool isValid;
