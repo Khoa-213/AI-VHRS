@@ -25,7 +25,21 @@ class _Api implements TechApi {
     return _job;
   }
 
+  final overlays = <(int, int)>[];
+  Object? overlayError;
+
+  @override
+  Future<String?> photoOverlay(int id, int photoId, {int page = 1}) async {
+    overlays.add((photoId, page));
+    if (overlayError case final e?) throw e;
+    return 'https://example.test/overlay_$page.jpg';
+  }
+
+  @override
+  Future<JobReference> reference(int id) async => const JobReference(pages: 2, pagesAssumed: false);
+
   final passed = <int>[];
+  bool refuse = false;
 
   @override
   Future<ProductPhoto> setPhotoQc(int id, int photoId, QcResult result, {String? note}) async {
@@ -36,6 +50,7 @@ class _Api implements TechApi {
 
   @override
   Future<TechJob> submitPhotos(int id, {int? copiesChecked}) async {
+    if (refuse) throw const ConflictException('refused', 'PHOTO_REQUIREMENTS_NOT_MET');
     sent.add(copiesChecked);
     return _job;
   }
@@ -64,13 +79,13 @@ final _job = TechJob.fromJson({
 ProductPhoto _photo(int id) =>
     ProductPhoto(id: id, kind: PhotoKind.overall, urlExpiresIn: 0, createdAt: DateTime.utc(2026));
 
-Future<_Api> _pump(WidgetTester tester, int quantity, {int photos = 1}) async {
+Future<_Api> _pump(WidgetTester tester, int quantity, {int photos = 1, Object? overlayError}) async {
   tester.view.physicalSize = const Size(1440, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues({'aivhrs-lang': 'en'});
   final prefs = await SharedPreferences.getInstance();
-  final api = _Api();
+  final api = _Api()..overlayError = overlayError;
   final detail = TechJobDetail(job: _job, orderType: 'OT3_TEMPLATE', quantity: quantity, canStart: false, incidents: const []);
   await tester.pumpWidget(ProviderScope(
     overrides: [
@@ -108,6 +123,49 @@ void main() {
     await tester.tap(_in(find.text('Send')));
     await tester.pumpAndSettle();
     expect(api.passed, [1]);
+    expect(api.sent, [null]);
+    expect(_in(find.text('Photo sent to the customer')), findsOneWidget);
+    expect(_in(find.textContaining('VHRS-90')), findsOneWidget);
+    await tester.tap(_in(find.text('Close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('a refused photo is not announced as sent', (tester) async {
+    final api = await _pump(tester, 1);
+    api.refuse = true;
+    await _tap(tester, pass);
+    await tester.tap(_in(find.text('Send')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.textContaining('at least one product photo'), findsOneWidget);
+  });
+
+  testWidgets('the sketch laid over the photo is made at once and shown on demand, page by page', (tester) async {
+    final api = await _pump(tester, 1);
+    expect(api.overlays, [(1, 1)], reason: 'made in the background');
+    expect(find.text('Missing'), findsNothing);
+    await tester.tap(find.text('Sketch over photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Missing'), findsOneWidget);
+    expect(find.byKey(const ValueKey('https://example.test/overlay_1.jpg')), findsOneWidget);
+    await tester.tap(find.text('1 / 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2 / 2').last);
+    await tester.pumpAndSettle();
+    expect(api.overlays.last, (1, 2));
+    expect(api.overlays, hasLength(2));
+  });
+
+  testWidgets('a photo that cannot be compared says why and can still pass', (tester) async {
+    final api = await _pump(tester, 1, overlayError: const ConflictException('no sheet', 'PAPER_NOT_FOUND'));
+    await tester.tap(find.text('Sketch over photo'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('all four corners'), findsOneWidget);
+    expect(find.text('Missing'), findsNothing);
+    await _tap(tester, pass);
+    await tester.tap(_in(find.text('Send')));
+    await tester.pumpAndSettle();
     expect(api.sent, [null]);
   });
 

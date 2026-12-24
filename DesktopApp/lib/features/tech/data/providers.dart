@@ -151,6 +151,10 @@ final jobReferenceProvider = StreamProvider.autoDispose.family<JobReference, int
       next: (_) => const Duration(minutes: 20),
     ));
 
+/// The approved sketch drawn over a product photo ([TechApi.photoOverlay]).
+final photoOverlayProvider = FutureProvider.autoDispose.family<String?, ({int job, int photo, int page})>(
+    (ref, k) => ref.watch(techApiProvider).photoOverlay(k.job, k.photo, page: k.page));
+
 /// What the customer sent with the job's order (sketch pages, original photos). Read once per job view.
 final jobCustomerOriginalProvider = FutureProvider.autoDispose.family<CustomerOriginal, int>(
     (ref, id) => ref.read(techApiProvider).customerOriginal(id));

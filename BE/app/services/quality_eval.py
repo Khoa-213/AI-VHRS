@@ -284,13 +284,19 @@ def _warp(img: np.ndarray, corners: np.ndarray, w_mm: float, h_mm: float) -> np.
 
 
 # ---------------------------------------------------------------------------------------------- ink and sketch masks
-def ink_mask(flat_bgr: np.ndarray) -> np.ndarray:
+def _paper_ratio(flat_bgr: np.ndarray) -> np.ndarray:
+    """Brightness of each pixel against the paper around it: about 1 on plain paper of any colour, low on ink."""
     gray = cv2.cvtColor(flat_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) + 1.0
     m = int(MARGIN_MM * PX_PER_MM)
     gray[:m, :], gray[-m:, :], gray[:, :m], gray[:, -m:] = (float(np.median(gray[m:-m, m:-m])),) * 4
     # ^ a table brighter than the sheet (light wood under red paper) must not raise the paper brightness at the edges
     paper = cv2.GaussianBlur(cv2.dilate(gray, np.ones((15, 15), np.uint8)), (0, 0), 20)     # local paper brightness, ignoring thin ink
-    ink = (gray / paper < INK_RATIO).astype(np.uint8)
+    return gray / paper
+
+
+def ink_mask(flat_bgr: np.ndarray) -> np.ndarray:
+    m = int(MARGIN_MM * PX_PER_MM)
+    ink = (_paper_ratio(flat_bgr) < INK_RATIO).astype(np.uint8)
     ink = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     ink[:m, :], ink[-m:, :], ink[:, :m], ink[:, -m:] = 0, 0, 0, 0
     return ink
@@ -415,8 +421,9 @@ def evaluate(photo: bytes, page: Page, *, stroke_width_mm: float = 0.5, tol_mm: 
     else:
         code = "FAIL"
 
-    # overlay: the photo, flattened; blue = measured centre-line, green = planned and present, red = planned but missing
-    ov = flat.copy()
+    # overlay: the photo, flattened, its paper turned white (a red or green sheet would hide the marks of the same colour);
+    # blue = measured centre-line, green = planned and present, red = planned but missing
+    ov = cv2.cvtColor(np.clip(_paper_ratio(flat) * 290.0, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
     ov[skel] = (255, 120, 0)
     present = (thin > 0) & (dt_ink <= tol)
     missing = (thin > 0) & (dt_ink > tol)

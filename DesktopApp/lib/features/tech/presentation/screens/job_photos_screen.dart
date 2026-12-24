@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/network/network_exceptions.dart';
 import '../../../../core/widgets/widgets.dart';
 import '../../data/providers.dart';
 import '../../data/tech_api.dart';
@@ -102,7 +103,7 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
     await run(() => _upload(bytes));
   }
 
-  Future<void> _pass(List<ProductPhoto> photos, int copies) async {
+  Future<void> _pass(List<ProductPhoto> photos, int copies, String order) async {
     final t = ref.read(tProvider);
     final ok = await showConfirm(
       context,
@@ -114,12 +115,15 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
     );
     if (!ok || !mounted) return;
     final api = ref.read(techApiProvider);
-    await run(() async {
+    final sent = await run(() async {
       for (final p in photos) {
         if (p.qcResult != QcResult.pass) await api.setPhotoQc(widget.jobId, p.id, QcResult.pass);
       }
       await api.submitPhotos(widget.jobId, copiesChecked: copies > 1 ? copies : null);
     });
+    if (!sent || !mounted) return;
+    final leave = await showDialog<bool>(context: context, builder: (_) => _SentDialog(order: order));
+    if (leave == true && mounted) context.go('/tech/qc');
   }
 
   Future<void> _fail(int copies) async {
@@ -187,7 +191,7 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
             // One photo; a job from before 2026-12-24 may still hold several, and all of them go to the customer.
             for (final (i, p) in photos.indexed) ...[
               if (i > 0) const SizedBox(height: 12),
-              _Photo(photo: p, height: height, onReload: () => ref.invalidate(jobPhotosProvider(id))),
+              _Photo(key: ValueKey(p.id), jobId: id, photo: p, height: height, prepare: editable, onReload: () => ref.invalidate(jobPhotosProvider(id))),
             ],
           if (_progress != null) ...[
             const SizedBox(height: 12),
@@ -211,7 +215,7 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
     final decide = LayoutBuilder(builder: (context, c) {
       final wide = c.maxWidth >= 560;
       final fail = TechButton(t('dk.qc.fail'), expand: !wide, style: CustomButtonStyle.outline, onPressed: blocked ? null : () => _fail(copies));
-      final pass = TechButton(t('dk.qc.pass'), expand: !wide, onPressed: blocked || _pending != null || photos.isEmpty ? null : () => _pass(photos, copies));
+      final pass = TechButton(t('dk.qc.pass'), expand: !wide, onPressed: blocked || _pending != null || photos.isEmpty ? null : () => _pass(photos, copies, j!.orderCode.isEmpty ? '${j.orderId}' : j.orderCode));
       final need = photosQ.hasValue && photos.isEmpty
           ? Text(t('dk.qc.need'), style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.4))
           : null;
@@ -241,7 +245,18 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
             JobFeedback(loading: !photosQ.hasValue && photosQ.isLoading, error: photosQ.hasError ? photosQ.error : null, retry: () => ref.invalidate(jobPhotosProvider(id))),
             FlowMessages(busy: flowBusy, error: flowError),
             if (j?.status == JobStatus.photoUploaded) ...[
-              Text(t('td.flow.photosSubmitted'), style: const TextStyle(fontSize: 14, color: AppColors.success)),
+              TechCard(
+                color: AppColors.success.withValues(alpha: 0.10),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Row(children: [
+                  const Icon(Icons.check_circle_rounded, size: 24, color: AppColors.success),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(t('td.flow.photosSubmitted'),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.success, height: 1.35)),
+                  ),
+                ]),
+              ),
               const SizedBox(height: 16),
             ],
             LayoutBuilder(builder: (context, c) {
@@ -262,42 +277,180 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
 }
 
 /// The whole photo, never cropped: a stroke at the edge of the sheet counts too. A click opens it with pan and zoom.
-class _Photo extends ConsumerWidget {
+/// The other view lays the approved sketch over it (FR-49): a help for the eye, it never holds back the answer.
+class _Photo extends ConsumerStatefulWidget {
+  final int jobId;
   final ProductPhoto photo;
   final double height;
+
+  /// Have the overlay made at once, so it is there when the technician asks for it.
+  final bool prepare;
   final VoidCallback onReload;
-  const _Photo({required this.photo, required this.height, required this.onReload});
+  const _Photo({super.key, required this.jobId, required this.photo, required this.height, required this.prepare, required this.onReload});
+
+  @override
+  ConsumerState<_Photo> createState() => _PhotoState();
+}
+
+class _PhotoState extends ConsumerState<_Photo> {
+  bool _overlay = false;
+  int _page = 1;
+
+  /// The photo or the sheet itself is the reason: asking again would answer the same.
+  static const _final = {'PAPER_NOT_FOUND', 'PAPER_TOO_SMALL', 'NO_INK', 'NO_MATCH', 'PHOTO_UNREADABLE', 'SKETCH_EMPTY', 'NO_APPROVED_SKETCH'};
+
+  Widget _note(String text, {VoidCallback? retry, bool busy = false}) => Container(
+        height: widget.height,
+        padding: const EdgeInsets.all(20),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(TechRadius.inner)),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy) ...[
+                const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(height: 12),
+              ],
+              Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.secondaryLight, height: 1.4)),
+              if (retry != null) ...[
+                const SizedBox(height: 12),
+                TechButton(ref.read(tProvider)('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: retry),
+              ],
+            ],
+          ),
+        ),
+      );
+
+  Widget _picture(String url, String label, VoidCallback reload) {
+    final t = ref.read(tProvider);
+    return Zoomable(
+      label: t('dk.ref.zoom'),
+      close: t('dk.ref.close'),
+      height: widget.height,
+      color: AppColors.surfaceVariant,
+      border: false,
+      child: (fit) => Image.network(url,
+          key: ValueKey(url), fit: fit, semanticLabel: label, errorBuilder: (_, _, _) => _note(t('td.flow.photoLinkExpired'), retry: reload)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ref.watch(tProvider);
+    final sketch = ref.watch(jobReferenceProvider(widget.jobId)).valueOrNull;
+    final pages = sketch == null || sketch.pagesAssumed ? 1 : sketch.pages;
+    final overlay = photoOverlayProvider((job: widget.jobId, photo: widget.photo.id, page: _page));
+    final q = widget.prepare || _overlay ? ref.watch(overlay) : null;
+    void again() => ref.invalidate(overlay);
+
+    final Widget view;
+    if (!_overlay) {
+      final url = widget.photo.url;
+      view = url == null
+          ? _note(t('td.flow.photoLinkExpired'), retry: widget.onReload)
+          : _picture(url, t('dk.qc.product'), widget.onReload);
+    } else if (q == null || q.isLoading) {
+      view = _note(t('dk.qc.overlayBusy'), busy: true);
+    } else if (q.hasError) {
+      final e = q.error;
+      view = _note(techErrorText(t, e), retry: e is NetworkException && _final.contains(e.code) ? null : again);
+    } else if (q.value case final url?) {
+      view = _picture(url, t('dk.qc.viewOverlay'), again);
+    } else {
+      view = _note(t('dk.qc.overlayFailed'), retry: again);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(value: false, label: Text(t('dk.qc.viewPhoto'))),
+                ButtonSegment(value: true, label: Text(t('dk.qc.viewOverlay'))),
+              ],
+              selected: {_overlay},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _overlay = v.first),
+            ),
+            if (_overlay && pages > 1)
+              SizedBox(
+                width: 150,
+                child: FlowSelect<int>(
+                  label: t('dk.qc.overlayPage'),
+                  value: _page,
+                  options: {for (var i = 1; i <= pages; i++) i: '$i / $pages'},
+                  onChanged: (v) => setState(() => _page = v),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        view,
+        if (_overlay && q?.valueOrNull != null && !q!.isLoading && !q.hasError) ...[
+          const SizedBox(height: 10),
+          Wrap(spacing: 16, runSpacing: 6, children: [
+            _LegendLine(t('dk.qc.lgPresent'), const Color(0xFF3CB43C)),
+            _LegendLine(t('dk.qc.lgMissing'), const Color(0xFFE62828)),
+            _LegendLine(t('dk.qc.lgInk'), const Color(0xFF0078FF)),
+          ]),
+        ],
+      ],
+    );
+  }
+}
+
+/// A line of the overlay and what it means. The colours are the ones the backend draws with (`quality_eval.evaluate`).
+class _LegendLine extends StatelessWidget {
+  final String label;
+  final Color color;
+  const _LegendLine(this.label, this.color);
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 18, height: 3, color: color),
+        const SizedBox(width: 6),
+        Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+      ]);
+}
+
+/// The photo has reached the customer (owner 2026-12-24: a popup, the line on the page was easy to miss).
+class _SentDialog extends ConsumerWidget {
+  final String order;
+  const _SentDialog({required this.order});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(tProvider);
-    final expired = Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(t('td.flow.photoLinkExpired'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.secondaryLight)),
-            const SizedBox(height: 8),
-            TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: onReload),
-          ],
+    return Dialog(
+      backgroundColor: AppColors.surface,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(Icons.check_circle_rounded, size: 64, color: AppColors.success),
+              const SizedBox(height: 16),
+              Text(t('dk.qc.sentTitle'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 8),
+              Text(t('dk.qc.sentBody', {'code': order}),
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.45)),
+              const SizedBox(height: 24),
+              TechButton(t('td.api.back'), expand: true, onPressed: () => Navigator.of(context).pop(true)),
+              const SizedBox(height: 8),
+              TechButton(t('dk.ref.close'), expand: true, style: CustomButtonStyle.text, onPressed: () => Navigator.of(context).pop(false)),
+            ],
+          ),
         ),
       ),
-    );
-    if (photo.url case final url?) {
-      return Zoomable(
-        label: t('dk.ref.zoom'),
-        close: t('dk.ref.close'),
-        height: height,
-        color: AppColors.surfaceVariant,
-        border: false,
-        child: (fit) => Image.network(url, fit: fit, semanticLabel: t('dk.qc.product'), errorBuilder: (_, _, _) => expired),
-      );
-    }
-    return Container(
-      height: height,
-      decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(TechRadius.inner)),
-      child: expired,
     );
   }
 }
