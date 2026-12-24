@@ -122,7 +122,7 @@ function PageSheet({ n, total, children }: { n: number; total: number; children:
  * (`/workshop/orders/{id}/customer-sketch`). Empty while loading, when there is none, or when reading it failed: the
  * customer's own input is shown then, as before.
  */
-function useSentSketch(orderId: number, viewer: 'customer' | 'workshop' | undefined, skip: boolean): string[] {
+function useSentSketch(orderId: number, viewer: 'customer' | 'workshop' | undefined, skip: boolean): { urls: string[]; done: boolean } {
   const [pages, setPages] = useState<{ key: string; urls: string[] }>({ key: '', urls: [] })
   const key = viewer && !skip ? `${viewer}:${orderId}` : ''
   useEffect(() => {
@@ -150,7 +150,7 @@ function useSentSketch(orderId: number, viewer: 'customer' | 'workshop' | undefi
       made.forEach((u) => URL.revokeObjectURL(u))
     }
   }, [key, orderId, viewer])
-  return pages.key === key ? pages.urls : []
+  return pages.key === key ? { urls: pages.urls, done: true } : { urls: [], done: !key }
 }
 
 interface Props {
@@ -178,7 +178,7 @@ export default function OrderPreview({ order, sketchUrls, inkColor, paperTone, p
   const text = order.inputs.find((i) => i.kind === 'TEXT_CONTENT')
   const canvas = order.inputs.find((i) => i.kind === 'CANVAS')
   const originals = order.inputs.filter((i) => i.kind === 'ORIGINAL_IMAGE')
-  const sent = useSentSketch(order.id, viewer, !!sketchUrls?.length)
+  const { urls: sent, done: sentRead } = useSentSketch(order.id, viewer, !!sketchUrls?.length)
 
   let body
   if (sketchUrls?.length) {
@@ -190,8 +190,11 @@ export default function OrderPreview({ order, sketchUrls, inkColor, paperTone, p
       ...sent.map((u, i) => (
         <PageSheet key={u} n={i + 1} total={sent.length}><img className="opv-img" src={u} alt={t('opv.sent', { n: i + 1 })} /></PageSheet>
       )),
-      ...originals.map((o) => <Original key={o.id} orderId={order.id} input={o} />),
+      // The customer sees one picture, the piece they will get (owner 2026-12-24): their original photos are not added.
+      ...(viewer === 'customer' ? [] : originals.map((o) => <Original key={o.id} orderId={order.id} input={o} />)),
     ]
+  } else if (viewer === 'customer' && !sentRead && originals.length) {
+    body = <span className="opv-note">{t('opv.loading')}</span>   // not the photo first, then the sketch
   } else {
     const typed = text?.templateId && text.text
       ? <TemplatePicture key="t" order={order} input={{ ...text, templateId: text.templateId, text: text.text }} alt={t('opv.template')} />
