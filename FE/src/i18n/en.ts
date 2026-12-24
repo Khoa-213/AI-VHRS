@@ -1610,8 +1610,6 @@ export const en = {
   "pv.photoN": "Photo {n} of {total}",
   "pv.hint": "Drag the sheet to turn it all the way around. Arrow keys turn and tilt it, the plus and minus keys zoom, 0 resets.",
   "ov.productPhotos": "Photos of your written order",
-  "ov.compareSketch": "Approved sketch, to compare",
-  "ov.compareSketchAlt": "The sketch you approved before writing",
   "ov.productLoadErr": "The photos of your order could not be loaded.",
   "ov.productRetry": "Load the photos again",
   "ov.photo.OVERALL": "Finished order, whole sheet",
