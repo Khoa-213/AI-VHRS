@@ -512,9 +512,9 @@ function photosBody(d) {
   const id = d.id, ps = S.photos[id];
   const canEdit = d.status === 'WRITTEN';
   if (!ps) return '<p class="hint">Đang tải ảnh…</p>';
-  const ready = ps.length >= 2 && ps.length <= 10 && ['OVERALL', 'CLOSE_UP'].every((k) => ps.some((p) => p.kind === k)) && ps.every((p) => p.qc_result === 'PASS');
+  const ready = ps.length >= 1 && ps.length <= 10 && ps.every((p) => p.qc_result === 'PASS');
   const q = S.quality[id] || {}, n = d.quantity || 1;
-  return `<p class="hint">Cần ít nhất một ảnh toàn cảnh và một ảnh cận cảnh (tối đa 10), mọi ảnh đạt QC, rồi gửi khách.${n > 1 ? ` Job ${n} bản: không cần chụp hết, nên chụp vài bản đại diện (bản đầu, giữa và cuối).` : ''}</p>
+  return `<p class="hint">Cần ít nhất một ảnh (tối đa 10), mọi ảnh đạt QC, rồi gửi khách.${n > 1 ? ` Job ${n} bản: không cần chụp hết, nhưng phải xem từng bản.` : ''}</p>
     ${canEdit ? `<div class="row"><select data-f="pkind" aria-label="Loại ảnh">${[['OVERALL', 'Toàn cảnh'], ['CLOSE_UP', 'Cận cảnh'], ['OTHER', 'Khác']].map(([v, t]) => `<option value="${v}" ${val('pkind', 'OVERALL') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <input type="file" accept="image/jpeg,image/png,image/webp" data-change="upload" aria-label="Tải ảnh lên" ${S.busy ? 'disabled' : ''}></div>` : ''}
     <div class="photos" style="margin-top:10px">${ps.map((p) => `<div class="photo">

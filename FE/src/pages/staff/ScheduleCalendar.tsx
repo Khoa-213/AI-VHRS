@@ -1,33 +1,30 @@
 import { CaretLeft, CaretRight } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useAsync } from '../../hooks/useAsync'
-import { useLocale, useT } from '../../i18n'
+import { useT } from '../../i18n'
 import { Link } from '../../router/router'
 import { errText, orderErrorKey } from '../../services/orders'
 import {
-  calendarJobs, listTechnicians, scheduleConfig, scheduleOrder, scheduleSuggestion, type ScheduleConfig, type Technician,
+  calendarJobs, listTechnicians, scheduleConfig, scheduleOrder, scheduleSuggestion, type Job, type ScheduleConfig, type Technician,
 } from '../../services/workshop'
 import {
   addDays, addWorkingMinutes, at, checkSlot, clockOf, dateKey, dayMinutes, deadlineOf, hm, inDay, lateDays, weekDays, workingDayFrom, type Deadline, type Verdict,
 } from './scheduleMath'
+import SlotFields, { draftAt, useSlotWords, type SlotDraft } from './SlotFields'
 
 const HOUR_PX = 72
 const PX = HOUR_PX / 60
 const COMPACT_PX = 44
 const MIN_BLOCK_PX = 20
+/** Room for a third line, the times. */
+const TIMES_PX = 60
 const LOOKAHEAD_DAYS = 21
 
 export interface ScheduleTarget {
   id: number
   code: string
-}
-
-interface Draft {
-  techId: number
-  /** One of the technician's robots, or null: the technician picks it before preparing. */
-  robotId: number | null
-  date: string
-  time: string
+  /** The booked job that was clicked, so its details open with its times. */
+  job?: Job
 }
 
 /**
@@ -51,7 +48,6 @@ export default function ScheduleCalendar({ order, version, onBooked, onOpenOrder
 
 function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config: ScheduleConfig; order?: ScheduleTarget; version: number; onBooked: () => void; onOpenOrder: (o: ScheduleTarget) => void }) {
   const t = useT()
-  const locale = useLocale()
   const techs = useAsync(listTechnicians, [version])
   const sug = useAsync(async () => (order ? scheduleSuggestion(order.id) : null), [order?.id, version])
   const [now, setNow] = useState(() => Date.now())
@@ -59,7 +55,7 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
   const [focus, setFocus] = useState(() => workingDayFrom(c, dateKey(c, Date.now()), 1))
   const [techPick, setTechPick] = useState<number | null>(null)
   const [hover, setHover] = useState<{ techId: number; start: number } | null>(null)
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const [draft, setDraft] = useState<SlotDraft | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -91,9 +87,7 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
   const height = dayMinutes(c) * PX
   const usable = (x: Technician) => x.robots.some((r) => r.status === 'AVAILABLE')
 
-  const dayName = (key: string, opts: Intl.DateTimeFormatOptions) => new Date(`${key}T00:00:00Z`).toLocaleDateString(locale, { timeZone: 'UTC', ...opts })
-  const shortDate = (key: string) => dayName(key, { day: '2-digit', month: '2-digit' })
-  const longDay = (key: string) => dayName(key, { weekday: 'short', day: '2-digit', month: '2-digit' })
+  const { dayName, shortDate, longDay, moment, verdictText } = useSlotWords(c)
   const span = (start: number, end: number) => {
     const a = dateKey(c, start)
     const b = dateKey(c, end)
@@ -104,19 +98,6 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
     if (d.state === 'overdue') return t('wk.cal.overdue', { date: shortDate(d.eta) })
     if (d.state === 'tight') return t('wk.cal.tight', { date: shortDate(d.eta) })
     return t('wk.cal.finishBy', { date: shortDate(d.eta), safe: shortDate(d.safe) })
-  }
-  const verdictText = (v: Verdict) => {
-    switch (v.kind) {
-      case 'noRobot': return t('wk.cal.noOwnRobot')
-      case 'robot': return t('wk.cal.robotOff', { status: t(`rs.${v.status}`) })
-      case 'closed': return t('wk.cal.closed', { start: c.workingHours.start, end: c.workingHours.end })
-      case 'past': return t('wk.cal.past')
-      case 'soon': return t('wk.cal.soon', { n: v.minutes })
-      case 'robotBusy': return t('wk.cal.robotBusy', { code: v.code })
-      case 'allRobotsBusy': return t('wk.cal.allRobotsBusy', { name: tech?.fullName ?? '' })
-      case 'techBusy': return t('wk.cal.techBusy', { code: v.code })
-      default: return ''
-    }
   }
   const lateFor = (end: number) => lateDays(c, deadline, end)
 
@@ -135,10 +116,11 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
     setErr('')
   }
 
-  const draftStart = draft ? at(c, draft.date, hm(draft.time)) : 0
+  const rules = { pen: sug.data?.penCategory }
+  const draftStart = draft ? draftAt(c, draft) : 0
   const draftTech = draft ? techList.find((x) => x.id === draft.techId) : undefined
-  const draftCheck: Verdict | null = draftTech ? checkSlot(c, draftTech, draft?.robotId ?? null, draftStart, minutes, jobs, now) : null
-  const draftEnd = draftCheck && draftCheck.kind !== 'closed' && draftCheck.kind !== 'noRobot' ? addWorkingMinutes(c, draftStart, minutes) : null
+  const draftCheck: Verdict | null = draftTech ? checkSlot(c, draftTech, draft?.robotId ?? null, draftStart, minutes, jobs, now, rules) : null
+  const draftEnd = draftCheck && draftCheck.kind !== 'closed' && draftCheck.kind !== 'noRobot' && draftCheck.kind !== 'noFit' ? addWorkingMinutes(c, draftStart, minutes) : null
 
   const book = async () => {
     if (!order || !draft || busy) return
@@ -183,7 +165,7 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
   }
   const block = (from: number, mins: number) => {
     const h = Math.max(mins * PX - 1, MIN_BLOCK_PX)
-    return { style: { top: from * PX, height: h }, compact: h < COMPACT_PX }
+    return { style: { top: from * PX, height: h }, compact: h < COMPACT_PX, times: h >= TIMES_PX }
   }
 
   const hours = Array.from({ length: Math.ceil(dayMinutes(c) / 60) }, (_, i) => hm(c.workingHours.start) + i * 60)
@@ -275,7 +257,7 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
               const nowIn = open <= now && open + dayMinutes(c) * 60000 > now
               const hovering = hover && hover.techId === col.tech.id && bookable && !draft ? hover : null
               const ghost = hovering ? inDay(c, hovering.start, addWorkingMinutes(c, hovering.start, minutes), col.day) : null
-              const ghostCheck = hovering ? checkSlot(c, col.tech, null, hovering.start, minutes, jobs, now) : null
+              const ghostCheck = hovering ? checkSlot(c, col.tech, null, hovering.start, minutes, jobs, now, rules) : null
               const ghostLate = hovering && ghostCheck?.kind === 'ok' ? lateFor(addWorkingMinutes(c, hovering.start, minutes)) : 0
               const draftHere = draft && draft.techId === col.tech.id && draftEnd ? inDay(c, draftStart, draftEnd, col.day) : null
               return (
@@ -305,12 +287,12 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
                       <button
                         type="button"
                         key={j.id}
-                        onClick={() => onOpenOrder({ id: j.orderId, code: j.orderCode })}
+                        onClick={() => onOpenOrder({ id: j.orderId, code: j.orderCode, job: j })}
                         className={`wc-ev ${j.status === 'SCHEDULED' ? 'sched' : 'run'}${b.compact ? ' compact' : ''}${j.robotId === null ? ' norobot' : ''}`}
                         style={b.style}
                         title={`${j.orderCode} · ${robot} · ${t(`js.${j.status}`)} · ${span(Date.parse(j.slotStart), Date.parse(j.slotEnd))}`}
                       >
-                        <b>{j.orderCode}</b><span>{robot}</span>
+                        <b>{j.orderCode}</b><span>{robot}</span>{b.times && <span>{clockOf(c, Date.parse(j.slotStart))} → {clockOf(c, Date.parse(j.slotEnd))}</span>}
                       </button>
                     )
                   })}
@@ -333,7 +315,7 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
                     const kind = ghostCheck.kind !== 'ok' ? 'bad' : ghostLate ? 'risk' : 'ok'
                     return (
                       <div className={`wc-ev ${kind}${b.compact ? ' compact' : ''}`} style={b.style}>
-                        <b>{kind === 'bad' ? verdictText(ghostCheck) : clockOf(c, hovering.start)}</b>
+                        <b>{kind === 'bad' ? verdictText(ghostCheck, col.tech.fullName) : clockOf(c, hovering.start)}</b>
                         {kind === 'risk' && <span>{t('wk.cal.lateDays', { n: ghostLate })}</span>}
                       </div>
                     )
@@ -363,35 +345,20 @@ function Calendar({ config: c, order, version, onBooked, onOpenOrder }: { config
           <p className={`wc-dl${hintTone}`}>{deadlineText(deadline)}</p>
           {sug.data?.stockWarnings.map((w) => <p key={w} className="wk-warn">{w}</p>)}
           {err && <p className="lg-error" role="alert">{errText(t, err)}</p>}
-          <div className="wc-fields">
-            <label className="vh-label">
-              {t('wk.technician')}
-              <select className="vh-select" value={draft.techId} onChange={(e) => { setTechPick(Number(e.target.value)); setDraft({ ...draft, techId: Number(e.target.value), robotId: null }) }}>
-                {techList.map((x) => <option key={x.id} value={x.id} disabled={!usable(x)}>{x.fullName} · {robotsOf(x)}</option>)}
-              </select>
-            </label>
-            <label className="vh-label">
-              {t('wk.cal.date')}
-              <input className="vh-input" type="date" value={draft.date} onChange={(e) => e.target.value && setDraft({ ...draft, date: e.target.value })} />
-            </label>
-            <label className="vh-label">
-              {t('wk.slot')}
-              <input className="vh-input" type="time" step={c.slotStepMin * 60} value={draft.time} onChange={(e) => e.target.value && setDraft({ ...draft, time: e.target.value })} />
-            </label>
-            <label className="vh-label">
-              {t('wk.robot')}
-              <select className="vh-select" value={draft.robotId ?? ''} onChange={(e) => setDraft({ ...draft, robotId: e.target.value ? Number(e.target.value) : null })}>
-                <option value="">{t('wk.cal.techPicks')}</option>
-                {(draftTech?.robots ?? []).map((r) => <option key={r.id} value={r.id} disabled={r.status !== 'AVAILABLE'}>{r.code} · {t(`rs.${r.status}`)}</option>)}
-              </select>
-            </label>
-          </div>
-          {draftTech && !usable(draftTech) && <p className="wk-warn">{t('wk.cal.techNoRobot', { name: draftTech.fullName })} <Link to="/staff/robots">{t('wk.cal.toRobots')}</Link></p>}
-          {draftEnd !== null && <p className="sd-sub">{t('wk.cal.endsAt', { when: `${longDay(dateKey(c, draftEnd))}, ${clockOf(c, draftEnd)}` })}</p>}
+          <SlotFields
+            config={c} techs={techList} draft={draft} minutes={minutes} jobs={jobs} rules={rules}
+            onChange={(d) => {
+              if (d.techId !== draft.techId) setTechPick(d.techId)
+              // The calendar follows the date, so the jobs of that day are loaded before a robot is said to be free.
+              if (d.date !== draft.date) setFocus(d.date)
+              setDraft(d)
+            }}
+          />
+          {draftEnd !== null && <p className="sd-sub">{t('wk.cal.endsAt', { when: moment(draftEnd) })}</p>}
           {draftCheck && (
             <p className={`wc-verdict ${draftCheck.kind !== 'ok' ? 'bad' : draftEnd && lateFor(draftEnd) && deadline.state !== 'none' ? 'risk' : 'ok'}`} aria-live="polite">
               {draftCheck.kind !== 'ok'
-                ? verdictText(draftCheck)
+                ? verdictText(draftCheck, draftTech?.fullName ?? '')
                 : deadline.state === 'overdue'
                   ? t('wk.cal.alreadyLate')
                   : deadline.state === 'none'

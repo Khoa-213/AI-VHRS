@@ -39,7 +39,7 @@ final _pixel = Uint8List.fromList(const [
   0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ]);
 
-TechJob _job(int id, JobStatus status, {int minutes = 25, bool rewrite = false, int? robot = 46}) => TechJob(
+TechJob _job(int id, JobStatus status, {int minutes = 25, bool rewrite = false, int? robot = 46, String slot = 'OPEN'}) => TechJob(
       id: id,
       orderId: id + 1000,
       orderCode: 'VHRS-$id',
@@ -52,6 +52,7 @@ TechJob _job(int id, JobStatus status, {int minutes = 25, bool rewrite = false, 
       slotStart: DateTime.utc(2026, 10, 23, 7, 50),
       slotEnd: DateTime.utc(2026, 10, 23, 8, 15),
       durationMin: minutes,
+      slotState: slot,
     );
 
 final _jobs = [
@@ -386,6 +387,44 @@ void main() {
       expect(router.routerDelegate.currentConfiguration.uri.path, '/tech/qc');
       expect(find.text('VHRS-280'), findsOneWidget);
       expect(find.text('1'), findsOneWidget); // the rail's QC badge
+    });
+
+    // Owner 2026-12-24: a missed job looked like any scheduled one and was counted as work in progress.
+    final withMissed = [_job(275, JobStatus.scheduled), _job(276, JobStatus.writing), _job(277, JobStatus.scheduled, slot: 'MISSED')];
+
+    testWidgets('a missed job is out of In progress, below it, with a red label', (tester) async {
+      final router = await _pump(tester, const Size(1440, 1000), '/tech/jobs', jobs: Stream.value(withMissed));
+      expect(find.text('In progress · 2'), findsOneWidget);
+      expect(find.text('Waiting for the manager to reschedule · 1'), findsOneWidget);
+      final pill = find.descendant(of: find.widgetWithText(JobRow, 'VHRS-277'), matching: find.byType(StatusPill));
+      expect(tester.widget<StatusPill>(pill).label, 'Slot missed');
+      expect(tester.widget<StatusPill>(pill).color, AppColors.error);
+      expect(tester.getTopLeft(find.text('VHRS-277')).dy, greaterThan(tester.getTopLeft(find.text('VHRS-275')).dy));
+
+      await tester.enterText(find.byType(TextFormField), '277');
+      await tester.pumpAndSettle();
+      expect(find.text('VHRS-277'), findsOneWidget);
+      expect(find.text('No job matches this search.'), findsNothing);
+      router.go('/tech/jobs?filter=history');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Waiting for the manager'), findsNothing);
+    });
+
+    for (final lang in Lang.values) {
+      testWidgets('only missed jobs: the list says none can be started, on a phone in ${lang.name}', (tester) async {
+        await _pump(tester, const Size(390, 844), '/tech/jobs', lang: lang.name, jobs: Stream.value([withMissed.last]));
+        expect(find.text(techDictionaries[lang]!['dk.jobs.noneReady']!), findsOneWidget);
+        expect(find.text('VHRS-277'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('the dashboard leaves a missed job out of the queue and its minutes', (tester) async {
+      await _pump(tester, const Size(1440, 1400), '/tech', jobs: Stream.value(withMissed));
+      expect(find.text('Waiting for the manager to reschedule'), findsOneWidget);
+      expect(find.text('Slot missed'), findsOneWidget);
+      expect(find.text('25 min'), findsNWidgets(2), reason: 'the total and the one queued job, not 50');
+      expect(find.text('50 min'), findsNothing);
     });
 
     testWidgets('search finds by order code and job number', (tester) async {

@@ -19,7 +19,7 @@ Cập nhật: 23/10/2026. Phạm vi: FE web; không sửa BE, không điều khi
 - [x] Nhật ký sự kiện phân trang và danh sách sự cố.
 - [x] Upload ảnh JPEG/PNG cạnh dài >=1280px; retry đăng ký cùng khóa nếu PUT đã xong.
 - [x] Xem/xóa ảnh, QC PASS/FAIL; FAIL cần ghi chú.
-- [x] Nộp >=2 ảnh có OVERALL và CLOSE_UP, tất cả PASS; sau nộp chỉ đọc.
+- [x] Nộp >=1 ảnh (từ 2026-12-24), tất cả PASS; sau nộp chỉ đọc.
 - [x] QC fail về REWRITE_REQUIRED qua BE, không dùng lượt viết lại miễn phí của khách.
 - [x] Khóa gửi lặp; refetch sau cả thành công và lỗi; xử lý 409/422; tôn trọng Retry-After cho API technician.
 - [x] Việt/Anh/Nhật; thời gian job hiển thị Asia/Ho_Chi_Minh.

@@ -255,15 +255,6 @@ void main() {
       expect(ClientEvent.forceSummary.allowedIn(JobStatus.written), true);
       expect(ClientEvent.estop.allowedIn(JobStatus.written), false);
     });
-
-    test('photos ready needs both kinds, all passed', () {
-      ProductPhoto p(PhotoKind k, QcResult? r) =>
-          ProductPhoto(id: 1, kind: k, qcResult: r, urlExpiresIn: 0, createdAt: DateTime(2026));
-      expect(photosReady([p(PhotoKind.overall, QcResult.pass)]), false);
-      expect(photosReady([p(PhotoKind.overall, QcResult.pass), p(PhotoKind.other, QcResult.pass)]), false);
-      expect(photosReady([p(PhotoKind.overall, QcResult.pass), p(PhotoKind.closeUp, null)]), false);
-      expect(photosReady([p(PhotoKind.overall, QcResult.pass), p(PhotoKind.closeUp, QcResult.pass)]), true);
-    });
   });
 
   group('TechApi', () {

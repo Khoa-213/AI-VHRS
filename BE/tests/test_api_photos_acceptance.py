@@ -264,7 +264,7 @@ def test_only_the_copies_that_failed_qc_are_written_again(client, cust, staff, m
     assert queued()["copies"] == 5
 
 
-def test_submit_needs_two_passing_photos_overall_and_close_up(client, cust, staff, mgr, wcat, robot, tech, store):
+def test_submit_needs_one_photo_and_every_photo_passing(client, cust, staff, mgr, wcat, robot, tech, store):
     oid, jid = _written(client, cust, staff, mgr, wcat, robot, tech)
     r = client.get(f"{PHOTOS}/{oid}/product-photos", headers=cust)
     assert r.status_code == 409 and _err(r) == "PHOTOS_NOT_AVAILABLE"                  # nothing to see yet
@@ -277,9 +277,6 @@ def test_submit_needs_two_passing_photos_overall_and_close_up(client, cust, staf
 
     submit(photos=0)
     a, _ = _add(client, tech, store, jid, "OVERALL", seed=1)
-    submit(photos=1)                                                                    # one photo is not enough
-    b, _ = _add(client, tech, store, jid, "OVERALL", seed=2)
-    submit(photos=2, missing_kinds=["CLOSE_UP"])                                        # two, but no close-up
     c, _ = _add(client, tech, store, jid, "CLOSE_UP", qc=None, seed=3)
     submit(unchecked=1)                                                                 # QC not done
     r = client.patch(f"{T}/jobs/{jid}/photos/{c['id']}", headers=tech[0], json={"qc_result": "FAIL", "qc_note": "ảnh bị mờ"})
@@ -295,8 +292,7 @@ def test_submit_needs_two_passing_photos_overall_and_close_up(client, cust, staf
 
     # a failed photo that was removed no longer counts (fix D2), neither for the API nor for the trigger
     assert client.delete(f"{T}/jobs/{jid}/photos/{c['id']}", headers=tech[0]).status_code == 204
-    _add(client, tech, store, jid, "CLOSE_UP", seed=4)
-    r = _post(client, tech, jid, "photos/submit", status=200)
+    r = _post(client, tech, jid, "photos/submit", status=200)                           # one photo is enough (0049)
     assert r.json()["status"] == "PHOTO_UPLOADED"
 
     row = _row(oid)

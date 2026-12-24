@@ -456,6 +456,12 @@ export interface Job {
   expectedEnd: string
   /** Why the technician started off schedule; null when as planned. */
   startReason: string | null
+  /** When the robot really began to write, and when it was done. */
+  startedAt: string | null
+  finishedAt: string | null
+  /** Of the order; only the Manager's schedule endpoints send them (undefined = not known). */
+  penCategory?: string | null
+  eta: string | null
 }
 
 export type SlotState = 'WAITING' | 'OPEN' | 'LATE' | 'MISSED' | 'RUNNING' | 'OVERRUN' | 'CLOSED'
@@ -464,6 +470,7 @@ interface RawJob {
   id: number; order_id: number; order_code?: string; robot_id: number | null; robot_code?: string; technician_id: number
   technician_name?: string; status: JobStatus; is_rewrite: boolean; slot_start: string; slot_end: string
   estimated_duration_min: number; slot_state?: SlotState; expected_end?: string | null; start_exception?: { reason: string } | null
+  started_at?: string | null; finished_at?: string | null; pen_category?: string | null; order_eta?: string | null
 }
 
 const toJob = (j: RawJob): Job => ({
@@ -471,6 +478,7 @@ const toJob = (j: RawJob): Job => ({
   technicianId: j.technician_id, technicianName: j.technician_name ?? '', status: j.status, isRewrite: j.is_rewrite,
   slotStart: j.slot_start, slotEnd: j.slot_end, durationMin: j.estimated_duration_min,
   slotState: j.slot_state ?? 'CLOSED', expectedEnd: j.expected_end ?? j.slot_end, startReason: j.start_exception?.reason ?? null,
+  startedAt: j.started_at ?? null, finishedAt: j.finished_at ?? null, penCategory: j.pen_category, eta: j.order_eta ?? null,
 })
 
 export const orderJobs = async (orderId: number) => (await api<RawJob[]>(`/workshop/orders/${orderId}/jobs`)).map(toJob)
@@ -581,6 +589,7 @@ export interface SuggestionSet {
   writingSecPerCopy: number
   quantity: number
   eta: string | null
+  penCategory?: string | null
   stockWarnings: string[]
   suggestions: Suggestion[]
 }
@@ -605,14 +614,14 @@ export async function scheduleConfig(): Promise<ScheduleConfig> {
 
 export async function scheduleSuggestion(orderId: number): Promise<SuggestionSet> {
   const r = await api<{
-    duration_min: number; writing_sec_per_copy: number; quantity: number; eta: string | null; stock_warnings: string[]
+    duration_min: number; writing_sec_per_copy: number; quantity: number; eta: string | null; pen_category?: string | null; stock_warnings: string[]
     suggestions: {
       robot_id: number; robot_code: string; is_simulated: boolean; technician_id: number; technician_name: string
       slot_start: string; slot_end: string; finish_by: string; eta_risk: boolean
     }[]
   }>(`/manager/orders/${orderId}/schedule-suggestion`)
   return {
-    durationMin: r.duration_min, writingSecPerCopy: r.writing_sec_per_copy, quantity: r.quantity, eta: r.eta,
+    durationMin: r.duration_min, writingSecPerCopy: r.writing_sec_per_copy, quantity: r.quantity, eta: r.eta, penCategory: r.pen_category,
     stockWarnings: r.stock_warnings,
     suggestions: r.suggestions.map((s) => ({
       robotId: s.robot_id, robotCode: s.robot_code, isSimulated: s.is_simulated, technicianId: s.technician_id,
@@ -754,7 +763,13 @@ export const assignRobot = async (robotId: number, technicianId: number) =>
 export const unassignRobot = async (robotId: number) =>
   toRobot(await api<RawRobot>(`/manager/robots/${robotId}/technician`, { method: 'DELETE' }))
 
-export interface TechnicianRobot { id: number; code: string; status: Robot['status'] }
+export interface TechnicianRobot {
+  id: number
+  code: string
+  status: Robot['status']
+  /** Pen categories it takes; none = any pen. */
+  pens: string[] | null
+}
 
 export interface Technician {
   id: number
@@ -766,7 +781,7 @@ export interface Technician {
 }
 
 export const listTechnicians = async (): Promise<Technician[]> =>
-  (await api<{ id: number; full_name: string; email: string; active_jobs: number; robots?: TechnicianRobot[] }[]>('/manager/technicians')).map((x) => ({
-    id: x.id, fullName: x.full_name, email: x.email, activeJobs: x.active_jobs, robots: x.robots ?? [],
+  (await api<{ id: number; full_name: string; email: string; active_jobs: number; robots?: { id: number; code: string; status: Robot['status']; supported_pen_categories?: string[] | null }[] }[]>('/manager/technicians')).map((x) => ({
+    id: x.id, fullName: x.full_name, email: x.email, activeJobs: x.active_jobs, robots: (x.robots ?? []).map((r) => ({ id: r.id, code: r.code, status: r.status, pens: r.supported_pen_categories ?? null })),
   }))
 

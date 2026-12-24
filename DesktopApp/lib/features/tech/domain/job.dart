@@ -88,6 +88,9 @@ class TechJob {
     this.opensAt,
   });
 
+  /// Its slot passed before it was started: only the Manager can bring it back, by scheduling it again.
+  bool get isMissed => status == JobStatus.scheduled && slotState == 'MISSED';
+
   factory TechJob.fromJson(Map<String, dynamic> j) => TechJob(
         id: j['id'] as int,
         orderId: j['order_id'] as int,
@@ -540,75 +543,6 @@ class PhotoTicket {
       );
 }
 
-/// 2 to 10 photos, an overall and a close-up among them, all passed.
-bool photosReady(List<ProductPhoto> photos) =>
-    photos.length >= 2 &&
-    photos.length <= 10 &&
-    photos.any((p) => p.kind == PhotoKind.overall) &&
-    photos.any((p) => p.kind == PhotoKind.closeUp) &&
-    photos.every((p) => p.qcResult == QcResult.pass);
-
-// ─── Quality evaluation (Service G) ──────────────────────────────────
-
-/// One Service G result (`QualityOut`): a product photo compared with a page of the approved sketch. [verdict] is PASS,
-/// NEEDS_REVIEW or FAIL as the backend decided with thresholds it marks unvalidated; the app shows it and never derives its
-/// own. [advisory] is Vietnamese text from the backend. It does not change the photo's QC result.
-class QualityEvaluation {
-  final int id;
-  final int photoId;
-  final int jobId;
-  final int page;
-  final String method;
-  final String verdict;
-  final Map<String, dynamic> metrics;
-  final String? overlayUrl;
-  final DateTime createdAt;
-  final String advisory;
-
-  const QualityEvaluation({
-    required this.id,
-    required this.photoId,
-    required this.jobId,
-    required this.page,
-    required this.method,
-    required this.verdict,
-    required this.metrics,
-    required this.createdAt,
-    required this.advisory,
-    this.overlayUrl,
-  });
-
-  factory QualityEvaluation.fromJson(Map<String, dynamic> j) => QualityEvaluation(
-        id: j['id'] as int,
-        photoId: j['photo_id'] as int,
-        jobId: j['job_id'] as int,
-        page: j['page'] as int? ?? 1,
-        method: j['method'] as String? ?? '',
-        verdict: j['verdict'] as String? ?? '',
-        metrics: j['metrics'] as Map<String, dynamic>? ?? const {},
-        overlayUrl: j['overlay_url'] as String?,
-        createdAt: DateTime.parse(j['created_at'] as String),
-        advisory: j['advisory'] as String? ?? '',
-      );
-
-  /// Measurements shown, in this order, when the backend sent them as numbers: (key, unit).
-  static const shownMetrics = [
-    ('coverage_pct', '%'),
-    ('extra_ink_pct', '%'),
-    ('chamfer_mm', 'mm'),
-    ('hd95_mm', 'mm'),
-    ('hausdorff_mm', 'mm'),
-    ('tol_mm', 'mm'),
-  ];
-
-  List<(String, num, String)> get numbers => [
-        for (final (k, unit) in shownMetrics)
-          if (metrics[k] case final num v) (k, v, unit),
-      ];
-
-  List<String> get warnings => [for (final w in (metrics['warnings'] as List<dynamic>? ?? const [])) if (w is String) w];
-}
-
 // ─── Reference beside the steps ──────────────────────────────────────
 
 /// One material of the job as `GET /technician/jobs/{id}/reference` gives it: what this job uses up ([need], what finishing
@@ -713,57 +647,4 @@ class CustomerOriginal {
       photos: [for (final p in (j['photos'] as List? ?? const [])) CustomerPhoto.fromJson(p as Map<String, dynamic>)],
     );
   }
-}
-
-// ─── AI check of a product photo (suggestions only) ──────────────────
-
-/// One difference between the text the robot was to write and what the AI read: MISSING, EXTRA, CHANGED or DIACRITIC.
-class AiTextDiff {
-  final String kind;
-  final int atWord;
-  final String? expected, read;
-  const AiTextDiff({required this.kind, required this.atWord, this.expected, this.read});
-
-  factory AiTextDiff.fromJson(Map<String, dynamic> j) => AiTextDiff(
-        kind: j['kind'] as String? ?? '',
-        atWord: (j['at_word'] as num?)?.toInt() ?? 0,
-        expected: j['expected'] as String?,
-        read: j['read'] as String?,
-      );
-}
-
-/// `POST/GET .../ai-check(s)`: a [QualityEvaluation] whose metrics hold the AI's look at the photo. [finding] is the AI's
-/// own word (NOTHING_FOUND, LOOK_CLOSER, NOT_CHECKED); it never fails a sheet.
-class AiCheck {
-  final QualityEvaluation row;
-  const AiCheck(this.row);
-
-  Map<String, dynamic> get _m => row.metrics;
-  String get finding => _m['finding'] as String? ?? '';
-  String get status => _m['status'] as String? ?? '';
-  List<String> get issueTexts => [for (final x in (_m['issue_texts'] as List? ?? const [])) '$x'];
-  String? get view => _m['view'] as String?;
-  String? get label => _m['label'] as String?;
-  bool? get labelMatches => _m['label_matches'] as bool?;
-  String? get expectedSource => _m['expected_source'] as String?;
-  String? get provider => _m['provider'] as String?;
-  Map<String, dynamic>? get _text => _m['text'] as Map<String, dynamic>?;
-  bool get textCompared => _text != null;
-  int get wordsUnread => (_text?['words_unread'] as num?)?.toInt() ?? 0;
-  List<AiTextDiff> get differences =>
-      [for (final d in (_text?['differences'] as List? ?? const [])) AiTextDiff.fromJson(d as Map<String, dynamic>)];
-}
-
-/// `GET /technician/ai-check/status`.
-class AiCheckStatus {
-  final bool enabled, available;
-  final int dailyCap, usedToday;
-  const AiCheckStatus({this.enabled = false, this.available = false, this.dailyCap = 0, this.usedToday = 0});
-
-  factory AiCheckStatus.fromJson(Map<String, dynamic> j) => AiCheckStatus(
-        enabled: j['enabled'] as bool? ?? false,
-        available: j['available'] as bool? ?? false,
-        dailyCap: (j['daily_cap'] as num?)?.toInt() ?? 0,
-        usedToday: (j['used_today'] as num?)?.toInt() ?? 0,
-      );
 }

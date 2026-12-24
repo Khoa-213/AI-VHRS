@@ -11,9 +11,10 @@ the schedule (production_jobs + production_status); it never talks to the robot.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,7 @@ from app.domain import job_rules as jr
 from app.domain import scheduling_rules as sr
 from app.domain import slot_rules as sl
 from app.models.account import Account, AccountStatus, RoleCode
+from app.models.catalog import PenType
 from app.models.ops import Incident, JobEvent, JobStatus, ProductionJob, Robot, RobotStatus
 from app.models.order import Order, OrderStatus, ProductionStatus
 from app.repositories.accounts import AccountRepository
@@ -168,7 +170,7 @@ class SchedulingService:
                         "eta_risk": bool(order.eta and er.eta_from(finish_by, p["eta_delivery_days"]) > order.eta)})
         return {"order_id": order.id, "duration_min": minutes, "writing_sec_per_copy": sketch.estimated_writing_sec,
                 "quantity": order.quantity, "copies": self.copies_due(order), "eta": order.eta,
-                "stock_warnings": self._stock_warnings(order),
+                "pen_category": self._pen_category(order), "stock_warnings": self._stock_warnings(order),
                 "suggestions": out}
 
     def _stock_warnings(self, order: Order) -> list[str]:
@@ -375,7 +377,8 @@ class SchedulingService:
         mine: dict[int, list[dict[str, Any]]] = {}
         for rid, tid in owners.items():
             r = robots[rid]
-            mine.setdefault(tid, []).append({"id": r.id, "code": r.code, "status": r.status.value})
+            mine.setdefault(tid, []).append({"id": r.id, "code": r.code, "status": r.status.value,
+                                             "supported_pen_categories": r.supported_pen_categories})
         return [{"id": a.id, "full_name": a.full_name, "email": a.email, "active_jobs": load.get(a.id, 0),
                  "robots": sorted(mine.get(a.id, []), key=lambda x: x["code"])} for a in rows]
 
@@ -421,6 +424,12 @@ class SchedulingService:
 
     def labels(self, jobs: list[ProductionJob]) -> dict[str, dict[int, str]]:
         return job_labels(self.session, jobs)
+
+    def order_facts(self, jobs: list[ProductionJob]) -> dict[int, tuple[str | None, date | None]]:
+        """(pen category, ETA) of each job's order: the schedule screen checks a robot against the pen before booking."""
+        rows = self.session.execute(select(Order.id, PenType.category, Order.eta).outerjoin(PenType, PenType.id == Order.pen_type_id)
+                                    .where(Order.id.in_({j.order_id for j in jobs})))
+        return {oid: (pen, eta) for oid, pen, eta in rows}
 
     # ------------------------------------------------------------------ job timeline and incidents (Phase 4a, read side)
     def events(self, job_id: int, page: int, page_size: int) -> tuple[list[JobEvent], int]:

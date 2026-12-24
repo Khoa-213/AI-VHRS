@@ -70,10 +70,9 @@ export default function ShowcaseManager() {
     return ''
   })
 
-  // One card per order: only its close-up of the writing goes on the home page (owner 2026-12-08), never the whole sheet.
+  // One card per order: its close-up of the writing (owner 2026-12-08) or, as QC sends one photo since 2026-12-24, that photo.
   const allPhotos = [...(photos.data ?? []), ...more]
-    .filter((c) => c.kind === 'CLOSE_UP')
-    .filter((c, i, all) => all.findIndex((o) => o.orderId === c.orderId) === i)
+    .filter((c, _, all) => c.photoId === (all.find((o) => o.orderId === c.orderId && o.kind === 'CLOSE_UP') ?? all.find((o) => o.orderId === c.orderId))?.photoId)
   const list = posts.data ?? []
   const shown = list.filter((p) => p.visible).length
 

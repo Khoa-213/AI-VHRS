@@ -32,13 +32,14 @@ Svc = Annotated[SchedulingService, Depends(_svc)]
 
 
 def _jobs_out(svc: SchedulingService, jobs: list[ProductionJob]) -> list[JobOut]:
-    names = svc.labels(jobs)
+    names, facts = svc.labels(jobs), svc.order_facts(jobs)
     guard = SlotGuard(svc.session)
     out = []
     for j in jobs:
         row = JobOut.model_validate(j)
         row.order_code, row.robot_code = names["order"].get(j.order_id, ""), names["robot"].get(j.robot_id, "")
         row.technician_name = names["tech"].get(j.technician_id, "")
+        row.pen_category, row.order_eta = facts.get(j.order_id, (None, None))
         for field, value in guard.view(j).items():
             setattr(row, field, value)
         out.append(row)

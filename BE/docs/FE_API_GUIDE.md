@@ -213,7 +213,7 @@ stateDiagram-v2
   QUOTED --> CANCELLED: customer cancel / hết hạn 7 ngày
   AWAITING_DEPOSIT --> CONFIRMED: webhook cọc SUCCESS
   AWAITING_DEPOSIT --> CANCELLED: customer cancel / quá hạn cọc 3 ngày (tác vụ nền)
-  CONFIRMED --> AWAITING_ACCEPTANCE: technician nộp ảnh (≥ 2 ảnh QC đạt)
+  CONFIRMED --> AWAITING_ACCEPTANCE: technician nộp ảnh (≥ 1 ảnh, mọi ảnh QC đạt)
   CONFIRMED --> CANCELLED: customer cancel / Staff huỷ (BR-14/16, mở yêu cầu hoàn tiền, mục 7h)
   AWAITING_ACCEPTANCE --> AWAITING_FINAL_PAYMENT: customer accept / tự nghiệm thu sau 7 ngày
   AWAITING_ACCEPTANCE --> CONFIRMED: customer rewrite (1 lần miễn phí), production = REWRITE_REQUIRED
@@ -742,6 +742,7 @@ chính người đó); không gửi thì job có `robot_id = null` và **kỹ th
   - `POST /technician/jobs/{id}/prepare` nhận body tuỳ chọn `{reason}` (5–500 ký tự). Lỗi mới: `409 SLOT_MISSED`; `409 START_REASON_REQUIRED` (`details {kinds: ["EARLY"|"OUT_OF_ORDER"], slot_start, opens_at, earlier_jobs[{id, order_code, slot_start}]}`: hỏi lý do rồi gửi lại); `409 EARLY_START_CONFLICT` (`details {order_code, slot_start}`: làm sớm sẽ lấn job khác, có lý do cũng không được). Được làm sớm thì khung giờ của job dời về hiện tại.
   - Thông báo mới: kỹ thuật viên nhận `JOB_RESCHEDULED`, `JOB_UNSCHEDULED`, `JOB_START_LATE`, `JOB_SLOT_MISSED_TECH`; Manager nhận `JOB_START_LATE_MANAGER`, `JOB_SLOT_MISSED`, `JOB_OVERRUN` (kèm các job phía sau bị ảnh hưởng và giờ gợi ý), `JOB_OFF_SCHEDULE`. Do việc nền `schedule_watch` gửi, mỗi loại một lần cho mỗi khung giờ; hệ thống chỉ báo, không tự dừng robot, không tự đổi lịch.
   - Tham số Admin: `schedule_early_start_min` (30), `schedule_late_remind_min` (15), `schedule_late_alert_min` (60).
+- **Chọn robot trước khi xếp (2026-12-24).** `GET /manager/technicians` trả thêm `robots[].supported_pen_categories` (`null` hoặc rỗng = mọi loại bút). `schedule-suggestion` có `pen_category`; `JobOut` của các API lịch Manager có `pen_category` và `order_eta`. Màn hình dùng các trường này để ghi từng robot rảnh, bận tới giờ nào hay không hợp bút; backend vẫn là nơi quyết định.
 - Xem diễn biến sau khi xếp lịch (Phase 4a, chỉ đọc): `GET /manager/jobs/{id}/events` (nhật ký: tải gói, hiệu chuẩn, mô phỏng, tiến độ, dừng khẩn cấp, sự cố), `GET /manager/incidents?resolved=&robot_id=` và `POST /manager/incidents/{id}/resolve {note}`. `JobOut` có thêm `progress_pct`, `downloaded_at`, `started_at`, `finished_at`, `simulation_passed`. Đơn có sự cố quay lại `schedule/queue` với `production_status=FAILED`; đổi trạng thái robot về `AVAILABLE` (API robot) rồi xếp lại như bình thường.
 
 ## 7b. Luồng Technical Staff (`/technician/*`) – Phase 4a
@@ -800,7 +801,7 @@ Robot Agent gửi thêm vào sự kiện đầu của lần chạy `PROGRESS.pay
 Sau khi `finish` (job `WRITTEN`), kỹ thuật viên chụp ảnh sản phẩm thật, đánh dấu QC rồi nộp; khách xem ảnh và nghiệm thu hoặc yêu cầu viết lại.
 
 ```
-job WRITTEN ──nộp ≥2 ảnh QC đạt──▶ job PHOTO_UPLOADED + đơn AWAITING_ACCEPTANCE ──accept / quá 7 ngày──▶ job DONE, production FINISHED, đơn AWAITING_FINAL_PAYMENT
+job WRITTEN ──nộp ≥1 ảnh QC đạt──▶ job PHOTO_UPLOADED + đơn AWAITING_ACCEPTANCE ──accept / quá 7 ngày──▶ job DONE, production FINISHED, đơn AWAITING_FINAL_PAYMENT
      │                                               └──rewrite (khách, 1 lần miễn phí)──▶ job REWRITE_REQUIRED, đơn CONFIRMED + production REWRITE_REQUIRED ─▶ Manager xếp lại (`POST /manager/orders/{id}/schedule`) ─▶ job mới `is_rewrite`
      └──qc-fail (kỹ thuật viên)──▶ job REWRITE_REQUIRED (đơn vẫn CONFIRMED; KHÔNG tính lượt viết lại miễn phí của khách)
 ```
@@ -814,10 +815,10 @@ job WRITTEN ──nộp ≥2 ảnh QC đạt──▶ job PHOTO_UPLOADED + đơn
 | Đánh dấu QC | `PATCH …/photos/{photo_id} {qc_result, qc_note}` (**FAIL bắt buộc có ghi chú**) |
 | Xoá ảnh | `DELETE …/photos/{photo_id}` → 204 (xoá mềm; ảnh đã xoá không tính vào BR-21 và không đăng ký lại được) |
 | Danh sách ảnh | `GET …/photos` (kèm liên kết xem có chữ ký) |
-| Nộp ảnh | `POST …/photos/submit {copies_checked?}` (job từ 2 bản **bắt buộc** gửi `copies_checked` = `quantity` của job: kỹ thuật viên đã xem bằng mắt từng bản và đạt, 2026-12-22; job 1 bản không cần body) – cần ≥ 2 ảnh, **có cả OVERALL và CLOSE_UP**, mọi ảnh còn lại QC = PASS (BR-21). Thành công: job `PHOTO_UPLOADED`, đơn `AWAITING_ACCEPTANCE`, khách được báo (MSG12) |
+| Nộp ảnh | `POST …/photos/submit {copies_checked?}` (job từ 2 bản **bắt buộc** gửi `copies_checked` = `quantity` của job: kỹ thuật viên đã xem bằng mắt từng bản và đạt, 2026-12-22; job 1 bản không cần body) – cần **≥ 1 ảnh, loại nào cũng được** (chủ dự án 2026-12-24, migration 0049; trước đó cần 2 ảnh), mọi ảnh còn lại QC = PASS (BR-21). Thành công: job `PHOTO_UPLOADED`, đơn `AWAITING_ACCEPTANCE`, khách được báo (MSG12) |
 | Sản phẩm không đạt | `POST …/qc-fail {note, copies_failed?}` → job `REWRITE_REQUIRED`, đơn vào hàng đợi xếp lịch của Manager. `copies_failed` (0046, 2026-12-22): số bản hỏng, 1 đến `quantity` của job, sai thì `422 INVALID_COPIES_FAILED`; job sau **chỉ viết lại đúng số này**. Bỏ trống = mọi bản của job |
 
-Tối đa 10 ảnh/job. Đơn nhiều bản không cần chụp từng bản, nên chụp vài bản đại diện (đầu, giữa, cuối). Lỗi: `409 PHOTO_REQUIREMENTS_NOT_MET` (`details`: `photos`, `missing_kinds`, `failed`, `unchecked`), `409 COPIES_NOT_CHECKED` (`details`: `quantity`, `copies_checked`), `409 UPLOAD_NOT_FOUND`, `409 PHOTO_REMOVED`, `409 JOB_STATE_CONFLICT` (job không ở `WRITTEN`), `409 ORDER_NOT_ACTIVE`, `422 INVALID_PHOTO`, `422 PHOTO_TOO_SMALL`, `422 FILE_TOO_LARGE`, `422 TOO_MANY_PHOTOS`, `422 QC_NOTE_REQUIRED`, `422 INVALID_PHOTO_KEY`.
+Tối đa 10 ảnh/job. Đơn nhiều bản không cần chụp từng bản, nên chụp vài bản đại diện (đầu, giữa, cuối). Lỗi: `409 PHOTO_REQUIREMENTS_NOT_MET` (`details`: `photos`, `failed`, `unchecked`), `409 COPIES_NOT_CHECKED` (`details`: `quantity`, `copies_checked`), `409 UPLOAD_NOT_FOUND`, `409 PHOTO_REMOVED`, `409 JOB_STATE_CONFLICT` (job không ở `WRITTEN`), `409 ORDER_NOT_ACTIVE`, `422 INVALID_PHOTO`, `422 PHOTO_TOO_SMALL`, `422 FILE_TOO_LARGE`, `422 TOO_MANY_PHOTOS`, `422 QC_NOTE_REQUIRED`, `422 INVALID_PHOTO_KEY`.
 
 **Khách hàng** (chỉ đơn của mình):
 
@@ -2146,7 +2147,7 @@ Các route `/stroke-worker/*` dành cho máy GPU, có khoá riêng; FE không g�
 | `FEE_CHANGED` | 409 | Số tiền phải trả đã đổi so với lúc khách xem | hiện `details.current_total` để khách xác nhận lại |
 | `SERVICE_NOT_AVAILABLE` | 422/409 | Dịch vụ vận chuyển đã chọn không còn khả dụng | tải lại danh sách dịch vụ, cho chọn lại |
 | `SHIPMENT_*`, `CARRIER_*` | 409/502/503 | Vận đơn / hãng vận chuyển (mục 7e) | hiện `message` |
-| `PHOTO_REQUIREMENTS_NOT_MET` | 409 | Chưa đủ ≥ 2 ảnh toàn cảnh + cận cảnh QC đạt (BR-21) | hiện `details` (thiếu loại nào, bao nhiêu ảnh FAIL / chưa QC) |
+| `PHOTO_REQUIREMENTS_NOT_MET` | 409 | Chưa có ảnh nào, hoặc còn ảnh chưa QC đạt (BR-21) | hiện `details` (bao nhiêu ảnh FAIL / chưa QC) |
 | `COPIES_NOT_CHECKED` | 409 | Đơn từ 2 bản: chưa xác nhận đã xem đủ mọi bản khi nộp ảnh | hiện `message`, cho nhập số bản đã kiểm tra |
 | `INVALID_PHOTO`, `PHOTO_TOO_SMALL`, `TOO_MANY_PHOTOS`, `QC_NOTE_REQUIRED`, `UPLOAD_NOT_FOUND`, `PHOTO_REMOVED` | 422/409 | Ảnh sản phẩm không hợp lệ (mục 7c) | nêu lỗi, cho chụp/tải lại |
 | `PHOTOS_NOT_AVAILABLE`, `ORDER_NOT_AWAITING_ACCEPTANCE`, `ACCEPTANCE_CLOSED` | 409 | Đơn chưa/không còn ở bước nghiệm thu | tải lại đơn |

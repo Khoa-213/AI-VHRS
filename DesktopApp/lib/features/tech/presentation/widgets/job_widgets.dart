@@ -32,14 +32,17 @@ String jobRobotLabel(T t, TechJob j) => j.robotId == null ? t('tw.noRobot') : (j
 
 String jobStatusLabel(T t, JobStatus s) => s == JobStatus.unknown ? t('td.api.unavailable') : t('js.${s.code}');
 
+/// What the job's pill says: a missed slot replaces "Scheduled", which the technician can no longer act on.
+String jobStateLabel(T t, TechJob j) => j.isMissed ? t('dk.slot.MISSED') : jobStatusLabel(t, j.status);
+
 class JobStatusPill extends ConsumerWidget {
-  final JobStatus status;
+  final TechJob job;
   final bool onInk;
-  const JobStatusPill(this.status, {super.key, this.onInk = false});
+  const JobStatusPill(this.job, {super.key, this.onInk = false});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => 
-      StatusPill(jobStatusLabel(ref.watch(tProvider), status), onInk ? AppColors.onInk : jobStatusColor(status));
+  Widget build(BuildContext context, WidgetRef ref) => StatusPill(jobStateLabel(ref.watch(tProvider), job),
+      onInk ? AppColors.onInk : (job.isMissed ? AppColors.error : jobStatusColor(job.status)));
 }
 
 Color robotHealthColor(RobotHealth s) => switch (s) {
@@ -132,7 +135,7 @@ class JobRow extends ConsumerWidget {
       jobRobotLabel(t, j),
       jobStamp(t, j.slotStart),
       t('td.min', {'n': j.durationMin}),
-      if (const ['LATE', 'MISSED', 'OVERRUN'].contains(j.slotState)) t('dk.slot.${j.slotState}'),
+      if (const ['LATE', 'OVERRUN'].contains(j.slotState)) t('dk.slot.${j.slotState}'),
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -140,7 +143,7 @@ class JobRow extends ConsumerWidget {
         cursor: SystemMouseCursors.click,
         child: Pressable(
           onTap: () => context.go(j.status == JobStatus.written ? '/tech/qc/${j.id}' : '${jobPath(j.id)}$query'),
-          semanticLabel: '$code, ${jobStatusLabel(t, j.status)}',
+          semanticLabel: '$code, ${jobStateLabel(t, j)}',
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             decoration: BoxDecoration(
@@ -158,7 +161,7 @@ class JobRow extends ConsumerWidget {
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: writing ? AppColors.onInk : AppColors.textPrimary)),
                     ),
                     const SizedBox(width: 8),
-                    Flexible(child: Align(alignment: Alignment.centerRight, child: JobStatusPill(j.status, onInk: writing))),
+                    Flexible(child: Align(alignment: Alignment.centerRight, child: JobStatusPill(j, onInk: writing))),
                   ],
                 ),
                 const SizedBox(height: 4),
