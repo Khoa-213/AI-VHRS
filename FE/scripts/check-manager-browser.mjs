@@ -61,6 +61,16 @@ const catalogPapers = [{ id: 11, code: 'PAP-A4-001', name: 'Giấy dó A4', gsm:
 const catalogPens = [{ id: 21, code: 'PEN-GEL-001', name: 'Bút gel 0.5', category: 'GEL', stroke_width_mm: '0.5', surcharge: '0' }, { id: 22, code: 'PEN-FTN-001', name: 'Bút máy 0.8', category: 'FOUNTAIN', stroke_width_mm: '0.8', surcharge: '0' }]
 const catalogInks = { 21: [{ id: 31, pen_type_id: 21, name: 'Mực đen', hex_code: '#111111', unit_price: '0' }], 22: [{ id: 32, pen_type_id: 22, name: 'Mực xanh', hex_code: '#1d4ed8', unit_price: '0' }] }
 
+// The next working day (Mon to Fri, UTC+7) at a time of the workshop's clock: a booked job, and a busy robot (owner 2026-12-24).
+const bookedDay = (() => { const d = new Date(Date.now() + 7 * 3600e3 + 86400e3); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10) })()
+const shopTime = (hm) => new Date(`${bookedDay}T${hm}:00+07:00`).toISOString()
+const technicians = [{ id: 5, full_name: 'Kỹ thuật viên A', email: 't@example.test', active_jobs: 1, robots: [
+  { id: 1, code: 'FR3-01', status: 'AVAILABLE', supported_pen_categories: null },
+  { id: 2, code: 'FR3-02', status: 'AVAILABLE', supported_pen_categories: ['FOUNTAIN'] },
+  { id: 3, code: 'FR3-03', status: 'MAINTENANCE', supported_pen_categories: null },
+  { id: 4, code: 'FR3-04', status: 'AVAILABLE', supported_pen_categories: ['GEL'] },
+] }]
+
 function answer(method, path, search) {
   if (path === '/me') return { id: 4, email: 'manager@example.test', full_name: 'Manager Thử', role: meRole, status: 'ACTIVE', addresses: [], created_at: now }
   if (path === '/manager/dashboard') return {
@@ -125,8 +135,10 @@ function answer(method, path, search) {
   if (path === '/manager/quotations/pending-approval') return page([{ id: 9, order_id: 101, version: 2, sketch_id: 1, status: 'DRAFT', adjustment_status: 'PENDING_MANAGER', line_items: [], options: [], chosen_option: null, char_count: 40, quantity: 1, complexity: 'SIMPLE', computed_total: '100000', adjusted_total: '130000', adjustment_pct: '30', adjustment_reason: 'Giấy đặc biệt', final_total: '130000', min_deposit_pct: '50', eta: null, sent_at: null, valid_until: null, customer_note: null, created_at: now }])
   if (path === '/manager/schedule/queue') return page([201, 202].map((id) => ({ order_id: id, code: `VHRS-B${id}`, customer_name: id === 202 ? 'Đặng Hoàng Anh' : 'Khách thử', order_type: 'OT3_TEMPLATE', quantity: 2, copies: id === 201 ? 1 : 2, eta: today, production_status: 'PENDING_SCHEDULE', confirmed_at: now, duration_min: 21 })))
   if (path === '/manager/schedule/config') return { working_hours: { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00', utc_offset_min: 420 }, eta_buffer_days: 2, lead_min: 30, slot_step_min: 15 }
+  if (path === '/manager/technicians') return technicians
+  if (/^\/manager\/orders\/\d+\/schedule-suggestion$/.test(path)) return { order_id: Number(path.split('/')[3]), duration_min: 21, writing_sec_per_copy: 30, quantity: 2, copies: 2, eta: null, pen_category: 'GEL', stock_warnings: [], suggestions: [{ robot_id: 4, robot_code: 'FR3-04', is_simulated: false, technician_id: 5, technician_name: 'Kỹ thuật viên A', slot_start: shopTime('11:00'), slot_end: shopTime('11:21'), finish_by: bookedDay, eta_risk: false }] }
   if (path === '/workshop/refunds') return { refunds: [], orphans: [] }
-  if (/^\/manager\/(papers|pens|inks|compatibility|templates|styles|robots|technicians|pricing-config\/versions)$/.test(path)) return []
+  if (/^\/manager\/(papers|pens|inks|compatibility|templates|styles|robots|pricing-config\/versions)$/.test(path)) return []
   if (path.endsWith('/notifications')) return { items: bell, unread_count: bell.length, next_before_id: null }
   if (/\/notifications\/\d+\/read$/.test(path)) return { ...bell.find((n) => path.includes(`/${n.id}/`)), is_read: true, read_at: now }
   if (path.endsWith('/unread-count')) return { unread: 0, unread_count: 0 }
@@ -135,6 +147,7 @@ function answer(method, path, search) {
   if (path === '/manager/jobs') return page([
     { id: 311, order_code: 'VHRS-MISS', status: 'SCHEDULED', slot_state: 'MISSED', expected_end: now },
     { id: 312, order_code: 'VHRS-OVER', status: 'WRITING', slot_state: 'OVERRUN', expected_end: new Date(Date.now() + 3600e3).toISOString(), start_exception: { reason: 'Khách cần gấp' } },
+    { id: 313, order_id: 202, order_code: 'VHRS-NEXT', status: 'SCHEDULED', slot_state: 'WAITING', slot_start: shopTime('09:00'), slot_end: shopTime('09:40'), expected_end: shopTime('09:40'), pen_category: 'GEL', order_eta: '2099-01-05' },
   ].map((j) => ({ order_id: j.id, robot_id: 1, robot_code: 'FR3-01', technician_id: 5, technician_name: 'Kỹ thuật viên A', is_rewrite: false, slot_start: now, slot_end: now, estimated_duration_min: 40, ...j })))
   return { items: [], total: 0, page: 1, page_size: 50 }
 }
@@ -225,7 +238,7 @@ try {
   await go('/staff/schedule', '.wk-list')
   // Only the copies that failed QC are written again (2026-12-22): the row says how many; a whole order says nothing more.
   await wait(`!!document.querySelector('.wk-list a[href="/staff/schedule/201"]')`, 'Orders in the queue')
-  await wait(`document.querySelectorAll('.wk-jobs .wk-job').length===2`, 'Booked jobs')
+  await wait(`document.querySelectorAll('.wk-jobs .wk-job').length===3`, 'Booked jobs')
   const [missed, over] = await evaluate(`[...document.querySelectorAll('.wk-jobs .wk-job')].map((x)=>x.textContent)`)
   assert.match(missed, /Slot missed/, 'A missed slot asks for a new booking')
   assert.match(over, /Over its time[\s\S]*Khách cần gấp/, 'A job running over says so, with why it started off schedule')
@@ -272,6 +285,54 @@ try {
   await evaluate(`document.querySelector('.wk-list .sd-search .ol-clear').click()`)
   await wait(`document.querySelectorAll('.wk-list a.wk-item').length===2`, 'Clearing the search shows the whole queue')
   await shot('schedule-search')
+
+  // Which robot is free (owner 2026-12-24): told in the list for the time chosen, before the button, when booking and when moving.
+  const pick = (scope) => evaluate(`[...document.querySelectorAll('${scope} select[name=robot] option')].map((o)=>[o.textContent,o.disabled])`)
+  await evaluate(`document.querySelector('.wk-list a[href="/staff/schedule/201"]').click()`)
+  await wait(`!!document.querySelector('.wc-sug')`, 'Suggestion of order 201')
+  await evaluate(`document.querySelector('.wc-sug').click()`)
+  await wait(`!!document.querySelector('.wc-dialog .wc-verdict.ok')`, 'A free time can be booked')
+  const free = Object.fromEntries((await pick('.wc-dialog')).map(([x, off]) => [x.split(' · ')[0], [x, off]]))
+  assert.deepEqual([free['FR3-01'], free['FR3-04']], [['FR3-01 · Free', false], ['FR3-04 · Free', false]])
+  assert.match(free['FR3-02'][0], /Does not take this pen/)
+  assert.ok(free['FR3-02'][1] && free['FR3-03'][1], 'A robot for another pen, or in maintenance, cannot be picked')
+  await setInput('.wc-dialog input[type=time]', '09:15')
+  await wait(`[...document.querySelectorAll('.wc-dialog select[name=robot] option')].some((o)=>o.disabled&&o.textContent==='FR3-01 · Busy with VHRS-NEXT until 09:40')`, 'The busy robot names its order and when it is free')
+  assert.equal(await evaluate(`document.querySelector('.wc-dialog .wc-actions .vh-btn--primary').disabled`), true, 'A clash cannot be booked')
+  await shot('schedule-robot-busy')
+  await evaluate(`document.querySelector('.wc-dialog .wc-actions .vh-btn--ghost').click()`)
+
+  // A booked job on the calendar opens with its times (owner 2026-12-24).
+  await go('/staff/schedule', '.wc-grid')
+  const weekOf = (d) => { const x = new Date(d + 'T00:00:00Z'); return Math.floor((x.getTime() / 86400e3 + 3) / 7) }
+  await wait(`document.querySelectorAll('.wk-jobs .wk-job').length===3`, 'Booked jobs again')
+  if (weekOf(bookedDay) !== weekOf(new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10)) && !(await evaluate(`[...document.querySelectorAll('button.wc-ev')].some((b)=>b.textContent.includes('VHRS-NEXT'))`))) await evaluate(`document.querySelectorAll('.wc-nav button')[1].click()`)
+  await wait(`[...document.querySelectorAll('button.wc-ev')].some((b)=>b.textContent.includes('VHRS-NEXT'))`, 'The booked job is on the calendar')
+  await evaluate(`[...document.querySelectorAll('button.wc-ev')].find((b)=>b.textContent.includes('VHRS-NEXT')).click()`)
+  await wait(`!!document.querySelector('dialog.sd-brief[open] .sd-slot-times') && !!document.querySelector('.sd-brief .wk-specs')`, 'Its details open')
+  const slot = await evaluate(`document.querySelector('.sd-slot').innerText`)
+  for (const v of ['Start', '09:00', 'End time', '09:40', '40 min', 'Kỹ thuật viên A', 'FR3-01']) assert.ok(slot.includes(v), `The booked slot shows ${v}`)
+  await shot('schedule-booked-details')
+  await evaluate(`document.querySelector('.sd-brief-x').click()`)
+
+  // Moving a missed job opens on the first free time; a time already taken is refused before it is sent.
+  await evaluate(`document.querySelector('.wk-jobs .wk-job .wk-inline .vh-link').click()`)
+  await wait(`!!document.querySelector('.wk-moveform .wc-verdict.ok:not([hidden])')`, 'The missed job opens on a free time')
+  await setInput('.wk-moveform input[type=date]', bookedDay)
+  await setInput('.wk-moveform .wk-grow input', 'Lỡ lịch')
+  await setInput('.wk-moveform input[type=time]', '09:15')
+  await wait(`!!document.querySelector('.wk-moveform .wc-verdict.bad')`, 'A taken time is refused')
+  const send = `document.querySelector('.wk-moveform .vh-btn--primary')`
+  assert.equal(await evaluate(`${send}.disabled`), true, 'A clash cannot be sent')
+  await evaluate(`document.querySelector('.wk-moveform').scrollIntoView({ block: 'center' })`)
+  assert.ok(await evaluate(`document.querySelector('.wk-moveform').offsetHeight`) < 480, 'The move form has no stretched rows')
+  await shot('schedule-move')
+  await setInput('.wk-moveform input[type=time]', '13:00')
+  await wait(`!${send}.disabled`, 'A free time can be sent')
+  await evaluate(`${send}.click()`)
+  await sleep(300)
+  assert.ok(calls.some((x) => x.startsWith('POST /manager/jobs/311/reschedule')), 'The move is sent')
+
   const routes = [
     ['/staff', '.staff-kpis'],
     ['/staff/reports', '.mgr-table'],

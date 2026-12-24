@@ -173,9 +173,6 @@ Future<_Robot> _pumpControl(
       jobEventsProvider.overrideWith((ref, id) async => const []),
       jobWritingTimeProvider.overrideWith((ref, id) => Stream.value(WritingTime.fromJson({'runs': runs, 'total': const <String, dynamic>{}}))),
       jobPhotosProvider.overrideWith((ref, id) => Stream.value(const [])),
-      jobQualityProvider.overrideWith((ref, id) async => const []),
-      // The AI check of photos is off here: no call to the real backend.
-      aiCheckStatusProvider.overrideWith((ref) async => const AiCheckStatus()),
       robotWebViewProvider.overrideWithValue((url) => Text('3D $url')),
       // The sketch beside the console: an older server without /reference, no call to the real backend.
       jobReferenceProvider.overrideWith((ref, id) => Stream<JobReference>.error(StateError('no /reference'))),
@@ -682,9 +679,6 @@ void main() {
             jobPhotosProvider.overrideWith((ref, id) => Stream.value([
                   ProductPhoto(id: 1, kind: PhotoKind.overall, qcResult: QcResult.pass, urlExpiresIn: 0, createdAt: DateTime.utc(2026)),
                 ])),
-            jobQualityProvider.overrideWith((ref, id) async => const []),
-      // The AI check of photos is off here: no call to the real backend.
-      aiCheckStatusProvider.overrideWith((ref) async => const AiCheckStatus()),
           ],
           child: const MaterialApp(home: Scaffold(body: JobPhotosScreen(jobId: 276))),
         ));

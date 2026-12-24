@@ -552,6 +552,7 @@ class SuggestionOut(BaseModel):
     quantity: int
     copies: int = Field(description="0046: copies this job would write (see the queue).")
     eta: date | None
+    pen_category: str | None = Field(default=None, description="Pen category of the order, to tell which robots fit (BR-18).")
     stock_warnings: list[str]
     suggestions: list[Suggestion]
 
@@ -668,6 +669,9 @@ class JobOut(_ORM):
     expected_end: datetime | None = Field(default=None, description="When the robot is expected free: `slot_end`, later for a job that runs over.")
     start_exception: dict[str, Any] | None = Field(default=None, description=(
         "Started off schedule: `kinds` (EARLY, OUT_OF_ORDER), `reason`, `planned_start`, `planned_end`, `skipped_job_ids`."))
+    # 2026-12-24: filled by the Manager's schedule endpoints only
+    pen_category: str | None = Field(default=None, description="Pen category of the order, to tell which robots fit (BR-18).")
+    order_eta: date | None = Field(default=None, description="Promised delivery date of the order.")
 
 
 class PrepareIn(BaseModel):
@@ -679,6 +683,7 @@ class TechnicianRobotRef(BaseModel):
     id: int
     code: str
     status: str
+    supported_pen_categories: list[str] | None = Field(default=None, description="Pens this robot takes; null or empty = any pen (BR-18).")
 
 
 class TechnicianOut(BaseModel):

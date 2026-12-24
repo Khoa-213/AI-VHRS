@@ -16,8 +16,6 @@ import '../../data/tech_api.dart';
 import '../../domain/job.dart';
 import '../../i18n/tech_strings.dart';
 import '../widgets/job_flow.dart';
-import '../widgets/job_ai_check.dart';
-import '../widgets/job_quality.dart';
 import '../widgets/job_widgets.dart';
 import '../widgets/job_workspace.dart';
 import '../widgets/tech_shell.dart';
@@ -45,7 +43,8 @@ Future<String> validateProductPhoto(Uint8List bytes) async {
   return isJpeg ? 'image/jpeg' : 'image/png';
 }
 
-/// Product photos and QC of a written job (FE `JobPhotos.tsx`).
+/// QC of a written job (owner 2026-12-24): one photo of the product beside what the customer sent, and two answers.
+/// Passed sends the photo to the customer; not passed sends the job back to be written again.
 class JobPhotosScreen extends ConsumerStatefulWidget {
   final int jobId;
   const JobPhotosScreen({super.key, required this.jobId});
@@ -58,22 +57,10 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
   @override
   int get runnerJobId => widget.jobId;
 
-  PhotoKind _kind = PhotoKind.overall;
   int? _progress;
 
   /// An uploaded photo whose registration failed: retried without uploading it again.
-  ({String key, PhotoKind kind})? _pending;
-  final _failNote = TextEditingController();
-  final _copies = TextEditingController();
-  final _bad = TextEditingController();
-
-  @override
-  void dispose() {
-    _failNote.dispose();
-    _copies.dispose();
-    _bad.dispose();
-    super.dispose();
-  }
+  String? _pending;
 
   bool get _desktop => !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
@@ -81,87 +68,64 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
     final api = ref.read(techApiProvider);
     final mime = await validateProductPhoto(bytes);
     setState(() => _progress = 0);
-    final ticket = await api.requestPhotoUpload(widget.jobId, mimeType: mime, sizeBytes: bytes.length);
-    await api.uploadPhotoBinary(ticket, bytes, mimeType: mime, onProgress: (p) {
-      if (mounted) setState(() => _progress = p);
-    });
-    final kind = _kind;
-    setState(() => _pending = (key: ticket.photoKey, kind: kind));
-    final photo = await api.registerPhoto(widget.jobId, photoKey: ticket.photoKey, kind: kind);
-    if (mounted) {
-      setState(() {
-        _pending = null;
-        _progress = null;
+    try {
+      final ticket = await api.requestPhotoUpload(widget.jobId, mimeType: mime, sizeBytes: bytes.length);
+      await api.uploadPhotoBinary(ticket, bytes, mimeType: mime, onProgress: (p) {
+        if (mounted) setState(() => _progress = p);
       });
+      if (mounted) setState(() => _pending = ticket.photoKey);
+      await _register(ticket.photoKey);
+    } finally {
+      if (mounted) setState(() => _progress = null);
     }
-    _askAi(photo.id);
   }
 
-  /// When the Admin has the AI check on, the new photo is looked at at once, so a bad one is taken again on the spot.
-  /// In the background: a failure only leaves the photo unchecked (the AI card can ask again).
-  void _askAi(int photo) {
-    final status = ref.read(aiCheckStatusProvider).valueOrNull;
-    if (status == null || !status.available) return;
+  /// The new photo takes the place of the one before: that one goes only once the new one is saved.
+  Future<void> _register(String key) async {
     final api = ref.read(techApiProvider);
-    api.aiCheck(widget.jobId, photo).then((_) {}, onError: (_) {}).whenComplete(() {
-      if (mounted) ref.invalidate(jobAiChecksProvider(widget.jobId));
+    final before = ref.read(jobPhotosProvider(widget.jobId)).valueOrNull ?? const <ProductPhoto>[];
+    final photo = await api.registerPhoto(widget.jobId, photoKey: key, kind: PhotoKind.overall);
+    if (mounted) setState(() => _pending = null);
+    for (final p in before) {
+      if (p.id != photo.id) await api.removePhoto(widget.jobId, p.id);
+    }
+  }
+
+  Future<void> _pick([ImageSource source = ImageSource.gallery]) async {
+    final file = _desktop
+        ? await openFile(acceptedTypeGroups: const [
+            XTypeGroup(label: 'JPG, PNG', extensions: ['jpg', 'jpeg', 'png'], uniformTypeIdentifiers: ['public.jpeg', 'public.png']),
+          ])
+        : await ImagePicker().pickImage(source: source);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    await run(() => _upload(bytes));
+  }
+
+  Future<void> _pass(List<ProductPhoto> photos, int copies) async {
+    final t = ref.read(tProvider);
+    final ok = await showConfirm(
+      context,
+      title: t('dk.qc.passTitle'),
+      // The photo shows one copy: the technician confirms having looked at all of them (owner 2026-12-22).
+      body: copies > 1 ? t('dk.qc.passBodyN', {'n': copies}) : t('dk.qc.passBody'),
+      confirm: t('dk.qc.passDo'),
+      cancel: t('dk.confirm.cancel'),
+    );
+    if (!ok || !mounted) return;
+    final api = ref.read(techApiProvider);
+    await run(() async {
+      for (final p in photos) {
+        if (p.qcResult != QcResult.pass) await api.setPhotoQc(widget.jobId, p.id, QcResult.pass);
+      }
+      await api.submitPhotos(widget.jobId, copiesChecked: copies > 1 ? copies : null);
     });
   }
 
-  Future<void> _pickFile() async {
-    final file = await openFile(acceptedTypeGroups: const [
-      XTypeGroup(label: 'JPG, PNG', extensions: ['jpg', 'jpeg', 'png'], uniformTypeIdentifiers: ['public.jpeg', 'public.png']),
-    ]);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    await run(() => _upload(bytes));
-  }
-
-  Future<void> _pickImage(ImageSource source) async {
-    final file = await ImagePicker().pickImage(source: source);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    await run(() => _upload(bytes));
-  }
-
-  Future<void> _fail(ProductPhoto p) async {
-    final t = ref.read(tProvider);
-    final note = TextEditingController(text: p.qcNote ?? '');
-    final save = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setInner) => Dialog(
-          backgroundColor: AppColors.surface,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(t('dk.photo.failNote'), style: Theme.of(ctx).textTheme.headlineSmall),
-                  const SizedBox(height: 16),
-                  CustomTextField(label: t('td.flow.note'), controller: note, maxLines: 3, maxLength: 500, autofocus: true, onChanged: (_) => setInner(() {})),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      TechButton(t('td.flow.saveQc'), small: true, onPressed: note.text.trim().length < 3 ? null : () => Navigator.of(ctx).pop(true)),
-                      TechButton(t('dk.confirm.cancel'), small: true, style: CustomButtonStyle.text, onPressed: () => Navigator.of(ctx).pop(false)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    final text = note.text;
-    note.dispose();
-    if (save == true) await run(() => ref.read(techApiProvider).setPhotoQc(widget.jobId, p.id, QcResult.fail, note: text));
+  Future<void> _fail(int copies) async {
+    final r = await showDialog<({String reason, int? copies})>(context: context, builder: (_) => _FailDialog(copies: copies));
+    if (r == null || !mounted) return;
+    await run(() => ref.read(techApiProvider).failQc(widget.jobId, r.reason, copiesFailed: r.copies));
   }
 
   @override
@@ -175,209 +139,96 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
     final j = d?.job;
     final editable = j?.status == JobStatus.written;
     final blocked = flowBusy || q.hasError || q.isLoading || photosQ.hasError || !photosQ.hasValue || photosQ.isLoading;
-    final api = ref.read(techApiProvider);
+    final copies = d?.quantity ?? 1;
+    final height = isCompact(context) ? 280.0 : 420.0;
 
-    final grid = LayoutBuilder(builder: (context, c) {
-      final cols = c.maxWidth >= 720 ? 3 : (c.maxWidth >= 300 ? 2 : 1);
-      final width = (c.maxWidth - (cols - 1) * 16) / cols;
-      return Wrap(
-        spacing: 16,
-        runSpacing: 16,
-        children: [
-          for (final p in photos)
-            SizedBox(
-              width: width,
-              child: _PhotoCard(
-                photo: p,
-                editable: editable,
-                disabled: blocked,
-                onPass: () => run(() => api.setPhotoQc(id, p.id, QcResult.pass)),
-                onFail: () => _fail(p),
-                onRemove: () => run(() => api.removePhoto(id, p.id), confirm: t('td.flow.confirmDeletePhoto')),
-                onReload: () => ref.invalidate(jobPhotosProvider(id)),
-              ),
-            ),
-        ],
-      );
-    });
-
-    final canAdd = !blocked && _pending == null && photos.length < 10;
-    final upload = TechCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CardHead(t('td.flow.upload'), tag: '${photos.length}/10'),
-          FlowSelect<PhotoKind>(
-            label: t('td.flow.photoKind'),
-            value: _kind,
-            options: {for (final v in PhotoKind.values) v: t('td.flow.photo.${v.code}')},
-            onChanged: _pending != null ? null : (v) => setState(() => _kind = v),
-          ),
-          const SizedBox(height: 8),
-          Text(t('dk.photo.rules'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          const SizedBox(height: 12),
-          if (_progress != null && _pending == null) ...[
-            Meter(_progress! / 100, semanticLabel: t('td.flow.uploadProgress')),
-            const SizedBox(height: 12),
-          ],
-          if (_pending case final pending?) ...[
-            Text(t('td.flow.registrationPending'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                TechButton(
-                  t('td.flow.retryRegister'),
-                  small: true,
-                  onPressed: flowBusy
-                      ? null
-                      : () => run(() async {
-                            await api.registerPhoto(id, photoKey: pending.key, kind: pending.kind);
-                            if (mounted) {
-                              setState(() {
-                                _pending = null;
-                                _progress = null;
-                              });
-                            }
-                          }),
-                ),
-                TechButton(
-                  t('td.flow.discardUpload'),
-                  small: true,
-                  style: CustomButtonStyle.outline,
-                  onPressed: flowBusy
-                      ? null
-                      : () => setState(() {
-                            _pending = null;
-                            _progress = null;
-                          }),
-                ),
-              ],
-            ),
-          ] else if (_desktop)
-            TechButton(t('dk.photo.pickFile'), icon: Icons.add_rounded, expand: true, small: true, onPressed: canAdd ? _pickFile : null)
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                TechButton(t('dk.photo.camera'), icon: Icons.photo_camera_outlined, small: true, onPressed: canAdd ? () => _pickImage(ImageSource.camera) : null),
-                TechButton(t('dk.photo.gallery'), small: true, style: CustomButtonStyle.outline, onPressed: canAdd ? () => _pickImage(ImageSource.gallery) : null),
-              ],
-            ),
-        ],
-      ),
-    );
-
-    // The photos show a few copies; every copy of the order is looked at (owner 2026-12-22).
-    final quantity = d?.quantity ?? 1;
-    final copiesChecked = int.tryParse(_copies.text.trim());
-    final copiesOk = quantity <= 1 || copiesChecked == quantity;
-    final copiesFailed = int.tryParse(_bad.text.trim());
-    final failedOk = quantity <= 1 || (copiesFailed != null && copiesFailed >= 1 && copiesFailed <= quantity);
-    bool hasKind(PhotoKind k) => photos.any((p) => p.kind == k);
-    final failing = photos.where((p) => p.qcResult != QcResult.pass).length;
-    Widget check(String label, String value, Color color) => Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.divider))),
-          child: Row(
-            children: [
-              Expanded(child: Text(label, style: const TextStyle(fontSize: 14))),
-              Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
-            ],
-          ),
-        );
-    final submit = TechCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CardHead(t('td.flow.submitPhotos')),
-          Text(t('td.flow.photoGate'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
-          const SizedBox(height: 8),
-          check(t('td.flow.photo.OVERALL'), hasKind(PhotoKind.overall) ? '✓' : '–', hasKind(PhotoKind.overall) ? AppColors.success : AppColors.warning),
-          check(t('td.flow.photo.CLOSE_UP'), hasKind(PhotoKind.closeUp) ? '✓' : '–', hasKind(PhotoKind.closeUp) ? AppColors.success : AppColors.warning),
-          check(t('td.api.passed'), '${photos.length - failing}/${photos.length}', failing == 0 && photos.isNotEmpty ? AppColors.success : AppColors.warning),
-          if (quantity > 1) ...[
-            const SizedBox(height: 12),
-            CustomTextField(
-              label: '${t('td.flow.copiesChecked')} (/$quantity)',
-              controller: _copies,
-              keyboardType: TextInputType.number,
-              enabled: editable && !blocked,
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 4),
-            Text(t('td.flow.copiesHelp', {'n': quantity}), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
-          ],
-          const SizedBox(height: 16),
-          TechButton(
-            t('td.flow.submitPhotos'),
-            expand: true,
-            onPressed: blocked || _pending != null || !photosReady(photos) || !copiesOk
-                ? null
-                : () => run(() => api.submitPhotos(id, copiesChecked: quantity > 1 ? copiesChecked : null), confirm: t('td.flow.confirmSubmitPhotos')),
-          ),
-          const SizedBox(height: 20),
-          CardHead(t('td.flow.qcFail')),
-          Text(t('td.flow.qcFailHelp'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
-          const SizedBox(height: 12),
-          CustomTextField(label: t('td.flow.reason'), controller: _failNote, maxLines: 2, maxLength: 500, enabled: !blocked, onChanged: (_) => setState(() {})),
-          if (quantity > 1) ...[
-            const SizedBox(height: 8),
-            CustomTextField(
-              label: '${t('td.flow.copiesFailed')} (/$quantity)',
-              controller: _bad,
-              keyboardType: TextInputType.number,
-              enabled: editable && !blocked,
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 4),
-            Text(t('td.flow.copiesFailedHelp'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
-          ],
-          const SizedBox(height: 8),
-          TechButton(
-            t('td.flow.qcFail'),
-            small: true,
-            style: CustomButtonStyle.outline,
-            onPressed: blocked || _failNote.text.trim().length < 3 || !failedOk
-                ? null
-                : () => run(() => api.failQc(id, _failNote.text, copiesFailed: quantity > 1 ? copiesFailed : null), confirm: t('td.flow.confirmQcFail')),
-          ),
-        ],
-      ),
-    );
-
-    final main = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final pick = blocked || _pending != null ? null : _pick;
+    final pickers = Wrap(
+      spacing: 8,
+      runSpacing: 8,
       children: [
-        JobFeedback(loading: !photosQ.hasValue && photosQ.isLoading, error: photosQ.hasError ? photosQ.error : null, retry: () => ref.invalidate(jobPhotosProvider(id))),
-        FlowMessages(busy: flowBusy, error: flowError),
-        CustomerOriginalCard(jobId: id, hintKey: 'dk.orig.qcHint'),
-        const SizedBox(height: 16),
-        if (photos.isNotEmpty) grid,
-        if (photos.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          JobQualityCard(jobId: id, photos: photos, disabled: blocked),
-          const SizedBox(height: 16),
-          JobAiCheckCard(jobId: id, photos: photos, disabled: blocked),
-        ],
-        if (photosQ.hasValue && !photosQ.hasError && photos.isEmpty)
-          EmptyCard(title: t('td.flow.photos'), body: t('td.flow.noPhotos')),
-        if (j?.status == JobStatus.photoUploaded) ...[
-          const SizedBox(height: 12),
-          Text(t('td.flow.photosSubmitted'), style: const TextStyle(fontSize: 14, color: AppColors.success)),
+        if (_desktop)
+          TechButton(t(photos.isEmpty ? 'dk.photo.pickFile' : 'dk.qc.replace'),
+              small: true, style: photos.isEmpty ? CustomButtonStyle.primary : CustomButtonStyle.outline, onPressed: pick)
+        else ...[
+          TechButton(t(photos.isEmpty ? 'dk.photo.camera' : 'dk.qc.retake'),
+              small: true,
+              style: photos.isEmpty ? CustomButtonStyle.primary : CustomButtonStyle.outline,
+              onPressed: pick == null ? null : () => pick(ImageSource.camera)),
+          TechButton(t('dk.photo.gallery'), small: true, style: CustomButtonStyle.outline, onPressed: pick),
         ],
       ],
     );
-    final side = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [upload, const SizedBox(height: 16), submit],
+
+    final product = TechCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CardHead(t('dk.qc.product')),
+          if (photos.isEmpty)
+            Container(
+              height: height,
+              padding: const EdgeInsets.all(20),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(TechRadius.inner)),
+              child: photosQ.hasValue
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (editable) ...[pickers, const SizedBox(height: 12)],
+                        Text(t(editable ? 'dk.photo.rules' : 'dk.qc.noPhoto'),
+                            textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.secondaryLight)),
+                      ],
+                    )
+                  : null,
+            )
+          else
+            // One photo; a job from before 2026-12-24 may still hold several, and all of them go to the customer.
+            for (final (i, p) in photos.indexed) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _Photo(photo: p, height: height, onReload: () => ref.invalidate(jobPhotosProvider(id))),
+            ],
+          if (_progress != null) ...[
+            const SizedBox(height: 12),
+            Meter(_progress! / 100, semanticLabel: t('td.flow.uploadProgress')),
+          ],
+          if (_pending case final key? when !flowBusy) ...[
+            const SizedBox(height: 12),
+            Text(t('td.flow.registrationPending'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              TechButton(t('td.flow.retryRegister'), small: true, onPressed: () => run(() => _register(key))),
+              TechButton(t('td.flow.discardUpload'),
+                  small: true, style: CustomButtonStyle.outline, onPressed: () => setState(() => _pending = null)),
+            ]),
+          ],
+          if (editable && photos.isNotEmpty) ...[const SizedBox(height: 12), pickers],
+        ],
+      ),
     );
 
+    final decide = LayoutBuilder(builder: (context, c) {
+      final wide = c.maxWidth >= 560;
+      final fail = TechButton(t('dk.qc.fail'), expand: !wide, style: CustomButtonStyle.outline, onPressed: blocked ? null : () => _fail(copies));
+      final pass = TechButton(t('dk.qc.pass'), expand: !wide, onPressed: blocked || _pending != null || photos.isEmpty ? null : () => _pass(photos, copies));
+      final need = photosQ.hasValue && photos.isEmpty
+          ? Text(t('dk.qc.need'), style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.4))
+          : null;
+      if (!wide) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (need != null) ...[need, const SizedBox(height: 12)],
+          pass,
+          const SizedBox(height: 8),
+          fail,
+        ]);
+      }
+      return Row(children: [Expanded(child: need ?? const SizedBox()), fail, const SizedBox(width: 12), pass]);
+    });
+
     return TechPage(
+      footer: d != null && editable ? decide : null,
       title: d == null ? t('td.flow.photos') : '${t('td.flow.photos')} · ${j!.orderCode.isEmpty ? j.orderId : j.orderCode}',
-      subtitle: t('td.flow.photoHelp'),
       actions: [
         TechButton(t('td.api.back'), small: true, style: CustomButtonStyle.outline, icon: Icons.arrow_back_rounded, onPressed: () => context.go('/tech/qc')),
         TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: () => reloadTechData(ref)),
@@ -386,130 +237,128 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           JobFeedback(loading: !q.hasValue && q.isLoading, error: q.hasError ? q.error : null, retry: () => reloadTechData(ref)),
-          if (d != null)
+          if (d != null) ...[
+            JobFeedback(loading: !photosQ.hasValue && photosQ.isLoading, error: photosQ.hasError ? photosQ.error : null, retry: () => ref.invalidate(jobPhotosProvider(id))),
+            FlowMessages(busy: flowBusy, error: flowError),
+            if (j?.status == JobStatus.photoUploaded) ...[
+              Text(t('td.flow.photosSubmitted'), style: const TextStyle(fontSize: 14, color: AppColors.success)),
+              const SizedBox(height: 16),
+            ],
             LayoutBuilder(builder: (context, c) {
-              if (!editable) return main;
+              final original = CustomerOriginalCard(jobId: id, hintKey: null, compareHeight: height);
               if (c.maxWidth < 900) {
-                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [main, const SizedBox(height: 16), side]);
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [product, const SizedBox(height: 16), original]);
               }
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [Expanded(child: main), const SizedBox(width: 16), SizedBox(width: 400, child: side)],
+                children: [Expanded(child: product), const SizedBox(width: 16), Expanded(child: original)],
               );
             }),
+          ],
         ],
       ),
     );
   }
 }
 
-class _PhotoCard extends ConsumerWidget {
+/// The whole photo, never cropped: a stroke at the edge of the sheet counts too. A click opens it with pan and zoom.
+class _Photo extends ConsumerWidget {
   final ProductPhoto photo;
-  final bool editable;
-  final bool disabled;
-  final VoidCallback onPass;
-  final VoidCallback onFail;
-  final VoidCallback onRemove;
+  final double height;
   final VoidCallback onReload;
-  const _PhotoCard({
-    required this.photo,
-    required this.editable,
-    required this.disabled,
-    required this.onPass,
-    required this.onFail,
-    required this.onRemove,
-    required this.onReload,
-  });
+  const _Photo({required this.photo, required this.height, required this.onReload});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(tProvider);
-    final p = photo;
-    final name = t('td.flow.photo.${p.kind.code}');
-    // Scrolls inside the frame on a narrow photo card, where the sentence wraps a lot.
-    final expired = SingleChildScrollView(
-      child: Column(
-        children: [
-          Text(t('td.flow.photoLinkExpired'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.secondaryLight)),
-          const SizedBox(height: 8),
-          TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: onReload),
-        ],
+    final expired = Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(t('td.flow.photoLinkExpired'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.secondaryLight)),
+            const SizedBox(height: 8),
+            TechButton(t('td.api.reload'), small: true, style: CustomButtonStyle.outline, onPressed: onReload),
+          ],
+        ),
       ),
     );
-    final (label, color) = switch (p.qcResult) {
-      QcResult.pass => (t('td.api.passed'), AppColors.success),
-      QcResult.fail => (t('td.api.notPassed'), AppColors.error),
-      null => (t('td.api.notRecorded'), AppColors.warning),
-    };
-    return TechCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (p.url case final url?)
-            // The card crops the photo to fill its frame; a click opens the whole photo, with pan and zoom.
-            Zoomable(
-              label: t('dk.ref.zoom'),
-              close: t('dk.ref.close'),
-              height: 200,
-              thumbFit: BoxFit.cover,
-              color: AppColors.surfaceVariant,
-              border: false,
-              child: (fit) => Image.network(
-                url,
-                fit: fit,
-                semanticLabel: name,
-                errorBuilder: (_, _, _) => Padding(padding: const EdgeInsets.all(12), child: expired),
-              ),
-            )
-          else
-            Container(
-              height: 200,
-              clipBehavior: Clip.antiAlias,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(TechRadius.inner)),
-              child: expired,
-            ),
-          const SizedBox(height: 12),
-          Row(
+    if (photo.url case final url?) {
+      return Zoomable(
+        label: t('dk.ref.zoom'),
+        close: t('dk.ref.close'),
+        height: height,
+        color: AppColors.surfaceVariant,
+        border: false,
+        child: (fit) => Image.network(url, fit: fit, semanticLabel: t('dk.qc.product'), errorBuilder: (_, _, _) => expired),
+      );
+    }
+    return Container(
+      height: height,
+      decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(TechRadius.inner)),
+      child: expired,
+    );
+  }
+}
+
+/// Why the product did not pass and, for a job of several copies, how many are bad: only those are written again.
+class _FailDialog extends ConsumerStatefulWidget {
+  final int copies;
+  const _FailDialog({required this.copies});
+
+  @override
+  ConsumerState<_FailDialog> createState() => _FailDialogState();
+}
+
+class _FailDialogState extends ConsumerState<_FailDialog> {
+  String _reason = '';
+  int? _bad;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ref.watch(tProvider);
+    final n = widget.copies;
+    final bad = _bad;
+    final ready = _reason.trim().length >= 3 && (n <= 1 || (bad != null && bad >= 1 && bad <= n));
+    return Dialog(
+      backgroundColor: AppColors.surface,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
-              Flexible(child: Align(alignment: Alignment.centerRight, child: StatusPill(label, color))),
+              Text(t('dk.qc.failTitle'), style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text(t('dk.qc.failBody'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+              const SizedBox(height: 16),
+              CustomTextField(label: t('td.flow.reason'), maxLines: 2, maxLength: 500, autofocus: true, onChanged: (v) => setState(() => _reason = v)),
+              if (n > 1) ...[
+                const SizedBox(height: 12),
+                CustomTextField(
+                  label: '${t('td.flow.copiesFailed')} (/$n)',
+                  keyboardType: TextInputType.number,
+                  onChanged: (v) => setState(() => _bad = int.tryParse(v.trim())),
+                ),
+                const SizedBox(height: 4),
+                Text(t('td.flow.copiesFailedHelp'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
+              ],
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  TechButton(t('dk.qc.failDo'),
+                      small: true, onPressed: ready ? () => Navigator.of(context).pop((reason: _reason.trim(), copies: n > 1 ? bad : null)) : null),
+                  TechButton(t('dk.confirm.cancel'), small: true, style: CustomButtonStyle.text, onPressed: () => Navigator.of(context).pop()),
+                ],
+              ),
             ],
           ),
-          if (p.qcNote != null && p.qcNote!.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(p.qcNote!, style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary)),
-          ],
-          if (editable) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TechButton(
-                    t('td.api.passed'),
-                    small: true,
-                    expand: true,
-                    style: p.qcResult == QcResult.pass ? CustomButtonStyle.primary : CustomButtonStyle.outline,
-                    onPressed: disabled ? null : onPass,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TechButton(
-                    t('td.api.notPassed'),
-                    small: true,
-                    expand: true,
-                    style: p.qcResult == QcResult.fail ? CustomButtonStyle.primary : CustomButtonStyle.outline,
-                    onPressed: disabled ? null : onFail,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            TechButton(t('td.flow.remove'), small: true, style: CustomButtonStyle.text, onPressed: disabled ? null : onRemove),
-          ],
-        ],
+        ),
       ),
     );
   }

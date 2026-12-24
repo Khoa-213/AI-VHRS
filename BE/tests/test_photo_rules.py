@@ -18,19 +18,18 @@ def _code(fn, *a, **kw) -> str:
 
 
 # ---- BR-21 -------------------------------------------------------------------------------------------
-def test_two_passing_photos_with_both_kinds_are_enough():
-    pr.check_ready_for_submission([V("OVERALL", "PASS"), V("CLOSE_UP", "PASS")])
+def test_one_passing_photo_of_any_kind_is_enough():
+    for kind in ("OVERALL", "CLOSE_UP", "OTHER"):
+        pr.check_ready_for_submission([V(kind, "PASS")])
     pr.check_ready_for_submission([V("OVERALL", "PASS"), V("CLOSE_UP", "PASS"), V("OTHER", "PASS")])
 
 
 @pytest.mark.parametrize("photos,expect", [
     ([], {"photos": 0}),
-    ([V("OVERALL", "PASS")], {"photos": 1}),                                          # only one photo
-    ([V("OVERALL", "PASS"), V("OVERALL", "PASS")], {"missing_kinds": ["CLOSE_UP"]}),  # two photos, no close-up
-    ([V("CLOSE_UP", "PASS"), V("OTHER", "PASS")], {"missing_kinds": ["OVERALL"]}),
+    ([V("OVERALL", None)], {"photos": 1, "unchecked": 1}),                            # QC not done yet
+    ([V("OVERALL", "FAIL")], {"photos": 1, "failed": 1}),
     ([V("OVERALL", "PASS"), V("CLOSE_UP", "FAIL")], {"failed": 1}),                   # one failed photo blocks
-    ([V("OVERALL", "PASS"), V("CLOSE_UP", None)], {"unchecked": 1}),                  # QC not done yet
-    ([V("OVERALL", "PASS"), V("CLOSE_UP", "PASS"), V("OTHER", "FAIL")], {"failed": 1}),  # the DB guard checks every photo
+    ([V("OVERALL", "PASS"), V("CLOSE_UP", None)], {"unchecked": 1}),
 ])
 def test_submission_is_refused_until_the_requirements_are_met(photos, expect):
     with pytest.raises(pr.PhotoRuleError) as e:

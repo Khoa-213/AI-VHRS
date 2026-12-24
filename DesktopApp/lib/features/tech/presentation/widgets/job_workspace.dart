@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -321,9 +323,13 @@ Widget _refPlaceholder(String text) => Container(
 class CustomerOriginalCard extends ConsumerWidget {
   final int jobId;
 
-  /// The line under the pictures: the job workspace points at the final sketch above, QC at the product photos.
-  final String hintKey;
-  const CustomerOriginalCard({super.key, required this.jobId, this.hintKey = 'dk.orig.hint'});
+  /// The line under the pictures: the job workspace points at the final sketch above; QC shows none.
+  final String? hintKey;
+
+  /// Large pictures, at most this high, to compare with the photo beside them (QC): one fills the card, several stand
+  /// two in a row. Null: small pictures.
+  final double? compareHeight;
+  const CustomerOriginalCard({super.key, required this.jobId, this.hintKey = 'dk.orig.hint', this.compareHeight});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -339,18 +345,28 @@ class CustomerOriginalCard extends ConsumerWidget {
       body = Text(t('dk.orig.none'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4));
     } else {
       var photoNo = 0;
-      body = Wrap(
+      final one = o.sketchPages + o.photos.length == 1;
+      Widget pictures(Size size) => Wrap(
         spacing: 12,
         runSpacing: 12,
         children: [
           for (var p = 1; p <= o.sketchPages; p++)
-            _OriginalThumb(jobId: jobId, page: p, label: t('dk.orig.sketch', {'n': p})),
+            _OriginalThumb(jobId: jobId, page: p, label: t('dk.orig.sketch', {'n': p}), size: size),
           for (final ph in o.photos)
             ph.isPdf
                 ? _PdfLink(label: t('dk.orig.pdf', {'n': ++photoNo}), url: ph.fileUrl)
-                : _OriginalThumb(jobId: jobId, input: ph.inputId, label: t('dk.orig.photo', {'n': ++photoNo})),
+                : _OriginalThumb(jobId: jobId, input: ph.inputId, label: t('dk.orig.photo', {'n': ++photoNo}), size: size),
         ],
       );
+      final high = compareHeight;
+      body = high == null
+          ? pictures(const Size(150, 190))
+          : LayoutBuilder(builder: (context, c) {
+              photoNo = 0;
+              final width = one ? c.maxWidth : (c.maxWidth - 12) / 2;
+              // A sheet is upright, about 1.45 times as high as wide.
+              return pictures(Size(width, one ? high : math.min(high, width * 1.45)));
+            });
     }
     return TechCard(
       padding: const EdgeInsets.all(20),
@@ -359,9 +375,9 @@ class CustomerOriginalCard extends ConsumerWidget {
         children: [
           CardHead(t('dk.orig.title')),
           body,
-          if (o != null && !o.isEmpty) ...[
+          if (hintKey case final hint? when o != null && !o.isEmpty) ...[
             const SizedBox(height: 10),
-            Text(t(hintKey), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
+            Text(t(hint), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
           ],
         ],
       ),
@@ -373,7 +389,8 @@ class _OriginalThumb extends ConsumerWidget {
   final int jobId;
   final int? page, input;
   final String label;
-  const _OriginalThumb({required this.jobId, this.page, this.input, required this.label});
+  final Size size;
+  const _OriginalThumb({required this.jobId, this.page, this.input, required this.label, required this.size});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -385,6 +402,7 @@ class _OriginalThumb extends ConsumerWidget {
       picture = Zoomable(
         label: t('dk.ref.zoom'),
         close: t('dk.ref.close'),
+        height: size.height,
         child: (fit) => Image.memory(bytes, fit: fit, semanticLabel: label),
       );
     } else {
@@ -397,13 +415,13 @@ class _OriginalThumb extends ConsumerWidget {
       );
     }
     return SizedBox(
-      width: 150,
+      width: size.width,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(TechRadius.inner),
-            child: SizedBox(height: 190, width: 150, child: picture),
+            child: SizedBox.fromSize(size: size, child: picture),
           ),
           const SizedBox(height: 6),
           Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),

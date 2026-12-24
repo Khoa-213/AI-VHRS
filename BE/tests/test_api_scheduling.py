@@ -140,6 +140,10 @@ def test_queue_suggestion_and_schedule_validation(client, cust, staff, mgr, wcat
     s = r.json()
     ids = [x["robot_id"] for x in s["suggestions"]]
     assert s["duration_min"] == _minutes(oid) and s["quantity"] == 2 and s["writing_sec_per_copy"] > 0
+    # 2026-12-24: the screen can tell before booking which robots fit the pen
+    pens = {x["id"]: x["supported_pen_categories"] for t in client.get(f"{M}/technicians", headers=mgr).json() for x in t["robots"]}
+    assert s["pen_category"] == _sql("select p.category::text from orders o join pen_types p on p.id=o.pen_type_id where o.id=:o", o=oid)
+    assert s["pen_category"] != "FOUNTAIN" and pens[fountain_only] == ["FOUNTAIN"] and not pens[robot]
     assert robot in ids and fountain_only not in ids and 1 <= len(ids) <= 5
     starts = [x["slot_start"] for x in s["suggestions"]]
     assert starts == sorted(starts)
@@ -267,6 +271,9 @@ def test_reschedule_and_unschedule(client, cust, staff, mgr, wcat, robot, tech):
     new = r.json()
     assert new["id"] != job["id"] and new["robot_id"] == robot2 and new["technician_id"] == tech2 and new["status"] == "SCHEDULED"
     assert datetime.fromisoformat(new["slot_start"]) == _at(2, 10)
+    listed = next(j for j in client.get(f"{M}/jobs", headers=mgr, params={"robot_id": robot2}).json()["items"] if j["id"] == new["id"])
+    assert listed["pen_category"] == _sql("select p.category::text from orders o join pen_types p on p.id=o.pen_type_id where o.id=:o", o=oid)
+    assert listed["order_eta"] == str(_sql("select eta from orders where id=:o", o=oid))
     assert _sql("select status::text from production_jobs where id=:j", j=job["id"]) == "CANCELLED"
     assert _prod(oid) == "SCHEDULED"
     assert _sql("select count(*) from production_jobs where order_id=:o and status='SCHEDULED'", o=oid) == 1

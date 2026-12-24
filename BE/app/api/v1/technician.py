@@ -267,7 +267,7 @@ def photo_remove(job_id: int, photo_id: int, svc: PhotoSvc) -> Response:
 
 
 @router.post("/jobs/{job_id}/photos/submit", response_model=JobOut,
-             summary="UC-38/39 Nộp ảnh: cần ≥ 2 ảnh (toàn cảnh + cận cảnh), mọi ảnh QC đạt (BR-21); đơn từ 2 bản cần `copies_checked` = số bản. Job → PHOTO_UPLOADED, đơn → AWAITING_ACCEPTANCE",
+             summary="UC-38/39 Nộp ảnh: cần ≥ 1 ảnh, mọi ảnh QC đạt (BR-21); đơn từ 2 bản cần `copies_checked` = số bản. Job → PHOTO_UPLOADED, đơn → AWAITING_ACCEPTANCE",
              responses={**CONFLICT, 409: {"model": ErrorOut, "description": "PHOTO_REQUIREMENTS_NOT_MET / COPIES_NOT_CHECKED / JOB_STATE_CONFLICT / STATE_CONFLICT"}})
 def photo_submit(job_id: int, svc: PhotoSvc, body: PhotoSubmitIn | None = None) -> JobOut:
     return _jobs_out(svc, [svc.submit(job_id, body.copies_checked if body else None)])[0]

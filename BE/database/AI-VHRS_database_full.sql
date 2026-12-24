@@ -1,12 +1,12 @@
 -- =====================================================================================================================
 -- AI-VHRS (Xuong Net Viet) - full database script for PostgreSQL 15+ (Supabase uses 17).
--- Revision 0048 (alembic head), generated 2026-12-23 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
+-- Revision 0049 (alembic head), generated 2026-12-24 by scripts/build_database_script.py. DO NOT EDIT BY HAND:
 -- change the database with an Alembic migration, then rebuild this file.
 --
 -- What it contains
 --   1. the schema: extension, enum types, tables, constraints, indexes, functions, triggers, row-level security (all of the
---      baseline schema and every migration up to 0048);
---   2. the `alembic_version` row, so the application's migrations see this database as already at 0048;
+--      baseline schema and every migration up to 0049);
+--   2. the `alembic_version` row, so the application's migrations see this database as already at 0049;
 --   3. reference data: the 5 roles, the demo accounts (password ChangeMe@123: CHANGE IT before any real use), the first price list,
 --      the pen types, the default system settings and the robot alert catalogue.
 -- It does NOT contain the catalogue and policy text that `scripts/seed_workshop_data.py` loads (papers, inks, templates, the
@@ -610,12 +610,10 @@ BEGIN
      WHERE order_id = NEW.id AND status IN ('WRITTEN','PHOTO_UPLOADED')
      ORDER BY created_at DESC LIMIT 1;
     IF v_job IS NULL
-       OR (SELECT count(*) FROM product_photos WHERE job_id = v_job AND deleted_at IS NULL) < 2
-       OR NOT EXISTS (SELECT 1 FROM product_photos WHERE job_id = v_job AND kind = 'OVERALL'  AND deleted_at IS NULL)
-       OR NOT EXISTS (SELECT 1 FROM product_photos WHERE job_id = v_job AND kind = 'CLOSE_UP' AND deleted_at IS NULL)
+       OR NOT EXISTS (SELECT 1 FROM product_photos WHERE job_id = v_job AND deleted_at IS NULL)
        OR EXISTS (SELECT 1 FROM product_photos WHERE job_id = v_job AND deleted_at IS NULL
                     AND qc_result IS DISTINCT FROM 'PASS') THEN
-      RAISE EXCEPTION 'Cần ≥ 2 ảnh (toàn cảnh + cận cảnh) và QC đạt trước PHOTO_UPLOADED (BR-21)' USING ERRCODE = 'P0409';
+      RAISE EXCEPTION 'Cần ≥ 1 ảnh và QC đạt trước PHOTO_UPLOADED (BR-21)' USING ERRCODE = 'P0409';
     END IF;
   END IF;
   RETURN NEW;
@@ -2669,7 +2667,7 @@ CREATE TABLE public.sketch_regions (
     CONSTRAINT sketch_regions_label_check CHECK (((label)::text = ANY (ARRAY[('ORIGINAL'::character varying)::text, ('RESTORED'::character varying)::text, ('INFERRED'::character varying)::text]))),
     CONSTRAINT sketch_regions_page_no_check CHECK ((page_no >= 1)),
     CONSTRAINT sketch_regions_region_no_check CHECK ((region_no >= 1)),
-    CONSTRAINT sketch_regions_source_check CHECK (((source)::text = ANY (ARRAY[('AUTO'::character varying)::text, ('STAFF'::character varying)::text, ('CUSTOMER'::character varying)::text, ('AI'::character varying)::text]))),
+    CONSTRAINT sketch_regions_source_check CHECK (((source)::text = ANY ((ARRAY['AUTO'::character varying, 'STAFF'::character varying, 'CUSTOMER'::character varying, 'AI'::character varying])::text[]))),
     CONSTRAINT sketch_regions_stroke_start_check CHECK ((stroke_start >= 0))
 );
 
@@ -3129,7 +3127,7 @@ CREATE TABLE public.writing_orders (
     started_at timestamp with time zone,
     finished_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT writing_orders_status_check CHECK (((status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('RUNNING'::character varying)::text, ('READY'::character varying)::text, ('FAILED'::character varying)::text, ('CANCELLED'::character varying)::text])))
+    CONSTRAINT writing_orders_status_check CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'RUNNING'::character varying, 'READY'::character varying, 'FAILED'::character varying, 'CANCELLED'::character varying])::text[])))
 );
 
 --
@@ -5969,7 +5967,7 @@ SET search_path TO public;
 -- =====================================================================================================================
 -- 2. Migration marker
 -- =====================================================================================================================
-INSERT INTO alembic_version (version_num) VALUES ('0048');
+INSERT INTO alembic_version (version_num) VALUES ('0049');
 
 -- =====================================================================================================================
 -- 3. Reference data (roles, demo accounts, first price list, pen types) - from the baseline script, section 9

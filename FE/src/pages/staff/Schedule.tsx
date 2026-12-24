@@ -8,9 +8,10 @@ import { Link, navigate } from '../../router/router'
 import { allPages } from '../../services/api'
 import { orderErrorKey, errText } from '../../services/orders'
 import {
-  listJobs, listTechnicians, orderJobs, rescheduleJob, scheduleQueue, unscheduleJob, type Job, type QueueRow,
+  listJobs, orderJobs, scheduleQueue, unscheduleJob, type Job, type QueueRow,
 } from '../../services/workshop'
-import ScheduleCalendar from './ScheduleCalendar'
+import MoveJobForm from './MoveJobForm'
+import ScheduleCalendar, { type ScheduleTarget } from './ScheduleCalendar'
 import ScheduleOrderBrief from './ScheduleOrderBrief'
 import { ReasonPicks } from './managerKit'
 
@@ -46,7 +47,7 @@ export default function Schedule({ id }: { id?: number }) {
   const [version, setVersion] = useState(0)
   // The order's details open over the page, only on request; opening another order closes them.
   // Any order: "View details" opens the one being booked, a block on the calendar opens its own (owner 2026-12-09).
-  const [detailFor, setDetailFor] = useState<{ id: number; code: string } | null>(null)
+  const [detailFor, setDetailFor] = useState<ScheduleTarget | null>(null)
   const changed = () => {
     setVersion((v) => v + 1)
     void queue.reload()
@@ -107,47 +108,40 @@ export default function Schedule({ id }: { id?: number }) {
                 navigate('/staff/schedule')
               }}
             />
-            {id ? <OrderJobs id={id} version={version} onChanged={changed} /> : <UpcomingJobs version={version} onChanged={changed} />}
+            {id ? <OrderJobs id={id} version={version} onChanged={changed} onOpen={setDetailFor} /> : <UpcomingJobs version={version} onChanged={changed} onOpen={setDetailFor} />}
           </div>
         </section>
       </div>
       {detailFor && (
-        <ScheduleOrderBrief key={detailFor.id} id={detailFor.id} code={detailFor.code} onClose={() => setDetailFor(null)} />
+        <ScheduleOrderBrief key={detailFor.id} id={detailFor.id} code={detailFor.code} job={detailFor.job} onClose={() => setDetailFor(null)} />
       )}
     </Shell>
   )
 }
 
-function UpcomingJobs({ version, onChanged }: { version: number; onChanged: () => void }) {
+function UpcomingJobs({ version, onChanged, onOpen }: { version: number; onChanged: () => void; onOpen: (o: ScheduleTarget) => void }) {
   const t = useT()
   const jobs = useAsync(() => listJobs({ status: ['SCHEDULED', 'PREPARING', 'WRITING', 'PAUSED'] }), [version], 30000)
   return (
     <section className="wk-block">
       <h3>{t('wk.upcoming')}</h3>
       {jobs.data && !jobs.data.items.length && <p className="sd-sub">{t('wk.noJobs')}</p>}
-      <JobList jobs={jobs.data?.items ?? []} onChanged={onChanged} />
+      <JobList jobs={jobs.data?.items ?? []} onChanged={onChanged} onOpen={onOpen} />
     </section>
   )
 }
 
-function JobList({ jobs, onChanged }: { jobs: Job[]; onChanged: () => void }) {
+function JobList({ jobs, onChanged, onOpen }: { jobs: Job[]; onChanged: () => void; onOpen: (o: ScheduleTarget) => void }) {
   const t = useT()
   const locale = useLocale()
-  const techs = useAsync(listTechnicians, [], undefined, { cache: 'technicians' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [asking, setAsking] = useState<{ id: number; kind: 'remove' | 'move' } | null>(null)
   const [reason, setReason] = useState('')
-  const [robotId, setRobotId] = useState('')
-  const [techId, setTechId] = useState('')
-  const [slot, setSlot] = useState('')
 
   const close = () => {
     setAsking(null)
     setReason('')
-    setRobotId('')
-    setTechId('')
-    setSlot('')
   }
   const run = async (job: JobFn) => {
     setBusy(true)
@@ -172,7 +166,7 @@ function JobList({ jobs, onChanged }: { jobs: Job[]; onChanged: () => void }) {
           <li key={j.id} className="wk-job">
             <span className="wk-job-main">
               <span>
-                <b>{j.orderCode}</b> · {j.robotCode || t('tw.noRobot')} · {j.technicianName}{j.isRewrite ? ` · ${t('wk.rewrite')}` : ''}
+                <button type="button" className="vh-link wk-job-code" onClick={() => onOpen({ id: j.orderId, code: j.orderCode, job: j })}>{j.orderCode}</button> · {j.robotCode || t('tw.noRobot')} · {j.technicianName}{j.isRewrite ? ` · ${t('wk.rewrite')}` : ''}
                 <br />
                 <span className="sd-sub">{when(j.slotStart)} → {when(j.slotEnd)} · {t(`js.${j.status}`)}</span>
                 {(j.slotState === 'LATE' || j.slotState === 'MISSED' || j.slotState === 'OVERRUN') && (
@@ -187,52 +181,16 @@ function JobList({ jobs, onChanged }: { jobs: Job[]; onChanged: () => void }) {
                 </span>
               )}
             </span>
-            {asking?.id === j.id && (
+            {asking?.id === j.id && asking.kind === 'move' && <MoveJobForm job={j} busy={busy} onClose={close} onMove={(send) => void run(send)} />}
+            {asking?.id === j.id && asking.kind === 'remove' && (
               <div className="wk-form">
-                {asking.kind === 'move' && (
-                  <>
-                    <label className="vh-label">
-                      {t('wk.technician')}
-                      <select className="vh-select" value={techId} onChange={(e) => { setTechId(e.target.value); setRobotId('') }}>
-                        <option value="">{t('wk.keep')}</option>
-                        {(techs.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.fullName} · {x.robots.map((r) => r.code).join(', ') || t('wk.cal.noRobotShort')}</option>)}
-                      </select>
-                    </label>
-                    <label className="vh-label">
-                      {t('wk.robot')}
-                      <select className="vh-select" value={robotId} onChange={(e) => setRobotId(e.target.value)}>
-                        {/* Another technician: the old robot is dropped unless it is theirs too (the backend decides). */}
-                        <option value="">{t(techId && Number(techId) !== j.technicianId ? 'wk.cal.techPicks' : 'wk.keep')}</option>
-                        {((techs.data ?? []).find((x) => x.id === (techId ? Number(techId) : j.technicianId))?.robots ?? []).map((r) =>
-                          <option key={r.id} value={r.id} disabled={r.status === 'MAINTENANCE' || r.status === 'BROKEN'}>{r.code} · {t(`rs.${r.status}`)}</option>)}
-                      </select>
-                    </label>
-                    <label className="vh-label">
-                      {t('wk.slot')}
-                      <input className="vh-input" type="datetime-local" value={slot} onChange={(e) => setSlot(e.target.value)} />
-                    </label>
-                  </>
-                )}
                 <label className="vh-label wk-grow">
                   {t('wk.unscheduleReason')}
                   <input className="vh-input" value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
                 </label>
                 <ReasonPicks keys={['mgr.reason.unsched1', 'mgr.reason.unsched2', 'mgr.reason.unsched3']} onPick={setReason} />
                 <button className="vh-btn vh-btn--ghost vh-btn--sm" onClick={close}>{t('ov.back')}</button>
-                <button
-                  className="vh-btn vh-btn--primary vh-btn--sm"
-                  disabled={busy || !reason.trim() || (asking.kind === 'move' && !robotId && !techId && !slot)}
-                  onClick={() => void run(() => (asking.kind === 'remove'
-                    ? unscheduleJob(j.id, reason.trim())
-                    : rescheduleJob(j.id, {
-                      ...(robotId ? { robot_id: Number(robotId) } : {}),
-                      ...(techId ? { technician_id: Number(techId) } : {}),
-                      ...(slot ? { slot_start: new Date(slot).toISOString() } : {}),
-                      reason: reason.trim(),
-                    })))}
-                >
-                  {t(asking.kind === 'remove' ? 'wk.unschedule' : 'wk.move')}
-                </button>
+                <button className="vh-btn vh-btn--primary vh-btn--sm" disabled={busy || !reason.trim()} onClick={() => void run(() => unscheduleJob(j.id, reason.trim()))}>{t('wk.unschedule')}</button>
               </div>
             )}
           </li>
@@ -242,7 +200,7 @@ function JobList({ jobs, onChanged }: { jobs: Job[]; onChanged: () => void }) {
   )
 }
 
-function OrderJobs({ id, version, onChanged }: { id: number; version: number; onChanged: () => void }) {
+function OrderJobs({ id, version, onChanged, onOpen }: { id: number; version: number; onChanged: () => void; onOpen: (o: ScheduleTarget) => void }) {
   const t = useT()
   const jobs = useAsync(() => orderJobs(id), [id, version])
   const active = (jobs.data ?? []).filter((j) => !['CANCELLED', 'DONE'].includes(j.status))
@@ -251,7 +209,7 @@ function OrderJobs({ id, version, onChanged }: { id: number; version: number; on
       {!!active.length && (
         <section className="wk-block">
           <h3>{t('wk.jobs')}</h3>
-          <JobList jobs={active} onChanged={onChanged} />
+          <JobList jobs={active} onChanged={onChanged} onOpen={onOpen} />
         </section>
       )}
     </>
