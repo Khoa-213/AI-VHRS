@@ -1,10 +1,8 @@
 import { ArrowClockwise, ArrowCounterClockwise, ArrowUUpLeft, ArrowsClockwise, MagnifyingGlassMinus, MagnifyingGlassPlus } from '@phosphor-icons/react'
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useT } from '../../i18n'
-import type { PhotoKind } from '../../services/orders'
 import './product-viewer.css'
 
-const KINDS: PhotoKind[] = ['OVERALL', 'CLOSE_UP', 'OTHER']
 const TILT = 35
 const ZOOM_MIN = 1
 const ZOOM_MAX = 3
@@ -15,26 +13,23 @@ const FLAT: View = { ry: 0, rx: 0, zoom: 1 }
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 /**
- * The QC photos of the written product, grouped by view (overall, close-up, other). The photo sits on a sheet the
- * customer can turn a full 360 degrees, tilt and zoom, by dragging, with the buttons or with the keyboard. Only the
- * front is photographed, so the back of the sheet says so instead of showing anything made up.
+ * The QC photos of the written product: one since 2026-12-24, several on older orders (small pictures under the sheet
+ * choose between them). The photo sits on a sheet the customer can turn a full 360 degrees, tilt and zoom, by dragging,
+ * with the buttons or with the keyboard. Only the front is photographed, so the back of the sheet says so instead of
+ * showing anything made up.
  */
-export default function ProductViewer({ photos }: { photos: { id: number; kind: PhotoKind; url: string | null }[] }) {
+export default function ProductViewer({ photos }: { photos: { id: number; url: string | null }[] }) {
   const t = useT()
-  const first = KINDS.find((k) => photos.some((p) => p.kind === k)) ?? 'OVERALL'
-  const [kind, setKind] = useState<PhotoKind>(first)
   const [idx, setIdx] = useState(0)
   const [view, setView] = useState<View>(FLAT)
   const [dragging, setDragging] = useState(false)
   const [spinning, setSpinning] = useState(false)
   const last = useRef<{ x: number; y: number } | null>(null)
 
-  const shown = photos.filter((p) => p.kind === kind)
-  const photo = shown[Math.min(idx, shown.length - 1)]
+  const photo = photos[Math.min(idx, photos.length - 1)]
 
   // A new photo starts flat and facing the customer.
-  const show = (k: PhotoKind, i: number) => {
-    setKind(k)
+  const show = (i: number) => {
     setIdx(i)
     setView(FLAT)
     setSpinning(false)
@@ -86,27 +81,14 @@ export default function ProductViewer({ photos }: { photos: { id: number; kind: 
   }
 
   const deg = ((Math.round(view.ry) % 360) + 360) % 360
-  const kindLabel = t(`pv.kind.${kind}`)
 
   return (
     <div className="pvw">
-      <div className="pvw-tabs" role="tablist" aria-label={t('pv.views')}>
-        {KINDS.map((k) => {
-          const n = photos.filter((p) => p.kind === k).length
-          return (
-            <button key={k} type="button" role="tab" aria-selected={k === kind} disabled={!n} className={`pvw-tab${k === kind ? ' on' : ''}`} onClick={() => show(k, 0)}>
-              {t(`pv.kind.${k}`)}
-              <span className="pvw-count">{n}</span>
-            </button>
-          )
-        })}
-      </div>
-
       <div
         className={`pvw-stage${dragging ? ' grabbing' : ''}`}
         tabIndex={0}
         role="group"
-        aria-label={t('pv.stage', { view: kindLabel })}
+        aria-label={t('pv.stage')}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
@@ -120,7 +102,7 @@ export default function ProductViewer({ photos }: { photos: { id: number; kind: 
             onTransitionEnd={() => setSpinning(false)}
           >
             {photo.url
-              ? <img className="pvw-front" src={photo.url} alt={t(`ov.photo.${photo.kind}`)} draggable={false} />
+              ? <img className="pvw-front" src={photo.url} alt={t('pv.photo')} draggable={false} />
               : <span className="pvw-front pvw-wait">{t('opv.loading')}</span>}
             <div className="pvw-back" aria-hidden><span>{t('pv.back')}</span></div>
           </div>
@@ -141,11 +123,11 @@ export default function ProductViewer({ photos }: { photos: { id: number; kind: 
         <span className="pvw-read vh-mono" aria-live="polite">{t('pv.readout', { deg, zoom: view.zoom.toFixed(2).replace(/\.?0+$/, '') })}</span>
       </div>
 
-      {shown.length > 1 && (
-        <div className="pvw-thumbs" role="tablist" aria-label={t('pv.photosOf', { view: kindLabel })}>
-          {shown.map((p, i) => (
-            <button key={p.id} type="button" role="tab" aria-selected={p.id === photo?.id} className={`pvw-thumb${p.id === photo?.id ? ' on' : ''}`} onClick={() => show(kind, i)}>
-              {p.url ? <img src={p.url} alt={t('pv.photoN', { n: i + 1, total: shown.length })} draggable={false} /> : <span>{i + 1}</span>}
+      {photos.length > 1 && (
+        <div className="pvw-thumbs" role="tablist" aria-label={t('ov.productPhotos')}>
+          {photos.map((p, i) => (
+            <button key={p.id} type="button" role="tab" aria-selected={p.id === photo?.id} className={`pvw-thumb${p.id === photo?.id ? ' on' : ''}`} onClick={() => show(i)}>
+              {p.url ? <img src={p.url} alt={t('pv.photoN', { n: i + 1, total: photos.length })} draggable={false} /> : <span>{i + 1}</span>}
             </button>
           ))}
         </div>

@@ -1,10 +1,4 @@
 .pvw{display:flex;flex-direction:column;gap:12px;width:100%}
-.pvw-tabs{display:flex;flex-wrap:wrap;gap:6px}
-.pvw-tab{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;color:var(--t3);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
-.pvw-tab:hover:not(:disabled){background:var(--tray)}
-.pvw-tab.on{background:var(--tray-on);border-color:var(--accent);color:var(--t1)}
-.pvw-tab:disabled{opacity:.45;cursor:not-allowed}
-.pvw-count{min-width:20px;padding:1px 6px;border-radius:999px;background:var(--tray);font-size:12px;text-align:center}
 
 .pvw-stage{position:relative;height:clamp(360px,58vh,600px);overflow:hidden;display:flex;align-items:center;justify-content:center;perspective:1400px;cursor:grab;touch-action:pan-y;user-select:none;background:radial-gradient(ellipse at center,var(--tray-hover) 0%,var(--tray) 55%,transparent 100%)}
 .pvw-stage.grabbing{cursor:grabbing}
