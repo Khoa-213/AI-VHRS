@@ -1092,6 +1092,158 @@ def _to_corners(p: np.ndarray, ink: np.ndarray, width: float, reach: float,
     return np.concatenate(out), made
 
 
+JOIN_SKIP = 1.3           # `_straight_joins`: the last of a path before another line bends with the ink they share (pen widths),
+JOIN_ARM = 1.5            # ... its own way is read over this much before that,
+JOIN_BOW = 0.10           # ... where it is straight (strays at most this far from its chord),
+JOIN_TURN = 15.0          # ... and the last bit turns off from it by more than this (degrees)
+JOIN_NEAR = 0.3           # an end this close to another path runs into it (pen widths)
+JOIN_LONG = 5.0           # it goes straight on to the other line, at most this far
+
+
+def _straight_joins(paths: list[np.ndarray], ink: np.ndarray, width: float) -> tuple[list[np.ndarray], int]:
+    """A straight stroke that runs into another at a narrow angle: the ink of the two is one wide line there, and the
+    centre line hops across it. The slant of an "N" left its stem well below the top it was written from, the lead-in of
+    a "b" lay down flat before it touched (owner 2026-12-24, order 20867). It goes straight on until it meets the line."""
+    paths = [np.asarray(p, np.float64) for p in paths]
+    h, w = ink.shape
+    dense = [np.concatenate([_line(a, b)[:-1] for a, b in zip(p[:-1], p[1:])] + [p[-1:]]) if len(p) > 1 else p for p in paths]
+    skip, arm, made = int(round(JOIN_SKIP * width)), int(round(JOIN_ARM * width)), 0
+    for k in range(len(paths)):
+        for end in (0, 1):
+            p = dense[k] if end == 1 else dense[k][::-1]
+            if len(p) < skip + arm + 2:
+                continue
+            e, c, b = p[-1], p[-1 - skip], p[-1 - skip - arm]
+            others = [j for j, o in enumerate(dense) if j != k and float(np.hypot(o[:, 0] - e[0], o[:, 1] - e[1]).min()) <= max(1.5, JOIN_NEAR * width)]
+            if not others:
+                continue
+            d = (c - b) / max(float(np.linalg.norm(c - b)), 1e-9)
+            leg = p[-1 - skip - arm:-skip] - b
+            if float(np.abs(leg[:, 0] * d[1] - leg[:, 1] * d[0]).max()) > JOIN_BOW * width:
+                continue
+            last = p[-1] - p[-1 - max(3, skip // 2)]
+            cos = float(last @ d) / max(float(np.linalg.norm(last)), 1e-9)
+            if not math.cos(math.radians(100.0)) < cos < math.cos(math.radians(JOIN_TURN)):
+                continue
+            mids = np.concatenate([dense[j] for j in others])
+            for t in np.arange(1.0, JOIN_LONG * width, 0.5):
+                q = c + t * d
+                x, y = int(round(q[0])), int(round(q[1]))
+                if not (0 <= y < h and 0 <= x < w) or ink[y, x] == 0:
+                    break
+                if float(np.hypot(mids[:, 0] - q[0], mids[:, 1] - q[1]).min()) <= 0.8:
+                    new = np.concatenate([p[:-1 - skip], _line(c, q)])
+                    dense[k] = paths[k] = new if end == 1 else new[::-1]
+                    made += 1
+                    break
+    return paths, made
+
+
+OUT_SIDE = 0.62           # `_fill_out`: ink farther than this many pen widths from every path is ink the pen does not reach,
+OUT_DEEP = 0.85           # ... looked at when some of it lies this far out (0.5 is the edge of the line itself),
+OUT_DEEP_BEND = 0.72      # ... or this far where a path bends
+OUT_MAX = 3.0             # ... and no farther than this: a piece of its own
+OUT_END = 0.9             # the end of a path within this many pen widths of the place may be drawn on to it,
+OUT_END_TURN = 50.0       # ... turning at most this much (degrees)
+OUT_END_MET = 25.0        # ... and at most this much when another path passes there: a wedge between two lines is not a line
+OUT_BEND = 150.0          # a path that bends there, its two sides less than this apart (180 = straight), is drawn out to the point
+OUT_ROUND = 12.0          # ... unless it is round: read over 2 pen widths each way instead of 1.2, its sides come closer by more
+#                           than this (degrees), where those of a corner stay as they are. Then it is moved out, still round
+OUT_CROWD = 1.3           # not where another path passes this near the point (pen widths): a wedge between two lines
+OUT_OWN = 1.4             # what is left is a short line of its own when it stands out this many pen widths
+
+
+def _fill_out(paths: list[np.ndarray], ink: np.ndarray, width: float) -> tuple[list[np.ndarray], int]:
+    """The written letters must look like the customer's (owner 2026-12-24, orders 20867 to 20869). Drawn with a pen, the
+    paths left bits of the ink bare: the point of every "^" (the robot wrote a flat bar), the corner where the bowl of an
+    "a" meets the top or the foot of its stem (it read as an "o"), one half of the bar of a "t", the end of a grave. Each
+    bit is given to the path it belongs to: an end that points at it is drawn on, a bend is drawn out to its point, and
+    what stands out far from a straight line is a short line of its own."""
+    paths = [np.asarray(p, np.float64) for p in paths]
+    h, w = ink.shape
+    arm, made = max(3, int(round(1.2 * width))), 0
+
+    def on_ink(a: np.ndarray, b: np.ndarray) -> bool:
+        q = np.round(_line(a, b)).astype(int)
+        inside = (q[:, 0] >= 0) & (q[:, 0] < w) & (q[:, 1] >= 0) & (q[:, 1] < h)
+        return bool(inside.all()) and float((ink[q[:, 1], q[:, 0]] > 0).mean()) >= 0.9
+
+    drawn = np.full(ink.shape, 255, np.uint8)
+    for p in paths:
+        cv2.polylines(drawn, [np.round(p).astype(np.int32)], False, 0, 1)
+    away = cv2.distanceTransform(drawn, cv2.DIST_L2, 5)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(((ink > 0) & (away > OUT_SIDE * width)).astype(np.uint8), connectivity=8)
+    spots = []
+    for k in range(1, n):
+        x, y, bw, bh = (int(v) for v in stats[k, :4])
+        part = np.where(lab[y:y + bh, x:x + bw] == k, away[y:y + bh, x:x + bw], 0.0)
+        iy, ix = np.unravel_index(int(part.argmax()), part.shape)
+        if OUT_DEEP_BEND * width <= part[iy, ix] <= OUT_MAX * width:
+            spots.append((float(part[iy, ix]), np.array([x + ix, y + iy], float)))
+    for _, f in sorted(spots, key=lambda v: -v[0]):
+        dense = [np.concatenate([_line(a, b)[:-1] for a, b in zip(p[:-1], p[1:])] + [p[-1:]]) if len(p) > 1 else p for p in paths]
+        gaps = [np.hypot(p[:, 0] - f[0], p[:, 1] - f[1]) for p in dense]
+        s = int(np.argmin([g.min() for g in gaps]))
+        i = int(gaps[s].argmin())
+        q, deep = dense[s][i], float(gaps[s][i])
+        if deep < OUT_DEEP_BEND * width:
+            continue                                        # reached by what an earlier spot added
+        tip = q + (f - q) * (1.0 - 0.5 * width / deep)
+        best, turn = None, OUT_END_TURN
+        for k, p in enumerate(dense if deep >= OUT_DEEP * width else []):
+            if len(p) <= arm or float(np.linalg.norm(p[0] - p[-1])) <= GAP_CLOSE * width:
+                continue                                    # a loop has no end to draw on
+            for end in (0, 1):
+                e, back = (p[0], p[arm]) if end == 0 else (p[-1], p[-1 - arm])
+                go = tip - e
+                far = float(np.linalg.norm(go))
+                if float(np.linalg.norm(e - q)) > OUT_END * width or far < 1.0 or not on_ink(e, tip):
+                    continue
+                d = e - back
+                c = float(d @ go) / max(float(np.linalg.norm(d)) * far, 1e-9)
+                t = math.degrees(math.acos(min(1.0, max(-1.0, c))))
+                met = any(j != k and float(np.hypot(o[:, 0] - e[0], o[:, 1] - e[1]).min()) <= 0.6 * width
+                          for j, o in enumerate(dense))
+                if t < min(turn, OUT_END_MET if met else turn):
+                    best, turn = (k, end), t
+        if best is not None:
+            k, end = best
+            p = dense[k]
+            paths[k] = np.concatenate([_line(tip, p[0])[:-1], p]) if end == 0 else np.concatenate([p, _line(p[-1], tip)[1:]])
+            made += 1
+            continue
+        p = dense[s]
+        if arm <= i < len(p) - arm:
+            a, b = p[i - arm] - q, p[i + arm] - q
+            a, b = a / max(float(np.linalg.norm(a)), 1e-9), b / max(float(np.linalg.norm(b)), 1e-9)
+            out = -(a + b)
+            spread = math.degrees(math.acos(min(1.0, max(-1.0, float(a @ b)))))
+            go = tip - q
+            bends = (spread < OUT_BEND and float(out @ go) >= 0.6 * float(np.linalg.norm(out) * np.linalg.norm(go))
+                     and not any(k != s and float(np.hypot(o[:, 0] - tip[0], o[:, 1] - tip[1]).min()) <= OUT_CROWD * width
+                                 for k, o in enumerate(dense)))
+            long_ = int(round(2.0 * width))
+            if float(np.linalg.norm(p[0] - p[-1])) <= GAP_CLOSE * width and not long_ <= i < len(p) - long_:
+                continue                                    # where an "o" closes: one of its two sides cannot be read
+            a, b = p[max(i - long_, 0)] - q, p[min(i + long_, len(p) - 1)] - q
+            wide = math.degrees(math.acos(min(1.0, max(-1.0, float(a @ b) / max(float(np.linalg.norm(a) * np.linalg.norm(b)), 1e-9)))))
+            if bends and wide < spread - OUT_ROUND:
+                p = p.copy()
+                p[i - arm:i + arm + 1] += np.cos(np.linspace(-math.pi / 2, math.pi / 2, 2 * arm + 1))[:, None] ** 2 * go
+                paths[s] = p
+                made += 1
+                continue
+            side = next((r for r in (arm, 3 * arm // 4, arm // 2) if on_ink(p[i - r], tip) and on_ink(tip, p[i + r])), 0)
+            if side and bends:
+                paths[s] = np.concatenate([p[:i - side], _line(p[i - side], tip)[:-1], _line(tip, p[i + side]), p[i + side + 1:]])
+                made += 1
+                continue
+        if deep >= OUT_OWN * width and on_ink(q, tip):
+            paths.append(_line(q, tip))
+            made += 1
+    return paths, made
+
+
 def _line(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     k = max(2, int(np.ceil(float(np.linalg.norm(b - a)))) + 1)
     return a + (b - a) * np.linspace(0.0, 1.0, k)[:, None]
@@ -1283,6 +1435,15 @@ def trace(ink: np.ndarray, smooth_window: int = 5, simplify_eps: float = 0.7, re
         done = [p for p, _ in pulled]
         if note is not None:
             note["corners_drawn_out"] = int(sum(k for _, k in pulled))
+    if far:
+        before = len(done)
+        done, joined = _straight_joins(done, ink, width_px)
+        done, filled = _fill_out(done, ink, width_px)
+        for p in done[before:]:                             # a short line of its own: part of the piece it stands on
+            x, y = int(round(p[0, 0])), int(round(p[0, 1]))
+            comp_of.append(int(lab_max[y, x]) or comp_of[int(np.argmin([np.hypot(*(q - p[0]).T).min() for q in done[:before]]))])
+        if note is not None:
+            note.update({"joins_straight": joined, "ink_filled_out": filled})
     return [_orient(_simplify(p, simplify_eps)) for p in done], comp_of, width_px
 
 
