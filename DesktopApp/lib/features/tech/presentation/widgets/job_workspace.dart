@@ -24,9 +24,6 @@ const stepUses = <String, List<String>>{
   'write': ['paper', 'pen', 'ink'],
 };
 
-/// Steps with a practical tip (`dk.ws.tip.<key>`).
-const stepTips = {'calibrate'};
-
 /// Index of the step to work on now: the first one not done and not held; -1 when none.
 int currentStepIndex(List<JobStep> steps) => steps.indexWhere((s) => !s.done && s.why == null);
 
@@ -40,7 +37,7 @@ class JobJourney extends ConsumerWidget {
   final int selected;
   final ValueChanged<int> onSelect;
 
-  /// The buttons of a step that is only buttons (write, QC); null shows the step's description instead.
+  /// The buttons of a step that is only buttons (write, QC); null shows the step's description instead, if it has one.
   final List<Widget>? actions;
   const JobJourney({super.key, required this.steps, required this.current, required this.selected, required this.onSelect, this.actions});
 
@@ -58,6 +55,7 @@ class JobJourney extends ConsumerWidget {
           last: i == steps.length - 1,
           onTap: () => onSelect(i),
         );
+    final below = actions != null ? Wrap(spacing: 12, runSpacing: 12, children: actions!) : _about(t, steps[selected]);
     return TechCard(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -77,31 +75,20 @@ class JobJourney extends ConsumerWidget {
               ),
             );
           }),
-          const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1, color: AppColors.divider)),
-          if (actions != null) Wrap(spacing: 12, runSpacing: 12, children: actions!) else _about(t, steps[selected]),
+          if (below != null) ...[
+            const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider(height: 1, color: AppColors.divider)),
+            below,
+          ],
         ],
       ),
     );
   }
 
-  Widget _about(T t, JobStep s) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(t(s.done ? 'dk.ws.doneHere' : 'dk.ws.desc.${s.key}'),
-              style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.secondaryLight)),
-          if (stepTips.contains(s.key) && !s.done) ...[
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.lightbulb_outline_rounded, size: 18, color: AppColors.secondaryLight),
-                const SizedBox(width: 8),
-                Expanded(child: Text(t('dk.ws.tip.${s.key}'), style: const TextStyle(fontSize: 13, height: 1.45))),
-              ],
-            ),
-          ],
-        ],
-      );
+  /// Calibrate says nothing here: its card below does (owner 2026-12-24).
+  Widget? _about(T t, JobStep s) => s.key == 'calibrate' && !s.done
+      ? null
+      : Text(t(s.done ? 'dk.ws.doneHere' : 'dk.ws.desc.${s.key}'),
+          style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.secondaryLight));
 }
 
 /// ✓ done, the current one in ink, a lock and its reason for one that waits.

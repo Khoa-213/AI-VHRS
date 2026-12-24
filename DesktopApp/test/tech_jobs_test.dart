@@ -608,7 +608,7 @@ void main() {
       expect(api.prepared, isEmpty, reason: 'a job only looked at stays SCHEDULED and does not take the robot');
       expect(_open('calibrate'), findsOneWidget);
       final start = find.widgetWithText(TechButton, 'Begin preparation');
-      expect(find.text(const T(Lang.en)('dk.ws.prepareHelp')), findsOneWidget);
+      expect(tester.widget<TechButton>(start).onPressed, isNotNull);
       await tester.tap(start);
       await tester.pumpAndSettle();
       expect(api.prepared, [275]);
