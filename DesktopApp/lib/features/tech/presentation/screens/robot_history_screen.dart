@@ -171,15 +171,6 @@ class _RobotHistoryScreenState extends ConsumerState<RobotHistoryScreen> {
   }
 }
 
-String historyDuration(T t, double? s) {
-  if (s == null) return '–';
-  final total = s.round();
-  final h = total ~/ 3600, m = (total % 3600) ~/ 60, sec = total % 60;
-  if (h > 0) return t('dk.hist.hm', {'h': h, 'm': m});
-  if (m > 0) return t('dk.hist.ms', {'m': m, 's': sec});
-  return t('dk.hist.s', {'s': sec});
-}
-
 class _Totals extends ConsumerWidget {
   final ActivityTotals totals;
   const _Totals({required this.totals});

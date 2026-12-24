@@ -271,18 +271,16 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           CardHead(t('tw.step.calibrate')),
-          Text(t(missed ? 'dk.slot.missed' : canPrepare ? 'dk.ws.prepareHelp' : waitsForRobot ? 'tw.why.robot' : 'dk.ws.downloadFirst'),
-              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
-          if (j.slotState == 'WAITING' && j.opensAt != null) ...[
-            const SizedBox(height: 6),
-            Text(t('dk.slot.waiting', {'at': jobStamp(t, j.slotStart), 'opens': jobStamp(t, j.opensAt!)}),
-                style: const TextStyle(fontSize: 13, height: 1.4)),
+          // Only what blocks the button; a job that can start needs no words (owner 2026-12-24).
+          if (!canPrepare) ...[
+            Text(t(missed ? 'dk.slot.missed' : waitsForRobot ? 'tw.why.robot' : 'dk.ws.downloadFirst'),
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+            const SizedBox(height: 12),
           ],
           if (soleRobot != null) ...[
-            const SizedBox(height: 6),
             Text(t('dk.auto.robot', {'code': soleRobot.robotCode}), style: const TextStyle(fontSize: 13, height: 1.4)),
+            const SizedBox(height: 12),
           ],
-          const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerLeft,
             child: TechButton(
@@ -369,8 +367,6 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
       children: [
         feedback,
         summary,
-        const SizedBox(height: 12),
-        Text(t('td.flow.scope'), style: const TextStyle(fontSize: 13, color: AppColors.warning, height: 1.4)),
         const SizedBox(height: 16),
         // The journey with its work, and the reference beside it whatever the step; a phone-width window stacks them.
         LayoutBuilder(builder: (context, c) {

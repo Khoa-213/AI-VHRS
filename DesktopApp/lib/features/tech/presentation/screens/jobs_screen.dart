@@ -71,7 +71,8 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
     final robotCode = robotId == null
         ? null
         : ref.watch(myRobotsProvider).valueOrNull?.robots.where((r) => r.robotId == robotId).firstOrNull?.robotCode ?? '#$robotId';
-    final rows = all.where((j) => widget.filter.matches(j) && _found(j)).toList();
+    final matching = all.where((j) => widget.filter.matches(j) && _found(j)).toList();
+    final rows = widget.filter == JobFilter.history ? newestFirst(matching) : matching;
     final missed = widget.filter == JobFilter.active ? all.where((j) => j.isMissed && _found(j)).toList() : const <TechJob>[];
     final query = widget.filter == JobFilter.active ? '' : '?filter=${widget.filter.name}';
     final isQc = widget.filter == JobFilter.qc;
@@ -80,7 +81,7 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
 
     return TechPage(
       title: t(isQc ? 'td.api.qcTitle' : 'td.api.myJobs'),
-      subtitle: isQc ? t('td.api.qcBody') : (q.hasValue ? t('td.assigned', {'n': all.length}) : null),
+      subtitle: isQc ? t('td.api.qcBody') : null,
       actions: [reload],
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

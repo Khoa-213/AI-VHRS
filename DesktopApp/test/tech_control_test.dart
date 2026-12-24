@@ -183,6 +183,20 @@ Future<_Robot> _pumpControl(
   return robot;
 }
 
+/// The robot at rest, with what its last run answered.
+LiveView _after(Map<String, dynamic> last) => LiveView(
+      Live(robotId: 46, robotCode: 'FR3-01', online: true, status: AgentStatus(busy: false, enabledModes: const ['REAL'], last: last), lastSeq: 1, frames: const []),
+      null,
+    );
+
+Future<void> _openAdvanced(WidgetTester tester) async {
+  final f = find.text(const T(Lang.en)('td.flow.advanced'));
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(() async {
     for (final l in Lang.values) {
@@ -686,6 +700,55 @@ void main() {
         expect(tester.takeException(), isNull, reason: '$size');
         expect(find.byType(TechCard), findsWidgets);
       }
+    });
+  });
+
+  group('last run (owner 2026-12-24: a few lines, not the raw answer)', () {
+    testWidgets('a finished run: strokes, time and clock, no JSON', (tester) async {
+      await _pumpControl(tester, live: _after({
+        'dry_run': false,
+        'result': {
+          'state': 'DONE', 'reason': '', 'completed_strokes': 72, 'total_strokes': 72, 'interrupted_stroke': null, 'fault': null,
+          'force_summary': null, 'duration_s': 137.12, 'writing_s': 62.17, 'pen_up_s': 74.17, 'wait_s': 0.78,
+          'first_write_at': 1798107467.2533152, 'last_write_at': 1798107600.1857264,
+        },
+      }));
+      await _openAdvanced(tester);
+      expect(find.text('Writing run · Done · 72/72 strokes · 2 min 17 s'), findsOneWidget);
+      expect(find.text('pen on paper 1 min 2 s · lifting and moving the pen 1 min 14 s'), findsOneWidget);
+      expect(find.text('First stroke 17:17 24/12, last stroke done 17:20 24/12'), findsOneWidget);
+      expect(find.textContaining('completed_strokes'), findsNothing);
+      expect(find.textContaining('Stopped at'), findsNothing);
+      expect(find.textContaining('Pen force'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a fault says where and why, and fits a phone', (tester) async {
+      await _pumpControl(tester, size: const Size(360, 900), live: _after({
+        'dry_run': false,
+        'result': {
+          'state': 'FAULT', 'reason': 'Pen force too high', 'completed_strokes': 12, 'total_strokes': 72, 'interrupted_stroke': 12,
+          'fault': 'OVER_FORCE', 'force_summary': {'f_mean': 0.812, 'f_max': 2.4}, 'duration_s': 30.0, 'writing_s': 10.0,
+          'pen_up_s': 12.0, 'wait_s': 8.0, 'first_write_at': null, 'last_write_at': null,
+        },
+      }));
+      await _openAdvanced(tester);
+      expect(find.text('Writing run · Fault · 12/72 strokes · 30 s'), findsOneWidget);
+      expect(find.text('Pen force too high (OVER_FORCE)'), findsOneWidget);
+      expect(find.text('Stopped at stroke 12'), findsOneWidget);
+      expect(find.text('Pen force: average 0.81 N, highest 2.40 N'), findsOneWidget);
+      expect(find.textContaining('First stroke'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a rehearsal is named as one, without writing times', (tester) async {
+      await _pumpControl(tester, live: _after({
+        'dry_run': true,
+        'result': {'state': 'DRY_RUN_DONE', 'reason': '', 'completed_strokes': 72, 'total_strokes': 72, 'duration_s': 90.0, 'writing_s': 40.0, 'pen_up_s': 50.0},
+      }));
+      await _openAdvanced(tester);
+      expect(find.text('Pen-up rehearsal · Done · 72/72 strokes · 1 min 30 s'), findsOneWidget);
+      expect(find.textContaining('pen on paper'), findsNothing);
     });
   });
 }

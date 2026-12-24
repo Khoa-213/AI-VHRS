@@ -14,6 +14,7 @@ import 'package:ai_vhrs_mobile/features/tech/domain/notification.dart';
 import 'package:ai_vhrs_mobile/features/tech/domain/robot.dart';
 import 'package:ai_vhrs_mobile/features/tech/i18n/tech_strings.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/robot_history_screen.dart';
+import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/job_widgets.dart' show historyDuration;
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_ui.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/writing_time_card.dart';
 

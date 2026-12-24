@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +13,7 @@ import '../widgets/job_flow.dart';
 import '../widgets/job_setup.dart';
 import '../widgets/job_workspace.dart';
 import '../widgets/job_widgets.dart';
+import '../widgets/last_run_summary.dart';
 import '../widgets/ready_board.dart';
 import '../widgets/real_switch.dart';
 import '../widgets/robot_view_3d.dart';
@@ -539,23 +538,24 @@ class _RobotControlScreenState extends ConsumerState<RobotControlScreen> with Jo
               const SizedBox(height: 12),
             ],
             CustomTextField(label: t('rb.resumeFrom'), controller: _resumeFrom, keyboardType: TextInputType.number),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _confirmUnknown,
-              onChanged: (v) => setState(() => _confirmUnknown = v ?? false),
-              title: Text(t('rb.confirmUnknown'), style: const TextStyle(fontSize: 13)),
+            // Its own Material: the card's colour would hide the ink of a tap.
+            Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _confirmUnknown,
+                onChanged: (v) => setState(() => _confirmUnknown = v ?? false),
+                title: Text(t('rb.confirmUnknown'), style: const TextStyle(fontSize: 13)),
+              ),
             ),
             if (last != null && !busy) ...[
               const SizedBox(height: 8),
               Text(t('rb.lastRun'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               if (last['refused'] case final Map<String, dynamic> r) errorText('${r['code']}: ${r['message']}'),
               if (last['error'] case final String e) errorText(e),
-              if (last['result'] != null)
-                SelectableText(
-                  const JsonEncoder.withIndent('  ').convert(last['result']),
-                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                ),
+              const SizedBox(height: 4),
+              LastRunSummary(last: last),
             ],
           ],
         ],
