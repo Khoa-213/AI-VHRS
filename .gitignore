@@ -223,3 +223,5 @@ robot_agent/gripper_calibration*.json
 
 # stroke_worker: settings of the GPU machine
 stroke_worker/worker.json
+stroke_worker/speed.json
+stroke_worker/bench.txt

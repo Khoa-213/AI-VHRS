@@ -28,6 +28,19 @@ class Thresholds:
     direction_margin: float = 0.05   # the two ways round must differ by this much, else the stroke keeps its direction
     max_mixed: float = 0.15          # the better way's share of the extra cost of both; more = part of the stroke runs each way
     min_direction_length: float = 0.03    # a shorter stroke (a dot) has no direction worth changing
+    # --- the sketch written the way the ink went (trace.py)
+    touch_mm: float = 0.45           # strokes this close meet; about the width of a pen line
+    turn_price: float = 0.2          # going from one stroke to another where they meet
+    go_price: float = 0.02           # one step on; standing still costs nothing, so the pen does not shake
+    lift_price: float = 25.0         # going on somewhere else: the ink runs where the sketch has no line
+    spur: float = 0.04               # going back and forth over less than this is shaking, not writing
+    detour: float = 0.15             # a left-out bit this short is taken along on the way, there and back
+    join: float = 0.15               # the pen stays down if the next line starts this close along the sketch ...
+    go_on: float = 0.5               # ... and goes on in about the same direction (cosine)
+    corner_reach: float = 0.05       # length over which a direction is taken
+    letter_gap: float = 0.03         # a letter this far to the left of another one is written before it
+    small: float = 0.35              # a comma is not larger than this
+    max_retraced: float = 1.5        # a way of the pen this much longer than the strokes is not used (the backend's limit is 1.6)
     # --- the model stuck on one spot: such an ink stroke is left out
     loop_length: float = 8.0         # its length against the width + height of its box
     loop_points: int = 30

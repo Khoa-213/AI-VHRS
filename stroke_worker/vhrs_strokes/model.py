@@ -26,13 +26,15 @@ class ModelError(RuntimeError):
 
 
 class InkSight:
-    def __init__(self, folder: Path | None = None, batch: int = BATCH):
+    def __init__(self, folder: Path | None = None, batch: int = BATCH, xla: str | None = None):
+        """`xla`: other flags for the compiler than `XLA` (speed.py)."""
         self.batch = max(1, batch)
         folder = folder or weights.default_dir()
         weights.check(folder)
         flags = os.environ.get("XLA_FLAGS", "")
-        if XLA not in flags:                                    # has to be there before TensorFlow is imported
-            os.environ["XLA_FLAGS"] = f"{flags} {XLA}".strip()
+        ours = XLA if xla is None else xla
+        if ours not in flags:                                   # has to be there before TensorFlow is imported
+            os.environ["XLA_FLAGS"] = f"{flags} {ours}".strip()
         os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
         import tensorflow as tf
         import tensorflow_text  # noqa: F401  registers the operations the saved model needs
