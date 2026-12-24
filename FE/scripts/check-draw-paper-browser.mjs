@@ -39,6 +39,11 @@ const order = () => ({
     rotation_deg: 0, crop_box: null, text_content: null, template_id: null, font_size_mm: null, alignment: null,
     canvas_data: { strokes: STROKES, width_mm: 148, height_mm: 210 } }],
 })
+/** A sent restoration order (OT-1): its photo and the sketch drawn from it. */
+const restoreOrder = () => ({
+  ...order(), id: 90, code: 'VH-RS-1', order_type: 'OT1_COPY_RESTORE', order_status: 'SUBMITTED', submitted_at: now,
+  inputs: [{ ...order().inputs[0], id: 6, kind: 'ORIGINAL_IMAGE', mime_type: 'image/png', canvas_data: null }],
+})
 const PAPERS = [
   { id: 1, code: 'P1', name: 'Giấy trắng A5', gsm: 100, surface: 'SMOOTH', size: 'A5', unit_price: '1000', tone_hex: '#fbfaf5' },
   { id: 2, code: 'P2', name: 'Giấy màu tím A4', gsm: 100, surface: 'SMOOTH', size: 'A4', unit_price: '5000', tone_hex: '#8a7fb0' },
@@ -76,6 +81,10 @@ function answer(method, host, path, query, postData) {
   if (path === '/orders/89' && method === 'PATCH') { const b = JSON.parse(postData || '{}'); if (b.paper_type_id) state.paper = b.paper_type_id; return [order()] }
   if (path === '/orders/89') return [order()]
   if (path === '/orders/89/sketch') return [{ error: { code: 'SKETCH_NOT_GENERATED', message: 'No sketch' } }, 404]
+  if (path === '/orders/90') return [restoreOrder()]
+  if (path === '/orders/90/sketch') return [{ revision: { id: 9 }, can_undo: false, can_redo: false, inputs_changed: false, document: { pages: [{ no: 1, width_mm: 148, height_mm: 210 }] } }]
+  if (path === '/orders/90/sketch/preview') return [PNG, 200, 'image/png']
+  if (path === '/orders/90/inputs/6/file') return [{ url: 'https://media.test/orders/90/photo.png' }]
   return [{}]
 }
 
@@ -156,8 +165,23 @@ try {
   await wait(`document.querySelector('svg.opv-svg polyline')?.getAttribute('stroke') === '#f5a623'`, 'order page: drawing in the chosen ink')
   await sleep(1800); await shot('draw-paper-4-order-page.png')
 
+  // A sent restoration order shows the customer one picture, the piece they will get (owner 2026-12-24): the sketch, not
+  // the photo beside it, and never the photo first while the sketch loads.
+  await command('Page.navigate', { url: `http://127.0.0.1:${port}/orders/90/review` })
+  await wait(`document.body.innerText.includes('VH-RS-1') && !!document.querySelector('.opv')`, 'the restoration order page')
+  for (let i = 0; i < 40; i++) {
+    assert.equal(await evaluate(`!!document.querySelector('.opv image, .opv img[src*="photo.png"]')`), false, 'the photo is never shown to the customer')
+    if (await evaluate(`!!document.querySelector('.opv img.opv-img[src^="blob:"]')`)) break
+    await sleep(50)
+  }
+  await wait(`!!document.querySelector('.opv img.opv-img[src^="blob:"]')`, 'the restored sketch on the order page')
+  await sleep(600)
+  assert.equal(await evaluate(`document.querySelector('.opv').children.length`), 1, 'one picture on the order page')
+  assert.equal(await evaluate(`!!document.querySelector('.opv image, .opv img[src*="photo.png"]')`), false, 'no photo beside the sketch')
+  await shot('draw-paper-5-restore-one-picture.png')
+
   assert.deepEqual(errors, [], errors.join('\n'))
-  console.log('PASS: draw mode drawing (Create Order sketch box and the sent order page: strokes on the chosen paper colour or its sheet picture, in the chosen ink and pen width; a paper change repaints it). All API calls intercepted.')
+  console.log('PASS: draw mode drawing (Create Order sketch box and the sent order page: strokes on the chosen paper colour or its sheet picture, in the chosen ink and pen width; a paper change repaints it); a sent restoration order shows the customer only its sketch. All API calls intercepted.')
 } finally {
   try { ws?.close() } catch { /* closing */ }
   browser?.kill()

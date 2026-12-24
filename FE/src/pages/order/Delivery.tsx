@@ -8,7 +8,7 @@ import { useLocale, useT } from '../../i18n'
 import { Link, orderPath } from '../../router/router'
 import { getProvinces, getWards, type Place } from '../../services/locations'
 import {
-  chooseDelivery, errText, getDeliveryQuote, getOrder, orderErrorKey, previewDeliveryQuote,
+  chooseDelivery, errText, getDeliveryQuote, getOrder, getQuotation, orderErrorKey, previewDeliveryQuote,
   type DeliveryAddress, type DeliveryMethod, type Order, type ShippingService,
 } from '../../services/orders'
 import type { Job } from '../../services/async'
@@ -58,6 +58,7 @@ export default function Delivery({ id }: { id: string | null }) {
   const profile = useProfile()
   const orderId = Number(id)
   const q = useAsync(() => getOrder(orderId), [orderId])
+  const sketchQuote = useAsync(() => getQuotation(orderId).catch(() => null), [orderId])   // the workshop's sketch: the piece they get
   const order = q.data
   const open = order?.status === 'AWAITING_FINAL_PAYMENT'
   const quote = useAsync(() => (open ? getDeliveryQuote(orderId) : Promise.resolve(null)), [orderId, open])
@@ -408,7 +409,7 @@ export default function Delivery({ id }: { id: string | null }) {
 
           <aside className="vh-aside" style={{ flex: '1 1 320px' }}>
             <div className="pay-preview">
-              <OrderPreview order={order} viewer="customer" />
+              <OrderPreview order={order} sketchUrls={sketchQuote.data?.sketch?.imageUrls} viewer="customer" />
             </div>
             <div className="ov-rail-body">
               <span className="ov-rail-title">{t('dl.summary')}</span>
