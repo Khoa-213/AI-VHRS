@@ -40,6 +40,8 @@ STRENGTH = 0.65                         # how solid the product's ink is drawn: 
 NEAR_LINE_MM = 0.6                      # a line this close to the other's ink is there too (right pairs differ by 0.2 to 0.4 mm)
 PLACE_MM = 1.0                          # a difference shorter than this is not counted; an accent is longer
 BLOT_MM2 = 0.4                          # ... but this much ink in one spot is (right pairs: up to 0.24; a dot: 2; the horn of a "ư": 0.56)
+FAINT_RATIO = 0.90                      # original ink too pale to be read as ink, but there: up to this share of the paper's brightness
+FAINT_MM2 = 0.2                         # ... in pieces at least this large: smaller ones are the grain of the photo
 JOIN_MM = 2.0                           # differences closer than this are one place
 AROUND_MM = 6.0                         # differences are looked for this far around the writing
 CLEAR_ORIGINAL = 0.80                   # an original matched less well than this is too unclear for a verdict
@@ -59,6 +61,7 @@ class Fit:
     to_page: np.ndarray                 # photo px -> sketch page px (at PX)
     ink: np.ndarray                     # the writing's ink on the sketch page
     unsure: np.ndarray                  # where the photo cannot tell: the ruling taken out, and all outside its frame
+    faint: np.ndarray                   # an original's ink with its palest strokes: only to doubt an EXTRA, never to match or miss
 
 
 def _frames(img: np.ndarray, page_mm: tuple[float, float]):
@@ -74,9 +77,9 @@ def _frames(img: np.ndarray, page_mm: tuple[float, float]):
     yield np.diag([k, k, 1.0]), (int(img.shape[1] * k), int(img.shape[0] * k)), False
 
 
-def _line_kernels() -> list[np.ndarray]:
-    """9 mm lines, level and upright, each also up to 4 degrees off: ruling is seldom straight in a photo."""
-    half, out = int(4.5 * PX), []
+def _line_kernels(mm: float) -> list[np.ndarray]:
+    """Lines this long, level and upright, each also up to 4 degrees off: ruling is seldom straight in a photo."""
+    half, out = int(mm / 2 * PX), []
     for base in (0, 90):
         for off in range(-4, 5, 2):
             a = np.deg2rad(base + off)
@@ -87,7 +90,8 @@ def _line_kernels() -> list[np.ndarray]:
     return out
 
 
-LINES = _line_kernels()
+LINES = _line_kernels(9.0)
+PALE_LINES = _line_kernels(25.0)           # pale ink: a stem is 9 mm too, and taking it for ruling would ring it
 
 
 def _writing(ink: np.ndarray) -> np.ndarray:
@@ -98,27 +102,43 @@ def _writing(ink: np.ndarray) -> np.ndarray:
     return keep[lab]
 
 
+def _without_lines(mask: np.ndarray, lines: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """(the mask without its long straight lines, those lines)."""
+    ruling = np.zeros_like(mask)
+    thick = cv2.dilate(mask, np.ones((2, 2), np.uint8))
+    for k in lines:
+        ruling |= cv2.morphologyEx(thick, cv2.MORPH_OPEN, k)
+    ruling = cv2.dilate(ruling, np.ones((3, 3), np.uint8))
+    return mask & (1 - ruling), ruling
+
+
 def _inks(img: np.ndarray, m: np.ndarray, size: tuple[int, int], original: bool):
     """The ink of the flattened photo. A clean product has one reading; an original may be any pen on any paper, so it has
     several (dark ink; ink that is light but coloured), without the ruling, and the one the sketch fits best is used.
-    Yields (ink, the ruling taken out)."""
+    Yields (ink, the ruling taken out, the ink with its palest strokes: a brush or a dry pen leaves some almost as light as
+    the paper, and the robot writes them as dark as the rest)."""
     flat = cv2.warpPerspective(img, m, size, flags=cv2.INTER_AREA)
     dark = qe.ink_mask(flat)
     if not original:
-        yield _writing(dark), np.zeros_like(dark)
+        ink = _writing(dark)
+        yield ink, np.zeros_like(dark), ink
         return
     px = cv2.GaussianBlur(flat, (0, 0), 0.8).astype(np.float32) + 25.0
     paper = cv2.GaussianBlur(cv2.dilate(px, np.ones((15, 15), np.uint8)), (0, 0), 20)
     edge = int(qe.MARGIN_MM * PX)
-    colour = ((px / paper).min(2) < 0.75).astype(np.uint8)
-    colour[:edge], colour[-edge:], colour[:, :edge], colour[:, -edge:] = 0, 0, 0, 0
+    ratio = (px / paper).min(2)
+    colour, faint = ((ratio < limit).astype(np.uint8) for limit in (0.75, FAINT_RATIO))
+    for mask in (colour, faint):
+        mask[:edge], mask[-edge:], mask[:, :edge], mask[:, -edge:] = 0, 0, 0, 0
+    faint, _ = _without_lines(faint, PALE_LINES)                                # pale squared paper is not a pale stroke
+    _, lab, st, _ = cv2.connectedComponentsWithStats(faint, connectivity=8)
+    big = st[:, 4] >= FAINT_MM2 * PX * PX
+    big[0] = False
+    faint = big[lab].astype(np.uint8)
     for ink in (dark, colour):
-        ruling = np.zeros_like(ink)
-        thick = cv2.dilate(ink, np.ones((2, 2), np.uint8))
-        for k in LINES:
-            ruling |= cv2.morphologyEx(thick, cv2.MORPH_OPEN, k)
-        ruling = cv2.dilate(ruling, np.ones((3, 3), np.uint8))
-        yield _writing(ink & (1 - ruling)), ruling
+        ink, ruling = _without_lines(ink, LINES)
+        ink = _writing(ink)
+        yield ink, ruling, ink | faint
 
 
 def _coarse(ink: np.ndarray, plan: np.ndarray, sheet: bool, turns: tuple[int, ...]) -> list[tuple[float, int, np.ndarray]]:
@@ -225,7 +245,7 @@ def register(img: np.ndarray, plan: np.ndarray, page_mm: tuple[float, float], *,
     turns = (0,) if original else (0, 1, 2, 3)                      # the order keeps the original the way up its sketch was read
     best: Fit | None = None
     for to_flat, size, sheet in _frames(img, page_mm):
-        for ink, ruling in _inks(img, to_flat, size, original):
+        for ink, ruling, faint in _inks(img, to_flat, size, original):
             if ink.sum() < 30:
                 continue
             skel = recovery.zhang_suen(ink).astype(np.uint8)
@@ -249,8 +269,9 @@ def register(img: np.ndarray, plan: np.ndarray, page_mm: tuple[float, float], *,
                     edge = int(qe.MARGIN_MM * PX) + 2                 # ink this close to the frame was dropped by `_inks`
                     clear = np.zeros_like(ink)
                     clear[edge:-edge, edge:-edge] = 255 * (1 - ruling[edge:-edge, edge:-edge])
-                    on_page = [cv2.warpPerspective(x, page, plan.shape[::-1], flags=cv2.INTER_LINEAR) > 110 for x in (ink * 255, clear)]
-                    best = Fit(score, covered, turn, page @ to_flat, on_page[0].astype(np.uint8), (~on_page[1]).astype(np.uint8))
+                    on_page = [cv2.warpPerspective(x, page, plan.shape[::-1], flags=cv2.INTER_LINEAR) > 110 for x in (ink * 255, clear, faint * 255)]
+                    best = Fit(score, covered, turn, page @ to_flat, on_page[0].astype(np.uint8), (~on_page[1]).astype(np.uint8),
+                               on_page[2].astype(np.uint8))
         if best is not None and best.score > 0.85:                  # a sheet that fits this well needs no second look
             break
     if best is None or best.score < (MIN_ORIGINAL if original else MIN_SCORE) or (original and best.covered < MIN_COVERED):
@@ -326,7 +347,8 @@ def _places(line: np.ndarray, ink: np.ndarray, other: np.ndarray, blot_mm2: floa
 
 def compare(product: Fit, original: Fit, plan: np.ndarray) -> Difference:
     """Line against line, both placed on the sketch page and only around the writing: what else the customer's photo shows is
-    not counted, nor what it cannot show (under its ruling, outside its frame)."""
+    not counted, nor what it cannot show (under its ruling, outside its frame). A stroke is extra only where the original has not
+    even pale ink (owner 2026-12-24: the thin arches of an "h" and an "n" were ringed); pale ink is never counted as missing."""
     ys, xs = np.nonzero(plan)
     edge = int(AROUND_MM * PX)
     area = np.zeros(plan.shape, bool)
@@ -334,7 +356,7 @@ def compare(product: Fit, original: Fit, plan: np.ndarray) -> Difference:
     known = area & (original.unsure == 0)
     ours, theirs = (recovery.zhang_suen(f.ink).astype(bool) for f in (product, original))       # thinned whole: a cut piece thins elsewhere
     missing, lost = _places(theirs & area, original.ink * area, product.ink, BLOT_MM2)
-    extra, more = _places(ours & known, product.ink * known, original.ink, 4 * BLOT_MM2)        # faint ink of the original is common
+    extra, more = _places(ours & known, product.ink * known, original.ink | original.faint, 4 * BLOT_MM2)
     reasons = ["MISSING"] * bool(missing) + ["EXTRA"] * bool(extra)
     if original.score < CLEAR_ORIGINAL:                             # stains and shadows read as ink: no verdict either way
         return Difference("NEEDS_REVIEW", [*reasons, "ORIGINAL_UNCLEAR"], lost, more, missing, extra)
