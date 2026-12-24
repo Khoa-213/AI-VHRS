@@ -1,7 +1,7 @@
 """Pure rules for the product-photo step and the customer's acceptance (UC-18, UC-38, FR-28, FR-49, BR-13, BR-21). No DB, no I/O.
 
 After the robot has written (job WRITTEN) the Technical Staff uploads photos of the real product and marks each one
-QC PASS / FAIL. With at least two photos (one OVERALL, one CLOSE_UP) all passing, the job moves to PHOTO_UPLOADED and the
+QC PASS / FAIL. With at least one photo, all of them passing (owner 2026-12-24; it was two), the job moves to PHOTO_UPLOADED and the
 order to AWAITING_ACCEPTANCE (BR-17, BR-21). The customer then accepts, or asks for ONE free rewrite (BR-13); with no answer
 the order is accepted by itself after `auto_accept_days` (FR-28).
 """
@@ -22,7 +22,7 @@ class PhotoRuleError(ValueError):
 
 
 # ---------------------------------------------------------------------------------------------- limits
-# ASSUMPTIONS (the SRS only says ">= 2 photos, overall + close-up, QC passed"): kept here so the workshop can change them.
+# ASSUMPTIONS (the SRS gives no limits): kept here so the workshop can change them.
 ALLOWED_MIMES = ("image/jpeg", "image/png")
 MAX_PHOTOS_PER_JOB = 10
 MIN_LONG_SIDE_PX = 1280                 # a close-up of ink lines that is smaller than this cannot be judged
@@ -90,15 +90,15 @@ class PhotoView:
 
 
 def check_ready_for_submission(photos: list[PhotoView]) -> None:
-    """BR-21: at least two photos, an OVERALL and a CLOSE_UP among them, every live photo checked and passed."""
-    missing = [k for k in ("OVERALL", "CLOSE_UP") if not any(p.kind == k for p in photos)]
+    """BR-21 as the owner changed it on 2026-12-24: one photo of any kind is enough, and every live photo passed.
+    `fn_photo_uploaded_guard` (migration 0049) checks the same in the database."""
     failed = sum(1 for p in photos if p.qc_result == "FAIL")
     unchecked = sum(1 for p in photos if p.qc_result is None)
-    if len(photos) < 2 or missing or failed or unchecked:
+    if not photos or failed or unchecked:
         raise PhotoRuleError(
             "PHOTO_REQUIREMENTS_NOT_MET",
-            "Cần ít nhất 2 ảnh (toàn cảnh và cận cảnh) và mọi ảnh phải được đánh dấu QC đạt (BR-21).",
-            {"photos": len(photos), "missing_kinds": missing, "failed": failed, "unchecked": unchecked})
+            "Cần ít nhất 1 ảnh sản phẩm và mọi ảnh phải được đánh dấu QC đạt (BR-21).",
+            {"photos": len(photos), "failed": failed, "unchecked": unchecked})
 
 
 def check_copies_checked(quantity: int, copies_checked: int | None) -> None:

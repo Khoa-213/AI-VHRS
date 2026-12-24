@@ -13,7 +13,8 @@ import 'package:ai_vhrs_mobile/features/tech/domain/job.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/screens/job_photos_screen.dart';
 import 'package:ai_vhrs_mobile/features/tech/presentation/widgets/tech_ui.dart';
 
-/// Owner 2026-12-22: a few photos stand for a large order, but every copy is checked before they are sent.
+/// QC as the owner asked for it on 2026-12-24: one photo, then passed (sent to the customer) or not passed (written again).
+/// Since 2026-12-22 every copy of a larger job is looked at, and only the bad ones are written again.
 class _Api implements TechApi {
   final sent = <int?>[];
   final failed = <int?>[];
@@ -22,6 +23,15 @@ class _Api implements TechApi {
   Future<TechJob> failQc(int id, String note, {int? copiesFailed}) async {
     failed.add(copiesFailed);
     return _job;
+  }
+
+  final passed = <int>[];
+
+  @override
+  Future<ProductPhoto> setPhotoQc(int id, int photoId, QcResult result, {String? note}) async {
+    expect(result, QcResult.pass);
+    passed.add(photoId);
+    return _photo(photoId);
   }
 
   @override
@@ -51,10 +61,10 @@ final _job = TechJob.fromJson({
   'created_at': '2026-12-22T00:00:00Z',
 });
 
-ProductPhoto _photo(int id, PhotoKind kind) =>
-    ProductPhoto(id: id, kind: kind, qcResult: QcResult.pass, urlExpiresIn: 0, createdAt: DateTime.utc(2026));
+ProductPhoto _photo(int id) =>
+    ProductPhoto(id: id, kind: PhotoKind.overall, urlExpiresIn: 0, createdAt: DateTime.utc(2026));
 
-Future<_Api> _pump(WidgetTester tester, int quantity) async {
+Future<_Api> _pump(WidgetTester tester, int quantity, {int photos = 1}) async {
   tester.view.physicalSize = const Size(1440, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -71,7 +81,7 @@ Future<_Api> _pump(WidgetTester tester, int quantity) async {
       robotStatusProvider.overrideWith((ref) => Stream.value(const [])),
       myRobotsProvider.overrideWith((ref) => const Stream.empty()),
       notificationsProvider.overrideWith((ref) => const Stream.empty()),
-      jobPhotosProvider.overrideWith((ref, id) => Stream.value([_photo(1, PhotoKind.overall), _photo(2, PhotoKind.closeUp)])),
+      jobPhotosProvider.overrideWith((ref, id) => Stream.value([for (var i = 1; i <= photos; i++) _photo(i)])),
     ],
     child: MaterialApp.router(
       routerConfig: GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => const Scaffold(body: JobPhotosScreen(jobId: 9)))]),
@@ -81,55 +91,60 @@ Future<_Api> _pump(WidgetTester tester, int quantity) async {
   return api;
 }
 
-Future<void> _submit(WidgetTester tester) async {
-  await tester.tap(find.text('Submit photos to customer').last);
+Future<void> _tap(WidgetTester tester, String label) async {
+  await tester.tap(find.widgetWithText(TechButton, label));
   await tester.pumpAndSettle();
 }
 
-void main() {
-  const label = 'Copies checked by eye and passed (/100)';
-  final field = find.descendant(of: find.widgetWithText(CustomTextField, label), matching: find.byType(TextFormField));
+Finder _in(Finder inner) => find.descendant(of: find.byType(Dialog), matching: inner);
 
-  testWidgets('100 copies: two photos are enough, but all 100 must be checked', (tester) async {
-    final api = await _pump(tester, 100);
-    expect(find.text(label), findsOneWidget);
-    await _submit(tester);
-    expect(find.byType(Dialog), findsNothing, reason: 'the button is off until every copy is checked');
-    await tester.enterText(field, '99');
+void main() {
+  const pass = 'Passed, send to customer';
+
+  testWidgets('one photo is enough: passed marks it and sends it', (tester) async {
+    final api = await _pump(tester, 1);
+    await _tap(tester, pass);
+    expect(api.sent, isEmpty, reason: 'asked first');
+    await tester.tap(_in(find.text('Send')));
     await tester.pumpAndSettle();
-    await _submit(tester);
+    expect(api.passed, [1]);
+    expect(api.sent, [null]);
+  });
+
+  testWidgets('without a photo nothing can be sent, but the product can still fail', (tester) async {
+    final api = await _pump(tester, 1, photos: 0);
+    expect(find.text('Add one product photo to send to the customer.'), findsOneWidget);
+    await _tap(tester, pass);
     expect(find.byType(Dialog), findsNothing);
-    await tester.enterText(field, '100');
+    await _tap(tester, 'Not passed');
+    await tester.enterText(_in(find.byType(TextFormField)), 'ink spread');
     await tester.pumpAndSettle();
-    await _submit(tester);
-    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.byType(TechButton)).first);
+    await _tap(tester, 'Send back to rewrite');
+    expect(api.failed, [null]);
+    expect(api.sent, isEmpty);
+  });
+
+  testWidgets('100 copies: the technician confirms having looked at all of them', (tester) async {
+    final api = await _pump(tester, 100);
+    await _tap(tester, pass);
+    expect(_in(find.textContaining('all 100 passed')), findsOneWidget);
+    await tester.tap(_in(find.text('Send')));
     await tester.pumpAndSettle();
     expect(api.sent, [100]);
   });
 
   testWidgets('3 of 100 copies failed: only those are sent back', (tester) async {
     final api = await _pump(tester, 100);
-    Finder input(String l) => find.descendant(of: find.widgetWithText(CustomTextField, l), matching: find.byType(TextFormField));
-    Future<void> fail() async {
-      await tester.tap(find.widgetWithText(TechButton, 'Product failed QC'));
-      await tester.pumpAndSettle();
-    }
-
-    await tester.enterText(input('Reason'), 'ink spread');
-    await tester.enterText(input('Copies that failed (/100)'), '101');
+    await _tap(tester, 'Not passed');
+    final fields = _in(find.byType(TextFormField));
+    await tester.enterText(fields.first, 'ink spread');
+    await tester.enterText(fields.last, '101');
     await tester.pumpAndSettle();
-    await fail();
-    expect(find.byType(Dialog), findsNothing);
-    await tester.enterText(input('Copies that failed (/100)'), '3');
+    await _tap(tester, 'Send back to rewrite');
+    expect(api.failed, isEmpty, reason: 'more than the job has');
+    await tester.enterText(fields.last, '3');
     await tester.pumpAndSettle();
-    await fail();
-    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.byType(TechButton)).first);
-    await tester.pumpAndSettle();
+    await _tap(tester, 'Send back to rewrite');
     expect(api.failed, [3]);
-  });
-
-  testWidgets('one copy: nothing more to fill in', (tester) async {
-    await _pump(tester, 1);
-    expect(find.textContaining('Copies checked by eye'), findsNothing);
   });
 }

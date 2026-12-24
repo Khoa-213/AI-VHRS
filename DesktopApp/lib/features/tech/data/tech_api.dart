@@ -310,30 +310,6 @@ class TechApi {
         )));
   }
 
-  /// Service G: compares the photo with page [page] (1 to 10) of the approved sketch.
-  Future<QualityEvaluation> evaluatePhoto(int id, int photoId, {int page = 1}) async =>
-      QualityEvaluation.fromJson(await _post('${_job(id)}/photos/$photoId/evaluate', {'page': page}));
-
-  /// Every Service G result of the job, newest first.
-  Future<List<QualityEvaluation>> quality(int id) async {
-    final r = await _guard(() => _client.get<List<dynamic>>('${_job(id)}/quality'));
-    return [for (final q in r) QualityEvaluation.fromJson(q as Map<String, dynamic>)];
-  }
-
-  /// AI check of the photos (suggestions only): on or off, today's count against the cap.
-  Future<AiCheckStatus> aiCheckStatus() async =>
-      AiCheckStatus.fromJson(await _get('/technician/ai-check/status'));
-
-  /// The AI looks at a product photo of page [page]: photo problems, the label, the text read against the text written.
-  Future<AiCheck> aiCheck(int id, int photoId, {int page = 1}) async =>
-      AiCheck(QualityEvaluation.fromJson(await _post('${_job(id)}/photos/$photoId/ai-check', {'page': page})));
-
-  /// Every AI check of the job, newest first.
-  Future<List<AiCheck>> aiChecks(int id) async {
-    final r = await _guard(() => _client.get<List<dynamic>>('${_job(id)}/ai-checks'));
-    return [for (final q in r) AiCheck(QualityEvaluation.fromJson(q as Map<String, dynamic>))];
-  }
-
   Future<void> removePhoto(int id, int photoId) => _guard(() => _client.delete<void>('${_job(id)}/photos/$photoId'));
   /// [copiesChecked]: how many copies were looked at and passed. An order of 2 copies or more needs all of them.
   Future<TechJob> submitPhotos(int id, {int? copiesChecked}) =>

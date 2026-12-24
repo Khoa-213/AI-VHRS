@@ -42,7 +42,9 @@ class TechDashboardScreen extends ConsumerWidget {
     final mine = q.valueOrNull ?? const <TechJob>[];
     final loaded = q.hasValue;
 
-    List<TechJob> inStatus(List<JobStatus> s) => mine.where((j) => s.contains(j.status)).toList();
+    // A missed job cannot be started, so it is not in the queue, its minutes or its count.
+    List<TechJob> inStatus(List<JobStatus> s) => mine.where((j) => s.contains(j.status) && !j.isMissed).toList();
+    final missed = mine.where((j) => j.isMissed).toList();
     final queued = inStatus(const [JobStatus.scheduled, JobStatus.preparing]);
     final queueMinutes = queued.fold<int>(0, (a, j) => a + j.durationMin);
     final maxMin = queued.fold<int>(1, (a, j) => math.max(a, j.durationMin));
@@ -101,8 +103,10 @@ class TechDashboardScreen extends ConsumerWidget {
                 ],
               ),
             ),
-          for (final g in _groups)
-            if (inStatus(g.statuses).isNotEmpty) _Group(id: g.key, rows: inStatus(g.statuses)),
+          for (final g in _groups) ...[
+            if (g.key == 'attention' && missed.isNotEmpty) _Group(id: 'missed', label: t('dk.jobs.missed'), rows: missed),
+            if (inStatus(g.statuses).isNotEmpty) _Group(id: g.key, label: t('td.api.group.${g.key}'), rows: inStatus(g.statuses)),
+          ],
           if (loaded && mine.isEmpty && !q.hasError)
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -195,21 +199,21 @@ class TechDashboardScreen extends ConsumerWidget {
 }
 
 /// One group of jobs; finished ones start folded away.
-class _Group extends ConsumerStatefulWidget {
+class _Group extends StatefulWidget {
   final String id;
+  final String label;
   final List<TechJob> rows;
-  const _Group({required this.id, required this.rows});
+  const _Group({required this.id, required this.label, required this.rows});
 
   @override
-  ConsumerState<_Group> createState() => _GroupState();
+  State<_Group> createState() => _GroupState();
 }
 
-class _GroupState extends ConsumerState<_Group> {
+class _GroupState extends State<_Group> {
   late bool _open = widget.id != 'history';
 
   @override
   Widget build(BuildContext context) {
-    final t = ref.watch(tProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -228,7 +232,7 @@ class _GroupState extends ConsumerState<_Group> {
                     child: const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.textSecondary),
                   ),
                   const SizedBox(width: 6),
-                  Expanded(child: Text(t('td.api.group.${widget.id}'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
+                  Expanded(child: Text(widget.label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
                   MonoText('${widget.rows.length}', size: 13, color: AppColors.textSecondary),
                 ],
               ),

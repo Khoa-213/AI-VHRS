@@ -309,7 +309,10 @@ class TechPage extends ConsumerWidget {
   final List<Widget> actions;
   final Widget body;
   final bool scroll;
-  const TechPage({super.key, required this.title, this.subtitle, this.actions = const [], required this.body, this.scroll = true});
+
+  /// Stays at the bottom of the window while the page scrolls: the answer the page asks for is always in sight.
+  final Widget? footer;
+  const TechPage({super.key, required this.title, this.subtitle, this.actions = const [], required this.body, this.scroll = true, this.footer});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -344,16 +347,27 @@ class TechPage extends ConsumerWidget {
             ),
     );
     final content = Padding(padding: EdgeInsets.fromLTRB(side, 0, side, compact ? 16 : 40), child: body);
+    final page = scroll
+        ? CustomScrollView(slivers: [
+            SliverToBoxAdapter(child: header),
+            SliverToBoxAdapter(child: content),
+          ])
+        : Column(children: [header, Expanded(child: content)]);
     return ColoredBox(
       color: AppColors.background,
       child: SafeArea(
         bottom: false,
-        child: scroll
-            ? CustomScrollView(slivers: [
-                SliverToBoxAdapter(child: header),
-                SliverToBoxAdapter(child: content),
-              ])
-            : Column(children: [header, Expanded(child: content)]),
+        child: footer == null
+            ? page
+            : Column(children: [
+                Expanded(child: page),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(horizontal: side, vertical: 12),
+                  decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
+                  child: footer,
+                ),
+              ]),
       ),
     );
   }

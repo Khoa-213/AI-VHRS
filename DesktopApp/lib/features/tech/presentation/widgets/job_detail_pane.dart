@@ -125,7 +125,7 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(code, style: Theme.of(context).textTheme.headlineLarge),
-              JobStatusPill(j.status),
+              JobStatusPill(j),
               // A job without a robot yet has nothing to control: the robot is chosen below first.
               Tooltip(
                 message: controlOpen ? t('dk.ctl.open') : controlWhy,
@@ -263,7 +263,7 @@ class _JobDetailPaneState extends ConsumerState<JobDetailPane> with JobRunner {
     // A SCHEDULED job starts only on this button (owner 2026-12-23): from then on it holds the robot and the Manager can no
     // longer move it.
     // A missed slot is not started any more: the Manager reschedules the job (owner 2026-12-23).
-    final missed = j.slotState == 'MISSED';
+    final missed = j.isMissed;
     final canPrepare = !missed && current != null && j.downloadedAt != null && (j.robotId != null || soleRobot != null);
     final waitsForRobot = current != null && j.robotId == null && soleRobot == null;
     final Widget startCard = TechCard(

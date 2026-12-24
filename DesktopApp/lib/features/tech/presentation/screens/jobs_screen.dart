@@ -20,10 +20,11 @@ enum JobFilter {
   final String labelKey;
   const JobFilter(this.labelKey);
 
-  bool matches(JobStatus s) => switch (this) {
-        active => previewJobStatuses.contains(s),
-        qc => s == JobStatus.written,
-        history => !previewJobStatuses.contains(s) && s != JobStatus.written,
+  /// A missed job is in none of them: it waits for the Manager, below the jobs in progress.
+  bool matches(TechJob j) => switch (this) {
+        active => previewJobStatuses.contains(j.status) && !j.isMissed,
+        qc => j.status == JobStatus.written,
+        history => !previewJobStatuses.contains(j.status) && j.status != JobStatus.written,
       };
 
   static JobFilter parse(String? name) => values.firstWhere((f) => f.name == name, orElse: () => active);
@@ -70,7 +71,8 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
     final robotCode = robotId == null
         ? null
         : ref.watch(myRobotsProvider).valueOrNull?.robots.where((r) => r.robotId == robotId).firstOrNull?.robotCode ?? '#$robotId';
-    final rows = all.where((j) => widget.filter.matches(j.status) && _found(j)).toList();
+    final rows = all.where((j) => widget.filter.matches(j) && _found(j)).toList();
+    final missed = widget.filter == JobFilter.active ? all.where((j) => j.isMissed && _found(j)).toList() : const <TechJob>[];
     final query = widget.filter == JobFilter.active ? '' : '?filter=${widget.filter.name}';
     final isQc = widget.filter == JobFilter.qc;
 
@@ -103,7 +105,7 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
                       const SizedBox(height: 12),
                       _FilterTabs(
                         filter: widget.filter,
-                        count: (f) => q.hasValue ? all.where((j) => f.matches(j.status)).length : null,
+                        count: (f) => q.hasValue ? all.where((j) => f.matches(j)).length : null,
                         onPick: _pick,
                       ),
                     ],
@@ -127,22 +129,25 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                LayoutBuilder(builder: (context, c) {
-                  final cols = c.maxWidth >= 1000 ? 3 : (c.maxWidth >= 620 ? 2 : 1);
-                  final width = (c.maxWidth - (cols - 1) * 8) / cols;
-                  return Wrap(
-                    spacing: 8,
-                    children: [for (final j in rows) SizedBox(width: width, child: JobRow(job: j, query: query))],
-                  );
-                }),
-                if (q.hasValue && rows.isEmpty && !q.hasError)
+                _JobGrid(rows: rows, query: query),
+                if (q.hasValue && rows.isEmpty && !q.hasError && (missed.isEmpty || _needle.isEmpty))
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
-                      _needle.isNotEmpty ? t('dk.jobs.noMatch') : t(isQc ? 'td.api.emptyQc' : widget.filter == JobFilter.active ? 'td.api.emptyPreview' : 'dk.jobs.noHistory'),
+                      _needle.isNotEmpty ? t('dk.jobs.noMatch') : t(isQc ? 'td.api.emptyQc' : missed.isNotEmpty ? 'dk.jobs.noneReady' : widget.filter == JobFilter.active ? 'td.api.emptyPreview' : 'dk.jobs.noHistory'),
                       style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.5),
                     ),
                   ),
+                if (missed.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16, bottom: 12),
+                    child: Semantics(
+                      header: true,
+                      child: Text('${t('dk.jobs.missed')} · ${missed.length}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                  _JobGrid(rows: missed, query: query),
+                ],
               ],
             ),
           ),
@@ -150,6 +155,22 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
       ),
     );
   }
+}
+
+class _JobGrid extends StatelessWidget {
+  final List<TechJob> rows;
+  final String query;
+  const _JobGrid({required this.rows, required this.query});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final cols = c.maxWidth >= 1000 ? 3 : (c.maxWidth >= 620 ? 2 : 1);
+        final width = (c.maxWidth - (cols - 1) * 8) / cols;
+        return Wrap(
+          spacing: 8,
+          children: [for (final j in rows) SizedBox(width: width, child: JobRow(job: j, query: query))],
+        );
+      });
 }
 
 class _FilterTabs extends ConsumerWidget {
