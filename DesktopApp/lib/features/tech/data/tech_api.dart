@@ -134,6 +134,16 @@ class TechApi {
 
   /// `POST /technician/jobs/{id}/calibration` (`CalibrationIn`). A new calibration clears the job's earlier simulation result
   /// (on a PAUSED job it makes it stale), so preflight and simulation have to run again.
+  /// FR-49: the photo flattened, with page [page] of the approved sketch drawn over it. One made before is used again; null
+  /// when the server has no picture to show. Its numbers and verdict are left out: the technician decides.
+  Future<String?> photoOverlay(int id, int photoId, {int page = 1}) async {
+    final made = await _guard(() => _client.get<List<dynamic>>('${_job(id)}/quality'));
+    for (final m in made.cast<Map<String, dynamic>>()) {
+      if (m['photo_id'] == photoId && m['page'] == page && m['overlay_url'] != null) return m['overlay_url'] as String;
+    }
+    return (await _post('${_job(id)}/photos/$photoId/evaluate', {'page': page}))['overlay_url'] as String?;
+  }
+
   Future<void> calibrate(int id, Map<String, dynamic> body) => _post('${_job(id)}/calibration', body);
 
   /// 0041: the four corners of the order's sheet measured in the job (P0 top-left, P1 top-right, P2 bottom-left, P3

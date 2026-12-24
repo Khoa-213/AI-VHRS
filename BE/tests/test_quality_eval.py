@@ -99,6 +99,16 @@ def test_missing_strokes_lower_coverage_and_the_overlay_marks_them():
     assert bad.metrics["hausdorff_mm"] > 5.0
 
 
+@pytest.mark.parametrize("paper", [(40, 40, 220), (60, 170, 40), (200, 120, 20)])      # red, green, blue sheets (BGR)
+def test_the_overlay_marks_stay_visible_on_coloured_paper(paper):
+    half = Page(PAGE.paper_size, PAGE.strokes[: len(PAGE.strokes) // 2])
+    res = qe.evaluate(photo(half, paper=paper), PAGE, stroke_width_mm=0.6)
+    ov = cv2.imdecode(np.frombuffer(res.overlay_jpeg, np.uint8), cv2.IMREAD_COLOR).astype(int)
+    b, g, r = ov[..., 0], ov[..., 1], ov[..., 2]
+    assert np.median(ov) > 235                                                        # the paper is white, whatever its colour
+    assert ((r - g > 80) & (r - b > 80)).sum() > 200 and ((g - r > 50) & (g - b > 50)).sum() > 200     # missing red, present green
+
+
 def test_extra_ink_is_detected():
     blot = Page(PAGE.paper_size, [*PAGE.strokes, Stroke([(20.0, 150.0), (120.0, 190.0), (30.0, 195.0), (110.0, 160.0)])])
     r = qe.evaluate(photo(blot), PAGE, stroke_width_mm=0.6)

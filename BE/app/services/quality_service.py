@@ -34,7 +34,7 @@ class QualityService(TechnicianJobService):
         return self.storage
 
     def evaluate(self, job_id: int, photo_id: int, page_no: int) -> QualityEvaluation:
-        job = self._job(job_id, lock=True)
+        job = self._job(job_id)             # not locked: the comparison takes seconds and the technician may answer QC meanwhile
         photo: ProductPhoto | None = self.photos.get(job.id, photo_id)
         if photo is None:
             raise AppError(404, "PHOTO_NOT_FOUND", "Không tìm thấy ảnh.")
