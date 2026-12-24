@@ -328,6 +328,15 @@ void main() {
       expect(find.text('VHRS-279'), findsOneWidget);
     });
 
+    testWidgets('photo and QC starts folded and opens on a tap (owner 2026-12-24)', (tester) async {
+      await _pump(tester, const Size(1440, 1400), '/tech');
+      expect(find.text('VHRS-280'), findsNothing);
+      expect(find.text('VHRS-276'), findsWidgets, reason: 'the jobs to do stay open');
+      await tester.tap(find.text('Photo and QC'));
+      await tester.pumpAndSettle();
+      expect(find.text('VHRS-280'), findsOneWidget);
+    });
+
     testWidgets('the robot shows the state and the backend sentence', (tester) async {
       await _pump(tester, const Size(1440, 1400), '/tech');
       expect(find.text('Danger'), findsOneWidget);

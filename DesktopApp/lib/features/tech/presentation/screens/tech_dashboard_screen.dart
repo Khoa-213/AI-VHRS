@@ -198,7 +198,7 @@ class TechDashboardScreen extends ConsumerWidget {
   }
 }
 
-/// One group of jobs; finished ones start folded away.
+/// One group of jobs; the written ones (photo and QC, owner 2026-12-24) and the finished ones start folded away.
 class _Group extends StatefulWidget {
   final String id;
   final String label;
@@ -210,7 +210,7 @@ class _Group extends StatefulWidget {
 }
 
 class _GroupState extends State<_Group> {
-  late bool _open = widget.id != 'history';
+  late bool _open = !const {'qc', 'history'}.contains(widget.id);
 
   @override
   Widget build(BuildContext context) {
