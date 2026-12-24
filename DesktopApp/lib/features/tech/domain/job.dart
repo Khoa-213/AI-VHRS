@@ -558,6 +558,23 @@ class RefMaterial {
 }
 
 /// The approved sketch, the materials and the instructions kept beside the job steps (read only, no DOWNLOADED event).
+/// `POST .../photos/{id}/overlay`: a signed link to the customer's original with the product's ink on it, and the colours of
+/// its legend (the product's changes with the paper, so that it always shows).
+class PhotoOverlay {
+  final String url;
+  final int productColor, originalColor;
+  const PhotoOverlay({required this.url, required this.productColor, required this.originalColor});
+
+  factory PhotoOverlay.fromJson(Map<String, dynamic> j) {
+    int argb(Object? hex, int other) => 0xFF000000 | (int.tryParse('$hex'.replaceFirst('#', ''), radix: 16) ?? other);
+    return PhotoOverlay(
+      url: j['overlay_url'] as String,
+      productColor: argb(j['product_color'], 0xE62828),
+      originalColor: argb(j['original_color'], 0x222222),
+    );
+  }
+}
+
 class JobReference {
   final int pages;
   final bool pagesAssumed;

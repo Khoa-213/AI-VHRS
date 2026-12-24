@@ -277,7 +277,8 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
 }
 
 /// The whole photo, never cropped: a stroke at the edge of the sheet counts too. A click opens it with pan and zoom.
-/// The other view lays the approved sketch over it (FR-49): a help for the eye, it never holds back the answer.
+/// The other view lays its ink on what the customer sent (FR-49, owner 2026-12-24), to see whether the letters came through
+/// as they were: a help for the eye, it never holds back the answer. An order without an original picture has no such view.
 class _Photo extends ConsumerStatefulWidget {
   final int jobId;
   final ProductPhoto photo;
@@ -297,7 +298,7 @@ class _PhotoState extends ConsumerState<_Photo> {
   int _page = 1;
 
   /// The photo or the sheet itself is the reason: asking again would answer the same.
-  static const _final = {'PAPER_NOT_FOUND', 'PAPER_TOO_SMALL', 'NO_INK', 'NO_MATCH', 'PHOTO_UNREADABLE', 'SKETCH_EMPTY', 'NO_APPROVED_SKETCH'};
+  static const _final = {'WRITING_NOT_MATCHED', 'ORIGINAL_NOT_MATCHED', 'NO_ORIGINAL_IMAGE', 'PHOTO_UNREADABLE', 'SKETCH_EMPTY', 'NO_APPROVED_SKETCH'};
 
   Widget _note(String text, {VoidCallback? retry, bool busy = false}) => Container(
         height: widget.height,
@@ -341,7 +342,9 @@ class _PhotoState extends ConsumerState<_Photo> {
     final sketch = ref.watch(jobReferenceProvider(widget.jobId)).valueOrNull;
     final pages = sketch == null || sketch.pagesAssumed ? 1 : sketch.pages;
     final overlay = photoOverlayProvider((job: widget.jobId, photo: widget.photo.id, page: _page));
-    final q = widget.prepare || _overlay ? ref.watch(overlay) : null;
+    final sent = ref.watch(jobCustomerOriginalProvider(widget.jobId)).valueOrNull;
+    final comparable = sent != null && sent.photos.any((p) => !p.isPdf);
+    final q = comparable && (widget.prepare || _overlay) ? ref.watch(overlay) : null;
     void again() => ref.invalidate(overlay);
 
     final Widget view;
@@ -355,16 +358,14 @@ class _PhotoState extends ConsumerState<_Photo> {
     } else if (q.hasError) {
       final e = q.error;
       view = _note(techErrorText(t, e), retry: e is NetworkException && _final.contains(e.code) ? null : again);
-    } else if (q.value case final url?) {
-      view = _picture(url, t('dk.qc.viewOverlay'), again);
     } else {
-      view = _note(t('dk.qc.overlayFailed'), retry: again);
+      view = _picture(q.requireValue.url, t('dk.qc.viewOverlay'), again);
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
+        if (comparable) ...[Wrap(
           spacing: 12,
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -390,14 +391,13 @@ class _PhotoState extends ConsumerState<_Photo> {
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 12)],
         view,
-        if (_overlay && q?.valueOrNull != null && !q!.isLoading && !q.hasError) ...[
+        if (q?.valueOrNull case final o? when _overlay && !q!.isLoading && !q.hasError) ...[
           const SizedBox(height: 10),
           Wrap(spacing: 16, runSpacing: 6, children: [
-            _LegendLine(t('dk.qc.lgPresent'), const Color(0xFF3CB43C)),
-            _LegendLine(t('dk.qc.lgMissing'), const Color(0xFFE62828)),
-            _LegendLine(t('dk.qc.lgInk'), const Color(0xFF0078FF)),
+            _LegendLine(t('dk.qc.lgPhoto'), Color(o.productColor)),
+            _LegendLine(t('dk.qc.lgOriginal'), Color(o.originalColor)),
           ]),
         ],
       ],
@@ -405,7 +405,7 @@ class _PhotoState extends ConsumerState<_Photo> {
   }
 }
 
-/// A line of the overlay and what it means. The colours are the ones the backend draws with (`quality_eval.evaluate`).
+/// A line of the overlay and what it means. The backend says which colours it drew with.
 class _LegendLine extends StatelessWidget {
   final String label;
   final Color color;
