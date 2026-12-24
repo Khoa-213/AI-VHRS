@@ -79,6 +79,36 @@ def test_a_stroke_lost_on_the_way_is_left_uncovered_on_the_original():
     assert 0.08 < (ink & ~drawn).sum() / ink.sum() < 0.4
 
 
+def _without(*lost: int) -> Page:
+    return Page(PAGE.paper_size, [s for i, s in enumerate(PAGE.strokes) if i not in lost])
+
+
+@pytest.mark.parametrize("kw", [{}, {"ruled": True}, {"paper": (90, 200, 120)}])
+def test_the_same_writing_passes(kw):
+    d = so.Product(photo(PAGE, paper=(40, 40, 220)), PAGE).on(_original(**kw)).difference
+    assert (d.verdict, d.reasons, d.missing, d.extra) == ("PASS", [], [], [])
+
+
+@pytest.mark.parametrize("lost", [11, 14, 60])                                        # an accent, the dot of an "i", the horn of a "ư"
+def test_one_small_mark_lost_is_enough_to_look_again(lost):
+    d = so.Product(photo(_without(lost)), PAGE).on(_original()).difference
+    assert (d.verdict, d.reasons, len(d.missing)) == ("NEEDS_REVIEW", ["MISSING"], 1)
+
+
+def test_much_lost_fails_and_what_the_customer_never_wrote_is_extra():
+    d = so.Product(photo(_without(*range(10, 26))), PAGE).on(_original()).difference
+    assert d.verdict == "FAIL" and d.missing_pct > so.RULES["fail_missing_pct"] and not d.extra
+    d = so.Product(photo(PAGE), PAGE).on(_original(_without(*range(10, 14)))).difference
+    assert (d.verdict, d.reasons) == ("NEEDS_REVIEW", ["EXTRA"]) and 0 < d.extra_pct < so.RULES["fail_extra_pct"]
+
+
+def test_an_unclear_original_gets_no_verdict(monkeypatch):
+    monkeypatch.setattr(so, "CLEAR_ORIGINAL", 1.1)
+    for page in (PAGE, _without(*range(10, 26))):
+        d = so.Product(photo(page), PAGE).on(_original()).difference
+        assert d.verdict == "NEEDS_REVIEW" and d.reasons[-1] == "ORIGINAL_UNCLEAR"
+
+
 def test_the_line_at_the_foot_of_the_sheet_is_not_laid_on_the_original():
     marked = Page(PAGE.paper_size, list(PAGE.strokes))
     physical_mark.apply([marked], physical_mark.new_code())
@@ -116,6 +146,8 @@ def test_api_lays_the_product_on_the_matching_original_and_keeps_no_result(clien
     assert r.status_code == 200, r.text
     second = _sql("select max(id) from order_inputs where order_id=:o", o=oid)
     assert r.json()["input_id"] == second and r.json()["product_color"].startswith("#")           # the one with this writing
+    result = r.json()["result"]
+    assert result["verdict"] == "PASS" and result["missing_places"] == result["extra_places"] == 0 and result["fail_missing_pct"] == 10
     assert any(k.endswith("_original_p1.jpg") for k in store.objects)
     assert _sql("select count(*) from quality_evaluations where job_id=:j", j=jid) == 0
     assert _err(client.post(url, headers=tech[0], json={"page": 3})) == "PAGE_OUT_OF_RANGE"

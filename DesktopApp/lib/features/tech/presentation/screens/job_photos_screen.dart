@@ -402,7 +402,7 @@ class _PhotoState extends ConsumerState<_Photo> {
               showSelectedIcon: false,
               onSelectionChanged: (v) => setState(() => _overlay = v.first),
             ),
-            if (_overlay && pages > 1)
+            if (pages > 1)
               SizedBox(
                 width: 150,
                 child: FlowSelect<int>(
@@ -421,9 +421,89 @@ class _PhotoState extends ConsumerState<_Photo> {
           Wrap(spacing: 16, runSpacing: 6, children: [
             _LegendLine(t('dk.qc.lgPhoto'), Color(o.productColor)),
             _LegendLine(t('dk.qc.lgOriginal'), Color(o.originalColor)),
+            if ((o.result?.places ?? 0) > 0) _LegendRing(t('dk.qc.lgRing')),
           ]),
         ],
+        // In the comparison itself the picture's place already says that it is being made, or why it cannot be.
+        if (q != null && !(_overlay && (q.isLoading || q.hasError)) && (q.isLoading || q.hasError || q.requireValue.result != null)) ...[
+          const SizedBox(height: 16),
+          _ResultBox(
+            result: q.isLoading || q.hasError ? null : q.requireValue.result,
+            error: !q.isLoading && q.hasError ? techErrorText(t, q.error) : null,
+            onShow: _overlay ? null : () => setState(() => _overlay = true),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// What the comparison with the original found, and by which rule (owner 2026-12-25). A suggestion: the two buttons at the
+/// foot of the page answer whatever it says.
+class _ResultBox extends ConsumerWidget {
+  /// Null while it is being made, or when it cannot be ([error]).
+  final CompareResult? result;
+  final String? error;
+  final VoidCallback? onShow;
+  const _ResultBox({required this.result, required this.error, required this.onShow});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(tProvider);
+    const small = TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4);
+    final r = result;
+    final (String title, Color color, String why) = switch (r?.verdict) {
+      null when error == null => (t('dk.qc.resBusy'), AppColors.textSecondary, ''),
+      null => (t('dk.qc.resNone'), AppColors.textSecondary, error!),
+      CompareVerdict.pass => (t('dk.qc.resPass'), AppColors.success, t('dk.qc.resPassWhy')),
+      CompareVerdict.fail => (t('dk.qc.resFail'), AppColors.error, t('dk.qc.resFailWhy')),
+      CompareVerdict.review => (t('dk.qc.resReview'), AppColors.warning, t(r!.unclear ? 'dk.qc.resUnclearWhy' : 'dk.qc.resReviewWhy')),
+    };
+    // Rounded up, so that a value over a limit never reads as the limit itself.
+    String count(int n, double pct) => n == 0
+        ? t('dk.qc.resNo')
+        : [t('dk.qc.resPlaces', {'n': n}), if (pct >= 1) t('dk.qc.resPct', {'n': pct.ceil()})].join(' ');
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.4))),
+            const SizedBox(width: 12),
+            Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.4)),
+          ]),
+        );
+    return Container(
+      key: const Key('qc-result'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(TechRadius.inner),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(t('dk.qc.resTitle'), style: small),
+        const SizedBox(height: 2),
+        Semantics(liveRegion: true, child: Text(title, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color, height: 1.3))),
+        if (why.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(why, style: const TextStyle(fontSize: 14, height: 1.45)),
+        ],
+        if (r != null) ...[
+          const SizedBox(height: 6),
+          row(t('dk.qc.resMissing'), count(r.missingPlaces, r.missingPct)),
+          row(t('dk.qc.resExtra'), count(r.extraPlaces, r.extraPct)),
+          if (r.places > 0 && onShow != null) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TechButton(t('dk.qc.resShow'), small: true, style: CustomButtonStyle.outline, onPressed: onShow),
+            ),
+          ],
+          const SizedBox(height: 8),
+          HelpToggle(t('dk.qc.resRules', {'m': r.failMissingPct.round(), 'x': r.failExtraPct.round()}), label: t('dk.qc.resRulesTitle')),
+          const SizedBox(height: 2),
+          Text(t('dk.qc.resAdvice'), style: small),
+        ],
+      ]),
     );
   }
 }
@@ -522,6 +602,18 @@ class _LegendLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 18, height: 3, color: color),
+        const SizedBox(width: 6),
+        Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+      ]);
+}
+
+class _LegendRing extends StatelessWidget {
+  final String label;
+  const _LegendRing(this.label);
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 13, height: 13, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.black, width: 2))),
         const SizedBox(width: 6),
         Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
       ]);

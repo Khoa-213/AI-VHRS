@@ -27,12 +27,13 @@ class _Api implements TechApi {
 
   final overlays = <(int, int)>[];
   Object? overlayError;
+  CompareResult? result = const CompareResult(verdict: CompareVerdict.pass);
 
   @override
   Future<PhotoOverlay> photoOverlay(int id, int photoId, {int page = 1}) async {
     overlays.add((photoId, page));
     if (overlayError case final e?) throw e;
-    return PhotoOverlay(url: 'https://example.test/overlay_$page.jpg', productColor: 0xFFFF00FF, originalColor: 0xFF222222);
+    return PhotoOverlay(url: 'https://example.test/overlay_$page.jpg', productColor: 0xFFFF00FF, originalColor: 0xFF222222, result: result);
   }
 
   bool original = true;
@@ -85,7 +86,7 @@ final _job = TechJob.fromJson({
 ProductPhoto _photo(int id) =>
     ProductPhoto(id: id, kind: PhotoKind.overall, url: 'https://example.test/photo_$id.jpg', urlExpiresIn: 0, createdAt: DateTime.utc(2026));
 
-Future<_Api> _pump(WidgetTester tester, int quantity, {int photos = 1, Object? overlayError, bool original = true}) async {
+Future<_Api> _pump(WidgetTester tester, int quantity, {int photos = 1, Object? overlayError, bool original = true, CompareResult? result = const CompareResult(verdict: CompareVerdict.pass)}) async {
   tester.view.physicalSize = const Size(1440, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -93,6 +94,7 @@ Future<_Api> _pump(WidgetTester tester, int quantity, {int photos = 1, Object? o
   final prefs = await SharedPreferences.getInstance();
   final api = _Api()
     ..overlayError = overlayError
+    ..result = result
     ..original = original;
   final detail = TechJobDetail(job: _job, orderType: 'OT3_TEMPLATE', quantity: quantity, canStart: false, incidents: const []);
   await tester.pumpWidget(ProviderScope(
@@ -165,6 +167,41 @@ void main() {
     expect(api.overlays, hasLength(2));
   });
 
+  Finder box(Finder inner) => find.descendant(of: find.byKey(const Key('qc-result')), matching: inner);
+
+  testWidgets('the result says pass and by which rule', (tester) async {
+    await _pump(tester, 1);
+    expect(box(find.text('Pass')), findsOneWidget);
+    expect(box(find.text('None')), findsNWidgets(2));
+    expect(find.text('Show the ringed places'), findsNothing);
+    expect(find.textContaining('more than 10%'), findsNothing);
+    await tester.tap(find.text('When it passes, when it does not'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('more than 10%'), findsOneWidget);
+  });
+
+  testWidgets('a difference asks to look again, shows where, and does not hold back the answer', (tester) async {
+    final api = await _pump(tester, 1,
+        result: CompareResult.fromJson(const {'verdict': 'NEEDS_REVIEW', 'reasons': ['MISSING'], 'missing_places': 2, 'extra_places': 0, 'missing_pct': 1.4, 'extra_pct': 0.0}));
+    expect(box(find.text('Look again')), findsOneWidget);
+    expect(box(find.text('2 places (2%)')), findsOneWidget);
+    await _tap(tester, 'Show the ringed places');
+    expect(find.text('Different places'), findsOneWidget);
+    expect(find.byKey(const ValueKey('https://example.test/overlay_1.jpg')), findsOneWidget);
+    await _tap(tester, pass);
+    await tester.tap(_in(find.text('Send')));
+    await tester.pumpAndSettle();
+    expect(api.sent, [null]);
+  });
+
+  testWidgets('an unclear original gets no verdict; an older server gives no box', (tester) async {
+    await _pump(tester, 1, result: CompareResult.fromJson(const {'verdict': 'NEEDS_REVIEW', 'reasons': ['MISSING', 'ORIGINAL_UNCLEAR'], 'missing_places': 9}));
+    expect(box(find.textContaining('not clear enough')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, 1, result: null);
+    expect(find.byKey(const Key('qc-result')), findsNothing);
+  });
+
   testWidgets('the sketch opens on the right and leaves the page usable', (tester) async {
     const panel = Key('qc-sketch-panel');
     final api = await _pump(tester, 1);
@@ -202,6 +239,7 @@ void main() {
 
   testWidgets('a photo that cannot be compared says why and can still pass', (tester) async {
     final api = await _pump(tester, 1, overlayError: const ConflictException('no match', 'WRITING_NOT_MATCHED'));
+    expect(box(find.text('Cannot be compared')), findsOneWidget);
     await tester.tap(find.text('Compare with the original'));
     await tester.pumpAndSettle();
     expect(find.textContaining('could not be read as this page'), findsOneWidget);
