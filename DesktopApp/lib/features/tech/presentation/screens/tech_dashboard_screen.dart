@@ -104,8 +104,8 @@ class TechDashboardScreen extends ConsumerWidget {
               ),
             ),
           for (final g in _groups) ...[
-            if (g.key == 'attention' && missed.isNotEmpty) _Group(id: 'missed', label: t('dk.jobs.missed'), rows: missed),
-            if (inStatus(g.statuses).isNotEmpty) _Group(id: g.key, label: t('td.api.group.${g.key}'), rows: g.key == 'history' ? newestFirst(inStatus(g.statuses)) : inStatus(g.statuses)),
+            if (g.key == 'attention' && missed.isNotEmpty) _Group(key: const ValueKey('missed'), label: t('dk.jobs.missed'), rows: missed),
+            if (inStatus(g.statuses).isNotEmpty) _Group(key: ValueKey(g.key), label: t('td.api.group.${g.key}'), rows: g.key == 'history' ? newestFirst(inStatus(g.statuses)) : inStatus(g.statuses)),
           ],
           if (loaded && mine.isEmpty && !q.hasError)
             Column(
@@ -198,19 +198,18 @@ class TechDashboardScreen extends ConsumerWidget {
   }
 }
 
-/// One group of jobs; the written ones (photo and QC, owner 2026-12-24) and the finished ones start folded away.
+/// One group of jobs: its name and count, folded away until tapped (owner 2026-12-24).
 class _Group extends StatefulWidget {
-  final String id;
   final String label;
   final List<TechJob> rows;
-  const _Group({required this.id, required this.label, required this.rows});
+  const _Group({super.key, required this.label, required this.rows});
 
   @override
   State<_Group> createState() => _GroupState();
 }
 
 class _GroupState extends State<_Group> {
-  late bool _open = !const {'qc', 'history'}.contains(widget.id);
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {

@@ -328,13 +328,15 @@ void main() {
       expect(find.text('VHRS-279'), findsOneWidget);
     });
 
-    testWidgets('photo and QC starts folded and opens on a tap (owner 2026-12-24)', (tester) async {
+    testWidgets('every group starts folded and opens on a tap (owner 2026-12-24)', (tester) async {
       await _pump(tester, const Size(1440, 1400), '/tech');
-      expect(find.text('VHRS-280'), findsNothing);
-      expect(find.text('VHRS-276'), findsWidgets, reason: 'the jobs to do stay open');
-      await tester.tap(find.text('Photo and QC'));
-      await tester.pumpAndSettle();
-      expect(find.text('VHRS-280'), findsOneWidget);
+      expect(find.byType(JobRow), findsNothing);
+      for (final (group, job) in [('Photo and QC', 'VHRS-280'), ('Needs attention', 'VHRS-281')]) {
+        await tester.tap(find.text(group));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(JobRow, job), findsOneWidget);
+      }
+      expect(find.byType(JobRow), findsNWidgets(2), reason: 'the groups not tapped stay folded');
     });
 
     testWidgets('the robot shows the state and the backend sentence', (tester) async {
@@ -448,7 +450,8 @@ void main() {
 
     testWidgets('the dashboard leaves a missed job out of the queue and its minutes', (tester) async {
       await _pump(tester, const Size(1440, 1400), '/tech', jobs: Stream.value(withMissed));
-      expect(find.text('Waiting for the manager to reschedule'), findsOneWidget);
+      await tester.tap(find.text('Waiting for the manager to reschedule'));
+      await tester.pumpAndSettle();
       expect(find.text('Slot missed'), findsOneWidget);
       expect(find.text('25 min'), findsNWidgets(2), reason: 'the total and the one queued job, not 50');
       expect(find.text('50 min'), findsNothing);
