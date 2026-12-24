@@ -13,7 +13,7 @@ from vhrs_strokes.cards import CardError, Cards, NoCards
 
 class Stand:
     """Draws one point: (number in the picture, card). Picture 0 is slow; number 200 fails; 201 ends the process of card 1."""
-    def __init__(self, folder, batch):
+    def __init__(self, folder, batch, xla=None):
         self.card = int(os.environ["CUDA_VISIBLE_DEVICES"])
         if self.card == 9:
             raise RuntimeError("broken card")
@@ -25,6 +25,8 @@ class Stand:
             n = int(p[0, 0])
             if n == 200 or (n == 202 and self.card == 0):
                 raise ValueError("bad picture")
+            if n == 203 and self.card == 0:
+                raise type("ResourceExhaustedError", (Exception,), {})("no memory")
             if n == 201 and self.card in (1, 7):
                 os._exit(1)
             time.sleep(0.8 if n == 0 else 0.02)
@@ -36,7 +38,7 @@ def pictures(*numbers):
     made = [np.full((224, 224), 255, np.uint8) for _ in numbers]
     for p, n in zip(made, numbers):
         p[0, 0] = n
-        p[1, :{0: 100, 201: 50}.get(n, 1)] = 60                      # most ink first: 0 to card 0, 201 to card 1
+        p[1, :{0: 100, 203: 100, 201: 50}.get(n, 1)] = 60            # most ink first: 0 and 203 to card 0, 201 to card 1
     return made
 
 
@@ -105,3 +107,17 @@ def test_which_cards(monkeypatch):
 
 def test_names_fit_the_backend():
     assert cards.names(["A", "A", "B"]) == "2x A, B" and cards.names([]) == "" and len(cards.names(["x" * 90])) == 80
+
+
+def test_a_process_without_memory_leaves_its_pictures_to_the_others(start):
+    c = start("0", "1")
+    assert c.derender(pictures(203, 5, 6))[0] in ([[(203, 1)]],) and len(c._cards) == 1
+
+
+def test_two_processes_on_one_card_are_one_card(monkeypatch):
+    monkeypatch.setattr(weights, "check", lambda folder: None)
+    c = Cards(["0"], None, 1, Stand, per_card=2)
+    try:
+        assert len(c._cards) == 2 and c.gpus == ["Test GPU"] and [d[0][0][0] for d in c.derender(pictures(5, 6, 7))] == [5, 6, 7]
+    finally:
+        c.close()

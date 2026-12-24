@@ -1,4 +1,4 @@
-"""python -m vhrs_strokes download | check | offline | run"""
+"""python -m vhrs_strokes download | check | offline | bench | run"""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from vhrs_strokes import cards, config, weights
+from vhrs_strokes import cards, config, speed, weights
 from vhrs_strokes.thresholds import BATCH
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,15 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _model(folder: Path | None, batch: int):
     began = time.perf_counter()
-    several = cards.found()
-    if len(several) > 1:
-        model = cards.Cards(several, folder, batch)
+    several, how = cards.found(), speed.load()
+    if several and (len(several) > 1 or how.per_card > 1):
+        model = cards.Cards(several, folder, batch, per_card=how.per_card, xla=how.xla)
     else:
         from vhrs_strokes.model import InkSight
-        model = InkSight(folder, batch)
+        model = InkSight(folder, batch, how.xla)
         model.warm_up()
     print(f"InkSight {weights.REVISION[:12]} ready in {time.perf_counter() - began:.0f} s on {cards.names(model.gpus) or 'CPU'}, "
-          f"{model.batch} pictures per call")
+          f"{model.batch} pictures per call, {how}")
     return model
 
 
@@ -55,6 +55,10 @@ def offline(args) -> int:
     return 0
 
 
+def bench(args) -> int:
+    return speed.bench(json.loads(args.document.read_text("utf-8")), args.model_dir, args.out)
+
+
 def run(args) -> int:
     from vhrs_strokes.link import KeyRefused, Link
     cfg = config.load(args.config)                    # before the model: a missing setting shows at once
@@ -64,7 +68,7 @@ def run(args) -> int:
               file=sys.stderr)
         return 2
     print(f"taking jobs from {cfg.backend_url} as {cfg.name}")
-    link = Link(cfg, model.derender, device=cards.names(model.gpus) or "CPU")
+    link = Link(cfg, speed.Remembered(model.derender), device=cards.names(model.gpus) or "CPU")
     try:
         link.run_forever()
     except KeyRefused as exc:
@@ -86,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--document", type=Path, required=True, help="document.json (vhrs-sketch/2)")
     o.add_argument("--trajectory", type=Path, help="trajectory.json of the same version")
     o.add_argument("--out", type=Path, required=True)
+    b = sub.add_parser("bench", help="try the ways to run the model and keep the fastest one that draws exactly the same")
+    b.add_argument("--document", type=Path, required=True, help="document.json of a real sketch, about 20 words")
+    b.add_argument("--out", type=Path, default=ROOT / "bench.txt", help="where the times are written")
     r = sub.add_parser("run", help="take jobs from the backend (the GPU machine only)")
     r.add_argument("--config", type=Path, default=ROOT / "worker.json")
     r.add_argument("--allow-cpu", action="store_true")
@@ -99,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check":
             _model(args.model_dir, args.batch)
             return 0
-        return offline(args) if args.command == "offline" else run(args)
+        return {"offline": offline, "bench": bench, "run": run}[args.command](args)
     except (config.ConfigError, weights.WeightsError) as exc:
         print(exc, file=sys.stderr)
         return 1

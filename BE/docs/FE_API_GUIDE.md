@@ -2055,7 +2055,7 @@ Mọi chức năng gọi nhà cung cấp AI ngoài (trợ lý chat, đọc chữ
 
 Sau khi lưu phác thảo, một máy GPU riêng tìm thứ tự và chiều viết của các nét trong từng từ. Hình chữ không đổi. Kết quả được dùng khi Staff chốt. Việc cho FE, ví dụ JSON và bảng trạng thái: `FE/docs/INKSIGHT_FE_TASKS.md`.
 
-- `POST /workshop/orders/{id}/sketches/{v}/finalize` **có thể trả về phiên bản `v + 1` hoặc mới hơn**: cùng hình, khác thứ tự nét, và đó là bản đã chốt. `409 STROKE_ORDER_PENDING` (`details.retry_after_seconds`, `details.seconds_left`, header `Retry-After`): máy đang xếp. `?skip_stroke_order=true`: chốt ngay với thứ tự hiện có. Máy GPU tắt, quá thời gian chờ hoặc lỗi thì chốt như trước nay.
+- `POST /workshop/orders/{id}/sketches/{v}/finalize` **có thể trả về phiên bản `v + 1` hoặc mới hơn**: cùng hình, khác cách đi nét (thứ tự, chiều, và nét được cắt hoặc nối, nên số nét và id nét có thể đổi), và đó là bản đã chốt. `409 STROKE_ORDER_PENDING` (`details.retry_after_seconds`, `details.seconds_left`, header `Retry-After`): máy đang xếp. `?skip_stroke_order=true`: chốt ngay với thứ tự hiện có. Máy GPU tắt, quá thời gian chờ hoặc lỗi thì chốt như trước nay.
 - `GET /workshop/orders/{id}/sketches/{v}/stroke-order` (Staff, Manager): trạng thái.
 - `POST /workshop/orders/{id}/sketches/{v}/stroke-order/retry` (Staff): xếp lại, trước khi chốt.
 - `POST /workshop/orders/{id}/sketches/{v}/stroke-order/adopt` (Staff): dùng bản do InkSight vẽ, lưu thành phiên bản mới chưa chốt. Chỉ đơn OT-1 chế độ `ASSISTED`; trường `ink` của route trạng thái cho biết có bản này không, ảnh xem trước và số từ. Vùng được vẽ lại: `label = "RESTORED"`, `source = "AI"`.

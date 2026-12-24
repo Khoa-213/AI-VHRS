@@ -1279,6 +1279,24 @@ def _orient(pts: np.ndarray) -> np.ndarray:
 # ---------------------------------------------------------------------------------------------
 # 6. reading order
 # ---------------------------------------------------------------------------------------------
+def _foot(strokes: list[np.ndarray]) -> float:
+    """The bottom of the letters of a piece, without a tail that hangs down (y, g): four fifths of its ink lie above it."""
+    y = np.concatenate([(p[:-1, 1] + p[1:, 1]) / 2 for p in strokes])
+    ink = np.concatenate([np.hypot(*np.diff(p[:, :2], axis=0).T) for p in strokes])
+    if ink.sum() <= 0:
+        return float(max(p[:, 1].max() for p in strokes))
+    order = np.argsort(y)
+    share = np.cumsum(ink[order])
+    return float(y[order][np.searchsorted(share, 0.8 * share[-1])])
+
+
+def _bottom(my: float, foot: float, y1: float, ref_h: float) -> float:
+    """Where a word ends for an accent at height `my`: at the end of its ink, but for one far below its letters, beside a tail,
+    at the letters. Such an accent stands over a word of the next line (order 20871, 2026-12-24: the "~" of "vẫn" went to the
+    word above it, the tail of whose "y" came closer than the letters below). A dot under a letter is not that far down."""
+    return min(y1, foot) if my > foot + 0.5 * ref_h else y1
+
+
 def _reading_order(strokes: list[np.ndarray], comp_of: list[int]) -> list[tuple[int, str, int]]:
     """Return [(stroke index, kind, word index)] in writing order; kind is 'base' or 'mark'. A word's strokes are
     contiguous (bases, then its marks), which the restoration regions (U4) rely on."""
@@ -1323,6 +1341,7 @@ def _reading_order(strokes: list[np.ndarray], comp_of: list[int]) -> list[tuple[
 
     word_marks: dict[int, list[int]] = {wi: [] for wi in range(len(words))}
     owner = {c: wi for wi, w in enumerate(words) for c in w}
+    foot = {c: _foot([strokes[i] for i in comps[c]]) for c in owner}
     for c in boxes:
         if is_base[c]:
             continue
@@ -1331,7 +1350,7 @@ def _reading_order(strokes: list[np.ndarray], comp_of: list[int]) -> list[tuple[
         def dist(b: int) -> float:
             x0, y0, x1, y1 = boxes[b]
             dx = max(x0 - mx, 0.0, mx - x1)
-            dy = max(y0 - my, 0.0, my - y1)
+            dy = max(y0 - my, 0.0, my - _bottom(my, foot[b], y1, ref_h))
             return math.hypot(dx, dy)
 
         nearest = min(owner, key=dist)

@@ -126,10 +126,14 @@ def build(document: dict[str, Any], result: dict[str, Any], ink: dict[str, Any],
     if ink.get("format") != FORMAT:
         raise writing_order.Rejected("FORMAT_UNKNOWN")
     new = writing_order.apply_result(document, result)
-    writing_order.check_regions(document, new, regions)
     drawn = {(w["page"], w["word"]): w["strokes"] for w in ink["words"]}
-    ranges = {(g.page_no, g.stroke_start, g.stroke_end) for g in regions}
+    ranges = {(g.page_no, a, b) for g, (a, b) in zip(regions, writing_order.check_regions(document, new, regions))}
+    sketch: dict[tuple[int, str], list[dict[str, Any]]] = {}     # compared with the sketch itself, not with lines gone over twice
+    for p in document["pages"]:
+        for s in p["strokes"]:
+            sketch.setdefault((p["no"], s.get("word")), []).append(s)
     next_id = int(new["next_id"])
+    moved = {p["no"]: 0 for p in new["pages"]}
     gained: dict[tuple[int, str], int] = {}
     why: Counter = Counter()
     for page in new["pages"]:
@@ -143,11 +147,11 @@ def build(document: dict[str, Any], result: dict[str, Any], ink: dict[str, Any],
             if any(s["kind"] not in writing_order.MOVABLE for s in old):
                 why["FIXED_STROKES"] += 1
                 continue
-            if (page["no"], slots[0], slots[-1] + 1) not in ranges or len(slots) != slots[-1] + 1 - slots[0]:
+            if (page["no"], slots[0] - moved[page["no"]], slots[-1] + 1 - moved[page["no"]]) not in ranges or len(slots) != slots[-1] + 1 - slots[0]:
                 why["NO_REGION"] += 1                                       # its label could not be told to the customer
                 continue
             strokes = [[[geo._r(x), geo._r(y)] for x, y in s] for s in drawn[key]]
-            reason, kinds = compare_word(old, strokes, float(page["width_mm"]), float(page["height_mm"]), r)
+            reason, kinds = compare_word(sketch[key], strokes, float(page["width_mm"]), float(page["height_mm"]), r)
             if reason:
                 why[reason] += 1
                 continue
@@ -159,7 +163,8 @@ def build(document: dict[str, Any], result: dict[str, Any], ink: dict[str, Any],
                 next_id += 1
             page["strokes"][slots[0]:slots[-1] + 1] = made
             word.update(label=label, confidence=None)
-            gained[key] = len(made) - len(old)
+            gained[key] = len(made) - len(sketch[key])
+            moved[page["no"]] += len(made) - len(old)
         geo._refresh_words(page)
         geo._refresh_structure(page)
     new["next_id"] = next_id
