@@ -1595,8 +1595,6 @@ export const vi: Record<Key, string> = {
   "pv.photoN": "Ảnh {n} / {total}",
   "pv.hint": "Kéo tờ giấy để xoay trọn một vòng. Phím mũi tên để xoay và nghiêng, phím cộng và trừ để phóng to thu nhỏ, phím 0 để đặt lại.",
   "ov.productPhotos": "Ảnh sản phẩm đã viết",
-  "ov.compareSketch": "Phác thảo đã duyệt, để đối chiếu",
-  "ov.compareSketchAlt": "Phác thảo bạn đã duyệt trước khi viết",
   "ov.productLoadErr": "Không tải được ảnh sản phẩm của đơn.",
   "ov.productRetry": "Tải lại ảnh",
   "ov.photo.OVERALL": "Sản phẩm đã viết, toàn trang",

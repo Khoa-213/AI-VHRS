@@ -219,12 +219,6 @@ export default function OrderReview({ id }: { id: string | null }) {
                 <span className="vh-label">{t('ov.productPhotos')}</span>
                 <ProductViewer photos={productPhotos} />
                 {product.data && <ShowcaseConsent orderId={order.id} value={product.data.showcaseConsent} />}
-                {status === 'AWAITING_ACCEPTANCE' && product.data?.sketchUrl && (
-                  <div className="vh-stack ov-compare" style={{ gap: 6 }}>
-                    <span className="vh-label">{t('ov.compareSketch')}</span>
-                    <img src={product.data.sketchUrl} alt={t('ov.compareSketchAlt')} />
-                  </div>
-                )}
               </div>
             ) : (
               <SheetDesk value={money(order) === '–' ? null : money(order)}

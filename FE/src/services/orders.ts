@@ -776,7 +776,6 @@ export const HAS_PRODUCT_PHOTOS: OrderStatus[] = ['AWAITING_ACCEPTANCE', 'AWAITI
 export interface ProductPhotos {
   /** QC-passed photos of the latest writing, through signed links that last 30 minutes. */
   photos: { id: number; kind: PhotoKind; url: string | null }[]
-  sketchUrl: string | null
   acceptanceDueAt: string | null
   canAccept: boolean
   canRewrite: boolean
@@ -787,12 +786,12 @@ export interface ProductPhotos {
 export async function getProductPhotos(id: number): Promise<ProductPhotos> {
   const r = await api<{
     photos: { id: number; kind: PhotoKind; url: string | null }[]
-    sketch_preview_url: string | null; acceptance_due_at: string | null; can_accept: boolean; can_request_rewrite: boolean
+    acceptance_due_at: string | null; can_accept: boolean; can_request_rewrite: boolean
     showcase_consent?: boolean | null
   }>(`/orders/${id}/product-photos`)
   return {
     photos: r.photos.map((p) => ({ id: p.id, kind: p.kind, url: p.url })),
-    sketchUrl: r.sketch_preview_url, acceptanceDueAt: r.acceptance_due_at, canAccept: r.can_accept, canRewrite: r.can_request_rewrite,
+    acceptanceDueAt: r.acceptance_due_at, canAccept: r.can_accept, canRewrite: r.can_request_rewrite,
     showcaseConsent: r.showcase_consent ?? null,
   }
 }

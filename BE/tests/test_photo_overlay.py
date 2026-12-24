@@ -102,6 +102,38 @@ def test_much_lost_fails_and_what_the_customer_never_wrote_is_extra():
     assert (d.verdict, d.reasons) == ("NEEDS_REVIEW", ["EXTRA"]) and 0 < d.extra_pct < so.RULES["fail_extra_pct"]
 
 
+PALE = range(10, 14)
+
+
+def _pale_original(strength: float, squared: float = 1.0) -> bytes:
+    """The strokes PALE are thinner on ink: `strength` of the way from the paper to the ink. `squared`: brightness of a
+    printed grid (1: none)."""
+    full, bare = (cv2.imdecode(np.frombuffer(_original(p), np.uint8), cv2.IMREAD_COLOR).astype(np.float32)
+                  for p in (PAGE, _without(*PALE)))
+    img = bare + strength * (full - bare)
+    for at in range(0, img.shape[0], 34):
+        img[at:at + 2] *= squared
+    for at in range(0, img.shape[1], 34):
+        img[:, at:at + 2] *= squared
+    return cv2.imencode(".jpg", np.clip(img, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes()
+
+
+@pytest.mark.parametrize("squared", [1.0, 0.95, 0.87])
+def test_a_pale_stroke_of_the_original_is_not_extra_but_a_stroke_it_lacks_is(squared):
+    """Owner 2026-12-24: the thin, pale arches of an "h" and an "n" were ringed though the robot wrote them rightly."""
+    product = so.Product(photo(PAGE), PAGE)
+    d = product.on(_pale_original(0.25, squared)).difference
+    assert (d.verdict, d.reasons) == ("PASS", [])
+    d = product.on(_pale_original(0.0, squared)).difference                          # nothing there but paper and its grid
+    assert d.reasons == ["EXTRA"] and d.extra_pct > 0
+
+
+def test_a_pale_stroke_the_product_lacks_is_not_reported_missing():
+    """Too pale to be sure of: a stain would read the same. The technician sees it uncovered in the picture."""
+    d = so.Product(photo(_without(*PALE)), PAGE).on(_pale_original(0.25)).difference
+    assert "MISSING" not in d.reasons
+
+
 def test_an_unclear_original_gets_no_verdict(monkeypatch):
     monkeypatch.setattr(so, "CLEAR_ORIGINAL", 1.1)
     for page in (PAGE, _without(*range(10, 26))):

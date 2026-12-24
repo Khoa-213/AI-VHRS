@@ -1594,8 +1594,6 @@ export const ja: Record<Key, string> = {
   "pv.photoN": "写真 {n}/{total}",
   "pv.hint": "用紙をドラッグすると一周回転できます。矢印キーで回転と傾き、プラスとマイナスのキーで拡大縮小、0でリセットします。",
   "ov.productPhotos": "仕上がりの写真",
-  "ov.compareSketch": "承認済みのスケッチ（比較用）",
-  "ov.compareSketchAlt": "書く前に承認したスケッチ",
   "ov.productLoadErr": "注文の写真を読み込めませんでした。",
   "ov.productRetry": "写真を再読み込み",
   "ov.photo.OVERALL": "仕上がり、全体",
