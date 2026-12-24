@@ -656,6 +656,7 @@ class CustomerOriginal {
   const CustomerOriginal({this.sketchPages = 0, this.photos = const []});
 
   bool get isEmpty => sketchPages == 0 && photos.isEmpty;
+  bool get hasImage => photos.any((p) => !p.isPdf);
 
   factory CustomerOriginal.fromJson(Map<String, dynamic> j) {
     final sketch = j['sketch'] as Map<String, dynamic>?;

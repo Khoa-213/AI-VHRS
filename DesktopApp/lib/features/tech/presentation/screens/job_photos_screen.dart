@@ -260,8 +260,31 @@ class _JobPhotosScreenState extends ConsumerState<JobPhotosScreen> with JobRunne
               const SizedBox(height: 16),
             ],
             LayoutBuilder(builder: (context, c) {
-              final original = CustomerOriginalCard(jobId: id, hintKey: null, compareHeight: height);
-              if (c.maxWidth < 900) {
+              final wide = c.maxWidth >= 900;
+              final original = CustomerOriginalCard(
+                jobId: id,
+                hintKey: null,
+                compareHeight: height,
+                products: [
+                  for (final p in photos)
+                    if (p.url case final url?)
+                      (
+                        t('dk.qc.product'),
+                        (h) => Zoomable(
+                              label: t('dk.ref.zoom'),
+                              close: t('dk.ref.close'),
+                              height: h,
+                              child: (fit) => Image.network(url,
+                                  key: ValueKey(url),
+                                  fit: fit,
+                                  semanticLabel: t('dk.qc.product'),
+                                  errorBuilder: (_, _, _) => const Center(child: Icon(Icons.broken_image_outlined, color: AppColors.textSecondary))),
+                            ),
+                      ),
+                ],
+                sketchButton: _SketchButton(jobId: id, width: wide ? (c.maxWidth - 16) / 2 : null),
+              );
+              if (!wide) {
                 return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [product, const SizedBox(height: 16), original]);
               }
               return Row(
@@ -343,7 +366,7 @@ class _PhotoState extends ConsumerState<_Photo> {
     final pages = sketch == null || sketch.pagesAssumed ? 1 : sketch.pages;
     final overlay = photoOverlayProvider((job: widget.jobId, photo: widget.photo.id, page: _page));
     final sent = ref.watch(jobCustomerOriginalProvider(widget.jobId)).valueOrNull;
-    final comparable = sent != null && sent.photos.any((p) => !p.isPdf);
+    final comparable = sent != null && sent.hasImage;
     final q = comparable && (widget.prepare || _overlay) ? ref.watch(overlay) : null;
     void again() => ref.invalidate(overlay);
 
@@ -401,6 +424,91 @@ class _PhotoState extends ConsumerState<_Photo> {
           ]),
         ],
       ],
+    );
+  }
+}
+
+/// Opens the customer's sketch in a panel on the right (owner 2026-12-24). Nothing behind it is dimmed or blocked: the
+/// product photo on the left stays in sight and can be enlarged or switched meanwhile.
+class _SketchButton extends ConsumerStatefulWidget {
+  final int jobId;
+
+  /// The right column's width; null on a narrow window, where the panel takes the lower half.
+  final double? width;
+  const _SketchButton({required this.jobId, required this.width});
+
+  @override
+  ConsumerState<_SketchButton> createState() => _SketchButtonState();
+}
+
+class _SketchButtonState extends ConsumerState<_SketchButton> {
+  final _panel = OverlayPortalController();
+  int _page = 1;
+
+  void _toggle() => setState(_panel.toggle);
+
+  Widget _view(BuildContext context) {
+    final t = ref.watch(tProvider);
+    final pages = ref.watch(jobCustomerOriginalProvider(widget.jobId)).valueOrNull?.sketchPages ?? 1;
+    final q = ref.watch(customerPictureProvider((widget.jobId, _page, null)));
+    final Widget picture;
+    if (q.valueOrNull case final bytes?) {
+      picture = InteractiveViewer(
+        key: ValueKey(_page),
+        maxScale: 6,
+        child: Center(child: Image.memory(bytes, fit: BoxFit.contain, semanticLabel: t('dk.orig.sketch', {'n': _page}))),
+      );
+    } else {
+      picture = Center(
+        child: q.hasError
+            ? TechButton(t('td.api.reload'),
+                small: true,
+                style: CustomButtonStyle.outline,
+                onPressed: () => ref.invalidate(customerPictureProvider((widget.jobId, _page, null))))
+            : const CircularProgressIndicator(strokeWidth: 2),
+      );
+    }
+    void go(int by) => setState(() => _page += by);
+    return Material(
+      key: const Key('qc-sketch-panel'),
+      color: AppColors.surface,
+      elevation: 12,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(side: const BorderSide(color: AppColors.border), borderRadius: BorderRadius.circular(TechRadius.inner)),
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+          child: Row(children: [
+            Expanded(child: Text(t('dk.orig.sketch', {'n': _page}), style: Theme.of(context).textTheme.titleMedium)),
+            if (pages > 1) ...[
+              IconButton(tooltip: t('dk.qc.prevPage'), onPressed: _page > 1 ? () => go(-1) : null, icon: const Icon(Icons.chevron_left_rounded)),
+              Text('$_page / $pages'),
+              IconButton(tooltip: t('dk.qc.nextPage'), onPressed: _page < pages ? () => go(1) : null, icon: const Icon(Icons.chevron_right_rounded)),
+            ],
+            IconButton(tooltip: t('dk.ref.close'), onPressed: _toggle, icon: const Icon(Icons.close_rounded)),
+          ]),
+        ),
+        Expanded(child: ColoredBox(color: AppColors.surfaceVariant, child: SizedBox(width: double.infinity, child: picture))),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ref.watch(tProvider);
+    return OverlayPortal(
+      controller: _panel,
+      // Under the page's own buttons and above the answers at the foot of the window.
+      overlayChildBuilder: (context) => LayoutBuilder(builder: (context, c) {
+        final width = widget.width;
+        return Stack(children: [
+          if (width != null)
+            Positioned(top: 96, right: 40, bottom: 92, width: width, child: _view(context))
+          else
+            Positioned(left: 16, right: 16, bottom: 140, height: c.maxHeight * 0.42, child: _view(context)),
+        ]);
+      }),
+      child: TechButton(t(_panel.isShowing ? 'dk.qc.hideSketch' : 'dk.qc.showSketch'), small: true, style: CustomButtonStyle.outline, onPressed: _toggle),
     );
   }
 }

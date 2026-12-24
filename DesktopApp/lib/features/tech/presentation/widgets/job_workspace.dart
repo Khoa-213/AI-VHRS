@@ -329,13 +329,27 @@ class CustomerOriginalCard extends ConsumerWidget {
   /// Large pictures, at most this high, to compare with the photo beside them (QC): one fills the card, several stand
   /// two in a row. Null: small pictures.
   final double? compareHeight;
-  const CustomerOriginalCard({super.key, required this.jobId, this.hintKey = 'dk.orig.hint', this.compareHeight});
+
+  /// QC (owner 2026-12-24): the product's pictures, `(label, picture)`, stand beside the customer's photos in place of the
+  /// customer's sketch, which [sketchButton] opens. An order without a photo keeps its sketch here: there is nothing else
+  /// to compare with.
+  final List<(String, Widget Function(double height))>? products;
+  final Widget? sketchButton;
+  const CustomerOriginalCard({
+    super.key,
+    required this.jobId,
+    this.hintKey = 'dk.orig.hint',
+    this.compareHeight,
+    this.products,
+    this.sketchButton,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(tProvider);
     final q = ref.watch(jobCustomerOriginalProvider(jobId));
     final o = q.valueOrNull;
+    final swap = products != null && o != null && o.hasImage;
     final Widget body;
     if (o == null) {
       body = q.hasError
@@ -345,12 +359,14 @@ class CustomerOriginalCard extends ConsumerWidget {
       body = Text(t('dk.orig.none'), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4));
     } else {
       var photoNo = 0;
-      final one = o.sketchPages + o.photos.length == 1;
+      final one = (swap ? products!.length : o.sketchPages) + o.photos.length == 1;
       Widget pictures(Size size) => Wrap(
         spacing: 12,
         runSpacing: 12,
         children: [
-          for (var p = 1; p <= o.sketchPages; p++)
+          if (swap)
+            for (final (label, picture) in products!) _Labelled(label: label, size: size, child: picture(size.height)),
+          for (var p = 1; !swap && p <= o.sketchPages; p++)
             _OriginalThumb(jobId: jobId, page: p, label: t('dk.orig.sketch', {'n': p}), size: size),
           for (final ph in o.photos)
             ph.isPdf
@@ -373,7 +389,7 @@ class CustomerOriginalCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CardHead(t('dk.orig.title')),
+          CardHead(t(swap && products!.isNotEmpty ? 'dk.qc.beside' : 'dk.orig.title'), action: swap && o.sketchPages > 0 ? sketchButton : null),
           body,
           if (hintKey case final hint? when o != null && !o.isEmpty) ...[
             const SizedBox(height: 10),
@@ -414,21 +430,31 @@ class _OriginalThumb extends ConsumerWidget {
             : const CircularProgressIndicator(strokeWidth: 2),
       );
     }
-    return SizedBox(
-      width: size.width,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(TechRadius.inner),
-            child: SizedBox.fromSize(size: size, child: picture),
-          ),
-          const SizedBox(height: 6),
-          Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-        ],
-      ),
-    );
+    return _Labelled(label: label, size: size, child: picture);
   }
+}
+
+class _Labelled extends StatelessWidget {
+  final String label;
+  final Size size;
+  final Widget child;
+  const _Labelled({required this.label, required this.size, required this.child});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: size.width,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(TechRadius.inner),
+              child: SizedBox.fromSize(size: size, child: child),
+            ),
+            const SizedBox(height: 6),
+            Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ],
+        ),
+      );
 }
 
 class _PdfLink extends ConsumerWidget {

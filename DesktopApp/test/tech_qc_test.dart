@@ -39,7 +39,7 @@ class _Api implements TechApi {
 
   @override
   Future<CustomerOriginal> customerOriginal(int id) async =>
-      CustomerOriginal(photos: [if (original) CustomerPhoto.fromJson(const {'input_id': 5, 'mime_type': 'image/jpeg', 'is_pdf': false})]);
+      CustomerOriginal(sketchPages: 2, photos: [if (original) CustomerPhoto.fromJson(const {'input_id': 5, 'mime_type': 'image/jpeg', 'is_pdf': false})]);
 
   @override
   Future<JobReference> reference(int id) async => const JobReference(pages: 2, pagesAssumed: false);
@@ -83,7 +83,7 @@ final _job = TechJob.fromJson({
 });
 
 ProductPhoto _photo(int id) =>
-    ProductPhoto(id: id, kind: PhotoKind.overall, urlExpiresIn: 0, createdAt: DateTime.utc(2026));
+    ProductPhoto(id: id, kind: PhotoKind.overall, url: 'https://example.test/photo_$id.jpg', urlExpiresIn: 0, createdAt: DateTime.utc(2026));
 
 Future<_Api> _pump(WidgetTester tester, int quantity, {int photos = 1, Object? overlayError, bool original = true}) async {
   tester.view.physicalSize = const Size(1440, 2400);
@@ -165,9 +165,38 @@ void main() {
     expect(api.overlays, hasLength(2));
   });
 
+  testWidgets('the sketch opens on the right and leaves the page usable', (tester) async {
+    const panel = Key('qc-sketch-panel');
+    final api = await _pump(tester, 1);
+    expect(find.text('Product and original'), findsOneWidget);
+    expect(find.text('Customer sketch, page 1'), findsNothing);
+    await _tap(tester, 'Show sketch');
+    expect(find.byKey(panel), findsOneWidget);
+    expect(find.text('Customer sketch, page 1'), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(panel)).dx, greaterThan(720));
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+    expect(find.text('Customer sketch, page 2'), findsOneWidget);
+    await tester.tap(find.text('Compare with the original'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lines of the original'), findsOneWidget, reason: 'the page behind still answers');
+    expect(find.byKey(panel), findsOneWidget);
+    await _tap(tester, pass);
+    await tester.tap(_in(find.text('Send')));
+    await tester.pumpAndSettle();
+    expect(api.sent, [null], reason: 'the answers are not covered');
+    await tester.tap(_in(find.text('Close')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byKey(panel), matching: find.byTooltip('Close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(panel), findsNothing);
+  });
+
   testWidgets('an order without an original picture has only the photo', (tester) async {
     final api = await _pump(tester, 1, original: false);
     expect(find.text('Compare with the original'), findsNothing);
+    expect(find.text('Show sketch'), findsNothing);
+    expect(find.text('Customer sketch, page 1'), findsOneWidget, reason: 'nothing else to compare with');
     expect(api.overlays, isEmpty);
   });
 

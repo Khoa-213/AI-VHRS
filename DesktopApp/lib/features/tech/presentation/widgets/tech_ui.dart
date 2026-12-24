@@ -46,7 +46,8 @@ class TechCard extends StatelessWidget {
 class CardHead extends StatelessWidget {
   final String title;
   final String? tag;
-  const CardHead(this.title, {super.key, this.tag});
+  final Widget? action;
+  const CardHead(this.title, {super.key, this.tag, this.action});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -55,6 +56,7 @@ class CardHead extends StatelessWidget {
       children: [
         Expanded(child: Text(title, style: Theme.of(context).textTheme.headlineSmall)),
         if (tag != null) TagText(tag!),
+        ?action,
       ],
     ),
   );
