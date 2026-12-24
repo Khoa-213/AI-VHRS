@@ -719,3 +719,84 @@ def test_the_two_halves_of_a_nicked_bowl_are_joined_and_two_letters_are_not():
     apart = sk.copy()
     apart[100, 95:101] = 0                                              # two pieces of ink
     assert v1._close_gaps([left, right], apart, meets, 10.0)[1] == 0
+
+
+def _inked(width, *lines):
+    ink = np.zeros((300, 300), np.uint8)
+    for p in lines:
+        cv2.polylines(ink, [np.asarray(p, np.int32)], False, 255, width)
+    return ink
+
+
+def _nearest(paths, x, y):
+    return min(float(np.hypot(*(v1._line(a, b) - (x, y)).T).min()) for p in paths for a, b in zip(p[:-1], p[1:]))
+
+
+def test_a_hat_keeps_its_point_and_a_round_foot_stays_round():
+    """Orders 20867 to 20869 (2026-12-24): every "^" was written as a flat bar."""
+    ink = _inked(12, [(100, 140), (150, 100), (200, 140)])
+    flat = np.array([[100.0, 140], [138, 112], [150, 109], [162, 112], [200, 140]])
+    out, n = v1._fill_out([flat], ink, 12.0)
+    assert n == 1 and len(out) == 1 and _nearest([flat], 150, 97) > 11 and _nearest(out, 150, 97) < 7
+    t = np.linspace(0, np.pi, 40)
+    foot = np.concatenate([[[120.0, 60]], np.c_[150 - 30 * np.cos(t), 150 + 30 * np.sin(t)], [[180.0, 60]]])
+    same, n = v1._fill_out([foot], _inked(12, foot), 12.0)
+    assert n == 0 and np.allclose(same[0], foot)
+
+
+def test_the_bare_half_of_a_bar_is_drawn_and_a_wedge_between_two_lines_is_not():
+    ink = _inked(10, [(150, 50), (150, 200)], [(125, 100), (175, 100)])
+    stem, half = np.array([[150.0, 50], [150, 200]]), np.array([[125.0, 100], [150, 100]])
+    out, n = v1._fill_out([stem, half], ink, 10.0)
+    assert n == 1 and _nearest(out, 174, 100) < 2
+    a, b = np.array([[150.0, 40], [150, 220]]), np.array([[150.0, 160], [200, 60]])
+    wedge = _inked(10, a, b)
+    cv2.fillPoly(wedge, [np.array([[150, 160], [176, 108], [150, 108]], np.int32)], 255)
+    out, _ = v1._fill_out([a, b], wedge, 10.0)
+    assert np.allclose(out[0], a) and np.allclose(out[1], b)
+
+
+def test_a_closed_ring_gets_no_corner_where_it_closes():
+    """The "o" of "ông", order 20867: the blot where it closes made a corner of its round top."""
+    t = np.linspace(0, 2 * np.pi, 80) - 2.0
+    ring = np.c_[150 + 40 * np.cos(t), 150 + 40 * np.sin(t)]
+    ink = _inked(12, ring)
+    cv2.circle(ink, (int(ring[6][0]), int(ring[6][1]) - 7), 9, 255, -1)
+    out, _ = v1._fill_out([ring], ink, 12.0)
+    assert np.allclose(out[0], ring)
+
+
+def test_a_slant_runs_straight_into_the_stem():
+    """The "N" of order 20867: its slant left the stem well below the top it was written from."""
+    stem = np.array([[100.0, 40], [100, 240]])
+    way = np.array([180.0, 220]) - (100, 60)
+    ink = _inked(14, stem, [(100, 60), (180, 220)])
+    bent = np.array([[100.0, 92], [112, 94], [180, 220]])
+    bent[1] = np.array([100.0, 60]) + way * 0.2
+    out, n = v1._straight_joins([stem, bent], ink, 14.0)
+    assert n == 1 and abs(float(out[1][0][1]) - 60) < 5
+    level = np.array([[100.0, 140], [180, 140]])
+    assert v1._straight_joins([stem, level], _inked(14, stem, level), 14.0)[1] == 0
+
+
+def test_a_small_dot_in_the_colour_of_the_paper_edge_is_kept_and_red_print_is_not():
+    """The dot of the "i" in "ai", order 20869: on green paper a photo gives so small a piece the paper's colour."""
+    page = np.full((300, 400, 3), (120, 205, 130), np.uint8)
+    ink = np.zeros((300, 400), np.uint8)
+    for x in range(40, 360, 40):
+        cv2.line(ink, (x, 60), (x, 200), 255, 6)
+    page[ink > 0] = (40, 40, 40)
+    dot, red = np.zeros_like(ink), np.zeros_like(ink)
+    cv2.circle(dot, (60, 40), 4, 255, -1)
+    cv2.circle(red, (300, 250), 4, 255, -1)
+    page[dot > 0], page[red > 0] = (70, 150, 78), (40, 40, 220)
+    gone = R2._off_colour(ink | dot | red, page)
+    assert not (gone & dot).any() and (gone & red).any() and not (gone & ink).any()
+
+
+def test_a_round_dot_of_the_ai_picture_is_kept_on_the_map():
+    lines = np.zeros((120, 200), np.uint8)
+    cv2.line(lines, (20, 90), (180, 90), 255, 5)
+    cv2.rectangle(lines, (100, 40), (101, 41), 255, -1)
+    out = H._on_map(255 - lines, 5.0)
+    assert np.asarray(out[0] if isinstance(out, tuple) else out)[38:44, 98:104].any()
