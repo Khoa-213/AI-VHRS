@@ -1,6 +1,8 @@
 /* Account > Order tracking (owner 2026-12-08). Same rules as the rest of the account: black and white, one colour mark
    per group (ink pulses for "waits for you", grey for "with the workshop"), red only for a delivery that went wrong,
-   no icons or gradients on the cards, motion only on interaction. */
+   no icons or gradients on the cards, motion only on interaction. The journey reads upwards, newest on top: what is done
+   is filled green with a green line, the present is the ringed ink dot (owner 2026-12-25: hollow dots under a filled one
+   read as steps still to come). */
 .tk{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;margin-top:8px}
 .tk-list{flex:1 1 240px;max-width:320px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .tk-list ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
@@ -59,14 +61,15 @@
 .tk-journey ol{list-style:none;margin:0;padding:0}
 .tk-ev{display:grid;grid-template-columns:92px 14px minmax(0,1fr);column-gap:12px;position:relative}
 .tk-ev-time{font-size:12px;color:var(--t3);padding-top:1px;line-height:1.4}
-.tk-ev-dot{width:12px;height:12px;margin-top:3px;border-radius:50%;box-sizing:border-box;border:2px solid var(--t1);background:transparent;position:relative;z-index:1}
-.tk-ev:not(:last-child)::after{content:'';position:absolute;left:calc(92px + 12px + 5px);top:19px;bottom:3px;width:2px;background:var(--line-strong)}
-.tk-ev.first .tk-ev-dot{background:var(--t1)}
-.tk-ev.bad .tk-ev-dot{border-color:var(--danger)}
-.tk-ev.first.bad .tk-ev-dot{background:var(--danger)}
+.tk-ev-dot{width:12px;height:12px;margin-top:3px;border-radius:50%;background:var(--good-solid);position:relative;z-index:1}
+.tk-ev:not(:last-child)::after{content:'';position:absolute;left:calc(92px + 12px + 5px);top:14px;bottom:-3px;width:2px;background:var(--good-solid)}
+.tk-ev.first .tk-ev-dot{background:var(--t1);box-shadow:0 0 0 4px color-mix(in srgb,var(--t1) 18%,transparent)}
+.tk-ev.bad .tk-ev-dot{background:var(--danger)}
+.tk-ev.first.bad .tk-ev-dot{box-shadow:0 0 0 4px color-mix(in srgb,var(--danger) 22%,transparent)}
 .tk-ev-body{display:flex;flex-direction:column;gap:3px;padding-bottom:20px;min-width:0}
-.tk-ev-title{font-size:14px;font-weight:600;color:var(--t1)}
-.tk-ev.first .tk-ev-title{font-weight:800}
+.tk-ev-title{font-size:14px;font-weight:500;color:var(--t3)}
+.tk-ev.first .tk-ev-title{font-weight:800;color:var(--t1)}
+.tk-ev.first .tk-ev-time{font-weight:700;color:var(--t1)}
 .tk-ev.bad .tk-ev-title{color:var(--danger)}
 .tk-tag{align-self:flex-start;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--t3);border:1px solid var(--line-strong);border-radius:999px;padding:2px 8px}
 .tk-muted{font-size:13px;color:var(--t3);line-height:1.5;overflow-wrap:anywhere}
