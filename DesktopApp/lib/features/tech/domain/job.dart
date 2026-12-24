@@ -570,7 +570,10 @@ class RefMaterial {
 class PhotoOverlay {
   final String url;
   final int productColor, originalColor;
-  const PhotoOverlay({required this.url, required this.productColor, required this.originalColor});
+
+  /// Null from a server older than 2026-12-25.
+  final CompareResult? result;
+  const PhotoOverlay({required this.url, required this.productColor, required this.originalColor, this.result});
 
   factory PhotoOverlay.fromJson(Map<String, dynamic> j) {
     int argb(Object? hex, int other) => 0xFF000000 | (int.tryParse('$hex'.replaceFirst('#', ''), radix: 16) ?? other);
@@ -578,8 +581,44 @@ class PhotoOverlay {
       url: j['overlay_url'] as String,
       productColor: argb(j['product_color'], 0xE62828),
       originalColor: argb(j['original_color'], 0x222222),
+      result: j['result'] is Map<String, dynamic> ? CompareResult.fromJson(j['result'] as Map<String, dynamic>) : null,
     );
   }
+}
+
+enum CompareVerdict { pass, review, fail }
+
+/// Where the product's writing differs from the customer's original: a suggestion, the technician answers.
+class CompareResult {
+  final CompareVerdict verdict;
+
+  /// The original is too unclear for a verdict either way.
+  final bool unclear;
+  final int missingPlaces, extraPlaces;
+  final double missingPct, extraPct, failMissingPct, failExtraPct;
+  const CompareResult({
+    required this.verdict,
+    this.unclear = false,
+    this.missingPlaces = 0,
+    this.extraPlaces = 0,
+    this.missingPct = 0,
+    this.extraPct = 0,
+    this.failMissingPct = 10,
+    this.failExtraPct = 10,
+  });
+
+  int get places => missingPlaces + extraPlaces;
+
+  factory CompareResult.fromJson(Map<String, dynamic> j) => CompareResult(
+        verdict: switch (j['verdict']) { 'PASS' => CompareVerdict.pass, 'FAIL' => CompareVerdict.fail, _ => CompareVerdict.review },
+        unclear: (j['reasons'] as List<dynamic>? ?? const []).contains('ORIGINAL_UNCLEAR'),
+        missingPlaces: j['missing_places'] as int? ?? 0,
+        extraPlaces: j['extra_places'] as int? ?? 0,
+        missingPct: (j['missing_pct'] as num? ?? 0).toDouble(),
+        extraPct: (j['extra_pct'] as num? ?? 0).toDouble(),
+        failMissingPct: (j['fail_missing_pct'] as num? ?? 10).toDouble(),
+        failExtraPct: (j['fail_extra_pct'] as num? ?? 10).toDouble(),
+      );
 }
 
 class JobReference {

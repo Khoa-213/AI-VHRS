@@ -54,8 +54,8 @@ class QualityService(TechnicianJobService):
 
     def overlay(self, job_id: int, photo_id: int, page_no: int) -> dict[str, Any]:
         """The customer's original with the product photo's ink drawn on it (FR-49), as a signed link, and the colours for its
-        legend. Made again at each call (a few seconds): nothing about it is kept in the database, and it says nothing about
-        the quality. Photo n of the order is page n of the sketch; when it does not match, the other photos are tried."""
+        legend; and where the two writings differ, with a suggested verdict (the technician decides). Made again at each call
+        (a few seconds): nothing about it is kept in the database. Photo n of the order is page n of the sketch; when it does not match, the other photos are tried."""
         job, photo, data, pages = self._photo_and_pages(job_id, photo_id, page_no)
         images = [r for r in self.orders.inputs(job.order_id) if r.kind == OrderInputKind.ORIGINAL_IMAGE and r.file_url]
         order = sorted(range(len(images)), key=lambda i: (i != page_no - 1, i))
@@ -75,8 +75,11 @@ class QualityService(TechnicianJobService):
         path = f"{photo.url.rsplit('.', 1)[0]}_original_p{page_no}.jpg"
         store = self._store()
         store.write(path, best.jpeg, "image/jpeg")
+        diff = best.difference
         return {"overlay_url": store.create_download_url(path, OVERLAY_TTL), "input_id": chosen.id,
-                "product_color": best.product_color, "original_color": best.original_color}
+                "product_color": best.product_color, "original_color": best.original_color,
+                "result": {"verdict": diff.verdict, "reasons": diff.reasons, "missing_places": len(diff.missing), "extra_places": len(diff.extra),
+                           "missing_pct": round(diff.missing_pct, 1), "extra_pct": round(diff.extra_pct, 1), **photo_overlay.RULES}}
 
     def evaluate(self, job_id: int, photo_id: int, page_no: int) -> QualityEvaluation:
         job, photo, data, pages = self._photo_and_pages(job_id, photo_id, page_no)

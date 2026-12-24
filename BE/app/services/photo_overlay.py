@@ -2,7 +2,8 @@
 
 The robot writes the sketch faithfully, so comparing the product with the sketch says nothing new; what can go wrong is the
 step before, where the strokes were taken from the customer's photo. So the ink of the product photo (a clean sheet) is
-taken out and drawn on the original, which is shown as the customer sent it. A picture only: no numbers, no verdict.
+taken out and drawn on the original, which is shown as the customer sent it. `compare` then looks for the places where the two
+writings differ and gives a verdict to read beside the picture (owner 2026-12-24): a suggestion, the technician decides.
 
 The sketch is never shown; it is the bridge that places one photo on the other. Both photos show its writing, and its clean
 lines are found in each more surely than two photos in one another:
@@ -16,6 +17,7 @@ lines are found in each more surely than two photos in one another:
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -35,6 +37,16 @@ COLOURS = ((40, 40, 230), (230, 90, 0), (0, 225, 255), (255, 0, 255), (60, 230, 
 MIN_ORIGINAL = 0.70                     # the same for the original, whose ruling, shadows and stains count as ink too
 MIN_COVERED = 0.70                      # ... and at least this share of the sketch must lie on its ink
 STRENGTH = 0.65                         # how solid the product's ink is drawn: the original's ink stays visible under it
+NEAR_LINE_MM = 0.6                      # a line this close to the other's ink is there too (right pairs differ by 0.2 to 0.4 mm)
+PLACE_MM = 1.0                          # a difference shorter than this is not counted; an accent is longer
+BLOT_MM2 = 0.4                          # ... but this much ink in one spot is (right pairs: up to 0.24; a dot: 2; the horn of a "ư": 0.56)
+JOIN_MM = 2.0                           # differences closer than this are one place
+AROUND_MM = 6.0                         # differences are looked for this far around the writing
+CLEAR_ORIGINAL = 0.80                   # an original matched less well than this is too unclear for a verdict
+# PASS: no difference found. FAIL: beyond these limits. NEEDS_REVIEW: between.
+# Chosen on a handful of pictures (2026-12-24), not validated on many orders.
+RULES = {"fail_missing_pct": 10.0, "fail_extra_pct": 10.0}
+MAX_RINGS = 12
 NO_MATCH_MSG = "Không khớp được nét chữ trong ảnh sản phẩm. Kiểm tra đúng tờ, đúng trang, và chụp rõ cả phần chữ."
 NO_ORIGINAL_MSG = "Không khớp được nét chữ với ảnh gốc của khách (bố cục đã đổi nhiều, hoặc ảnh gốc quá mờ). Hãy so bằng mắt."
 
@@ -45,6 +57,8 @@ class Fit:
     covered: float                      # share of the sketch that has ink
     turn: int                           # quarter turns of the sketch in the photo
     to_page: np.ndarray                 # photo px -> sketch page px (at PX)
+    ink: np.ndarray                     # the writing's ink on the sketch page
+    unsure: np.ndarray                  # where the photo cannot tell: the ruling taken out, and all outside its frame
 
 
 def _frames(img: np.ndarray, page_mm: tuple[float, float]):
@@ -86,11 +100,12 @@ def _writing(ink: np.ndarray) -> np.ndarray:
 
 def _inks(img: np.ndarray, m: np.ndarray, size: tuple[int, int], original: bool):
     """The ink of the flattened photo. A clean product has one reading; an original may be any pen on any paper, so it has
-    several (dark ink; ink that is light but coloured), without the ruling, and the one the sketch fits best is used."""
+    several (dark ink; ink that is light but coloured), without the ruling, and the one the sketch fits best is used.
+    Yields (ink, the ruling taken out)."""
     flat = cv2.warpPerspective(img, m, size, flags=cv2.INTER_AREA)
     dark = qe.ink_mask(flat)
     if not original:
-        yield _writing(dark)
+        yield _writing(dark), np.zeros_like(dark)
         return
     px = cv2.GaussianBlur(flat, (0, 0), 0.8).astype(np.float32) + 25.0
     paper = cv2.GaussianBlur(cv2.dilate(px, np.ones((15, 15), np.uint8)), (0, 0), 20)
@@ -102,7 +117,8 @@ def _inks(img: np.ndarray, m: np.ndarray, size: tuple[int, int], original: bool)
         thick = cv2.dilate(ink, np.ones((2, 2), np.uint8))
         for k in LINES:
             ruling |= cv2.morphologyEx(thick, cv2.MORPH_OPEN, k)
-        yield _writing(ink & (1 - cv2.dilate(ruling, np.ones((3, 3), np.uint8))))
+        ruling = cv2.dilate(ruling, np.ones((3, 3), np.uint8))
+        yield _writing(ink & (1 - ruling)), ruling
 
 
 def _coarse(ink: np.ndarray, plan: np.ndarray, sheet: bool, turns: tuple[int, ...]) -> list[tuple[float, int, np.ndarray]]:
@@ -209,7 +225,7 @@ def register(img: np.ndarray, plan: np.ndarray, page_mm: tuple[float, float], *,
     turns = (0,) if original else (0, 1, 2, 3)                      # the order keeps the original the way up its sketch was read
     best: Fit | None = None
     for to_flat, size, sheet in _frames(img, page_mm):
-        for ink in _inks(img, to_flat, size, original):
+        for ink, ruling in _inks(img, to_flat, size, original):
             if ink.sum() < 30:
                 continue
             skel = recovery.zhang_suen(ink).astype(np.uint8)
@@ -229,7 +245,12 @@ def register(img: np.ndarray, plan: np.ndarray, page_mm: tuple[float, float], *,
                 explained = float((plan_dist[here[:, 1], here[:, 0]] <= NEAR_MM * PX).mean()) if len(here) else 0.0
                 score = 0.5 * (covered + explained)
                 if best is None or score > best.score:
-                    best = Fit(score, covered, turn, np.linalg.inv(m) @ to_flat)
+                    page = np.linalg.inv(m)
+                    edge = int(qe.MARGIN_MM * PX) + 2                 # ink this close to the frame was dropped by `_inks`
+                    clear = np.zeros_like(ink)
+                    clear[edge:-edge, edge:-edge] = 255 * (1 - ruling[edge:-edge, edge:-edge])
+                    on_page = [cv2.warpPerspective(x, page, plan.shape[::-1], flags=cv2.INTER_LINEAR) > 110 for x in (ink * 255, clear)]
+                    best = Fit(score, covered, turn, page @ to_flat, on_page[0].astype(np.uint8), (~on_page[1]).astype(np.uint8))
         if best is not None and best.score > 0.85:                  # a sheet that fits this well needs no second look
             break
     if best is None or best.score < (MIN_ORIGINAL if original else MIN_SCORE) or (original and best.covered < MIN_COVERED):
@@ -272,11 +293,62 @@ def _photo_ink(img: np.ndarray, m: np.ndarray, size: tuple[int, int], px_mm: flo
 
 
 @dataclass
+class Difference:
+    """The product's writing against the original's: a second look for the technician, who decides (FR-49)."""
+    verdict: str                        # PASS | NEEDS_REVIEW | FAIL, by the limits in RULES
+    reasons: list[str]                  # why it is not PASS: MISSING | EXTRA | ORIGINAL_UNCLEAR
+    missing_pct: float                  # share of the original's writing the product does not have
+    extra_pct: float                    # share of the product's writing the original does not have
+    missing: list[np.ndarray]           # the places, longest first, each its pixels (x, y) on the sketch page
+    extra: list[np.ndarray]
+
+
+def _places(line: np.ndarray, ink: np.ndarray, other: np.ndarray, blot_mm2: float) -> tuple[list[np.ndarray], float]:
+    """(where `line`, the centre of `ink`, has none of the `other` ink near it: longest first; their share of the line in %).
+    Pieces closer than JOIN_MM are one place. A dot, or the horn of a "ư" against its stem, has next to no line of its own:
+    `blot_mm2` of ink with nothing near it is a place too."""
+    away = cv2.distanceTransform((other == 0).astype(np.uint8), cv2.DIST_L2, 5) if other.any() else np.full(line.shape, 1e3)
+    far = away > NEAR_LINE_MM * PX
+    off = line & far
+    _, lab, st, _ = cv2.connectedComponentsWithStats((ink > 0).astype(np.uint8) & far, connectivity=8)
+    big = st[:, 4] >= blot_mm2 * PX * PX
+    big[0] = False
+    blots = big[lab]
+    side = int(JOIN_MM * PX) | 1
+    n, lab = cv2.connectedComponents(cv2.dilate((off | blots).astype(np.uint8), np.ones((side, side), np.uint8)), connectivity=8)
+    length = np.bincount(lab[off], minlength=n)
+    keep = (length >= PLACE_MM * PX) | (np.bincount(lab[blots], minlength=n) > 0)
+    keep[0] = False
+    lab = np.where(off | blots, lab, 0)
+    places = [np.stack(np.nonzero(lab == i)[::-1], 1) for i in sorted(np.flatnonzero(keep), key=lambda i: -length[i])]
+    return places, 100.0 * float(length[keep].sum()) / max(1, int(line.sum()))
+
+
+def compare(product: Fit, original: Fit, plan: np.ndarray) -> Difference:
+    """Line against line, both placed on the sketch page and only around the writing: what else the customer's photo shows is
+    not counted, nor what it cannot show (under its ruling, outside its frame)."""
+    ys, xs = np.nonzero(plan)
+    edge = int(AROUND_MM * PX)
+    area = np.zeros(plan.shape, bool)
+    area[max(0, ys.min() - edge):ys.max() + edge + 1, max(0, xs.min() - edge):xs.max() + edge + 1] = True
+    known = area & (original.unsure == 0)
+    ours, theirs = (recovery.zhang_suen(f.ink).astype(bool) for f in (product, original))       # thinned whole: a cut piece thins elsewhere
+    missing, lost = _places(theirs & area, original.ink * area, product.ink, BLOT_MM2)
+    extra, more = _places(ours & known, product.ink * known, original.ink, 4 * BLOT_MM2)        # faint ink of the original is common
+    reasons = ["MISSING"] * bool(missing) + ["EXTRA"] * bool(extra)
+    if original.score < CLEAR_ORIGINAL:                             # stains and shadows read as ink: no verdict either way
+        return Difference("NEEDS_REVIEW", [*reasons, "ORIGINAL_UNCLEAR"], lost, more, missing, extra)
+    fail = lost > RULES["fail_missing_pct"] or more > RULES["fail_extra_pct"]
+    return Difference("FAIL" if fail else "NEEDS_REVIEW" if reasons else "PASS", reasons, lost, more, missing, extra)
+
+
+@dataclass
 class Picture:
     jpeg: bytes
     product_color: str                  # #RRGGBB, for the legend
     original_color: str
     score: float                        # how well the original was matched, to choose among several
+    difference: Difference
 
 
 def _decode(data: bytes) -> np.ndarray:
@@ -287,8 +359,9 @@ def _decode(data: bytes) -> np.ndarray:
 
 
 def draw(product: np.ndarray, product_to_page: np.ndarray, original: np.ndarray, original_to_page: np.ndarray,
-         lines: list[np.ndarray]) -> tuple[np.ndarray, str, str]:
-    """The original with the product's ink on it. `lines`: the sketch's strokes in mm, only to know where the writing is."""
+         lines: list[np.ndarray], places: Sequence[np.ndarray] = ()) -> tuple[np.ndarray, str, str]:
+    """The original with the product's ink on it. `lines`: the sketch's strokes in mm, only to know where the writing is.
+    `places` (pixels of the sketch page): the differences to ring."""
     longest = max(original.shape[:2])
     k = MAX_SIDE / longest if longest > MAX_SIDE else max(1.0, 1600 / longest)
     out = cv2.resize(original, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
@@ -310,6 +383,11 @@ def draw(product: np.ndarray, product_to_page: np.ndarray, original: np.ndarray,
     colour, own = _colours(out, line, px_mm) if line.any() else (COLOURS[0], np.zeros(3))
     a = (STRENGTH * ink)[..., None]
     out = np.clip(out * (1 - a) + np.array(colour, np.float32) * a, 0, 255).astype(np.uint8)
+    for pts in places:
+        q = _move(from_page, pts.astype(np.float64))
+        c, radius = (q.min(0) + q.max(0)) / 2, np.linalg.norm(q.max(0) - q.min(0)) / 2 + 1.5 * px_mm
+        for bgr, w in (((255, 255, 255), 0.5), ((0, 0, 0), 0.22)):                      # black on white: seen on any paper
+            cv2.circle(out, tuple(int(round(v)) for v in c), int(round(radius)), bgr, max(1, int(round(w * px_mm))), cv2.LINE_AA)
     return out, _hex(np.array(colour)), _hex(own)
 
 
@@ -328,7 +406,7 @@ class Product:
         fit = register(self.img, self.plan, self.mm)
         if fit is None:
             raise qe.EvalError(422, "WRITING_NOT_MATCHED", NO_MATCH_MSG)
-        self.to_page = fit.to_page
+        self.fit = fit
 
     def on(self, original: bytes) -> Picture | None:
         """None when this original does not show the same writing."""
@@ -336,9 +414,11 @@ class Product:
         fit = register(img, self.plan, self.mm, original=True)
         if fit is None:
             return None
-        out, colour, own = draw(self.img, self.to_page, img, fit.to_page, self.lines)
+        diff = compare(self.fit, fit, self.plan)
+        rings = sorted(diff.missing + diff.extra, key=lambda p: -len(p))[:MAX_RINGS]
+        out, colour, own = draw(self.img, self.fit.to_page, img, fit.to_page, self.lines, rings)
         ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 88,                       # full colour detail: thin lines keep theirs
                                              cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])
         if not ok:
             raise qe.EvalError(422, "PHOTO_UNREADABLE", "Không đọc được ảnh.")
-        return Picture(buf.tobytes(), colour, own, fit.score)
+        return Picture(buf.tobytes(), colour, own, fit.score, diff)

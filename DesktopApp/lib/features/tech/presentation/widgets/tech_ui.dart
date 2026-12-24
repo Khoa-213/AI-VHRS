@@ -458,7 +458,10 @@ Text valueText(String s) => Text(
 class HelpToggle extends ConsumerStatefulWidget {
   final String text;
   final TextStyle? style;
-  const HelpToggle(this.text, {super.key, this.style});
+
+  /// Instead of "Guide".
+  final String? label;
+  const HelpToggle(this.text, {super.key, this.style, this.label});
 
   @override
   ConsumerState<HelpToggle> createState() => _HelpToggleState();
@@ -486,8 +489,10 @@ class _HelpToggleState extends ConsumerState<HelpToggle> {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(_open ? Icons.expand_less_rounded : Icons.info_outline_rounded, size: 16, color: AppColors.textSecondary),
                   const SizedBox(width: 6),
-                  Text(t(_open ? 'dk.help.hide' : 'dk.help.show'),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
+                  Flexible(
+                    child: Text(widget.label ?? t(_open ? 'dk.help.hide' : 'dk.help.show'),
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
+                  ),
                 ]),
               ),
             ),

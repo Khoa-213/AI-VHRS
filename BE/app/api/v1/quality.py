@@ -1,6 +1,6 @@
 """Service G routes: evaluate a product photo against the approved sketch (Technical Staff), read results (Technical Staff, Manager)."""
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, Field
@@ -23,11 +23,26 @@ class EvaluateIn(BaseModel):
     page: int = Field(default=1, ge=1, le=10, description="Trang của phác thảo mà ảnh này chụp (mặc định trang 1).")
 
 
+class OverlayResult(BaseModel):
+    """Chỉ là gợi ý: người kết luận Đạt / Không đạt vẫn là kỹ thuật viên. Không lưu lại."""
+    verdict: Literal["PASS", "NEEDS_REVIEW", "FAIL"] = Field(description=(
+        "PASS: không thấy chỗ nào khác. FAIL: nét thiếu quá `fail_missing_pct` hoặc nét thừa quá `fail_extra_pct`. NEEDS_REVIEW: có chỗ khác "
+        "nhưng ít hơn thế, hoặc ảnh gốc không đủ rõ để kết luận."))
+    reasons: list[Literal["MISSING", "EXTRA", "ORIGINAL_UNCLEAR"]] = Field(description="Vì sao không phải PASS.")
+    missing_places: int = Field(description="Số chỗ ảnh gốc có nét mà sản phẩm không có.")
+    extra_places: int = Field(description="Số chỗ sản phẩm có nét mà ảnh gốc không có.")
+    missing_pct: float = Field(description="Phần nét của ảnh gốc bị thiếu trên sản phẩm (%, theo chiều dài nét).")
+    extra_pct: float = Field(description="Phần nét của sản phẩm không có trong ảnh gốc (%).")
+    fail_missing_pct: float
+    fail_extra_pct: float
+
+
 class OverlayOut(BaseModel):
-    overlay_url: str = Field(description="Liên kết có chữ ký (30 phút): ảnh gốc của khách giữ nguyên, mực tách từ ảnh sản phẩm vẽ đè lên.")
+    overlay_url: str = Field(description="Liên kết có chữ ký (30 phút): ảnh gốc của khách giữ nguyên, mực tách từ ảnh sản phẩm vẽ đè lên, chỗ khác nhau được khoanh tròn (tối đa 12 chỗ lớn nhất).")
     input_id: int = Field(description="Ảnh gốc đã dùng (`customer-original` → `photos[].input_id`).")
     product_color: str = Field(description="Màu mực sản phẩm trong ảnh (#RRGGBB), chọn cho nổi trên giấy và mực của ảnh gốc.")
     original_color: str = Field(description="Màu mực của ảnh gốc (#RRGGBB), cho chú thích.")
+    result: OverlayResult
 
 
 class QualityOut(BaseModel):
@@ -71,7 +86,7 @@ def evaluate(job_id: int, photo_id: int, body: EvaluateIn, svc: Tech) -> Quality
 
 
 @technician_router.post("/jobs/{job_id}/photos/{photo_id}/overlay", response_model=OverlayOut,
-                        summary="Áp mực của ảnh sản phẩm lên ảnh gốc khách gửi (FR-49): chỉ một ảnh để xem, không số đo, không lưu kết quả",
+                        summary="Áp mực của ảnh sản phẩm lên ảnh gốc khách gửi (FR-49): ảnh để xem, các chỗ khác nhau và kết quả gợi ý, không lưu lại",
                         responses={409: {"description": "NO_ORIGINAL_IMAGE: đơn không có ảnh gốc (gõ chữ theo mẫu) hoặc chỉ có PDF"},
                                    422: {"description": "WRITING_NOT_MATCHED (chữ trong ảnh sản phẩm không khớp trang đã duyệt) / ORIGINAL_NOT_MATCHED "
                                                         "(không đặt được lên ảnh gốc) / PHOTO_UNREADABLE / SKETCH_EMPTY / PAGE_OUT_OF_RANGE"}})
